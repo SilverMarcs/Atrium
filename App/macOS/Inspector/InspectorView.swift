@@ -91,7 +91,7 @@ private struct InspectorTabPicker: View {
         } set: { tab in
             app.showInspector(tab, in: project)
         }) {
-            ForEach(InspectorTab.shown(in: project)) { tab in
+            ForEach(app.inspectorTabs(for: project)) { tab in
                 Image(systemName: iconName(for: tab, runningCount: runningCount))
                     .help(helpText(for: tab, runningCount: runningCount))
                     .tag(tab)

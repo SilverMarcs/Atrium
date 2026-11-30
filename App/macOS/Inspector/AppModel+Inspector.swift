@@ -47,9 +47,9 @@ extension AppModel {
 
     /// The chat's browser shows in the chat area, in the chat's place, while
     /// the inspector goes on showing whatever it shows. Only chats on this Mac
-    /// have a browser.
+    /// have a browser, while Settings leaves it on.
     var showsBrowserInChat: Bool {
-        inspectorState.browserInChat && selectedProject?.isLocal == true
+        inspectorState.browserInChat && selectedProject.map { offers(.browser, in: $0) } == true
     }
 
     /// Moves the chat's browser to the chat area, or back to the inspector's tab.
@@ -79,11 +79,32 @@ extension AppModel {
         inspectorState = ChatInspectorState(isPresented: true, tab: tab, browserInChat: inspectorState.browserInChat)
     }
 
-    /// The tab the inspector shows for a project: Files in place of the
-    /// browser or simulator for a chat on another host.
+    /// Whether Settings → Integrations leaves a tab's tools on: the browser
+    /// and simulator leave the inspector when theirs are off.
+    func isInspectorTabEnabled(_ tab: InspectorTab) -> Bool {
+        switch tab {
+        case .browser: integrationSettings.isBrowserEnabled
+        case .simulator: integrationSettings.isSimulatorEnabled
+        case .files, .git, .search, .commands: true
+        }
+    }
+
+    /// Whether the inspector offers a tab for a project: the browser and
+    /// simulator are this Mac's, so a project on another host doesn't get them.
+    func offers(_ tab: InspectorTab, in project: Project) -> Bool {
+        isInspectorTabEnabled(tab) && (project.isLocal || !tab.isOnThisMac)
+    }
+
+    /// The tabs the picker offers for a project.
+    func inspectorTabs(for project: Project) -> [InspectorTab] {
+        InspectorTab.shown.filter { offers($0, in: project) }
+    }
+
+    /// The tab the inspector shows for a project: Files in place of one it
+    /// doesn't offer.
     func inspectorTab(for project: Project) -> InspectorTab {
         let tab = inspectorState.tab
-        return tab.isOnThisMac && !project.isLocal ? .files : tab
+        return offers(tab, in: project) ? tab : .files
     }
 
     /// Opens a tab that shows something of a chat's, such as its browser or
@@ -96,14 +117,19 @@ extension AppModel {
     }
 
     /// Opens a web page, or an HTML file on this Mac, in the chat's browser
-    /// and brings it to the front: the inspector's tab, unless it shows in the chat area. Nil
-    /// for a chat that can't show one there: one on another host, or with no
-    /// project and so no inspector.
+    /// and brings it to the front: the inspector's tab, unless it shows in
+    /// the chat area; in the default browser while Settings turns the chat's
+    /// browser off. Nil for a chat that can't show one there: one on another
+    /// host, or with no project and so no inspector.
     func browse(in item: HostTask?) -> ((URL) -> Void)? {
         guard let item, item.host.isLocal, item.task.workspaceID != nil else { return nil }
         let taskID = item.task.id
         return { [weak self] url in
             guard let self else { return }
+            guard isInspectorTabEnabled(.browser) else {
+                NSWorkspace.shared.open(url)
+                return
+            }
             let browser = browsers.browserOpening(for: taskID)
             showInspector(.browser, for: taskID)
             Task { try? await browser.open(url) }

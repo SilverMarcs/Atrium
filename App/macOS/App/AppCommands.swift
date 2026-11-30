@@ -137,21 +137,25 @@ struct AppCommands: Commands {
                 .keyboardShortcut("2", modifiers: .command)
 
                 // The browser takes Search's place, which is hidden for now (InspectorTab.shown).
-                Button {
-                    app.showInspector(.browser)
-                } label: {
-                    Label("Browser", systemImage: "globe")
+                if app.isInspectorTabEnabled(.browser) {
+                    Button {
+                        app.showInspector(.browser)
+                    } label: {
+                        Label("Browser", systemImage: "globe")
+                    }
+                    .keyboardShortcut("3", modifiers: .command)
+                    .disabled(app.selectedProject?.isLocal == false)
                 }
-                .keyboardShortcut("3", modifiers: .command)
-                .disabled(app.selectedProject?.isLocal == false)
 
-                Button {
-                    app.showInspector(.simulator)
-                } label: {
-                    Label("Simulator", systemImage: "iphone")
+                if app.isInspectorTabEnabled(.simulator) {
+                    Button {
+                        app.showInspector(.simulator)
+                    } label: {
+                        Label("Simulator", systemImage: "iphone")
+                    }
+                    .keyboardShortcut("4", modifiers: .command)
+                    .disabled(app.selectedProject?.isLocal == false)
                 }
-                .keyboardShortcut("4", modifiers: .command)
-                .disabled(app.selectedProject?.isLocal == false)
 
                 Button {
                     app.showInspector(.commands)
