@@ -4,12 +4,11 @@ import WebKit
 /// The inspector's Browser tab: an address bar like the other tabs' search
 /// bars, over the chat's browser, the tab its agent drives, which the user
 /// watches and can use too. Before either has gone anywhere there's only
-/// the bar; going somewhere opens the chat's browser. While a window of its
-/// own shows the page, this says so instead.
+/// the bar; going somewhere opens the chat's browser. It can also show over
+/// the whole chat, in the inspector's place.
 struct BrowserInspectorView: View {
     let item: HostTask?
     @Environment(AppModel.self) private var app
-    @Environment(\.openWindow) private var openWindow
 
     /// Only chats on this Mac have a browser.
     private var taskID: String? { item.flatMap { $0.host.isLocal ? $0.task.id : nil } }
@@ -17,13 +16,7 @@ struct BrowserInspectorView: View {
 
     var body: some View {
         Group {
-            if let browser, let taskID, browser.isInWindow {
-                ContentUnavailableView {
-                    Label("Open in a Window", systemImage: "macwindow")
-                } actions: {
-                    Button("Show Window") { openWindow(value: BrowserWindowItem(taskID: taskID)) }
-                }
-            } else if let browser {
+            if let browser {
                 BrowserWebView(browser: browser)
                     .padding(browser.viewport == nil ? 0 : 12)
             } else {
@@ -32,11 +25,11 @@ struct BrowserInspectorView: View {
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .safeAreaBar(edge: .top) {
-            BrowserAddressBar(browser: browser) { typed in
+            BrowserAddressBar(browser: browser, fillsChat: app.inspectorFillsChat) { typed in
                 guard let taskID else { return }
                 app.browsers.browserOpening(for: taskID).open(typed: typed)
-            } openInWindow: {
-                if let taskID { openWindow(value: BrowserWindowItem(taskID: taskID)) }
+            } toggleFill: {
+                app.inspectorState.browserFillsChat.toggle()
             }
             .disabled(taskID == nil)
             // As the file tree places its search bar, with the gap its list
@@ -50,11 +43,12 @@ struct BrowserInspectorView: View {
 
 /// The inspector's search bar holding the page's address, which takes another
 /// address or words to search the web for, with back and forward before it
-/// and reload, the page's size and its own window after.
+/// and reload, the page's size and widening over the chat after.
 private struct BrowserAddressBar: View {
     let browser: AgentBrowser?
+    let fillsChat: Bool
     let open: (String) -> Void
-    let openInWindow: () -> Void
+    let toggleFill: () -> Void
     @State private var address = ""
     @State private var isEditing = false
 
@@ -75,7 +69,7 @@ private struct BrowserAddressBar: View {
                 }
                 if let browser {
                     Menu {
-                        BrowserSizeOptions(browser: browser, fitTitle: "Fit Inspector", fitSymbol: "sidebar.trailing")
+                        BrowserSizeOptions(browser: browser)
                     } label: {
                         BrowserBarSymbol(symbol: browser.viewport?.device?.symbol ?? "iphone")
                     }
@@ -86,9 +80,11 @@ private struct BrowserAddressBar: View {
                     .frame(height: 12)
                     .help("Page Size")
                 }
-                BrowserBarButton(title: "Open in Window", symbol: "arrow.up.forward.app", action: openInWindow)
             }
             .disabled(browser == nil)
+            BrowserBarButton(title: fillsChat ? "Show Chat" : "Expand over Chat",
+                             symbol: fillsChat ? "arrow.down.right.and.arrow.up.left" : "arrow.up.left.and.arrow.down.right",
+                             action: toggleFill)
         }
         .animation(.easeOut(duration: 0.2), value: browser?.isAgentUsing)
         .showsAddress(of: browser?.url, in: $address, isEditing: isEditing)
@@ -159,9 +155,6 @@ struct BrowserBarSymbol: View {
 /// or a device's, upright or turned.
 struct BrowserSizeOptions: View {
     let browser: AgentBrowser
-    /// Names fitting wherever the page shows, such as "Fit Window".
-    let fitTitle: String
-    let fitSymbol: String
 
     private var device: AgentBrowser.Device? { browser.viewport?.device }
 
@@ -171,7 +164,8 @@ struct BrowserSizeOptions: View {
         } set: { device in
             Task { await browser.setViewport(device?.viewport()) }
         }) {
-            Label(fitTitle, systemImage: fitSymbol).tag(AgentBrowser.Device?.none)
+            // Wherever the page shows: the inspector or over the chat.
+            Label("Fit", systemImage: "rectangle.dashed").tag(AgentBrowser.Device?.none)
             ForEach(AgentBrowser.Device.allCases) { device in
                 Label("\(device.title) (\(Int(device.size.width))×\(Int(device.size.height)))", systemImage: device.symbol)
                     .tag(Optional(device))
@@ -206,8 +200,6 @@ extension View {
 /// page goes back to its hidden window when this goes away.
 struct BrowserWebView: NSViewRepresentable {
     let browser: AgentBrowser
-    /// Shown in the browser's own window, which takes the page from the inspector.
-    var inWindow = false
 
     func makeNSView(context: Context) -> BrowserHostView {
         BrowserHostView()
@@ -215,10 +207,6 @@ struct BrowserWebView: NSViewRepresentable {
 
     func updateNSView(_ host: BrowserHostView, context: Context) {
         _ = browser.viewport
-        // While its window is open, the page stays there; the window takes it
-        // back once it's marked open, in case the inspector updated in between.
-        let windowOpen = browser.isInWindow
-        guard inWindow || !windowOpen else { return }
         host.show(browser)
     }
 }

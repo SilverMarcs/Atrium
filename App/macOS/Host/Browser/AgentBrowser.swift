@@ -2,8 +2,9 @@ import AppKit
 import WebKit
 
 /// One chat's browser: a single tab its agent drives through Atrium's
-/// browser tools while the user watches, and can use, in the inspector or a
-/// window of its own. Off screen it sits in a window that's never shown, so
+/// browser tools while the user watches, and can use, in the inspector or
+/// over the chat.
+/// Off screen it sits in a window that's never shown, so
 /// real clicks and keys still reach it. A page that opens a sized popup,
 /// such as a sign-in window, gets a window of its own.
 @MainActor
@@ -102,8 +103,6 @@ final class AgentBrowser {
     private(set) var isLoading = false
     private(set) var canGoBack = false
     private(set) var canGoForward = false
-    /// A window of its own shows the page, rather than the inspector.
-    var isInWindow = false
     /// The size pages lay out at; nil fills wherever the page shows.
     private(set) var viewport: Viewport?
     /// The agent has used the browser in its current turn, for the address bar to show.
@@ -202,10 +201,9 @@ final class AgentBrowser {
         park()
     }
 
-    /// A view shows the page: the inspector or a window of its own (even
-    /// minimized), rather than the hidden window it waits in.
+    /// A view shows the page: the inspector or over the chat, rather than the
+    /// hidden window it waits in.
     var isOnScreen: Bool {
-        if isInWindow { return true }
         guard let window = webView.window else { return false }
         return window !== parking && window.isVisible
     }
@@ -221,6 +219,21 @@ final class AgentBrowser {
     }
 
     // MARK: - Where the page shows
+
+    /// The views that have shown the page, apart from its hidden window.
+    @ObservationIgnored let hosts = NSHashTable<BrowserHostView>.weakObjects()
+
+    /// A view showing the page went away: another one still on screen, such
+    /// as the inspector's when the browser stops showing over the chat, takes
+    /// it, or it goes back to its hidden window.
+    func hostLeft(_ host: BrowserHostView) {
+        guard webView.superview === host else { return }
+        if let other = hosts.allObjects.first(where: { $0 !== host && $0.window != nil && !$0.isHiddenOrHasHiddenAncestor }) {
+            other.show(self)
+        } else {
+            park()
+        }
+    }
 
     /// Puts the page in its hidden window when no view shows it.
     func park() {

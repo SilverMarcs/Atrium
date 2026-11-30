@@ -5,7 +5,6 @@ struct SessionChatView: View {
   let item: HostTask
   let project: Project?
   @Environment(AppModel.self) private var app
-  @Environment(\.openWindow) private var openWindow
   @AppStorage(ChatFontSize.key) private var chatFontSize = ChatFontSize.default
   @AppStorage(SendMode.key) private var sendMode = SendMode.steer
   @State private var pin = TimelinePin()
@@ -287,7 +286,7 @@ struct SessionChatView: View {
     .environment(\.openURL, links.action)
     .onChange(of: project?.id, initial: true) { links.project = project }
     // A draft's chat keeps this view once its task has an ID on the host.
-    .onChange(of: task.id, initial: true) { links.browse = app.browse(in: item, openWindow: openWindow) }
+    .onChange(of: task.id, initial: true) { links.browse = app.browse(in: item) }
   }
 
   /// Reads the task's state when a bubble's menu asks, rather than handing

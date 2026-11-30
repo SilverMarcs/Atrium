@@ -20,6 +20,15 @@ struct TaskDetailView: View {
                     BottomSheetView(project: project)
                 }
             }
+            // Kept underneath while the browser shows over it, so the chat
+            // comes back as it was.
+            .opacity(app.inspectorFillsChat ? 0 : 1)
+            .allowsHitTesting(!app.inspectorFillsChat)
+            .overlay {
+                if app.inspectorFillsChat {
+                    BrowserInspectorView(item: item)
+                }
+            }
             .task(id: task.hasUnreadResult) {
                 // Viewing a finished task reads it, on whichever host it's on.
                 if task.hasUnreadResult { item.host.send(.task(id: task.id, action: .viewed)) }
