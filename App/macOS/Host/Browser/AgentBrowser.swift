@@ -3,7 +3,7 @@ import WebKit
 
 /// One chat's browser: a single tab its agent drives through Atrium's
 /// browser tools while the user watches, and can use, in the inspector or
-/// over the chat.
+/// in the chat area.
 /// Off screen it sits in a window that's never shown, so
 /// real clicks and keys still reach it. A page that opens a sized popup,
 /// such as a sign-in window, gets a window of its own.
@@ -201,7 +201,7 @@ final class AgentBrowser {
         park()
     }
 
-    /// A view shows the page: the inspector or over the chat, rather than the
+    /// A view shows the page: the inspector or the chat area, rather than the
     /// hidden window it waits in.
     var isOnScreen: Bool {
         guard let window = webView.window else { return false }
@@ -224,7 +224,7 @@ final class AgentBrowser {
     @ObservationIgnored let hosts = NSHashTable<BrowserHostView>.weakObjects()
 
     /// A view showing the page went away: another one still on screen, such
-    /// as the inspector's when the browser stops showing over the chat, takes
+    /// as the inspector's when the browser leaves the chat area, takes
     /// it, or it goes back to its hidden window.
     func hostLeft(_ host: BrowserHostView) {
         guard webView.superview === host else { return }

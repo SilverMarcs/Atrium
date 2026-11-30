@@ -20,12 +20,12 @@ struct TaskDetailView: View {
                     BottomSheetView(project: project)
                 }
             }
-            // Kept underneath while the browser shows over it, so the chat
-            // comes back as it was.
-            .opacity(app.inspectorFillsChat ? 0 : 1)
-            .allowsHitTesting(!app.inspectorFillsChat)
+            // Kept underneath while the browser shows in its place, so the
+            // chat comes back as it was.
+            .opacity(app.showsBrowserInChat ? 0 : 1)
+            .allowsHitTesting(!app.showsBrowserInChat)
             .overlay {
-                if app.inspectorFillsChat {
+                if app.showsBrowserInChat {
                     BrowserInspectorView(item: item)
                 }
             }

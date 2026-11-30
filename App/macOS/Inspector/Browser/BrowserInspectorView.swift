@@ -4,8 +4,8 @@ import WebKit
 /// The inspector's Browser tab: an address bar like the other tabs' search
 /// bars, over the chat's browser, the tab its agent drives, which the user
 /// watches and can use too. Before either has gone anywhere there's only
-/// the bar; going somewhere opens the chat's browser. It can also show over
-/// the whole chat, in the inspector's place.
+/// the bar; going somewhere opens the chat's browser. It can also show in
+/// the chat area, in the chat's place.
 struct BrowserInspectorView: View {
     let item: HostTask?
     @Environment(AppModel.self) private var app
@@ -25,17 +25,18 @@ struct BrowserInspectorView: View {
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .safeAreaBar(edge: .top) {
-            BrowserAddressBar(browser: browser, fillsChat: app.inspectorFillsChat) { typed in
+            BrowserAddressBar(browser: browser, inChat: app.showsBrowserInChat) { typed in
                 guard let taskID else { return }
                 app.browsers.browserOpening(for: taskID).open(typed: typed)
-            } toggleFill: {
-                app.inspectorState.browserFillsChat.toggle()
+            } moveBrowser: {
+                app.showBrowser(inChat: !app.showsBrowserInChat)
             }
             .disabled(taskID == nil)
-            // As the file tree places its search bar, with the gap its list
-            // leaves above its first row.
+            // In the inspector, as the file tree places its search bar under
+            // the tab picker, with the gap its list leaves above its first
+            // row; in the chat area, right under the toolbar.
             .padding(.horizontal, 10)
-            .padding(.top, 9)
+            .padding(.top, app.showsBrowserInChat ? 0 : 9)
             .padding(.bottom, 8)
         }
     }
@@ -43,12 +44,12 @@ struct BrowserInspectorView: View {
 
 /// The inspector's search bar holding the page's address, which takes another
 /// address or words to search the web for, with back and forward before it
-/// and reload, the page's size and widening over the chat after.
+/// and reload, the page's size and moving it to the chat area after.
 private struct BrowserAddressBar: View {
     let browser: AgentBrowser?
-    let fillsChat: Bool
+    let inChat: Bool
     let open: (String) -> Void
-    let toggleFill: () -> Void
+    let moveBrowser: () -> Void
     @State private var address = ""
     @State private var isEditing = false
 
@@ -82,9 +83,9 @@ private struct BrowserAddressBar: View {
                 }
             }
             .disabled(browser == nil)
-            BrowserBarButton(title: fillsChat ? "Show Chat" : "Expand over Chat",
-                             symbol: fillsChat ? "arrow.down.right.and.arrow.up.left" : "arrow.up.left.and.arrow.down.right",
-                             action: toggleFill)
+            BrowserBarButton(title: inChat ? "Show in Inspector" : "Show in Chat Area",
+                             symbol: inChat ? "arrow.down.right.and.arrow.up.left" : "arrow.up.left.and.arrow.down.right",
+                             action: moveBrowser)
         }
         .animation(.easeOut(duration: 0.2), value: browser?.isAgentUsing)
         .showsAddress(of: browser?.url, in: $address, isEditing: isEditing)
@@ -164,7 +165,7 @@ struct BrowserSizeOptions: View {
         } set: { device in
             Task { await browser.setViewport(device?.viewport()) }
         }) {
-            // Wherever the page shows: the inspector or over the chat.
+            // Wherever the page shows: the inspector or the chat area.
             Label("Fit", systemImage: "rectangle.dashed").tag(AgentBrowser.Device?.none)
             ForEach(AgentBrowser.Device.allCases) { device in
                 Label("\(device.title) (\(Int(device.size.width))×\(Int(device.size.height)))", systemImage: device.symbol)

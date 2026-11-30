@@ -28,7 +28,7 @@ struct InspectorView: View {
 
                 ToolbarItem(placement: .primaryAction) {
                     Button("Inspector", systemImage: "sidebar.trailing") {
-                        app.toggleInspector()
+                        app.showingInspector.toggle()
                     }
                 }
             }
@@ -56,9 +56,14 @@ struct InspectorView: View {
                 case .commands:
                     CommandsInspectorView(project: project)
                 case .browser:
-                    // One view shows the page at a time: the chat's own while
-                    // the browser shows over it.
-                    if !app.inspectorFillsChat {
+                    // One view shows the page at a time.
+                    if app.showsBrowserInChat {
+                        ContentUnavailableView {
+                            Label("Showing in Chat", systemImage: "globe")
+                        } actions: {
+                            Button("Show Here") { app.showBrowser(inChat: false) }
+                        }
+                    } else {
                         BrowserInspectorView(item: item)
                     }
                 case .simulator:

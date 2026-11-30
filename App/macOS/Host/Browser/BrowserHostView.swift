@@ -1,6 +1,6 @@
 import AppKit
 
-/// Holds a chat's web view wherever it shows: the inspector, over the chat,
+/// Holds a chat's web view wherever it shows: the inspector, the chat area,
 /// or the hidden window it waits in. When a showing view goes away, the page
 /// goes back to its hidden window, so the agent can keep using it.
 final class BrowserHostView: NSView {

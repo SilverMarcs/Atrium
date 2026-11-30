@@ -42,7 +42,7 @@ struct ContentView: View {
             }
             isSearchFocused = true
         }
-        .inspector(isPresented: $app.showingInspectorColumn) {
+        .inspector(isPresented: $app.showingInspector) {
             InspectorView(item: app.selectedTask, project: app.selectedProject)
         }
         // The selected project's Git status and commands back the inspector,

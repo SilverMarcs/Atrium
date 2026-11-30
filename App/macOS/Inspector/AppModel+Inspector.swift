@@ -5,8 +5,8 @@ struct ChatInspectorState: Codable, Equatable {
 
     var isPresented = true
     var tab: InspectorTab = .files
-    /// The browser tab shows over the whole chat, in place of the inspector. Not saved.
-    var browserFillsChat = false
+    /// The chat's browser shows in the chat area, in the chat's place. Not saved.
+    var browserInChat = false
 
     private enum CodingKeys: String, CodingKey { case isPresented, tab }
 
@@ -39,44 +39,28 @@ extension AppModel {
             }
             let old = inspectorState
             inspectorByChat[chat] = newValue
-            // Only what's saved: not whether the browser shows over the chat.
+            // Only what's saved: not whether the browser shows in the chat area.
             let changesSaved = old.isPresented != newValue.isPresented || old.tab != newValue.tab
             if changesSaved, !TaskDraft.isDraftID(chat.taskID) { ChatInspectorState.save(inspectorByChat) }
         }
     }
 
-    /// The chat's browser shows over the whole chat, in place of the inspector.
-    var inspectorFillsChat: Bool {
-        let state = inspectorState
-        guard state.isPresented, state.browserFillsChat, let project = selectedProject else { return false }
-        return inspectorTab(for: project) == .browser
+    /// The chat's browser shows in the chat area, in the chat's place, while
+    /// the inspector goes on showing whatever it shows. Only chats on this Mac
+    /// have a browser.
+    var showsBrowserInChat: Bool {
+        inspectorState.browserInChat && selectedProject?.isLocal == true
+    }
+
+    /// Moves the chat's browser to the chat area, or back to the inspector's tab.
+    func showBrowser(inChat: Bool) {
+        inspectorState.browserInChat = inChat
+        if !inChat { showInspector(.browser) }
     }
 
     var showingInspector: Bool {
         get { inspectorState.isPresented }
-        set {
-            inspectorState.isPresented = newValue
-            // Hiding it ends the browser showing over the chat, so showing it again shows the inspector.
-            if !newValue { inspectorState.browserFillsChat = false }
-        }
-    }
-
-    /// The inspector column itself, which the browser over the chat takes the
-    /// place of. SwiftUI writes back false when the browser takes its place,
-    /// which isn't the inspector being closed.
-    var showingInspectorColumn: Bool {
-        get { showingInspector && !inspectorFillsChat }
-        set { if !inspectorFillsChat { showingInspector = newValue } }
-    }
-
-    /// The inspector button: with the browser over the chat, puts it back in
-    /// the inspector; otherwise shows or hides the inspector.
-    func toggleInspector() {
-        if inspectorFillsChat {
-            inspectorState.browserFillsChat = false
-        } else {
-            showingInspector.toggle()
-        }
+        set { inspectorState.isPresented = newValue }
     }
 
     /// Carries the presentation across the new chat's first prompt.
@@ -91,9 +75,8 @@ extension AppModel {
     /// Shows a tool in the current chat.
     func showInspector(_ tab: InspectorTab, in project: Project? = nil) {
         if let project, project !== selectedProject { return }
-        // The browser stays over the chat when shown again, such as when the agent opens a page.
-        inspectorState = ChatInspectorState(isPresented: true, tab: tab,
-                                            browserFillsChat: tab == .browser && inspectorState.browserFillsChat)
+        // The browser stays in the chat area whichever tab the inspector shows.
+        inspectorState = ChatInspectorState(isPresented: true, tab: tab, browserInChat: inspectorState.browserInChat)
     }
 
     /// The tab the inspector shows for a project: Files in place of the
@@ -107,11 +90,13 @@ extension AppModel {
     /// simulator, when that chat is on screen.
     func showInspector(_ tab: InspectorTab, for taskID: String) {
         guard let hostID = localHost?.id, inspectorChat == TaskRef(hostID: hostID, taskID: taskID) else { return }
+        // The browser in the chat area is already in front.
+        if tab == .browser, showsBrowserInChat { return }
         showInspector(tab)
     }
 
     /// Opens a web page, or an HTML file on this Mac, in the chat's browser
-    /// and brings the inspector's tab to the front. Nil
+    /// and brings it to the front: the inspector's tab, unless it shows in the chat area. Nil
     /// for a chat that can't show one there: one on another host, or with no
     /// project and so no inspector.
     func browse(in item: HostTask?) -> ((URL) -> Void)? {
