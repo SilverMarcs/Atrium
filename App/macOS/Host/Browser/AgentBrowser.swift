@@ -1,15 +1,14 @@
 import AppKit
 import WebKit
 
-/// One chat's browser: a single tab its agent drives through Atrium's
+/// One of a chat's browser tabs, which its agent can drive through Atrium's
 /// browser tools while the user watches, and can use, in the inspector or
-/// in the chat area.
-/// Off screen it sits in a window that's never shown, so
+/// the chat area. Off screen it sits in a window that's never shown, so
 /// real clicks and keys still reach it. A page that opens a sized popup,
 /// such as a sign-in window, gets a window of its own.
 @MainActor
 @Observable
-final class AgentBrowser {
+final class AgentBrowser: Identifiable {
     struct ConsoleEntry {
         let sequence: Int
         let level: String
@@ -562,7 +561,7 @@ private final class BrowserDelegate: NSObject, WKNavigationDelegate, WKUIDelegat
     }
 
     /// A sized popup, as a sign-in opens, gets its own window; links and
-    /// plain new windows open in the tab, as the browser has no others.
+    /// plain new windows open in the same tab, so the agent stays on the page it's driving.
     func webView(_ webView: WKWebView, createWebViewWith configuration: WKWebViewConfiguration,
                  for action: WKNavigationAction, windowFeatures: WKWindowFeatures) -> WKWebView? {
         guard let browser else { return nil }

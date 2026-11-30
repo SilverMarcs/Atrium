@@ -1,37 +1,62 @@
 import SwiftUI
 import WebKit
 
-/// The inspector's Browser tab: an address bar like the other tabs' search
-/// bars, over the chat's browser, the tab its agent drives, which the user
-/// watches and can use too. Before either has gone anywhere there's only
-/// the bar; going somewhere opens the chat's browser. It can also show in
-/// the chat area, in the chat's place.
+/// The inspector's Browser tab: the chat's browser tabs, then an address bar
+/// like the other tabs' search bars, over the page of the tab shown, which
+/// the user watches and can use too, beside the agent's. Before either has
+/// gone anywhere there's only the bar; going somewhere opens a tab. It can
+/// also show in the chat area, in the chat's place, where the address bar
+/// is the shown tab, with back and forward before the tabs.
 struct BrowserInspectorView: View {
     let item: HostTask?
     @Environment(AppModel.self) private var app
+    /// Puts the cursor in the address bar of the tab just opened, which in
+    /// the chat area is a new bar of its own.
+    @State private var focusAddress = 0
+    @State private var focusTab: AgentBrowser.ID?
 
     /// Only chats on this Mac have a browser.
     private var taskID: String? { item.flatMap { $0.host.isLocal ? $0.task.id : nil } }
-    private var browser: AgentBrowser? { taskID.flatMap(app.browsers.browser(for:)) }
+    private var tabs: BrowserTabs? { taskID.flatMap(app.browsers.tabs(for:)) }
+    private var browser: AgentBrowser? { tabs?.selected }
 
     var body: some View {
         Group {
             if let browser {
                 BrowserWebView(browser: browser)
                     .padding(browser.viewport == nil ? 0 : 12)
+                    // A view of its own for each tab: the one left behind
+                    // goes away, which puts its page back in its hidden window.
+                    .id(browser.id)
             } else {
                 Color.clear
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
+        // Only the tab just opened takes the cursor, not one switched to later.
+        .onChange(of: browser?.id) { _, shown in
+            if shown != focusTab { focusTab = nil }
+        }
         .safeAreaBar(edge: .top) {
-            BrowserAddressBar(browser: browser, inChat: app.showsBrowserInChat) { typed in
-                guard let taskID else { return }
-                app.browsers.browserOpening(for: taskID).open(typed: typed)
-            } moveBrowser: {
-                app.showBrowser(inChat: !app.showsBrowserInChat)
+            Group {
+                if let tabs, let taskID {
+                    if app.showsBrowserInChat {
+                        HStack(spacing: 6) {
+                            BrowserNavigationButtons(browser: browser)
+                            BrowserTabBar(tabs: tabs, newTab: { newTab(in: taskID) }, inline: true) {
+                                addressBar(showsNavigation: false)
+                            }
+                        }
+                    } else {
+                        VStack(spacing: 8) {
+                            BrowserTabBar(tabs: tabs) { newTab(in: taskID) }
+                            addressBar(showsNavigation: true)
+                        }
+                    }
+                } else {
+                    addressBar(showsNavigation: true)
+                }
             }
-            .disabled(taskID == nil)
             // In the inspector, as the file tree places its search bar under
             // the tab picker, with the gap its list leaves above its first
             // row; in the chat area, right under the toolbar.
@@ -39,6 +64,22 @@ struct BrowserInspectorView: View {
             .padding(.top, app.showsBrowserInChat ? 0 : 9)
             .padding(.bottom, 8)
         }
+    }
+
+    private func addressBar(showsNavigation: Bool) -> some View {
+        BrowserAddressBar(browser: browser, inChat: app.showsBrowserInChat, showsNavigation: showsNavigation,
+                          focusTrigger: browser?.id == focusTab ? focusAddress : 0) { typed in
+            guard let taskID else { return }
+            (browser ?? app.browsers.newTab(for: taskID)).open(typed: typed)
+        } moveBrowser: {
+            app.showBrowser(inChat: !app.showsBrowserInChat)
+        }
+        .disabled(taskID == nil)
+    }
+
+    private func newTab(in taskID: String) {
+        focusTab = app.browsers.newTab(for: taskID).id
+        focusAddress += 1
     }
 }
 
@@ -48,15 +89,27 @@ struct BrowserInspectorView: View {
 private struct BrowserAddressBar: View {
     let browser: AgentBrowser?
     let inChat: Bool
+    /// Back and forward lead the bar, unless they sit before the tabs.
+    let showsNavigation: Bool
+    let focusTrigger: Int
     let open: (String) -> Void
     let moveBrowser: () -> Void
     @State private var address = ""
     @State private var isEditing = false
 
     var body: some View {
-        SearchBar(text: $address, placeholder: "Search or enter address", clears: false,
+        SearchBar(text: $address, placeholder: "Search or enter address", focusTrigger: focusTrigger, clears: false,
                   onEditingChange: { isEditing = $0 }, onSubmit: { open(address) }) {
-            navigation
+            ZStack {
+                // Holds the bar at the height the other search bars get from
+                // their magnifying glass, and room for a tab's close button.
+                SearchBarIcon()
+                    .hidden()
+                if showsNavigation {
+                    BrowserNavigationButtons(browser: browser)
+                }
+            }
+            .padding(.trailing, 2)
         } trailing: {
             if browser?.isAgentUsing == true {
                 AgentUsingBadge(help: "The agent is using the browser")
@@ -91,19 +144,19 @@ private struct BrowserAddressBar: View {
         .showsAddress(of: browser?.url, in: $address, isEditing: isEditing)
     }
 
-    private var navigation: some View {
-        ZStack {
-            // Holds the bar at the height the other search bars get from their magnifying glass.
-            SearchBarIcon()
-                .hidden()
-            HStack(spacing: 0) {
-                BrowserBarButton(title: "Back", symbol: "chevron.left") { Task { try? await browser?.goBack() } }
-                    .disabled(browser?.canGoBack != true)
-                BrowserBarButton(title: "Forward", symbol: "chevron.right") { Task { try? await browser?.goForward() } }
-                    .disabled(browser?.canGoForward != true)
-            }
+}
+
+/// Back and forward through the shown tab's pages.
+private struct BrowserNavigationButtons: View {
+    let browser: AgentBrowser?
+
+    var body: some View {
+        HStack(spacing: 0) {
+            BrowserBarButton(title: "Back", symbol: "chevron.left") { Task { try? await browser?.goBack() } }
+                .disabled(browser?.canGoBack != true)
+            BrowserBarButton(title: "Forward", symbol: "chevron.right") { Task { try? await browser?.goForward() } }
+                .disabled(browser?.canGoForward != true)
         }
-        .padding(.trailing, 2)
     }
 }
 

@@ -116,8 +116,8 @@ extension AppModel {
         showInspector(tab)
     }
 
-    /// Opens a web page, or an HTML file on this Mac, in the chat's browser
-    /// and brings it to the front: the inspector's tab, unless it shows in
+    /// Opens a web page, or an HTML file on this Mac, in a new tab of the
+    /// chat's browser and brings it to the front: the inspector's tab, unless it shows in
     /// the chat area; in the default browser while Settings turns the chat's
     /// browser off. Nil for a chat that can't show one there: one on another
     /// host, or with no project and so no inspector.
@@ -130,7 +130,8 @@ extension AppModel {
                 NSWorkspace.shared.open(url)
                 return
             }
-            let browser = browsers.browserOpening(for: taskID)
+            // A tab of its own, so a page the agent is on stays put.
+            let browser = browsers.newTab(for: taskID)
             showInspector(.browser, for: taskID)
             Task { try? await browser.open(url) }
         }

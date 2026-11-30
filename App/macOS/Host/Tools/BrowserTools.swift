@@ -1,7 +1,7 @@
 import AppKit
 
 /// The tools that drive a chat's own browser, for the agents this Mac runs:
-/// each chat gets one tab, which the user watches in the inspector beside it.
+/// the agent drives one of its chat's tabs, which the user watches beside the chat.
 /// Agents read pages as text outlines with element refs and act with real
 /// clicks and keys; pictures come only when they ask.
 @MainActor
@@ -131,7 +131,7 @@ struct BrowserTools {
     private func open(_ call: ToolCall) async throws -> Reply {
         let caller = try caller(of: call)
         guard let url = AgentBrowser.url(from: try call.required("url")) else { throw Failure("Give an http, https or file address.") }
-        let browser = browsers.browserOpening(for: caller)
+        let browser = browsers.agentBrowserOpening(for: caller)
         browsers.noteAgentUse(by: caller)
         if let device = try device(call) { await browser.setViewport(device.viewport()) }
         try await acting(browser, call) {
@@ -371,7 +371,7 @@ struct BrowserTools {
 
     private func browser(for call: ToolCall) throws -> AgentBrowser {
         let caller = try caller(of: call)
-        guard let browser = browsers.browser(for: caller) else {
+        guard let browser = browsers.agentBrowser(for: caller) else {
             throw Failure("Your chat has no page open; open one with browser_open.")
         }
         browsers.noteAgentUse(by: caller)
