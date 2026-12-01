@@ -22,8 +22,8 @@ struct PullRequestMenu: View {
 
 /// One button for each pull request, opening it on GitHub, with its state,
 /// checks and review beneath its title, and its repository when they're in
-/// several; on the Mac, then one reviewing their changes and one opening
-/// them all.
+/// several; then one copying their links, and on the Mac one reviewing
+/// their changes and one opening them all.
 struct PullRequestButtons: View {
     let item: HostTask
     private var pullRequests: [PullRequest] { item.task.pullRequests }
@@ -47,11 +47,9 @@ struct PullRequestButtons: View {
         // Mac menus leave out item icons unless asked for.
         .labelStyle(.titleAndIcon)
 
+        Divider()
         #if os(macOS)
         let reviews = reviewWindows
-        if !reviews.isEmpty || pullRequests.count > 1 {
-            Divider()
-        }
         if !reviews.isEmpty {
             Button("Review Changes", systemImage: "text.magnifyingglass") {
                 // Last first, as each joins the tabs in front of the others.
@@ -59,6 +57,12 @@ struct PullRequestButtons: View {
             }
             .labelStyle(.titleAndIcon)
         }
+        #endif
+        Button(pullRequests.count > 1 ? "Copy Links" : "Copy Link", systemImage: "link") {
+            Pasteboard.copy(pullRequests.map(\.url.absoluteString).joined(separator: "\n"))
+        }
+        .labelStyle(.titleAndIcon)
+        #if os(macOS)
         // iOS opens just the first: the app goes to the background as Safari
         // comes up, and the rest are dropped.
         if pullRequests.count > 1 {
