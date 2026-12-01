@@ -143,18 +143,16 @@ final class ProjectScope {
         if repositories != changedRepositoryURLs { changedRepositoryURLs = repositories }
         let worktreeRepository = task.checkout?.worktree == nil ? nil : task.checkout?.repository
         if worktreeRepository != self.worktreeRepository { self.worktreeRepository = worktreeRepository }
-        guard let current = task.checkout else {
-            followed = (task.id, [])
-            return
-        }
-        let checkouts = Set(changed + [current])
-        if let followed, followed.taskID == task.id, followed.checkouts == checkouts { return }
-        followed = (task.id, checkouts)
+        // A task in none of the project's repositories shows them all through
+        // their main checkouts, not as the last task shown left them.
+        let checkouts = changed + (task.checkout.map { [$0] } ?? [])
+        if let followed, followed.taskID == task.id, followed.checkouts == Set(checkouts) { return }
+        followed = (task.id, Set(checkouts))
         worktrees = [:]
-        for checkout in changed + [current] {
+        for checkout in checkouts {
             worktrees[checkout.repository] = checkout.worktree?.standardizedFileURL
         }
-        selectedFolder = current.repository
+        selectedFolder = task.checkout?.repository
     }
 
     /// Stops following the task shown, once another project's or none is.

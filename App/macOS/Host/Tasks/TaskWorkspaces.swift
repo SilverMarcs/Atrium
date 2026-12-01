@@ -81,7 +81,8 @@ final class TaskWorkspaces {
     /// commands last ran in. Only the repositories its project has count.
     func record(_ taskID: String, edits: AgentEdits, currentDirectory: String?, updatedAt: Date, repositories: Set<String>) {
         let input = Input(folders: edits.folders, currentDirectory: currentDirectory, updatedAt: updatedAt, repositories: repositories)
-        guard inputs[taskID] != input else { return }
+        let previous = inputs[taskID]
+        guard previous != input else { return }
         inputs[taskID] = input
 
         var used: [(checkout: TaskCheckout, date: Date)] = edits.folders.compactMap { folder, date in
@@ -89,8 +90,16 @@ final class TaskWorkspaces {
         }
         // An agent that went into a worktree works there, whatever it changed
         // files with; the main checkout counts only once it changes files there.
-        if let currentDirectory, let checkout = checkout(at: currentDirectory, lastUsed: updatedAt), checkout.worktree != nil {
-            used.append((checkout, updatedAt))
+        // It counts as of when it went there, not every update, or an agent
+        // whose shell stays in one repository's worktree while it changes
+        // files in another would always be seen working in the first.
+        if let currentDirectory, let commandCheckout = checkout(at: currentDirectory, lastUsed: updatedAt), commandCheckout.worktree != nil {
+            let wentThere = previous.map { previous in
+                previous.currentDirectory.flatMap { checkout(at: $0, lastUsed: previous.updatedAt) } != commandCheckout
+            } ?? false
+            if wentThere || !(workspaces[taskID] ?? []).contains(where: { current($0) == commandCheckout }) {
+                used.append((commandCheckout, updatedAt))
+            }
         }
 
         let saved = workspaces[taskID] ?? []
