@@ -48,7 +48,7 @@ struct GitDiffWindow: View {
 
     private var layout: DiffLayout { chosenLayout ?? defaultLayout }
 
-    /// What the sidebar's top says; a pull request's tab names it instead.
+    /// What the sidebar's top says; a pull request's window title names it instead.
     private var title: String? {
         switch item.subject {
         case .commit(let hash, _): "Changes in \(hash.prefix(7))"
@@ -70,6 +70,11 @@ struct GitDiffWindow: View {
     private var pullRequest: PullRequest? {
         guard case .pullRequest(let task, let url) = item.subject else { return nil }
         return app.hosts.task(task)?.task.pullRequests.first { $0.url == url }
+    }
+
+    /// A pull request's, whichever file is open; otherwise the open file's.
+    private var windowTitle: String {
+        pullRequest.map { "\($0.numberText) \($0.title)" } ?? selectedFile?.fileURL.lastPathComponent ?? "Diff"
     }
 
     private var selectedFile: GitChangedFile? {
@@ -106,7 +111,7 @@ struct GitDiffWindow: View {
                 }
             }
             // What the files are, at the top of the sidebar; the diff's own
-            // title is the file's.
+            // title is the file's, or the pull request's.
             .toolbar {
                 if let title {
                     ToolbarItem {
@@ -147,7 +152,6 @@ struct GitDiffWindow: View {
             Group {
                 if let selection = selectedFile, let project = app.project(item.project), let reference = reference(for: selection) {
                     DiffBodyView(reference: reference, project: project, loader: diffLoader, layout: layout)
-                        .navigationTitle(selection.fileURL.lastPathComponent)
                         .navigationSubtitle(selection.repositoryRelativePath)
                         .toolbar {
                             if !selection.fileURL.isPreviewableImage {
@@ -168,6 +172,7 @@ struct GitDiffWindow: View {
                     )
                 }
             }
+            .navigationTitle(windowTitle)
             .toolbar {
                 if let pullRequest {
                     ToolbarItem(placement: .navigation) {
@@ -183,7 +188,7 @@ struct GitDiffWindow: View {
             }
         }
         .background {
-            if let pullRequest { PullRequestTabbing(title: "\(pullRequest.numberText) \(pullRequest.title)") }
+            if let pullRequest { PullRequestTabbing(title: pullRequest.repositoryName) }
         }
         .toolbarBackgroundVisibility(.hidden, for: .windowToolbar)
         .frame(minWidth: 900, minHeight: 560)
@@ -383,7 +388,8 @@ private struct UnlinkedPullRequest: LocalizedError {
 }
 
 /// Gathers pull request review windows as tabs of one window, each tab
-/// named for its pull request while the window's title names the file.
+/// named for its pull request's repository while the window's title names
+/// the pull request.
 private struct PullRequestTabbing: NSViewRepresentable {
     let title: String
 
