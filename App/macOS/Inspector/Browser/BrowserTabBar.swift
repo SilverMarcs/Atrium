@@ -138,8 +138,7 @@ struct BrowserTabBar<Address: View>: View {
             .background(
                 Capsule()
                     .fill(background(isSelected: isSelected, isHovered: hovered == ObjectIdentifier(tab)))
-                    .strokeBorder(isSelected ? (colorScheme == .dark ? AnyShapeStyle(.separator) : AnyShapeStyle(.background))
-                                             : AnyShapeStyle(.clear), lineWidth: 1)
+                    .strokeBorder(isSelected && colorScheme == .dark ? AnyShapeStyle(.separator) : AnyShapeStyle(.clear), lineWidth: 1)
             )
             .contentShape(.capsule)
         }
