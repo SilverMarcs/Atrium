@@ -6,6 +6,24 @@
         <description>Diffs updates</description>
         <language>en</language>
         <item>
+            <title>Version 1.3.89</title>
+            <pubDate>Tue, 01 Dec 2026 13:22:39 +0000</pubDate>
+            <sparkle:version>154</sparkle:version>
+            <sparkle:shortVersionString>1.3.89</sparkle:shortVersionString>
+            <sparkle:minimumSystemVersion>26.0</sparkle:minimumSystemVersion>
+            <description><![CDATA[<ul>
+<li>Switch chats without inspector slides or toolbar rebuilds</li>
+<li>Keep the agent&#x27;s page from changing size under it, and stop typing losing keys</li>
+<li>Name pull request review tabs for their repository, the window for the pull request</li>
+<li>Merge a lone browser tab with the address bar in the inspector</li>
+</ul>]]></description>
+            <enclosure
+                url="https://github.com/SilverMarcs/Atrium/releases/download/v1.3.89/Diffs.dmg"
+                length="13153544"
+                type="application/x-apple-diskimage"
+                sparkle:edSignature="TtBSKIqXXv1zwNRbOvXvZP0opL1rwyVyt7Y5m7h54iHNuehUANna0P+DyB250FPVQLrf05N779ebvOGziKDYAw==" />
+        </item>
+        <item>
             <title>Version 1.3.88</title>
             <pubDate>Tue, 01 Dec 2026 11:18:47 +0000</pubDate>
             <sparkle:version>153</sparkle:version>
@@ -1125,6 +1143,6 @@
     </channel>
 </rss>
 <!-- sparkle-signatures:
-edSignature: f7o+splt6QuJzeuFV5km/ieceZF2yJ5UlDAWQ+Su5LV4YmrekaKMMTlX+qiTiJ24D+YPUpaZfwxJfPE4B9PKBg==
-length: 63192
+edSignature: cmiani6hCmIR3oWjankwB1AkBUqF7vvY9XKFGRCQqpQ0sCpxKfp5ihgq3b0cuWr9mp7L0PfKU7dPYd/xvRoeBA==
+length: 64256
 -->
