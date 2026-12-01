@@ -155,8 +155,11 @@ final class AgentBrowser: Identifiable {
 
     static let loadTimeout: Duration = .seconds(20)
     private static let maximumEntries = 300
-    /// The size a page lays out at off screen with no viewport set.
+    /// The size a page lays out at off screen with no viewport set, until the agent has seen one.
     static let parkedSize = CGSize(width: 1280, height: 800)
+    /// The size the agent last saw pages fill with no viewport set. Hiding
+    /// the page keeps it, so the page doesn't change layout under the agent mid-task.
+    @ObservationIgnored var seenSize: CGSize?
 
     init() {
         let configuration = WKWebViewConfiguration()
@@ -237,7 +240,7 @@ final class AgentBrowser: Identifiable {
     /// Puts the page in its hidden window when no view shows it.
     func park() {
         guard let host = parking.contentView as? BrowserHostView else { return }
-        let size = viewport.map { CGSize(width: $0.width, height: $0.height) } ?? Self.parkedSize
+        let size = viewport.map { CGSize(width: $0.width, height: $0.height) } ?? seenSize ?? Self.parkedSize
         parking.setContentSize(size)
         host.show(self)
     }

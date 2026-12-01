@@ -31,12 +31,21 @@ extension AgentBrowser {
         return text
     }
 
-    /// The address and title, the size pages lay out at, and what's open or loading.
+    /// The address and title, the size pages lay out at (and whether it
+    /// changed since the agent last looked, which this records), and what's
+    /// open or loading.
     func status() -> String {
         var lines = ["URL: \(webView.url?.absoluteString ?? "about:blank")"]
         if let title = webView.title, !title.isEmpty { lines.append("Title: \(title)") }
         let size = cssSize
         lines.append("Viewport: \(Int(size.width))×\(Int(size.height))" + (viewport?.device.map { " (\($0.title))" } ?? ""))
+        // A view not yet sized by SwiftUI shows the page at nothing for a moment.
+        if viewport == nil, size.width > 0, size.height > 0 {
+            if let seen = seenSize, seen != size {
+                lines.append("The page was laid out again at this size, from \(Int(seen.width))×\(Int(seen.height)), since you last looked: the user moved or resized the browser.")
+            }
+            seenSize = size
+        }
         if webView.isLoading { lines.append("Still loading.") }
         for popup in openPopups { lines.append("A popup window is open for the user: \(popup)") }
         return lines.joined(separator: "\n")
@@ -301,10 +310,13 @@ extension AgentBrowser {
         }
     }
 
-    /// Types text with real key presses into whatever has focus.
+    /// Types text with real key presses into whatever has focus. The first
+    /// key often changes the page, such as a field swapping in for another,
+    /// so the rest follow after a pause, as a person's would.
     func type(_ text: String) async {
         await withRealInput(focus: true) {
-            for character in text {
+            for (index, character) in text.enumerated() {
+                if index == 1 { try? await Task.sleep(for: .milliseconds(150)) }
                 if character == "\n" {
                     sendKey("Enter", modifiers: [])
                 } else if let key = Keys.code(for: character) {
