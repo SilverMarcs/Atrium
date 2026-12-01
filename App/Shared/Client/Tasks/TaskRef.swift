@@ -28,3 +28,17 @@ struct HostTask: Identifiable {
         workspace?.backgroundSessions.filter { $0.taskID == task.id } ?? []
     }
 }
+
+/// What a task screen reads its task again on: opening it, or a change to its
+/// read state or status while it's open.
+struct TaskReadTrigger: Equatable {
+    let ref: TaskRef
+    let isUnread: Bool
+    let status: AgentThreadStatus
+
+    init(_ item: HostTask) {
+        ref = item.id
+        isUnread = item.task.hasUnreadResult
+        status = item.task.status
+    }
+}

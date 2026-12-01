@@ -4,6 +4,9 @@ import SwiftUI
 struct TaskDetailView: View {
     let item: HostTask
     @Environment(AppModel.self) private var app
+    /// The task last read here, so a change to the one open isn't taken as
+    /// opening it.
+    @State private var readRef: TaskRef?
 
     private var task: WireTask { item.task }
     private var project: Project? {
@@ -33,9 +36,10 @@ struct TaskDetailView: View {
                     BrowserInspectorView(item: item)
                 }
             }
-            .task(id: task.hasUnreadResult) {
+            .task(id: TaskReadTrigger(item)) {
                 // Viewing a finished task reads it, on whichever host it's on.
-                if task.hasUnreadResult { item.host.send(.task(id: task.id, action: .viewed)) }
+                app.hosts.read(item, opening: readRef != item.id)
+                readRef = item.id
             }
             .toolbar {
                 TaskDetailToolbar(item: item)

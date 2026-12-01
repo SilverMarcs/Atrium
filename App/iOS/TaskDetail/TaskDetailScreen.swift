@@ -12,6 +12,9 @@ struct TaskDetailScreen: View {
     /// Shared by every task the screen shows, so the composer's field
     /// geometry it tracks survives switching tasks.
     @State private var sendAnimator = PromptFlights()
+    /// The task last read while on screen, so a change to the one open isn't
+    /// taken as opening it.
+    @State private var readRef: TaskRef?
     @AppStorage(SendMode.key) private var sendMode = SendMode.steer
 
     private var host: HostClient? { hosts.host(ref.hostID) }
@@ -165,11 +168,14 @@ struct TaskDetailScreen: View {
             await host?.follow(.transcript(taskID: resolvedRef.taskID))
         }
         .followsProjectScope(of: item)
-        .task(id: isOnScreen ? task : nil) {
+        .task(id: isOnScreen ? item.map(TaskReadTrigger.init) : nil) {
             // Viewing a finished task reads it, as selecting it does on the host.
-            if isOnScreen, let task, task.hasUnreadResult {
-                host?.send(.task(id: task.id, action: .viewed))
+            guard isOnScreen, let item else {
+                readRef = nil
+                return
             }
+            hosts.read(item, opening: readRef != item.id)
+            readRef = item.id
         }
     }
 

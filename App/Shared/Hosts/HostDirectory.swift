@@ -44,6 +44,9 @@ final class HostDirectory {
     /// The last task shown as it was then, so a new chat opened once it's
     /// deleted still starts like it.
     @ObservationIgnored private var lastShownSnapshot: WireTask?
+    /// Tasks marked unread, which stay unread while they're open, with the
+    /// status each was last seen in, so a new turn starting ends that.
+    @ObservationIgnored private var keptUnread: [TaskRef: AgentThreadStatus] = [:]
     /// The draft last opened as the new chat, sent or not.
     private var newChatRef: TaskRef?
     @ObservationIgnored private var notificationDestination: TaskRef?
@@ -206,8 +209,12 @@ final class HostDirectory {
             guard let duration = duration ?? host.tasks?.snoozeDuration else { return }
             request = .snooze(until: duration.end())
         case .unsnooze: request = .unsnooze
-        case .markRead: request = .markRead
-        case .markUnread: request = .markUnread
+        case .markRead:
+            keptUnread[item.id] = nil
+            request = .markRead
+        case .markUnread:
+            keptUnread[item.id] = item.task.status
+            request = .markUnread
         case .fork:
             fork(item, into: item.task.provider)
             return
@@ -218,6 +225,19 @@ final class HostDirectory {
             return
         }
         host.send(.task(id: item.task.id, action: request))
+    }
+
+    /// Reads a task on screen: when it opens, and when its read state or
+    /// status changes while it's open, unless it was marked unread since it
+    /// opened or its last turn started.
+    func read(_ item: HostTask, opening: Bool) {
+        let status = item.task.status
+        if let keptStatus = keptUnread[item.id] {
+            let turnStarted = status == .processing && keptStatus != .processing
+            keptUnread[item.id] = opening || turnStarted ? nil : status
+        }
+        guard item.task.hasUnreadResult, keptUnread[item.id] == nil else { return }
+        item.host.send(.task(id: item.task.id, action: .viewed))
     }
 
     /// Forks the chat into a provider and opens the fork. A fork before one
