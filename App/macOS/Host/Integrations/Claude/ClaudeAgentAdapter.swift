@@ -361,7 +361,7 @@ final class ClaudeAgentAdapter: AgentProviderAdapter {
     }
 
     func skills(in directory: String) async throws -> [AgentSkill] {
-        await ClaudeSkills.list(directory: directory, configDirectory: configDirectory)
+        try await ClaudeSkills.list(directory: directory)
     }
 
     /// A prompt's message ID is also its `editTarget`. Rewinding and forking
