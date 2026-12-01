@@ -6,6 +6,25 @@
         <description>Diffs updates</description>
         <language>en</language>
         <item>
+            <title>Version 1.3.87</title>
+            <pubDate>Tue, 01 Dec 2026 05:55:58 +0000</pubDate>
+            <sparkle:version>152</sparkle:version>
+            <sparkle:shortVersionString>1.3.87</sparkle:shortVersionString>
+            <sparkle:minimumSystemVersion>26.0</sparkle:minimumSystemVersion>
+            <description><![CDATA[<ul>
+<li>Follow the folder a task edits, not just where its shell sits</li>
+<li>Keep a chat marked unread while it stays open</li>
+<li>Hide the inspector while the browser fills the chat area, and stop the hidden chat taking its clicks</li>
+<li>Add Copy Link(s) to the pull request menu</li>
+<li>Drop the white ring around the selected browser tab in light mode</li>
+</ul>]]></description>
+            <enclosure
+                url="https://github.com/SilverMarcs/Atrium/releases/download/v1.3.87/Diffs.dmg"
+                length="13145374"
+                type="application/x-apple-diskimage"
+                sparkle:edSignature="WExGHxlvss79lAGSsPSr7SXkk7o6fVrk0zqnpVt3LAxH96nSrX/0n+0QYLIOd9rDQ0vDC3ZJHao8KMN2urqSAA==" />
+        </item>
+        <item>
             <title>Version 1.3.86</title>
             <pubDate>Tue, 01 Dec 2026 00:08:29 +0000</pubDate>
             <sparkle:version>151</sparkle:version>
@@ -1091,6 +1110,6 @@
     </channel>
 </rss>
 <!-- sparkle-signatures:
-edSignature: jqAIoYaMM/Idp0+ZdHdDiXZZ8rHwsoPD/AaCXynyn2/sKeXwTPjkt8yUONlNuFw5S4xwyLm5X1BGEp/q7E48Ag==
-length: 61283
+edSignature: A6gchGfYSewMk+59WJtcezzzI5XtnJINZpR3QLcKi1l/fosMRnXaUHqWVOXxnsSKYQRvuolUuLvLohBcXFesBg==
+length: 62384
 -->
