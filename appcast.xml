@@ -6,6 +6,21 @@
         <description>Diffs updates</description>
         <language>en</language>
         <item>
+            <title>Version 1.3.88</title>
+            <pubDate>Tue, 01 Dec 2026 11:18:47 +0000</pubDate>
+            <sparkle:version>153</sparkle:version>
+            <sparkle:shortVersionString>1.3.88</sparkle:shortVersionString>
+            <sparkle:minimumSystemVersion>26.0</sparkle:minimumSystemVersion>
+            <description><![CDATA[<ul>
+<li>Ask Claude for its skills instead of scanning skill folders</li>
+</ul>]]></description>
+            <enclosure
+                url="https://github.com/SilverMarcs/Atrium/releases/download/v1.3.88/Diffs.dmg"
+                length="13144422"
+                type="application/x-apple-diskimage"
+                sparkle:edSignature="lhrybbjqIV/KJTvXBRZzhUuBGGsrBhPwAbaOV3E/U+OOQ4LQiF95oFqVagrnCy69fABSc8BBjMPOIWIVQoTWDA==" />
+        </item>
+        <item>
             <title>Version 1.3.87</title>
             <pubDate>Tue, 01 Dec 2026 05:55:58 +0000</pubDate>
             <sparkle:version>152</sparkle:version>
@@ -1110,6 +1125,6 @@
     </channel>
 </rss>
 <!-- sparkle-signatures:
-edSignature: A6gchGfYSewMk+59WJtcezzzI5XtnJINZpR3QLcKi1l/fosMRnXaUHqWVOXxnsSKYQRvuolUuLvLohBcXFesBg==
-length: 62384
+edSignature: f7o+splt6QuJzeuFV5km/ieceZF2yJ5UlDAWQ+Su5LV4YmrekaKMMTlX+qiTiJ24D+YPUpaZfwxJfPE4B9PKBg==
+length: 63192
 -->
