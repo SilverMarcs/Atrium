@@ -21,9 +21,13 @@ struct TaskDetailView: View {
                 }
             }
             // Kept underneath while the browser shows in its place, so the
-            // chat comes back as it was.
+            // chat comes back as it was. Its replies' text views still take
+            // clicks while transparent, from the browser's tabs and buttons
+            // above them, so it also moves out of the window.
             .opacity(app.showsBrowserInChat ? 0 : 1)
             .allowsHitTesting(!app.showsBrowserInChat)
+            .offset(x: app.showsBrowserInChat ? 100_000 : 0)
+            .accessibilityHidden(app.showsBrowserInChat)
             .overlay {
                 if app.showsBrowserInChat {
                     BrowserInspectorView(item: item)

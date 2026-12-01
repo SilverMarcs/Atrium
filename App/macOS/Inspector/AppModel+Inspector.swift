@@ -7,6 +7,10 @@ struct ChatInspectorState: Codable, Equatable {
     var tab: InspectorTab = .files
     /// The chat's browser shows in the chat area, in the chat's place. Not saved.
     var browserInChat = false
+    /// The browser moved to the chat area hid the inspector, until the user
+    /// shows or hides it themselves. Not saved: the inspector is saved as
+    /// it'll be once the browser leaves the chat area.
+    var hiddenForBrowser = false
 
     private enum CodingKeys: String, CodingKey { case isPresented, tab }
 
@@ -45,22 +49,34 @@ extension AppModel {
         }
     }
 
-    /// The chat's browser shows in the chat area, in the chat's place, while
-    /// the inspector goes on showing whatever it shows. Only chats on this Mac
-    /// have a browser, while Settings leaves it on.
+    /// The chat's browser shows in the chat area, in the chat's place. Only
+    /// chats on this Mac have a browser, while Settings leaves it on.
     var showsBrowserInChat: Bool {
         inspectorState.browserInChat && selectedProject.map { offers(.browser, in: $0) } == true
     }
 
-    /// Moves the chat's browser to the chat area, or back to the inspector's tab.
+    /// Moves the chat's browser to the chat area, hiding the inspector, or
+    /// back to the inspector's tab, showing the inspector again if it showed before.
     func showBrowser(inChat: Bool) {
-        inspectorState.browserInChat = inChat
-        if !inChat { showInspector(.browser) }
+        var state = inspectorState
+        state.browserInChat = inChat
+        state.hiddenForBrowser = inChat
+        if !inChat { state.tab = .browser }
+        inspectorState = state
     }
 
+    /// Hidden while the browser it hid shows in the chat area; shown again,
+    /// if it was, once the browser leaves it or Settings turns it off.
     var showingInspector: Bool {
-        get { inspectorState.isPresented }
-        set { inspectorState.isPresented = newValue }
+        get { inspectorState.isPresented && !(inspectorState.hiddenForBrowser && showsBrowserInChat) }
+        set {
+            // SwiftUI writes the value it just read back into `.inspector(isPresented:)`.
+            guard newValue != showingInspector else { return }
+            var state = inspectorState
+            state.isPresented = newValue
+            state.hiddenForBrowser = false
+            inspectorState = state
+        }
     }
 
     /// Carries the presentation across the new chat's first prompt.
@@ -76,7 +92,11 @@ extension AppModel {
     func showInspector(_ tab: InspectorTab, in project: Project? = nil) {
         if let project, project !== selectedProject { return }
         // The browser stays in the chat area whichever tab the inspector shows.
-        inspectorState = ChatInspectorState(isPresented: true, tab: tab, browserInChat: inspectorState.browserInChat)
+        var state = inspectorState
+        state.isPresented = true
+        state.hiddenForBrowser = false
+        state.tab = tab
+        inspectorState = state
     }
 
     /// Whether Settings → Integrations leaves a tab's tools on: the browser
