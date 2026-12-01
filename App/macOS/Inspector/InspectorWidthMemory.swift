@@ -2,10 +2,14 @@ import AppKit
 import SwiftUI
 
 extension View {
-    /// Keeps the inspector column at the width last dragged for each chat on
-    /// this Mac. A chat that was never resized opens at the last width set.
-    func remembersInspectorWidth(for chat: TaskRef?) -> some View {
-        background(InspectorWidthMemory(chat: chat))
+    /// Sets the inspector column's widths and keeps it at the width last
+    /// dragged for each chat on this Mac. A chat that was never resized
+    /// opens at the last width set.
+    func inspectorColumnWidth(min: CGFloat, ideal: CGFloat, max: CGFloat, rememberedFor chat: TaskRef?) -> some View {
+        // SwiftUI opens the column at its ideal width, so it slides open
+        // straight to the chat's width instead of being moved there after.
+        inspectorColumnWidth(min: min, ideal: chat.flatMap(InspectorWidthMemory.savedWidth(for:)) ?? ideal, max: max)
+            .background(InspectorWidthMemory(chat: chat))
     }
 }
 
@@ -14,10 +18,22 @@ extension View {
 /// divider when the chat changes or anything but the user moves it.
 struct InspectorWidthMemory: NSViewRepresentable {
     private static let widthsKey = "inspectorWidths"
+    private static let lastWidthKey = "inspectorLastWidth"
     let chat: TaskRef?
 
     private static func key(for chat: TaskRef) -> String {
         "\(chat.hostID)/\(chat.taskID)"
+    }
+
+    /// The width a chat's inspector was last dragged to, else the last width set.
+    static func savedWidth(for chat: TaskRef) -> CGFloat? {
+        savedWidth(forKey: key(for: chat))
+    }
+
+    private static func savedWidth(forKey key: String) -> CGFloat? {
+        let defaults = UserDefaults.standard
+        let widths = defaults.dictionary(forKey: widthsKey) as? [String: Double] ?? [:]
+        return (widths[key] ?? defaults.object(forKey: lastWidthKey) as? Double).map { CGFloat($0) }
     }
 
     static func transfer(from draft: TaskRef, to task: TaskRef) {
@@ -36,8 +52,6 @@ struct InspectorWidthMemory: NSViewRepresentable {
     }
 
     final class TrackerView: NSView {
-        private static let lastWidthKey = "inspectorLastWidth"
-
         var key: String? {
             didSet {
                 guard key != oldValue else { return }
@@ -50,6 +64,7 @@ struct InspectorWidthMemory: NSViewRepresentable {
         private weak var item: NSSplitViewItem?
         private var resizeObserver: NSObjectProtocol?
         private var isRestoring = false
+        private var settle: Task<Void, Never>?
 
         override func viewDidMoveToWindow() {
             super.viewDidMoveToWindow()
@@ -89,21 +104,27 @@ struct InspectorWidthMemory: NSViewRepresentable {
         private func detach() {
             if let resizeObserver { NotificationCenter.default.removeObserver(resizeObserver) }
             resizeObserver = nil
+            settle?.cancel()
             splitView = nil
             pane = nil
             item = nil
         }
 
         /// A drag of the divider sets the chat's width; anything else that
-        /// moves it, such as SwiftUI reopening the inspector at its ideal
-        /// width, is put back. Resizing the window squeezes it freely.
+        /// moves it is put back once it stops moving, so the column sliding
+        /// open isn't pulled to its end on every frame. Resizing the window
+        /// squeezes it freely.
         private func splitViewDidResize() {
             guard !isRestoring, let item, !item.isCollapsed,
                   let window, !window.inLiveResize else { return }
+            settle?.cancel()
             if NSEvent.pressedMouseButtons & 1 != 0 {
                 save()
             } else {
-                restore()
+                settle = Task { [weak self] in
+                    guard (try? await Task.sleep(for: .milliseconds(150))) != nil else { return }
+                    self?.restore()
+                }
             }
         }
 
@@ -116,16 +137,13 @@ struct InspectorWidthMemory: NSViewRepresentable {
             guard widths[key] != width else { return }
             widths[key] = width
             defaults.set(widths, forKey: InspectorWidthMemory.widthsKey)
-            defaults.set(width, forKey: Self.lastWidthKey)
+            defaults.set(width, forKey: InspectorWidthMemory.lastWidthKey)
         }
 
         private func restore() {
             guard let key, let splitView, let pane, let item, !item.isCollapsed,
                   let index = splitView.arrangedSubviews.firstIndex(of: pane), index > 0 else { return }
-            let defaults = UserDefaults.standard
-            let widths = defaults.dictionary(forKey: InspectorWidthMemory.widthsKey) as? [String: Double] ?? [:]
-            guard let saved = widths[key] ?? (defaults.object(forKey: Self.lastWidthKey) as? Double) else { return }
-            let width = CGFloat(saved)
+            guard let width = InspectorWidthMemory.savedWidth(forKey: key) else { return }
             guard abs(pane.frame.width - width) >= 1 else { return }
             isRestoring = true
             defer { isRestoring = false }

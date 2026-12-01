@@ -14,41 +14,46 @@ struct TaskDetailView: View {
     }
 
     var body: some View {
-        SessionChatView(item: item, project: project)
-            // A new chat's task keeps its draft's timeline once the host creates it.
-            .id(app.hosts.screenID(for: item.id))
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
-            .safeAreaInset(edge: .bottom, spacing: 0) {
-                if let project {
-                    BottomSheetView(project: project)
-                }
+        // In a stack of its own, so the chat's identity stays inside it: the
+        // toolbar below would otherwise take it, and rebuild every item on
+        // each chat opened.
+        ZStack {
+            SessionChatView(item: item, project: project)
+                // A new chat's task keeps its draft's timeline once the host creates it.
+                .id(app.hosts.screenID(for: item.id))
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .safeAreaInset(edge: .bottom, spacing: 0) {
+            if let project {
+                BottomSheetView(project: project)
             }
-            // Kept underneath while the browser shows in its place, so the
-            // chat comes back as it was. Its replies' text views still take
-            // clicks while transparent, from the browser's tabs and buttons
-            // above them, so it also moves out of the window.
-            .opacity(app.showsBrowserInChat ? 0 : 1)
-            .allowsHitTesting(!app.showsBrowserInChat)
-            .offset(x: app.showsBrowserInChat ? 100_000 : 0)
-            .accessibilityHidden(app.showsBrowserInChat)
-            .overlay {
-                if app.showsBrowserInChat {
-                    BrowserInspectorView(item: item)
-                }
+        }
+        // Kept underneath while the browser shows in its place, so the
+        // chat comes back as it was. Its replies' text views still take
+        // clicks while transparent, from the browser's tabs and buttons
+        // above them, so it also moves out of the window.
+        .opacity(app.showsBrowserInChat ? 0 : 1)
+        .allowsHitTesting(!app.showsBrowserInChat)
+        .offset(x: app.showsBrowserInChat ? 100_000 : 0)
+        .accessibilityHidden(app.showsBrowserInChat)
+        .overlay {
+            if app.showsBrowserInChat {
+                BrowserInspectorView(item: item)
             }
-            .task(id: TaskReadTrigger(item)) {
-                // Viewing a finished task reads it, on whichever host it's on.
-                app.hosts.read(item, opening: readRef != item.id)
-                readRef = item.id
-            }
-            .toolbar {
-                TaskDetailToolbar(item: item)
-            }
-            .navigationTitle(app.hosts.navigationTitle(for: item))
-            .modifier(ConnectionStatusSubtitle(
-                hosts: [item.host],
-                subtitle: app.hosts.navigationSubtitle(for: item)
-            ))
-            .focusedSceneValue(\.editorPanel, project?.editor)
+        }
+        .task(id: TaskReadTrigger(item)) {
+            // Viewing a finished task reads it, on whichever host it's on.
+            app.hosts.read(item, opening: readRef != item.id)
+            readRef = item.id
+        }
+        .toolbar {
+            TaskDetailToolbar(item: item)
+        }
+        .navigationTitle(app.hosts.navigationTitle(for: item))
+        .modifier(ConnectionStatusSubtitle(
+            hosts: [item.host],
+            subtitle: app.hosts.navigationSubtitle(for: item)
+        ))
+        .focusedSceneValue(\.editorPanel, project?.editor)
     }
 }

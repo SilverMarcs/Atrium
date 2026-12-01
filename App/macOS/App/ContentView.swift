@@ -45,6 +45,11 @@ struct ContentView: View {
         .inspector(isPresented: $app.showingInspector) {
             InspectorView(item: app.selectedTask, project: app.selectedProject)
         }
+        // Each chat opens with its own inspector at once. Sliding it in or out
+        // there would lay out the chat that's opening again on every frame.
+        // A new chat carrying on as its task is the same screen, which keeps
+        // its first prompt's animations.
+        .transaction(value: app.selection.map(app.hosts.screenID(for:))) { $0.disablesAnimations = true }
         // The selected project's Git status and commands back the inspector,
         // the editor's change markers and the Run command alike.
         .followsProjectScope(of: app.selectedTask)
