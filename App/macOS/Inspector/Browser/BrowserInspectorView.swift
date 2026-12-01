@@ -5,8 +5,9 @@ import WebKit
 /// like the other tabs' search bars, over the page of the tab shown, which
 /// the user watches and can use too, beside the agent's. Before either has
 /// gone anywhere there's only the bar; going somewhere opens a tab. It can
-/// also show in the chat area, in the chat's place, where the address bar
-/// is the shown tab, with back and forward before the tabs.
+/// also show in the chat area, in the chat's place. There, and in the
+/// inspector while there's only one tab, the address bar is the shown tab,
+/// with back and forward before the tabs.
 struct BrowserInspectorView: View {
     let item: HostTask?
     @Environment(AppModel.self) private var app
@@ -40,7 +41,8 @@ struct BrowserInspectorView: View {
         .safeAreaBar(edge: .top) {
             Group {
                 if let tabs, let taskID {
-                    if app.showsBrowserInChat {
+                    // A lone tab in the inspector merges with the bar as the chat area's tabs do.
+                    if app.showsBrowserInChat || tabs.tabs.count == 1 {
                         HStack(spacing: 6) {
                             BrowserNavigationButtons(browser: browser)
                             BrowserTabBar(tabs: tabs, newTab: { newTab(in: taskID) }, inline: true) {

@@ -63,7 +63,9 @@ struct BrowserTabBar<Address: View>: View {
     private func widths(in total: CGFloat) -> [CGFloat] {
         let count = tabs.tabs.count
         let room = total - CGFloat(max(count - 1, 0)) * Self.separatorWidth
-        guard inline, count > 1, let selected = tabs.selected else {
+        // A lone tab takes the whole row, however narrow the inspector.
+        if count == 1 { return [room] }
+        guard inline, let selected = tabs.selected else {
             return Array(repeating: max(room / CGFloat(max(count, 1)), inline ? Self.addressWidth : 90), count: count)
         }
         let other = min(Self.maximumInlineTabWidth, max(90, (room - Self.addressWidth) / CGFloat(count - 1)))
