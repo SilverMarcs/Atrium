@@ -6,6 +6,23 @@
         <description>Diffs updates</description>
         <language>en</language>
         <item>
+            <title>Version 1.3.90</title>
+            <pubDate>Wed, 02 Dec 2026 17:00:52 +0000</pubDate>
+            <sparkle:version>155</sparkle:version>
+            <sparkle:shortVersionString>1.3.90</sparkle:shortVersionString>
+            <sparkle:minimumSystemVersion>26.0</sparkle:minimumSystemVersion>
+            <description><![CDATA[<ul>
+<li>Show the chat in a card over the browser in the chat area</li>
+<li>Show a lone browser tab on the plain track, without the shown tab&#x27;s fill</li>
+<li>Show background shells only in the chat that started them, named by the shell</li>
+</ul>]]></description>
+            <enclosure
+                url="https://github.com/SilverMarcs/Atrium/releases/download/v1.3.90/Diffs.dmg"
+                length="13177342"
+                type="application/x-apple-diskimage"
+                sparkle:edSignature="9/p3e7WUH15G+x1TEDxxnGk8IG2eRtB1mfei4453STAaPDBebkUA2fh0UYPAnTR7hEOWIx7kqCr9Mp5qFcDKDA==" />
+        </item>
+        <item>
             <title>Version 1.3.89</title>
             <pubDate>Tue, 01 Dec 2026 13:22:39 +0000</pubDate>
             <sparkle:version>154</sparkle:version>
@@ -1143,6 +1160,6 @@
     </channel>
 </rss>
 <!-- sparkle-signatures:
-edSignature: cmiani6hCmIR3oWjankwB1AkBUqF7vvY9XKFGRCQqpQ0sCpxKfp5ihgq3b0cuWr9mp7L0PfKU7dPYd/xvRoeBA==
-length: 64256
+edSignature: ItOZ4jkydhVP4LOaN9yr0ghCjcNzBqXtBmKwZ2nHzloV+aWKwdnorVXTNuPzB0LweM6g2GLl+DkV9KXmXRCxDA==
+length: 65236
 -->
