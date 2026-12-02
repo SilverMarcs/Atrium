@@ -9,7 +9,7 @@ struct BackgroundSessionRow: View {
             ProviderIcon(provider: session.provider)
                 .font(.callout)
                 .frame(width: 18)
-            Text(session.chatTitle)
+            Text(session.title)
                 .font(.callout)
                 .lineLimit(1)
             ProgressView()

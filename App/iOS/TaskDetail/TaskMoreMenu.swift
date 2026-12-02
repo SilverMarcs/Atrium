@@ -28,7 +28,8 @@ struct TaskMoreMenu: View {
                 Section {
                     ProjectLinks(
                         workspace: WorkspaceRef(hostID: item.host.id, workspaceID: workspaceID),
-                        hasRunningCommands: runningCommands > 0
+                        taskID: item.task.id,
+                        hasRunningCommands: item.runningCount > 0
                     )
                 } header: {
                     // The branch or worktree the project's pages show.
@@ -61,11 +62,7 @@ struct TaskMoreMenu: View {
         } label: {
             Label("More", systemImage: "ellipsis")
         }
-        .badge(item.workingSubagents + runningCommands)
-    }
-
-    private var runningCommands: Int {
-        item.task.workspaceID.flatMap { item.host.workspace($0)?.runningCount } ?? 0
+        .badge(item.workingSubagents + item.runningCount)
     }
 
     private func pullRequestSummary(_ pullRequests: [PullRequest]) -> String {

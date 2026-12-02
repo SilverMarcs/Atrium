@@ -4,10 +4,11 @@ import SwiftUI
 struct BackgroundSessionConsoleScreen: View {
     let host: HostClient
     let workspaceID: UUID
+    let taskID: String
     let sessionID: String
 
     private var session: WireBackgroundSession? {
-        host.workspace(workspaceID)?.backgroundSessions.first { $0.id == sessionID }
+        host.task(taskID)?.backgroundSessions.first { $0.id == sessionID }
     }
 
     private var output: WireCommandOutput? {
@@ -33,7 +34,7 @@ struct BackgroundSessionConsoleScreen: View {
                     }
             }
         }
-        .navigationTitle(session?.chatTitle ?? "Background Session")
+        .navigationTitle(session?.title ?? "Background Session")
         .navigationSubtitle(session?.command ?? "Ended")
         .toolbarTitleDisplayMode(.inline)
         .task(id: sessionID) {

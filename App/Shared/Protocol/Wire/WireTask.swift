@@ -46,6 +46,8 @@ nonisolated struct WireTask: Codable, Sendable, Hashable, Identifiable {
     var origin: WireTaskOrigin?
     /// The prompt waiting for the agent's turn to end.
     var queuedPrompt: QueuedPrompt?
+    /// Background shells its agent started that are still running.
+    var backgroundSessions: [WireBackgroundSession]
 
     init(
         id: String,
@@ -73,7 +75,8 @@ nonisolated struct WireTask: Codable, Sendable, Hashable, Identifiable {
         changedCheckouts: [TaskCheckout]? = nil,
         pullRequests: [PullRequest] = [],
         origin: WireTaskOrigin? = nil,
-        queuedPrompt: QueuedPrompt? = nil
+        queuedPrompt: QueuedPrompt? = nil,
+        backgroundSessions: [WireBackgroundSession] = []
     ) {
         self.id = id
         self.title = title
@@ -101,6 +104,7 @@ nonisolated struct WireTask: Codable, Sendable, Hashable, Identifiable {
         self.pullRequests = pullRequests
         self.origin = origin
         self.queuedPrompt = queuedPrompt
+        self.backgroundSessions = backgroundSessions
     }
 
     init(from decoder: any Decoder) throws {
@@ -131,6 +135,7 @@ nonisolated struct WireTask: Codable, Sendable, Hashable, Identifiable {
         pullRequests = container.lenient(.pullRequests, or: [])
         origin = container.lenient(.origin, or: nil)
         queuedPrompt = container.lenient(.queuedPrompt, or: nil)
+        backgroundSessions = container.lenient(.backgroundSessions, or: [])
     }
 
     var isSnoozed: Bool { snoozedUntil != nil && !isSettled }

@@ -4,9 +4,10 @@ import Foundation
 enum Route: Hashable {
     case sourceControl(WorkspaceRef)
     case fileDiff(WorkspaceRef, file: GitChangedFile, repository: URL, isStaged: Bool)
-    case commands(WorkspaceRef)
+    /// The project's commands, with the background shells of the chat it opened from.
+    case commands(WorkspaceRef, taskID: String)
     case command(WorkspaceRef, commandID: UUID)
-    case backgroundSession(WorkspaceRef, sessionID: String)
+    case backgroundSession(WorkspaceRef, taskID: String, sessionID: String)
     /// A folder, or for nil what the project's scope shows.
     case files(WorkspaceRef, folder: String? = nil)
     case file(WorkspaceRef, path: String, line: Int? = nil)
@@ -26,7 +27,7 @@ extension Route {
         case "files": return .files(project)
         case "search": return .search(project)
         case "sourceControl": return .sourceControl(project)
-        case "commands": return .commands(project)
+        case "commands": return .commands(project, taskID: ref.taskID)
         default: return nil
         }
     }

@@ -19,8 +19,6 @@ final class TasksFeed: TopicFeed {
     /// Resolving a task's project reads Git metadata from disk, so results
     /// are cached until the set of projects changes.
     private var projects: [String: Workspace?] = [:]
-    /// Agent background session ID → its project, cached the same way.
-    private var backgroundProjects: [String: Workspace?] = [:]
     /// Tasks whose agents are in a turn, as status changes reported them.
     private var working: Set<String> = []
     /// Project → the main checkouts of the repositories its folders are, for one pass.
@@ -113,12 +111,11 @@ final class TasksFeed: TopicFeed {
         recordWork()
         let withWorkingDescendants = orchestrator.sessionsWithWorkingDescendants()
         let threads = integrations.visibleThreads()
-        let backgroundSessions = backgroundSessionsByProject()
         return WireTasksSnapshot(
             tasks: threads.map {
                 wireTask($0, hasWorkingDescendants: withWorkingDescendants.contains($0.id))
             },
-            workspaces: workspaces.workspaces.map { wireWorkspace($0, backgroundSessions: backgroundSessions[$0.id] ?? []) },
+            workspaces: workspaces.workspaces.map(wireWorkspace),
             providers: integrations.providers.map { provider in
                 WireProvider(
                     provider: provider,
@@ -171,7 +168,18 @@ final class TasksFeed: TopicFeed {
             pullRequests: pullRequests.pullRequests(for: thread.id, checkouts: checkouts.changed),
             origin: thread.sideChatParentID.map(WireTaskOrigin.sideChat) ?? thread.parentID.map(WireTaskOrigin.subagent)
                 ?? orchestrator.origin(of: thread),
-            queuedPrompt: queue.queuedPrompt(for: thread.id)
+            queuedPrompt: queue.queuedPrompt(for: thread.id),
+            backgroundSessions: integrations.backgroundSessions.filter { $0.taskID == thread.id }.map {
+                WireBackgroundSession(
+                    id: $0.id,
+                    provider: $0.provider,
+                    taskID: $0.taskID,
+                    title: $0.title,
+                    command: $0.command,
+                    directory: $0.directory,
+                    startedAt: $0.startedAt
+                )
+            }
         )
     }
 
@@ -203,7 +211,7 @@ final class TasksFeed: TopicFeed {
         return settings
     }
 
-    private func wireWorkspace(_ workspace: Workspace, backgroundSessions: [WireBackgroundSession]) -> WireWorkspace {
+    private func wireWorkspace(_ workspace: Workspace) -> WireWorkspace {
         WireWorkspace(
             id: workspace.id,
             name: workspace.name,
@@ -213,37 +221,8 @@ final class TasksFeed: TopicFeed {
             projectIcon: workspace.projectType.iconName.isEmpty ? nil : workspace.projectType.iconName,
             customIconKey: workspace.customIconFilename,
             scratchpad: workspace.scratchpadDrafts,
-            runningCommandCount: workspace.commands.count(where: \.isRunning),
-            backgroundSessions: backgroundSessions
+            runningCommandCount: workspace.commands.count(where: \.isRunning)
         )
-    }
-
-    /// Agents' running background sessions, by the project each belongs to.
-    private func backgroundSessionsByProject() -> [UUID: [WireBackgroundSession]] {
-        let active = integrations.backgroundSessions
-        guard !active.isEmpty else { return [:] }
-        let threads = integrations.threads
-        let titles = Dictionary(threads.map { ($0.id, $0.title) }, uniquingKeysWith: { first, _ in first })
-        var byProject: [UUID: [WireBackgroundSession]] = [:]
-        for session in active {
-            let project = backgroundProjects[session.id] ?? {
-                let project = workspaces.workspace(forBackgroundSession: session, threads: threads)
-                backgroundProjects[session.id] = .some(project)
-                return project
-            }()
-            guard let project else { continue }
-            byProject[project.id, default: []].append(WireBackgroundSession(
-                id: session.id,
-                provider: session.provider,
-                taskID: session.taskID,
-                taskTitle: titles[session.taskID] ?? "",
-                title: session.title,
-                command: session.command,
-                directory: session.directory,
-                startedAt: session.startedAt
-            ))
-        }
-        return byProject
     }
 
     private func project(for thread: AgentThread) -> Workspace? {
@@ -287,7 +266,6 @@ final class TasksFeed: TopicFeed {
         guard signature != projectsSignature else { return }
         projectsSignature = signature
         projects.removeAll()
-        backgroundProjects.removeAll()
     }
 
     private func abbreviated(_ path: String) -> String {

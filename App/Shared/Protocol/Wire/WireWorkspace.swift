@@ -18,14 +18,10 @@ nonisolated struct WireWorkspace: Codable, Sendable, Hashable, Identifiable {
     var scratchpad: [ScratchpadDraft]
     /// How many of the project's saved commands are running.
     var runningCommandCount: Int
-    /// Background shell sessions agents are running in the project.
-    var backgroundSessions: [WireBackgroundSession]
 
     /// The project's primary folder on the host, where agents start and
     /// commands run.
     var path: String { folders.first ?? "" }
-    /// Saved commands and agent background sessions running, for badges.
-    var runningCount: Int { runningCommandCount + backgroundSessions.count }
 
     init(
         id: UUID,
@@ -36,8 +32,7 @@ nonisolated struct WireWorkspace: Codable, Sendable, Hashable, Identifiable {
         projectIcon: String? = nil,
         customIconKey: String? = nil,
         scratchpad: [ScratchpadDraft],
-        runningCommandCount: Int,
-        backgroundSessions: [WireBackgroundSession] = []
+        runningCommandCount: Int
     ) {
         self.id = id
         self.name = name
@@ -48,7 +43,6 @@ nonisolated struct WireWorkspace: Codable, Sendable, Hashable, Identifiable {
         self.customIconKey = customIconKey
         self.scratchpad = scratchpad
         self.runningCommandCount = runningCommandCount
-        self.backgroundSessions = backgroundSessions
     }
 
     init(from decoder: any Decoder) throws {
@@ -62,6 +56,5 @@ nonisolated struct WireWorkspace: Codable, Sendable, Hashable, Identifiable {
         customIconKey = container.lenient(.customIconKey, or: nil)
         scratchpad = container.lenient(.scratchpad, or: [])
         runningCommandCount = container.lenient(.runningCommandCount, or: 0)
-        backgroundSessions = container.lenient(.backgroundSessions, or: [])
     }
 }

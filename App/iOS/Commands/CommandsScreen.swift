@@ -1,14 +1,15 @@
 import SwiftUI
 
-/// The project's saved commands on its host. Each runs there in the checkout
-/// the project's other pages show, and opens to its output and input.
+/// The project's saved commands on its host, and the background shells of the
+/// chat it opened from. Each runs there in the checkout the project's other
+/// pages show, and opens to its output and input.
 struct CommandsScreen: View {
     let host: HostClient
     let workspaceID: UUID
-    @Environment(HostDirectory.self) private var hosts
+    let taskID: String
 
     private var commands: [WireCommand]? { host.commands[workspaceID] }
-    private var backgroundSessions: [WireBackgroundSession] { host.workspace(workspaceID)?.backgroundSessions ?? [] }
+    private var backgroundSessions: [WireBackgroundSession] { host.task(taskID)?.backgroundSessions ?? [] }
     private var workspaceRef: WorkspaceRef { WorkspaceRef(hostID: host.id, workspaceID: workspaceID) }
 
     var body: some View {
@@ -21,13 +22,8 @@ struct CommandsScreen: View {
             if !backgroundSessions.isEmpty {
                 Section("Background") {
                     ForEach(backgroundSessions) { session in
-                        NavigationLink(value: Route.backgroundSession(workspaceRef, sessionID: session.id)) {
+                        NavigationLink(value: Route.backgroundSession(workspaceRef, taskID: taskID, sessionID: session.id)) {
                             BackgroundSessionRowiOS(session: session)
-                        }
-                        .contextMenu {
-                            Button("Open Chat", systemImage: "bubble.left") {
-                                hosts.pendingTask = TaskRef(hostID: host.id, taskID: session.taskID)
-                            }
                         }
                     }
                 }
@@ -59,7 +55,7 @@ private struct BackgroundSessionRowiOS: View {
     var body: some View {
         Label {
             HStack(spacing: 6) {
-                Text(session.chatTitle)
+                Text(session.title)
                     .lineLimit(1)
                 ProgressView()
             }

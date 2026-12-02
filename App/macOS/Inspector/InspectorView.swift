@@ -33,8 +33,8 @@ struct InspectorView: View {
                 }
             }
             .safeAreaBar(edge: .top) {
-                if let project {
-                    InspectorTabPicker(project: project)
+                if let project, let item {
+                    InspectorTabPicker(project: project, item: item)
                 }
             }
             // One width for every tab, which can be dragged wide for the browser.
@@ -43,7 +43,8 @@ struct InspectorView: View {
 
     @ViewBuilder
     private var columnContent: some View {
-        if let project {
+        // A project is always the selected task's, so the two come together.
+        if let project, let item {
             Group {
                 switch app.inspectorTab(for: project) {
                 case .files:
@@ -53,7 +54,7 @@ struct InspectorView: View {
                 case .git:
                     GitInspectorView(state: project.git)
                 case .commands:
-                    CommandsInspectorView(project: project)
+                    CommandsInspectorView(project: project, item: item)
                 case .browser:
                     // One view shows the page at a time.
                     if app.showsBrowserInChat {
@@ -81,10 +82,11 @@ struct InspectorView: View {
 /// The inspector's tabs: the project's tools and the chat's browser.
 private struct InspectorTabPicker: View {
     let project: Project
+    let item: HostTask
     @Environment(AppModel.self) private var app
 
     var body: some View {
-        let runningCount = project.runningCount
+        let runningCount = item.runningCount
         Picker("Inspector", selection: Binding {
             app.inspectorTab(for: project)
         } set: { tab in

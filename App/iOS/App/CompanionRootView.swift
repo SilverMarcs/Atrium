@@ -136,13 +136,13 @@ private struct RouteDestination: View {
             if let host = hosts.host(ref.hostID) {
                 FileDiffScreen(host: host, workspaceID: ref.workspaceID, file: file, repository: repository, isStaged: isStaged)
             }
-        case .commands(let ref):
-            if let host = hosts.host(ref.hostID) { CommandsScreen(host: host, workspaceID: ref.workspaceID) }
+        case .commands(let ref, let taskID):
+            if let host = hosts.host(ref.hostID) { CommandsScreen(host: host, workspaceID: ref.workspaceID, taskID: taskID) }
         case .command(let ref, let commandID):
             if let host = hosts.host(ref.hostID) { CommandConsoleScreen(host: host, workspaceID: ref.workspaceID, commandID: commandID) }
-        case .backgroundSession(let ref, let sessionID):
+        case .backgroundSession(let ref, let taskID, let sessionID):
             if let host = hosts.host(ref.hostID) {
-                BackgroundSessionConsoleScreen(host: host, workspaceID: ref.workspaceID, sessionID: sessionID)
+                BackgroundSessionConsoleScreen(host: host, workspaceID: ref.workspaceID, taskID: taskID, sessionID: sessionID)
             }
         case .files(let ref, let folder):
             if let host = hosts.host(ref.hostID) { FilesScreen(host: host, workspaceID: ref.workspaceID, folder: folder) }

@@ -4,7 +4,8 @@ import SwiftUI
 /// output and input below the list.
 struct CommandsInspectorView: View {
     @Bindable var project: Project
-    @Environment(AppModel.self) private var app
+    /// The chat shown: only its own background shells are listed.
+    let item: HostTask
     @State private var editing: CommandEditing?
 
     var body: some View {
@@ -40,7 +41,7 @@ struct CommandsInspectorView: View {
                 let command = project.commands[index]
                 project.send(.move(toIndex: destination > index ? destination - 1 : destination), to: command)
             }
-            if !project.backgroundSessions.isEmpty {
+            if !item.task.backgroundSessions.isEmpty {
                 // A plain row rather than a Section header: a section header sits 2pt
                 // right of the "Commands" bar and draws a divider under itself. The
                 // -2 lines its text up with "Commands".
@@ -51,15 +52,10 @@ struct CommandsInspectorView: View {
                     .padding(.top, project.commands.isEmpty ? 0 : 10)
                     .accessibilityAddTraits(.isHeader)
                     .listRowSeparator(.hidden)
-                ForEach(project.backgroundSessions) { session in
+                ForEach(item.task.backgroundSessions) { session in
                     BackgroundSessionRow(session: session)
                         .tag(Project.CommandSelection.background(session.id))
                         .listRowSeparator(.hidden)
-                        .contextMenu {
-                            Button("Open Chat", systemImage: "bubble.left") {
-                                app.selection = TaskRef(hostID: project.host.id, taskID: session.taskID)
-                            }
-                        }
                 }
             }
         }
@@ -87,7 +83,7 @@ struct CommandsInspectorView: View {
                 CommandConsoleView(command: command, console: project.console(for: command), project: project)
                     .id(command.id)
             } else if case .background(let id) = project.selectedCommand,
-                      let session = project.backgroundSessions.first(where: { $0.id == id }) {
+                      let session = item.task.backgroundSessions.first(where: { $0.id == id }) {
                 BackgroundSessionOutputView(session: session, project: project)
                     .id(session.id)
             } else {

@@ -39,9 +39,6 @@ final class Project: Identifiable {
     /// The project's repositories, once its host has sent their status.
     var repositories: [GitRepositoryStatus]? { scope.repositories }
     var commands: [WireCommand] { host.commands[workspaceID] ?? [] }
-    var backgroundSessions: [WireBackgroundSession] { workspace?.backgroundSessions ?? [] }
-    /// Saved commands and agent background sessions running, for the Commands tab's badge.
-    var runningCount: Int { workspace?.runningCount ?? 0 }
     var defaultCommand: WireCommand? { commands.first(where: \.isDefault) }
     /// Only a project on this Mac's own host can be edited.
     var isLocal: Bool { host.isLocal }
