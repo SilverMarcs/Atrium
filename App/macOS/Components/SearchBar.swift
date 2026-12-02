@@ -9,6 +9,8 @@ struct SearchBar<Leading: View, Trailing: View>: View {
     var isLoading: Bool = false
     /// Whether a clear button shows once there's text.
     var clears = true
+    /// Whether the capsule is filled; off where the bar sits on a track of its own.
+    var filled = true
     /// Tells the owner whether the field is being edited.
     var onEditingChange: ((Bool) -> Void)?
     var onSubmit: (() -> Void)?
@@ -47,7 +49,7 @@ struct SearchBar<Leading: View, Trailing: View>: View {
         }
         .padding(.horizontal, 7)
         .frame(height: InspectorBar.height)
-        .background(.quaternary, in: Capsule())
+        .background(filled ? AnyShapeStyle(.quaternary) : AnyShapeStyle(.clear), in: Capsule())
         .task(id: focusTrigger) {
             guard focusTrigger > 0 else { return }
             try? await Task.sleep(for: .milliseconds(150))

@@ -46,7 +46,8 @@ struct BrowserInspectorView: View {
                         HStack(spacing: 6) {
                             BrowserNavigationButtons(browser: browser)
                             BrowserTabBar(tabs: tabs, newTab: { newTab(in: taskID) }, inline: true) {
-                                addressBar(showsNavigation: false)
+                                // A lone tab isn't picked out from others, so it keeps the track's look.
+                                addressBar(showsNavigation: false, filled: tabs.tabs.count > 1)
                             }
                         }
                     } else {
@@ -68,8 +69,8 @@ struct BrowserInspectorView: View {
         }
     }
 
-    private func addressBar(showsNavigation: Bool) -> some View {
-        BrowserAddressBar(browser: browser, inChat: app.showsBrowserInChat, showsNavigation: showsNavigation,
+    private func addressBar(showsNavigation: Bool, filled: Bool = true) -> some View {
+        BrowserAddressBar(browser: browser, inChat: app.showsBrowserInChat, showsNavigation: showsNavigation, filled: filled,
                           focusTrigger: browser?.id == focusTab ? focusAddress : 0) { typed in
             guard let taskID else { return }
             (browser ?? app.browsers.newTab(for: taskID)).open(typed: typed)
@@ -93,6 +94,8 @@ private struct BrowserAddressBar: View {
     let inChat: Bool
     /// Back and forward lead the bar, unless they sit before the tabs.
     let showsNavigation: Bool
+    /// Whether the bar has the shown tab's fill, which a lone tab goes without.
+    let filled: Bool
     let focusTrigger: Int
     let open: (String) -> Void
     let moveBrowser: () -> Void
@@ -100,7 +103,7 @@ private struct BrowserAddressBar: View {
     @State private var isEditing = false
 
     var body: some View {
-        SearchBar(text: $address, placeholder: "Search or enter address", focusTrigger: focusTrigger, clears: false,
+        SearchBar(text: $address, placeholder: "Search or enter address", focusTrigger: focusTrigger, clears: false, filled: filled,
                   onEditingChange: { isEditing = $0 }, onSubmit: { open(address) }) {
             ZStack {
                 // Holds the bar at the height the other search bars get from
