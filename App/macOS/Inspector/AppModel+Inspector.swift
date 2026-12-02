@@ -11,6 +11,8 @@ struct ChatInspectorState: Codable, Equatable {
     /// shows or hides it themselves. Not saved: the inspector is saved as
     /// it'll be once the browser leaves the chat area.
     var hiddenForBrowser = false
+    /// The chat shows in a card over the browser in the chat area. Not saved.
+    var chatOverBrowser = false
 
     private enum CodingKeys: String, CodingKey { case isPresented, tab }
 
@@ -61,8 +63,16 @@ extension AppModel {
         var state = inspectorState
         state.browserInChat = inChat
         state.hiddenForBrowser = inChat
+        state.chatOverBrowser = false
         if !inChat { state.tab = .browser }
         inspectorState = state
+    }
+
+    /// The chat in a card over the browser in the chat area, with its
+    /// timeline and composer as they are in its place.
+    var showsChatOverBrowser: Bool {
+        get { showsBrowserInChat && inspectorState.chatOverBrowser }
+        set { inspectorState.chatOverBrowser = newValue }
     }
 
     /// Hidden while the browser it hid shows in the chat area; shown again,
