@@ -11,9 +11,6 @@ struct TaskRow: View {
 
     var body: some View {
         let task = item.task
-        // Its subagents show on the task listed for them, as in its chat:
-        // waiting for an answer, or still running after the task's turn ends.
-        let needsInput = task.status != .waiting && item.host.tasks?.subagentsNeedInput(task.id) == true
         TaskRowContent(
             title: task.title,
             projectName: task.projectName,
@@ -21,7 +18,7 @@ struct TaskRow: View {
             hostSymbol: item.host.icon.symbolName,
             hostLabel: hostLabel,
             provider: task.provider,
-            status: needsInput ? .waiting : item.progressStatus,
+            status: item.listedStatus,
             waitingOn: item.pendingRequests.first,
             hasUnreadResult: task.hasUnreadResult,
             isSettled: task.isSettled,
@@ -32,5 +29,15 @@ struct TaskRow: View {
         ) {
             WorkspaceIcon(item.workspace, on: item.host, size: 13, relativeTo: .subheadline)
         }
+    }
+}
+
+extension HostTask {
+    /// The status its row shows. Its subagents show on the task listed for
+    /// them, as in its chat: waiting for an answer, or still running after
+    /// the task's turn ends.
+    var listedStatus: AgentThreadStatus {
+        let needsInput = task.status != .waiting && host.tasks?.subagentsNeedInput(task.id) == true
+        return needsInput ? .waiting : progressStatus
     }
 }
