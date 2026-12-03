@@ -177,9 +177,12 @@ final class AgentBrowser: Identifiable {
         // agent would test a different page than the user sees.
         let occlusion = NSSelectorFromString("_setWindowOcclusionDetectionEnabled:")
         if webView.responds(to: occlusion) { webView.perform(occlusion, with: false as NSNumber) }
-        // Off screen, but ordered in: a window that was never shown keeps its page hidden too.
+        // Ordered in, since a window that was never shown keeps its page hidden
+        // too. Off screen and fully transparent, because macOS can still move it
+        // onto a display (seen with Stage Manager on); the page stays visible to WebKit.
         parking = NSWindow(contentRect: CGRect(x: -10_000, y: -10_000, width: Self.parkedSize.width, height: Self.parkedSize.height),
                            styleMask: [.borderless], backing: .buffered, defer: false)
+        parking.alphaValue = 0
         parking.isReleasedWhenClosed = false
         parking.ignoresMouseEvents = true
         parking.isExcludedFromWindowsMenu = true
