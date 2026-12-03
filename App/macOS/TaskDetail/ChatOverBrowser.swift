@@ -7,8 +7,17 @@ struct ChatOverBrowserCard: ViewModifier {
     static let margin: CGFloat = 16
     /// How the card grows out of the button and shrinks back into it.
     static let animation = Animation.smooth(duration: 0.35)
-    private static let size = CGSize(width: 504, height: 620)
     private static let cornerRadius: CGFloat = 18
+    /// The card's share of the chat area, kept between a size the chat
+    /// reads well at and one that leaves the browser in view; never past
+    /// the area's own edges.
+    private static let widthFraction: CGFloat = 0.4
+    private static let widthRange: ClosedRange<CGFloat> = 420...560
+    private static let heightFraction: CGFloat = 0.75
+    private static let heightRange: ClosedRange<CGFloat> = 520...900
+
+    /// The chat area the card sits in.
+    @State private var area: CGSize = .zero
 
     let isCard: Bool
     /// Grown to full size; laid out as a card but shrunk into the button
@@ -20,8 +29,9 @@ struct ChatOverBrowserCard: ViewModifier {
 
     func body(content: Content) -> some View {
         let isShrunk = isCard && !isExpanded
+        let size = cardSize
         return content
-            .frame(maxWidth: isCard ? Self.size.width : .infinity, maxHeight: isCard ? Self.size.height : .infinity)
+            .frame(maxWidth: isCard ? size.width : .infinity, maxHeight: isCard ? size.height : .infinity)
             .clipShape(CardShape(isCard: isCard, cornerRadius: Self.cornerRadius))
             .background {
                 if isCard {
@@ -44,14 +54,26 @@ struct ChatOverBrowserCard: ViewModifier {
             }
             // Shrunk to the button's size at the corner they share. Scaling
             // only draws it smaller, so the timeline doesn't lay out again.
-            .scaleEffect(x: isShrunk ? ChatOverBrowserButton.size / Self.size.width : 1,
-                         y: isShrunk ? ChatOverBrowserButton.size / Self.size.height : 1,
+            .scaleEffect(x: isShrunk ? ChatOverBrowserButton.size / size.width : 1,
+                         y: isShrunk ? ChatOverBrowserButton.size / size.height : 1,
                          anchor: .bottomTrailing)
             .opacity(isShrunk ? 0 : 1)
             .allowsHitTesting(!isShrunk)
             .padding(isCard ? Self.margin : 0)
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomTrailing)
+            .onGeometryChange(for: CGSize.self, of: \.size) { area = $0 }
             .onExitCommand(perform: isCard ? close : nil)
+    }
+
+    /// The smallest size until the area is measured, so a card opened with
+    /// the view never lays the chat out at no size first.
+    private var cardSize: CGSize {
+        guard area != .zero else { return CGSize(width: Self.widthRange.lowerBound, height: Self.heightRange.lowerBound) }
+        func side(_ length: CGFloat, _ fraction: CGFloat, _ range: ClosedRange<CGFloat>) -> CGFloat {
+            max(min(range.upperBound, length - 2 * Self.margin, max(range.lowerBound, length * fraction)), 1)
+        }
+        return CGSize(width: side(area.width, Self.widthFraction, Self.widthRange),
+                      height: side(area.height, Self.heightFraction, Self.heightRange))
     }
 
     /// A small symbol in the large glass button's 21pt circle.
