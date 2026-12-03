@@ -1,7 +1,8 @@
 import Foundation
 
 /// A conversation's messages grouped by turn. A steer, a prompt sent while the
-/// agent works, joins the turn it was sent into rather than starting one.
+/// agent works, joins the turn it was sent into rather than starting one. A
+/// reply the agent woke up to on its own starts one, without a prompt.
 ///
 /// While a turn runs, its messages stay in the order they happened and all of
 /// its replies show their work. Once it ends, its steers move up under the
@@ -21,7 +22,7 @@ struct ConversationTurns {
         // before it has finished, even once the agent starts on that prompt.
         let isRunning = (status == .processing || status == .waiting)
             && !pendingPrompts.contains { !$0.isSteer }
-        let start = isRunning ? messages.lastIndex { $0.role == .user && !$0.isSteer } ?? 0 : messages.endIndex
+        let start = isRunning ? messages.lastIndex(where: \.startsTurn) ?? 0 : messages.endIndex
         let running = messages[start...]
         self.messages = Self.fold(messages[..<start]) + running
         liveIDs = Set(running.filter { $0.role == .assistant }.map(\.id))
@@ -46,7 +47,7 @@ struct ConversationTurns {
                 folded.append(message)
                 reply = nil
             case .assistant:
-                if let reply {
+                if let reply, !message.isWake {
                     folded[reply].blocks += message.blocks
                 } else {
                     folded.append(message)

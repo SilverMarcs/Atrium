@@ -10,7 +10,8 @@ nonisolated struct TranscriptRelay: Codable, Sendable, Hashable {
         /// Work for this session, from another session through Atrium or from
         /// the agent running it as a subagent. Its text blocks hold only the request.
         case task
-        /// Agents reporting back or asking, which fold into the reply as steps naming them.
+        /// Agents reporting back or asking, or work the agent left running
+        /// telling it what happened, which fold into the reply as steps naming them.
         case results
     }
 
@@ -23,11 +24,21 @@ nonisolated struct TranscriptRelay: Codable, Sendable, Hashable {
         /// The provider session it runs in, when the message says, so the host
         /// can name it as Atrium lists that session.
         var sessionID: String?
+        /// What happened, when work the agent left running tells it rather
+        /// than an agent reporting back, such as
+        /// `Background command "make" completed (exit code 0)`.
+        var event: String?
 
-        init(name: String, asksQuestion: Bool = false, sessionID: String? = nil) {
+        init(name: String, asksQuestion: Bool = false, sessionID: String? = nil, event: String? = nil) {
             self.name = name
             self.asksQuestion = asksQuestion
             self.sessionID = sessionID
+            self.event = event
+        }
+
+        /// What its step in a reply reads as.
+        var title: String {
+            event ?? "\(name) reported back"
         }
     }
 
@@ -40,15 +51,17 @@ nonisolated extension [TranscriptMessage] {
     /// The conversation as its user follows it: other agents' reports fold
     /// into the reply they arrived during, as steps naming who reported back or
     /// asked, so the only prompts left are the user's own and requests from other agents.
+    /// Reports that woke the agent after its turn ended start a reply of their own.
     func foldingReports() -> [TranscriptMessage] {
         var folded: [TranscriptMessage] = []
         for var message in self {
             if message.role == .user, let relay = message.relay, relay.kind == .results {
                 message = TranscriptMessage(id: message.id, role: .assistant,
-                                            blocks: relay.senders.enumerated().map { .report($1, id: "\(message.id).\($0)") })
+                                            blocks: relay.senders.enumerated().map { .report($1, id: "\(message.id).\($0)") },
+                                            isWake: !message.isSteer)
             }
             // Replies the reports split continue as one.
-            if message.role == .assistant, folded.last?.role == .assistant {
+            if message.role == .assistant, !message.isWake, folded.last?.role == .assistant {
                 folded[folded.count - 1].blocks += message.blocks
             } else {
                 folded.append(message)

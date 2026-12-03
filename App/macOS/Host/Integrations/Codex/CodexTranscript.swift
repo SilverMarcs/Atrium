@@ -12,7 +12,7 @@ nonisolated enum CodexTranscript {
         for turn in turns {
             guard let turnID = turn["id"] as? String else { continue }
             var segment = 0
-            var hasUserMessage = false
+            var isStarted = false
             var blocks: [TranscriptBlock] = []
             func flushAssistant() {
                 guard !blocks.isEmpty else { return }
@@ -25,9 +25,9 @@ nonisolated enum CodexTranscript {
                 if item["type"] as? String == "userMessage" {
                     flushAssistant()
                     // Later prompts in a turn were steered into it.
-                    let isSteer = hasUserMessage
+                    let isSteer = isStarted
                     let editTarget = isSteer ? nil : turnID
-                    hasUserMessage = true
+                    isStarted = true
                     let text = (item["content"] as? [[String: Any]] ?? [])
                         .compactMap { $0["type"] as? String == "text" ? $0["text"] as? String : nil }
                         .joined(separator: "\n")
@@ -50,8 +50,10 @@ nonisolated enum CodexTranscript {
                     }
                 } else if let report = report(in: item) {
                     // A subagent reporting back is input to the agent, not part of its reply.
+                    // Codex opens a turn of its own for one that comes after the turn ended.
                     flushAssistant()
-                    messages.append(TranscriptMessage(id: id, role: .user, blocks: [], relay: report))
+                    messages.append(TranscriptMessage(id: id, role: .user, blocks: [], isSteer: isStarted, relay: report))
+                    isStarted = true
                 } else if item["type"] as? String == "agentMessage" {
                     if let question = CodexAsyncQuestion(item: item) { pendingQuestions += question.questions }
                     if let text = item["text"] as? String, !text.isEmpty { blocks.append(.text(text, id: id)) }

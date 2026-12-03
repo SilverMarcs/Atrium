@@ -21,8 +21,16 @@ nonisolated struct TranscriptMessage: Codable, Sendable, Hashable, Identifiable 
     var editTarget: String? = nil
     /// Sent while the agent was working, so it joined that turn rather than starting one.
     var isSteer: Bool = false
+    /// Set on a reply the agent started on its own, woken by work it left
+    /// running, such as a background command or a subagent finishing after
+    /// its turn ended.
+    var isWake: Bool = false
     /// Set on a user message another agent wrote, rather than the user.
     var relay: TranscriptRelay? = nil
+
+    /// Whether a turn starts here: at a prompt that isn't a steer, or at a
+    /// reply the agent woke up to without one.
+    var startsTurn: Bool { role == .user ? !isSteer : isWake }
 
     /// The message's text blocks, one per line.
     var text: String { blocks.compactMap(\.text).joined(separator: "\n") }

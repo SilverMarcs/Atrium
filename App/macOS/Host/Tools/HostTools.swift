@@ -227,7 +227,7 @@ struct HostTools {
             shown = Array(messages[(index + 1)...])
         } else {
             let turns = min(max(1, call.int("turns") ?? 1), Self.maximumTurns)
-            let starts = messages.indices.filter { messages[$0].role == .user && !messages[$0].isSteer }
+            let starts = messages.indices.filter { messages[$0].startsTurn }
             shown = starts.count > turns ? Array(messages[starts[starts.count - turns]...]) : messages
         }
         return try json(ReadResult(session: session(task, in: snapshot()), messages: shown.map(MessageJSON.init)))

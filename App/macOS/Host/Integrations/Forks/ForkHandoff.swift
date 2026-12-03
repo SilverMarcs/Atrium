@@ -92,7 +92,7 @@ nonisolated enum ForkHandoff {
             case .text(let text, _): lines.append(text)
             case .tools(let count, _, _): lines.append(count == 1 ? "[1 tool call]" : "[\(count) tool calls]")
             case .page(let page, _): lines.append("[Showed a page: \(page.title)]")
-            case .report(let sender, _): lines.append("[\(sender.name) reported back]")
+            case .report(let sender, _): lines.append("[\(sender.title)]")
             }
         }
         if let count = message.images?.count, count > 0 {

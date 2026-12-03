@@ -146,7 +146,9 @@ nonisolated enum ClaudeTranscript {
         }
     }
 
-    /// Agents reporting back join the turn they arrive in.
+    /// Only prompts start a turn here, which can be rewound to: agents and
+    /// background work reporting back join the turn before them, even one
+    /// the agent woke up to on its own.
     private static func startsTurn(_ prompt: (text: String, relay: TranscriptRelay?)) -> Bool {
         prompt.relay?.kind != .results && !RelayedMessage.isResults(prompt.text)
     }
@@ -182,7 +184,8 @@ nonisolated enum ClaudeTranscript {
     // MARK: - Claude's frames
 
     /// What a user turn says: a prompt typed, pasted or relayed by Atrium, or
-    /// subagents reporting back, with the relay naming them. Nil for tool results,
+    /// subagents reporting back and background work telling the agent what
+    /// happened, with the relay naming them. Nil for tool results,
     /// slash-command output, injected context and other sessions' messages.
     static func prompt(_ content: Any?) -> (text: String, relay: TranscriptRelay?)? {
         let text: String
@@ -195,10 +198,9 @@ nonisolated enum ClaudeTranscript {
             return nil
         }
         let trimmed = unwrappingPastes(text).trimmingCharacters(in: .whitespacesAndNewlines)
-        let reports = subagentReports(in: trimmed)
-        if !reports.isEmpty {
-            return (reports.map(\.result).joined(separator: "\n\n---\n\n"),
-                    TranscriptRelay(kind: .results, senders: reports.map { .init(name: $0.agent) }))
+        let notices = notifications(in: trimmed)
+        if !notices.isEmpty {
+            return (notices.map(\.text).joined(separator: "\n\n---\n\n"), TranscriptRelay(kind: .results, senders: notices.map(\.sender)))
         }
         if let skill = skillInvocation(trimmed) { return (skill, nil) }
         guard !trimmed.isEmpty, !isWrapped(trimmed), !trimmed.hasPrefix("[Request interrupted"), !isPeerMessage(trimmed) else { return nil }
@@ -246,17 +248,23 @@ nonisolated enum ClaudeTranscript {
         }
     }
 
-    /// The subagents a task notification says finished, with their reports.
-    /// Claude notifies the same way when a background command, a monitor or a
-    /// subagent that hasn't reported yet stops; none of those report back.
-    private static func subagentReports(in text: String) -> [(agent: String, result: String)] {
+    /// What each task notification tells the agent: a subagent that finished,
+    /// with its report, or by Claude's summary what happened to a background
+    /// command, a monitor or a subagent that hasn't reported yet.
+    private static func notifications(in text: String) -> [(sender: TranscriptRelay.Sender, text: String)] {
         guard text.hasPrefix("<task-notification>") else { return [] }
         return text.split(separator: "</task-notification>").compactMap { notification in
-            guard let summary = element("summary", in: notification), summary.hasPrefix("Agent \"") else { return nil }
-            let quoted = summary.dropFirst("Agent \"".count)
-            guard let end = quoted.lastIndex(of: "\""),
-                  [" finished", " completed", " failed"].contains(String(quoted[quoted.index(after: end)...])) else { return nil }
-            return ("\(AgentProvider.claude.name) · \(xmlUnescaped(String(quoted[..<end])))", element("result", in: notification) ?? "")
+            guard let summary = element("summary", in: notification) else { return nil }
+            if summary.hasPrefix("Agent \"") {
+                let quoted = summary.dropFirst("Agent \"".count)
+                if let end = quoted.lastIndex(of: "\""),
+                   [" finished", " completed", " failed"].contains(String(quoted[quoted.index(after: end)...])) {
+                    let agent = xmlUnescaped(String(quoted[..<end]))
+                    return (.init(name: "\(AgentProvider.claude.name) · \(agent)"), element("result", in: notification) ?? "")
+                }
+            }
+            let event = xmlUnescaped(summary)
+            return (.init(name: AgentProvider.claude.name, event: event), event)
         }
     }
 

@@ -981,7 +981,8 @@ final class ClaudeAgentAdapter: AgentProviderAdapter {
         switch name {
         case "UserPromptSubmit":
             liveStatuses[sessionID] = .processing
-            runningTurns.insert(sessionID)
+            // Claude submits what arrives mid-turn too, such as a background command's notification.
+            let isSteer = !runningTurns.insert(sessionID).inserted
             setTerminalPrompt(nil, sessionID: sessionID)
             let text = event["prompt"] as? String ?? ""
             var pending: ClaudeOutgoingPrompt?
@@ -990,7 +991,7 @@ final class ClaudeAgentAdapter: AgentProviderAdapter {
             }
             // Claude submits injected context and other sessions' messages as prompts too; like its saved history, the chat leaves them out.
             if let shown = pending.map({ (text: $0.displayText, relay: TranscriptRelay?.none) }) ?? ClaudeTranscript.prompt(text) {
-                transcript.prompt(shown.text, id: event["prompt_id"] as? String ?? UUID().uuidString, images: pending?.images ?? [], relay: shown.relay)
+                transcript.prompt(shown.text, id: event["prompt_id"] as? String ?? UUID().uuidString, images: pending?.images ?? [], isSteer: isSteer, relay: shown.relay)
             }
             onEvent?(.threadUpdated(sessionID: sessionID, update: AgentThreadUpdate(status: .processing, updatedAt: .now, startsNewTurn: true)))
         case "MessageDisplay": transcript.display(event)

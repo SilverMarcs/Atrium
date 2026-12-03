@@ -9,12 +9,12 @@ final class ClaudeLiveTranscript {
 
     init(history: [TranscriptMessage]) { messages = history }
 
-    func prompt(_ text: String, id: String, images: [Data] = [], relay: TranscriptRelay? = nil) {
+    func prompt(_ text: String, id: String, images: [Data] = [], isSteer: Bool = false, relay: TranscriptRelay? = nil) {
         guard prompts.insert(id).inserted, !text.isEmpty || !images.isEmpty else { return }
         let messageID = ClaudeTranscript.livePromptPrefix + id
         messages.append(ClaudeTranscript.restoringAttachments(in: TranscriptMessage(
             id: messageID, role: .user, blocks: text.isEmpty ? [] : [.text(text, id: messageID)],
-            images: images.isEmpty ? nil : images, relay: relay)))
+            images: images.isEmpty ? nil : images, isSteer: isSteer, relay: relay)))
         trim()
     }
 

@@ -2,12 +2,12 @@ import Foundation
 
 extension TranscriptBlock {
     var symbolName: String {
-        if text != nil { "text.alignleft" } else if reporter != nil { "arrowshape.turn.up.backward" } else { "wrench.and.screwdriver" }
+        if text != nil { "text.alignleft" } else if let reporter { reporter.event == nil ? "arrowshape.turn.up.backward" : "bell" } else { "wrench.and.screwdriver" }
     }
 
     /// What a step reads as when it isn't the agent's own note.
     var stepTitle: String {
-        reporter.map { "\($0.name) reported back" } ?? Self.toolCalls(toolCount)
+        reporter?.title ?? Self.toolCalls(toolCount)
     }
 
     static func toolCalls(_ count: Int) -> String {
