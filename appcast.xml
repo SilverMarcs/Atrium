@@ -6,6 +6,29 @@
         <description>Diffs updates</description>
         <language>en</language>
         <item>
+            <title>Version 1.3.91</title>
+            <pubDate>Thu, 03 Dec 2026 23:55:35 +0000</pubDate>
+            <sparkle:version>156</sparkle:version>
+            <sparkle:shortVersionString>1.3.91</sparkle:shortVersionString>
+            <sparkle:minimumSystemVersion>26.0</sparkle:minimumSystemVersion>
+            <description><![CDATA[<ul>
+<li>Open files, diffs, pages and side chats as tabs in the chat area</li>
+<li>Give replies the agent wakes up to on its own a turn of their own</li>
+<li>Let the laptop and desktop browser sizes fill the view</li>
+<li>Size the chat card from the chat area it shows over</li>
+<li>Lay the Mac chat out afresh when opening it leaves the timeline blank</li>
+<li>Minimize a finished reply&#x27;s notes into its steps chip</li>
+<li>Tell agents only their final message stays visible once a turn ends</li>
+<li>Keep the parked browser window transparent so it never shows on screen</li>
+<li>Grow the chat card out of its button, and mark the button as the chat&#x27;s row</li>
+</ul>]]></description>
+            <enclosure
+                url="https://github.com/SilverMarcs/Atrium/releases/download/v1.3.91/Diffs.dmg"
+                length="13266735"
+                type="application/x-apple-diskimage"
+                sparkle:edSignature="lj6d/Rwd7ouk10UE91dK6GboV/C9QOdiEzCdqr7fcKdnZP6G33+h61MFie9FEqDKDottFS30oJvBPkASfDFZBQ==" />
+        </item>
+        <item>
             <title>Version 1.3.90</title>
             <pubDate>Wed, 02 Dec 2026 17:00:52 +0000</pubDate>
             <sparkle:version>155</sparkle:version>
@@ -1160,6 +1183,6 @@
     </channel>
 </rss>
 <!-- sparkle-signatures:
-edSignature: ItOZ4jkydhVP4LOaN9yr0ghCjcNzBqXtBmKwZ2nHzloV+aWKwdnorVXTNuPzB0LweM6g2GLl+DkV9KXmXRCxDA==
-length: 65236
+edSignature: KTEUYMqJBuJl0OHO1edGIcaNoXsn19qm4XC6Wp+HHUmMWLsanG4R1FiajpN8t14vYA91lURR6ozAsBC02U45Cw==
+length: 66643
 -->
