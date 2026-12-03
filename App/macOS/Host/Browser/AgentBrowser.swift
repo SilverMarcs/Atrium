@@ -33,13 +33,20 @@ final class AgentBrowser: Identifiable {
         var failed: Bool { error != nil || (status ?? 0) >= 400 || status == 0 }
     }
 
-    /// A size to lay pages out at, as a device would; the page fills its view without one.
+    /// A size to lay pages out at, as a device would; without one, or for a
+    /// computer, the page fills its view.
     struct Viewport: Equatable {
         var width: Double
         var height: Double
         /// The device it was set as, if any, and which way up.
         var device: Device? = nil
         var landscape = false
+
+        var size: CGSize { CGSize(width: width, height: height) }
+
+        /// Fills the view like no viewport, but at least `width` wide:
+        /// zoomed out when the view is narrower, as tall as the view's shape makes it.
+        var fills: Bool { device?.fills ?? false }
     }
 
     enum Device: String, CaseIterable, Identifiable {
@@ -90,7 +97,16 @@ final class AgentBrowser: Identifiable {
             }
         }
 
+        /// A computer's size is only the least width pages lay out at; they fill the view.
+        var fills: Bool {
+            switch self {
+            case .iPhoneSE, .iPhone, .iPhoneProMax, .iPadMini, .iPad: false
+            case .laptop, .desktop: true
+            }
+        }
+
         func viewport(landscape: Bool = false) -> Viewport {
+            let landscape = landscape && !fills
             let size = landscape ? CGSize(width: size.height, height: size.width) : size
             return Viewport(width: size.width, height: size.height, device: self, landscape: landscape)
         }
@@ -104,6 +120,8 @@ final class AgentBrowser: Identifiable {
     private(set) var canGoForward = false
     /// The size pages lay out at; nil fills wherever the page shows.
     private(set) var viewport: Viewport?
+    /// Pages fill wherever they show, rather than a device's box.
+    var fillsView: Bool { viewport?.fills ?? true }
     /// The agent has used the browser in its current turn, for the address bar to show.
     private(set) var isAgentUsing = false
     /// When the agent last used the browser or anyone last saw it, for
@@ -157,8 +175,8 @@ final class AgentBrowser: Identifiable {
     private static let maximumEntries = 300
     /// The size a page lays out at off screen with no viewport set, until the agent has seen one.
     static let parkedSize = CGSize(width: 1280, height: 800)
-    /// The size the agent last saw pages fill with no viewport set. Hiding
-    /// the page keeps it, so the page doesn't change layout under the agent mid-task.
+    /// The size the agent last saw pages fill at, under the current viewport.
+    /// Hiding the page keeps it, so the page doesn't change layout under the agent mid-task.
     @ObservationIgnored var seenSize: CGSize?
 
     init() {
@@ -243,23 +261,28 @@ final class AgentBrowser: Identifiable {
     /// Puts the page in its hidden window when no view shows it.
     func park() {
         guard let host = parking.contentView as? BrowserHostView else { return }
-        let size = viewport.map { CGSize(width: $0.width, height: $0.height) } ?? seenSize ?? Self.parkedSize
+        let size = seenSize ?? viewport?.size ?? Self.parkedSize
         parking.setContentSize(size)
         host.show(self)
     }
 
-    /// Lays the page out in a view showing it: filling it, or at the
-    /// viewport's size, zoomed out to fit when the view is smaller.
+    /// Lays the page out in a view showing it: filling it (zoomed out to a
+    /// computer's least width when narrower), or at the viewport's size,
+    /// zoomed out to fit when the view is smaller.
     func layOut(in bounds: CGRect) {
-        guard let viewport else {
+        let scale: Double
+        if let viewport, !viewport.fills {
+            // A margin around the box on screen; the hidden window is the box's own size.
+            let area = webView.window === parking ? bounds : bounds.insetBy(dx: 12, dy: 12)
+            scale = min(1, area.width / viewport.width, area.height / viewport.height)
+            let size = CGSize(width: (viewport.width * scale).rounded(), height: (viewport.height * scale).rounded())
+            webView.frame = CGRect(x: (area.midX - size.width / 2).rounded(), y: (area.midY - size.height / 2).rounded(),
+                                   width: size.width, height: size.height)
+        } else {
+            let least = viewport?.width ?? 0
+            scale = bounds.width > 0 && least > bounds.width ? bounds.width / least : 1
             webView.frame = bounds
-            if webView.pageZoom != 1 { webView.pageZoom = 1 }
-            return
         }
-        let scale = min(1, bounds.width / viewport.width, bounds.height / viewport.height)
-        let size = CGSize(width: (viewport.width * scale).rounded(), height: (viewport.height * scale).rounded())
-        webView.frame = CGRect(x: ((bounds.width - size.width) / 2).rounded(), y: ((bounds.height - size.height) / 2).rounded(),
-                               width: size.width, height: size.height)
         if abs(webView.pageZoom - scale) > 0.001 { webView.pageZoom = scale }
     }
 
@@ -268,8 +291,10 @@ final class AgentBrowser: Identifiable {
     func setViewport(_ viewport: Viewport?) async {
         let userAgent = viewport?.device?.userAgent
         let agentChanged = userAgent != self.viewport?.device?.userAgent
+        if viewport != self.viewport { seenSize = nil }
         self.viewport = viewport
-        if webView.window === parking { park() } else { webView.superview?.needsLayout = true }
+        // Laid out now, so the size the agent reads back is the new one.
+        if webView.window === parking { park() } else if let host = webView.superview { layOut(in: host.bounds) }
         if agentChanged {
             webView.customUserAgent = userAgent
             if webView.url != nil { try? await reload() }

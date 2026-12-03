@@ -40,7 +40,7 @@ extension AgentBrowser {
         let size = cssSize
         lines.append("Viewport: \(Int(size.width))×\(Int(size.height))" + (viewport?.device.map { " (\($0.title))" } ?? ""))
         // A view not yet sized by SwiftUI shows the page at nothing for a moment.
-        if viewport == nil, size.width > 0, size.height > 0 {
+        if fillsView, size.width > 0, size.height > 0 {
             if let seen = seenSize, seen != size {
                 lines.append("The page was laid out again at this size, from \(Int(seen.width))×\(Int(seen.height)), since you last looked: the user moved or resized the browser.")
             }

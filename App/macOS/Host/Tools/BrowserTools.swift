@@ -26,7 +26,7 @@ struct BrowserTools {
                     """,
                 properties: [
                     "url": ToolSchema.string("Such as https://example.com, localhost:3000 or a file path."),
-                    "device": ToolSchema.choice(Self.devices),
+                    "device": ToolSchema.choice(Self.devices, "Leave out to keep the current size, which fills the user's view unless set."),
                 ],
                 required: ["url"], audience: .localAgents, alwaysLoads: true, reply: open
             ),
@@ -113,7 +113,11 @@ struct BrowserTools {
             ),
             Tool(
                 name: "browser_viewport",
-                description: "Sets the size the browser lays pages out at. A phone or tablet also gets its user agent, and the page reloads.",
+                description: """
+                    Sets the size the browser lays pages out at. A phone or tablet also gets its user agent, and the \
+                    page reloads. laptop and desktop set only a least width: the height follows the user's view, and \
+                    landscape doesn't apply.
+                    """,
                 properties: [
                     "device": ToolSchema.choice(Self.devices),
                     "landscape": ToolSchema.boolean(),

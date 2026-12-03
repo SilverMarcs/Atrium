@@ -25,7 +25,6 @@ struct BrowserInspectorView: View {
         Group {
             if let browser {
                 BrowserWebView(browser: browser)
-                    .padding(browser.viewport == nil ? 0 : 12)
                     // A view of its own for each tab: the one left behind
                     // goes away, which puts its page back in its hidden window.
                     .id(browser.id)
@@ -226,19 +225,21 @@ struct BrowserSizeOptions: View {
             // Wherever the page shows: the inspector or the chat area.
             Label("Fit", systemImage: "rectangle.dashed").tag(AgentBrowser.Device?.none)
             ForEach(AgentBrowser.Device.allCases) { device in
-                Label("\(device.title) (\(Int(device.size.width))×\(Int(device.size.height)))", systemImage: device.symbol)
+                Label(device.fills ? "\(device.title) (\(Int(device.size.width))+ wide)"
+                                       : "\(device.title) (\(Int(device.size.width))×\(Int(device.size.height)))",
+                      systemImage: device.symbol)
                     .tag(Optional(device))
             }
         }
         .pickerStyle(.inline)
-        // Turns the device sideways; with no device there's nothing to turn.
+        // Turns a phone or tablet sideways; a computer fills the view, so there's nothing to turn.
         Toggle("Landscape", systemImage: "rotate.right", isOn: Binding {
             browser.viewport?.landscape ?? false
         } set: { landscape in
             guard let device else { return }
             Task { await browser.setViewport(device.viewport(landscape: landscape)) }
         })
-        .disabled(device == nil)
+        .disabled(device?.fills ?? true)
     }
 }
 
@@ -255,7 +256,7 @@ extension View {
     }
 }
 
-/// Shows a chat's own web view, at its viewport's size when it has one. The
+/// Shows a chat's own web view, filling the view or in a device's box. The
 /// page goes back to its hidden window when this goes away.
 struct BrowserWebView: NSViewRepresentable {
     let browser: AgentBrowser
