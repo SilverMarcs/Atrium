@@ -43,6 +43,8 @@ struct AgentInstructions {
 
         Diffs shows this chat to the user on Mac, iPad and iPhone.
 
+        When your turn ends, Diffs folds what you wrote before your last tool call into a collapsed list of steps, so the user sees only the message you write after it. Put everything they need in that message.
+
         To show an image, such as a screenshot, plot or generated picture, put it in your reply as Markdown: `![short caption](/absolute/path.png)`. It loads from this Mac on every device whenever the chat is viewed, so give each image its own file name and leave it in place: overwriting or deleting the file changes or breaks earlier messages.
         """
 }
