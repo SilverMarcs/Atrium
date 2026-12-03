@@ -4,7 +4,6 @@ import SwiftUI
 struct GitCommitLogSheet: View {
     @Bindable var state: GitInspectorState
     @Environment(\.dismiss) private var dismiss
-    @Environment(\.openWindow) private var openWindow
     @State private var entries: [GitLogEntry] = []
     @State private var isLoading = true
 
@@ -48,11 +47,7 @@ struct GitCommitLogSheet: View {
 
     private func openDiffs(for entry: GitLogEntry) {
         guard let snapshot else { return }
-        openWindow(value: GitDiffWindowItem(
-            project: state.project.id,
-            repositoryRootURL: snapshot.repositoryRootURL,
-            subject: .commit(hash: entry.hash, message: entry.subject)
-        ))
+        state.showReview(GitReview.Target(subject: .commit(hash: entry.hash, message: entry.subject), repository: snapshot.repositoryRootURL))
         dismiss()
     }
 

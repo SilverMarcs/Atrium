@@ -2,7 +2,6 @@ import SwiftUI
 
 struct GitBranchListSheet: View {
     @Environment(\.dismiss) private var dismiss
-    @Environment(\.openWindow) private var openWindow
     private let state: GitInspectorState
     @State private var model: GitBranchListModel
 
@@ -105,18 +104,15 @@ struct GitBranchListSheet: View {
         }
     }
 
-    /// Opens what a branch changed since it left the default branch, or
-    /// nothing for the default branch itself. A nil `head` is the checkout at
-    /// `root` with its uncommitted changes.
+    /// Lists what a branch changed since it left the default branch in the
+    /// Git tab, or nothing for the default branch itself. A nil `head` is the
+    /// checkout at `root` with its uncommitted changes.
     @ViewBuilder
     private func reviewButton(head: String?, name: String, in root: URL? = nil) -> some View {
         if name != model.listing.mergeTarget {
             Button("Review Changes", systemImage: "text.magnifyingglass") {
-                openWindow(value: GitDiffWindowItem(
-                    project: state.project.id,
-                    repositoryRootURL: root ?? model.repositoryRootURL,
-                    subject: .review(head: head, name: name)
-                ))
+                state.showReview(GitReview.Target(subject: .branch(head: head), repository: root ?? model.repositoryRootURL))
+                dismiss()
             }
         }
     }

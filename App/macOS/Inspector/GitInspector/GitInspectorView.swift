@@ -3,6 +3,7 @@ import UniformTypeIdentifiers
 
 struct GitInspectorView: View {
     @Bindable var state: GitInspectorState
+    @Environment(AppModel.self) private var app
 
     private var snapshot: GitRepositoryStatus? { state.currentSnapshot }
 
@@ -16,7 +17,7 @@ struct GitInspectorView: View {
         // briefly missing while another checkout's loads, and removing the
         // view presenting a sheet or alert mid-presentation crashes AppKit.
         Group {
-            if hasRepository {
+            if hasRepository || state.review != nil {
                 repositoryView
             } else if state.model.repositories == nil {
                 ProgressView()
@@ -93,12 +94,23 @@ struct GitInspectorView: View {
     }
 
     private var repositoryView: some View {
-        GitInspectorChangesList(state: state)
+        Group {
+            if let review = state.review {
+                GitReviewList(review: review)
+            } else {
+                GitInspectorChangesList(state: state)
+            }
+        }
         .safeAreaBar(edge: .top) {
             // Placed as the other tabs place their search fields.
-            GitInspectorCommitArea(state: state)
-                .padding(.horizontal, 10)
-                .padding(.top, 9)
+            VStack(spacing: 8) {
+                GitScopeMenu(state: state)
+                if state.review == nil {
+                    GitInspectorCommitArea(state: state)
+                }
+            }
+            .padding(.horizontal, 10)
+            .padding(.top, 9)
         }
         .safeAreaBar(edge: .bottom) {
             VStack(spacing: 0) {
@@ -115,6 +127,22 @@ struct GitInspectorView: View {
             guard let snapshot, snapshot.branchName != nil else { return }
             await state.model.fetchIfStale(snapshot)
         }
+        .task(id: snapshot?.repositoryRootURL) {
+            await state.loadBranches()
+        }
+        .onChange(of: reviewIsStale, initial: true) { _, isStale in
+            if isStale { state.review = nil }
+        }
+    }
+
+    /// A review ends once the tab shows another repository than the one it
+    /// began on, or once its pull request is no longer the open chat's, or
+    /// no longer checked out here.
+    private var reviewIsStale: Bool {
+        guard let review = state.review else { return false }
+        if let shown = review.shownRepository, let snapshot, shown != snapshot.repositoryRootURL { return true }
+        guard case .pullRequest(let taskID, _) = review.target.subject else { return false }
+        return taskID != app.selectedTask?.task.id || review.pullRequest?.local == nil
     }
 
     // MARK: - Banner

@@ -3,8 +3,8 @@ import SwiftUI
 
 extension View {
     /// Sets the inspector column's widths and keeps it at the width last
-    /// dragged for each chat on this Mac. A chat that was never resized
-    /// opens at the last width set.
+    /// dragged for each chat while the app runs. A chat that was never
+    /// resized opens at the last width set.
     func inspectorColumnWidth(min: CGFloat, ideal: CGFloat, max: CGFloat, rememberedFor chat: TaskRef?) -> some View {
         // SwiftUI opens the column at its ideal width, so it slides open
         // straight to the chat's width instead of being moved there after.
@@ -17,44 +17,31 @@ extension View {
 /// view item it sits in, saves the item's width after a drag and moves the
 /// divider when the chat changes or anything but the user moves it.
 struct InspectorWidthMemory: NSViewRepresentable {
-    private static let widthsKey = "inspectorWidths"
-    private static let lastWidthKey = "inspectorLastWidth"
+    /// Each chat's width; not kept across launches.
+    private static var widths: [TaskRef: CGFloat] = [:]
+    private static var lastWidth: CGFloat?
     let chat: TaskRef?
-
-    private static func key(for chat: TaskRef) -> String {
-        "\(chat.hostID)/\(chat.taskID)"
-    }
 
     /// The width a chat's inspector was last dragged to, else the last width set.
     static func savedWidth(for chat: TaskRef) -> CGFloat? {
-        savedWidth(forKey: key(for: chat))
-    }
-
-    private static func savedWidth(forKey key: String) -> CGFloat? {
-        let defaults = UserDefaults.standard
-        let widths = defaults.dictionary(forKey: widthsKey) as? [String: Double] ?? [:]
-        return (widths[key] ?? defaults.object(forKey: lastWidthKey) as? Double).map { CGFloat($0) }
+        widths[chat] ?? lastWidth
     }
 
     static func transfer(from draft: TaskRef, to task: TaskRef) {
-        let defaults = UserDefaults.standard
-        var widths = defaults.dictionary(forKey: widthsKey) as? [String: Double] ?? [:]
-        guard let width = widths.removeValue(forKey: key(for: draft)) else { return }
-        let taskKey = key(for: task)
-        widths[taskKey] = widths[taskKey] ?? width
-        defaults.set(widths, forKey: widthsKey)
+        guard let width = widths.removeValue(forKey: draft) else { return }
+        widths[task] = widths[task] ?? width
     }
 
     func makeNSView(context: Context) -> TrackerView { TrackerView() }
 
     func updateNSView(_ view: TrackerView, context: Context) {
-        view.key = chat.map(Self.key(for:))
+        view.chat = chat
     }
 
     final class TrackerView: NSView {
-        var key: String? {
+        var chat: TaskRef? {
             didSet {
-                guard key != oldValue else { return }
+                guard chat != oldValue else { return }
                 restore()
             }
         }
@@ -129,21 +116,17 @@ struct InspectorWidthMemory: NSViewRepresentable {
         }
 
         private func save() {
-            guard let key, let pane, let item else { return }
-            let width = Double(pane.frame.width)
+            guard let chat, let pane, let item else { return }
+            let width = pane.frame.width
             guard width >= item.minimumThickness else { return }
-            let defaults = UserDefaults.standard
-            var widths = defaults.dictionary(forKey: InspectorWidthMemory.widthsKey) as? [String: Double] ?? [:]
-            guard widths[key] != width else { return }
-            widths[key] = width
-            defaults.set(widths, forKey: InspectorWidthMemory.widthsKey)
-            defaults.set(width, forKey: InspectorWidthMemory.lastWidthKey)
+            InspectorWidthMemory.widths[chat] = width
+            InspectorWidthMemory.lastWidth = width
         }
 
         private func restore() {
-            guard let key, let splitView, let pane, let item, !item.isCollapsed,
+            guard let chat, let splitView, let pane, let item, !item.isCollapsed,
                   let index = splitView.arrangedSubviews.firstIndex(of: pane), index > 0 else { return }
-            guard let width = InspectorWidthMemory.savedWidth(forKey: key) else { return }
+            guard let width = InspectorWidthMemory.savedWidth(for: chat) else { return }
             guard abs(pane.frame.width - width) >= 1 else { return }
             isRestoring = true
             defer { isRestoring = false }

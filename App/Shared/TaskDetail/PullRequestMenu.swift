@@ -22,14 +22,14 @@ struct PullRequestMenu: View {
 
 /// One button for each pull request, opening it on GitHub, with its state,
 /// checks and review beneath its title, and its repository when they're in
-/// several; then one copying their links, and on the Mac one reviewing
-/// their changes and one opening them all.
+/// several; then on the Mac one reviewing each's changes in the Git tab,
+/// one copying their links, and one opening them all.
 struct PullRequestButtons: View {
     let item: HostTask
     private var pullRequests: [PullRequest] { item.task.pullRequests }
     @Environment(\.openURL) private var openURL
     #if os(macOS)
-    @Environment(\.openWindow) private var openWindow
+    @Environment(AppModel.self) private var app
     #endif
 
     var body: some View {
@@ -49,14 +49,13 @@ struct PullRequestButtons: View {
 
         Divider()
         #if os(macOS)
-        let reviews = reviewWindows
-        if !reviews.isEmpty {
-            Button("Review Changes", systemImage: "text.magnifyingglass") {
-                // Last first, as each joins the tabs in front of the others.
-                for review in reviews.reversed() { openWindow(value: review) }
+        let reviewable = pullRequests.filter { $0.local != nil }
+        ForEach(reviewable) { pullRequest in
+            Button(reviewable.count > 1 ? "Review \(pullRequest.numberText)" : "Review Changes", systemImage: "text.magnifyingglass") {
+                review(pullRequest)
             }
-            .labelStyle(.titleAndIcon)
         }
+        .labelStyle(.titleAndIcon)
         #endif
         Button(pullRequests.count > 1 ? "Copy Links" : "Copy Link", systemImage: "link") {
             Pasteboard.copy(pullRequests.map(\.url.absoluteString).joined(separator: "\n"))
@@ -76,19 +75,15 @@ struct PullRequestButtons: View {
     }
 
     #if os(macOS)
-    /// A diff window for each pull request whose repository is checked out
-    /// in the task's project, as tabs of one window.
-    private var reviewWindows: [GitDiffWindowItem] {
-        guard let workspaceID = item.task.workspaceID else { return [] }
-        return pullRequests.compactMap { pullRequest in
-            pullRequest.local.map {
-                GitDiffWindowItem(
-                    project: WorkspaceRef(hostID: item.host.id, workspaceID: workspaceID),
-                    repositoryRootURL: $0.repository,
-                    subject: .pullRequest(task: item.id, url: pullRequest.url)
-                )
-            }
-        }
+    /// Lists a pull request's changes in the Git tab of the task's project.
+    private func review(_ pullRequest: PullRequest) {
+        guard let local = pullRequest.local, let workspaceID = item.task.workspaceID,
+              let project = app.project(WorkspaceRef(hostID: item.host.id, workspaceID: workspaceID)) else { return }
+        project.git.showReview(GitReview.Target(
+            subject: .pullRequest(taskID: item.task.id, url: pullRequest.url),
+            repository: local.repository
+        ))
+        app.showInspector(.git, in: project)
     }
     #endif
 

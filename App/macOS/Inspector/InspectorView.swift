@@ -1,7 +1,7 @@
 import SwiftUI
 
 /// The column beside the chat: the selected task's project with its files,
-/// Git and commands, from whichever host it's on, and the chat's browser.
+/// Git and commands, from whichever host it's on, and the chat's simulator.
 struct InspectorView: View {
     let item: HostTask?
     let project: Project?
@@ -37,7 +37,7 @@ struct InspectorView: View {
                     InspectorTabPicker(project: project, item: item)
                 }
             }
-            // One width for every tab, which can be dragged wide for the browser.
+            // One width for every tab, which can be dragged wide.
             .inspectorColumnWidth(min: 240, ideal: 280, max: 900, rememberedFor: item?.id)
     }
 
@@ -55,17 +55,6 @@ struct InspectorView: View {
                     GitInspectorView(state: project.git)
                 case .commands:
                     CommandsInspectorView(project: project, item: item)
-                case .browser:
-                    // One view shows the page at a time.
-                    if app.showsBrowserInChat {
-                        ContentUnavailableView {
-                            Label("Showing in Chat", systemImage: "globe")
-                        } actions: {
-                            Button("Show Here") { app.showBrowser(inChat: false) }
-                        }
-                    } else {
-                        BrowserInspectorView(item: item)
-                    }
                 case .simulator:
                     SimulatorInspectorView(item: item)
                 }
@@ -79,7 +68,7 @@ struct InspectorView: View {
     }
 }
 
-/// The inspector's tabs: the project's tools and the chat's browser.
+/// The inspector's tabs: the project's tools and the chat's simulator.
 private struct InspectorTabPicker: View {
     let project: Project
     let item: HostTask

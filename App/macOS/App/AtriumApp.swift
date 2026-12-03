@@ -20,15 +20,6 @@ struct AtriumApp: App {
             AppCommands(app: app, updater: updater)
         }
 
-        WindowGroup("Diff", for: GitDiffWindowItem.self) { $item in
-            if let item {
-                GitDiffWindow(item: item)
-                    .environment(app)
-            }
-        }
-        .defaultSize(width: 1100, height: 700)
-        .restorationBehavior(.disabled)
-
         Window("About Diffs", id: "about") {
             AboutView()
                 .containerBackground(.regularMaterial, for: .window)

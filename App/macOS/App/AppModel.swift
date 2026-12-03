@@ -22,9 +22,11 @@ final class AppModel {
     }
     var showingProjects = false
     var sidebarVisibility: NavigationSplitViewVisibility = .automatic
-    var inspectorByChat = ChatInspectorState.loadSaved()
+    var inspectorByChat: [TaskRef: ChatInspectorState] = [:]
     var inspectorWithoutChat = ChatInspectorState()
-    /// The browser each of this Mac's chats has open, shown in the inspector.
+    /// What each chat's area holds besides the chat, once it has held anything.
+    var stages: [TaskRef: ChatStage] = [:]
+    /// The browser each of this Mac's chats has open, as tabs in its chat area.
     let browsers: AgentBrowsers
     /// The simulator each of this Mac's chats shows, in the inspector.
     let simulators: AgentSimulators
@@ -58,7 +60,6 @@ final class AppModel {
         hosts.onDraftResolved = { [weak self] draft, task in self?.transferInspector(from: draft, to: task) }
         hosts.start()
         Self.shared = self
-        browsers.onOpen = { [weak self] taskID in self?.showInspector(.browser, for: taskID) }
         simulators.onOpen = { [weak self] taskID in self?.showInspector(.simulator, for: taskID) }
     }
 
@@ -103,6 +104,13 @@ final class AppModel {
         if let project = projects[ref] { return project }
         guard let host = hosts.host(ref.hostID) else { return nil }
         let project = Project(host: host, workspaceID: ref.workspaceID)
+        project.editor.open = { [weak self, weak project] request in
+            guard let self, let project else { return }
+            open(request, from: project)
+        }
+        project.editor.reload = { [weak self] content in
+            for case .editor(let tab) in self?.stageTabs ?? [] where tab.content == content { tab.reloadDiff() }
+        }
         projects[ref] = project
         return project
     }

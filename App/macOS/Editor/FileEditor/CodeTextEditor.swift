@@ -3,7 +3,7 @@ import SwiftUI
 
 /// NSView subclass that fires a callback whenever AppKit changes its frame
 /// size. SwiftUI's `updateNSView` is not reliably re-invoked when the
-/// container resizes (e.g. when the bottom sheet finishes its open animation
+/// container resizes (e.g. when the editor first takes the chat area's size
 /// or when the source-control inspector swaps in a new editor instance), so
 /// the editor used to be stuck rendering whatever broken state was cached at
 /// the bad initial size. This callback gives us a deterministic hook to
@@ -18,14 +18,27 @@ final class LayoutAwareContainer: NSView {
     }
 }
 
-/// Bridges the diff editor's live scroll position to the "Open File" button,
-/// which lives in the panel header — outside the editor view, so it can't read
-/// the scroll position directly. The diff editor installs `provider` when it
-/// appears; the button pulls the current top line on click.
-final class DiffScrollAnchor {
+/// Bridges an editor's scroll position to what's outside it: the toolbar's
+/// "Open File", which pulls a diff's top line on click, and the editor's
+/// tab, which gets each file or diff back to where it was when the tab shows
+/// again, as only the tab shown has its editor.
+final class EditorScrollAnchor {
+    /// Installed by a diff editor as it appears: its new-file top line.
     var provider: (() -> Int?)?
+    /// The editor applied the tab's highlight or line to scroll to.
+    var onRequestsApplied: (() -> Void)?
+    /// The line at the top of each file or diff as its editor went away.
+    private var topLines: [EditorContent: Int] = [:]
 
     func currentNewFileLine() -> Int? { provider?() }
+
+    func leave(_ content: EditorContent, topLine: Int?) {
+        topLines[content] = topLine
+    }
+
+    func takeTopLine(of content: EditorContent) -> Int? {
+        topLines.removeValue(forKey: content)
+    }
 }
 
 /// Which column of a side-by-side diff an editor shows, and the link that
@@ -200,9 +213,9 @@ struct CodeTextEditor: NSViewRepresentable {
     /// Editable mode: line to pin to the top once the file finishes loading
     /// (handed over from the diff view). Nil in diff mode.
     private let scrollToTopLine: Int?
-    /// Diff mode: receives the closure that reports the diff's current top
-    /// line so the header's "Open File" button can read it. Nil in edit mode.
-    private let diffScrollAnchor: DiffScrollAnchor?
+    /// Where the editor's tab keeps its scroll position, and a diff's top
+    /// line for the toolbar's "Open File".
+    private let scrollAnchor: EditorScrollAnchor?
     /// Diff mode: the column of a side-by-side diff shown. Its lines always
     /// wrap, and only the new column has the minimap.
     private var column: DiffColumn?
@@ -223,6 +236,7 @@ struct CodeTextEditor: NSViewRepresentable {
         gutterDiff: GutterDiffResult,
         highlightRequest: HighlightRequest?,
         scrollToLine: Int? = nil,
+        scrollAnchor: EditorScrollAnchor? = nil,
         hunkTarget: HunkTarget?,
         onReloadFromDisk: (() async -> Void)? = nil,
         onSave: (() -> Void)? = nil
@@ -236,7 +250,7 @@ struct CodeTextEditor: NSViewRepresentable {
         self.onReloadFromDisk = onReloadFromDisk
         self.onSave = onSave
         self.scrollToTopLine = scrollToLine
-        self.diffScrollAnchor = nil
+        self.scrollAnchor = scrollAnchor
     }
 
     init(
@@ -245,7 +259,7 @@ struct CodeTextEditor: NSViewRepresentable {
         hunks: [DiffHunk],
         reference: GitDiffReference,
         hunkTarget: HunkTarget,
-        scrollAnchor: DiffScrollAnchor? = nil,
+        scrollAnchor: EditorScrollAnchor? = nil,
         column: DiffColumn? = nil,
         onReload: @escaping () async -> Void
     ) {
@@ -258,7 +272,7 @@ struct CodeTextEditor: NSViewRepresentable {
         onReloadFromDisk = nil
         onSave = nil
         scrollToTopLine = nil
-        diffScrollAnchor = scrollAnchor
+        self.scrollAnchor = scrollAnchor
         mode = .diff(
             presentation: presentation,
             hunks: hunks,
@@ -266,6 +280,26 @@ struct CodeTextEditor: NSViewRepresentable {
             hunkTarget: hunkTarget,
             onReload: onReload
         )
+    }
+
+    /// Keeps where the file or diff was scrolled to, for when its tab shows again.
+    static func dismantleNSView(_ nsView: NSView, coordinator: Coordinator) {
+        // An editor gone before it laid anything out has no place to keep.
+        guard coordinator.didConfigureMode, let content = coordinator.parent.anchorContent else { return }
+        coordinator.parent.scrollAnchor?.leave(content, topLine: coordinator.textView?.topVisibleLine())
+    }
+
+    /// What the anchor keeps the scroll position under.
+    private var anchorContent: EditorContent? {
+        switch mode {
+        case .editable: (documentID?.base as? URL).map(EditorContent.file)
+        case .diff(_, _, let reference, _, _): .diff(reference)
+        }
+    }
+
+    /// Where the file or diff was when its tab last showed.
+    private func takeSavedTopLine() -> Int? {
+        anchorContent.flatMap { scrollAnchor?.takeTopLine(of: $0) }
     }
 
     func makeCoordinator() -> Coordinator {
@@ -329,10 +363,12 @@ struct CodeTextEditor: NSViewRepresentable {
             object: scrollView.contentView
         )
 
-        // Let the panel header's "Open File" button pull the diff's current
-        // top line on demand, without pushing a SwiftUI update on every scroll.
-        diffScrollAnchor?.provider = { [weak coordinator = context.coordinator] in
-            coordinator?.topNewFileLine()
+        // Let the toolbar's "Open File" button pull the diff's current top
+        // line on demand, without pushing a SwiftUI update on every scroll.
+        if case .diff = mode {
+            scrollAnchor?.provider = { [weak coordinator = context.coordinator] in
+                coordinator?.topNewFileLine()
+            }
         }
 
         // Don't call configureMode here. Loading the file's text in makeNSView
@@ -583,12 +619,12 @@ struct CodeTextEditor: NSViewRepresentable {
                 // ends with setAttributedString — running it after the find
                 // indicator would dismiss the indicator overlay. Defer.
                 coordinator.pendingFindHighlight = highlightRequest
-            } else if let scrollToTopLine {
+            } else if let line = scrollToTopLine ?? takeSavedTopLine() {
                 // Same deferral as the find indicator: finalizeInitialLayout
                 // below resets scroll to the top, and the async highlight pass
                 // re-applies the storage — so apply the scroll once both are
                 // done, not now.
-                coordinator.pendingScrollToTopLine = scrollToTopLine
+                coordinator.pendingScrollToTopLine = line
             }
 
             // Seed the bookkeeping that updateMode compares against, so the
@@ -636,7 +672,10 @@ struct CodeTextEditor: NSViewRepresentable {
 
             coordinator.updateMinimapMarkers(lineKinds: Self.minimapLineKinds(of: presentation), text: presentation.string)
 
-            if let column {
+            if let line = takeSavedTopLine() {
+                // Back where it was, once highlighted, as an editable file is.
+                coordinator.pendingScrollToTopLine = line
+            } else if let column {
                 // Rows are padded level after layout; scroll once they are.
                 if column.side == .new { column.link.scrollToFirstChangeOnceAligned(presentation.firstChangedLine) }
             } else {
@@ -736,6 +775,7 @@ struct CodeTextEditor: NSViewRepresentable {
                             lineNumber: highlightRequest.lineNumber,
                             columnRange: highlightRequest.columnRange
                         )
+                        coordinator.parent.scrollAnchor?.onRequestsApplied?()
                     }
                 }
             } else if documentChanged {
@@ -923,9 +963,11 @@ struct CodeTextEditor: NSViewRepresentable {
                         lineNumber: pending.lineNumber,
                         columnRange: pending.columnRange
                     )
+                    self.parent.scrollAnchor?.onRequestsApplied?()
                 } else if let topLine = self.pendingScrollToTopLine {
                     self.pendingScrollToTopLine = nil
                     textView.scrollLineToTop(topLine)
+                    self.parent.scrollAnchor?.onRequestsApplied?()
                 }
             }
         }

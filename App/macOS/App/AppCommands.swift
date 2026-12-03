@@ -4,7 +4,6 @@ struct AppCommands: Commands {
     @Bindable var app: AppModel
     let updater: UpdaterManager
     @Environment(\.openWindow) private var openWindow
-    @FocusedValue(\.editorPanel) private var editorPanel
     @FocusedValue(\.isMainWindow) private var isMainWindow
     @FocusedValue(\.latestPromptEdit) private var latestPromptEdit
     @FocusedValue(\.showScratchpad) private var showScratchpad
@@ -43,12 +42,28 @@ struct AppCommands: Commands {
             
             InspectorCommands()
             
+            // ⌘W closes the chat area's tab shown, and the window only from the chat.
+            CommandGroup(before: .saveItem) {
+                if let tab = app.shownStageTab {
+                    Button("Close Tab", systemImage: "xmark") { app.chatStage?.close(tab) }
+                        .keyboardShortcut("w", modifiers: .command)
+                }
+            }
+
             CommandGroup(after: .newItem) {
                 Button("New Chat", systemImage: "square.and.pencil") {
                     app.hosts.openNewChat()
                 }
                 .keyboardShortcut("n", modifiers: .command)
                 .disabled(!app.hosts.canStartNewChat)
+
+                Button(NewTabKind.browser.title, systemImage: NewTabKind.browser.systemImage) { app.newBrowserTab() }
+                    .keyboardShortcut("t", modifiers: .command)
+                    .disabled(!app.canBrowse)
+
+                Button(NewTabKind.sideChat.title, systemImage: NewTabKind.sideChat.systemImage) { app.openSideChat() }
+                    .keyboardShortcut("n", modifiers: [.command, .option])
+                    .disabled(!app.canOpenSideChat)
 
                 // The terminal runs on the task's host, so only this Mac's own chats open in one.
                 Button("Open in Terminal", systemImage: "terminal") {
@@ -91,14 +106,22 @@ struct AppCommands: Commands {
 
                 Divider()
 
+                // The chat, or back to the chat area's tab shown last.
                 Button {
-                    withAnimation(.easeInOut(duration: 0.2)) {
-                        editorPanel?.toggle()
-                    }
+                    app.chatStage?.toggleChat()
                 } label: {
-                    Label("Toggle Bottom Panel", systemImage: "rectangle.bottomhalf.inset.filled")
+                    Label(app.shownStageTab == nil ? "Show Last Tab" : "Show Chat",
+                          systemImage: app.shownStageTab == nil ? "rectangle.on.rectangle" : "bubble.left")
                 }
                 .keyboardShortcut("j", modifiers: .command)
+                .disabled(app.stageTabs.isEmpty)
+
+                Button("Show Next Tab", systemImage: "chevron.forward") { app.chatStage?.cycle(by: 1) }
+                    .keyboardShortcut("]", modifiers: [.command, .shift])
+                    .disabled(app.stageTabs.isEmpty)
+                Button("Show Previous Tab", systemImage: "chevron.backward") { app.chatStage?.cycle(by: -1) }
+                    .keyboardShortcut("[", modifiers: [.command, .shift])
+                    .disabled(app.stageTabs.isEmpty)
 
                 Button {
                     showScratchpad?()
@@ -135,17 +158,6 @@ struct AppCommands: Commands {
                     Label("Git Navigator", systemImage: "point.topleft.down.curvedto.point.bottomright.up")
                 }
                 .keyboardShortcut("2", modifiers: .command)
-
-                // The browser takes Search's place, which is hidden for now (InspectorTab.shown).
-                if app.isInspectorTabEnabled(.browser) {
-                    Button {
-                        app.showInspector(.browser)
-                    } label: {
-                        Label("Browser", systemImage: "globe")
-                    }
-                    .keyboardShortcut("3", modifiers: .command)
-                    .disabled(app.selectedProject?.isLocal == false)
-                }
 
                 if app.isInspectorTabEnabled(.simulator) {
                     Button {

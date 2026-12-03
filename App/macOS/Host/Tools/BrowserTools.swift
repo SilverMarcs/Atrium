@@ -1,7 +1,7 @@
 import AppKit
 
 /// The tools that drive a chat's own browser, for the agents this Mac runs:
-/// the agent drives one of its chat's tabs, which the user watches beside the chat.
+/// the agent drives one of its chat's tabs, which the user can watch in the chat area.
 /// Agents read pages as text outlines with element refs and act with real
 /// clicks and keys; pictures come only when they ask.
 @MainActor
@@ -20,7 +20,7 @@ struct BrowserTools {
             Tool(
                 name: "browser_open",
                 description: """
-                    Opens a page in your chat's browser, which the user sees beside the chat, and returns its snapshot. \
+                    Opens a page in your chat's browser, as a tab the user can look at, and returns its snapshot. \
                     Use the browser_* tools for web work and browsing, not computer use or another browser, unless the user \
                     names one.
                     """,

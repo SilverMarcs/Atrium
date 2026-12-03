@@ -1,0 +1,193 @@
+import SwiftUI
+
+/// The strip of the chat area's tabs under the toolbar: the chat, pinned
+/// at the start as just its symbol, then each file, diff and page.
+struct StageTabBar: View {
+    let stage: ChatStage
+    let tabs: [StageTab]
+    let shown: StageTab?
+
+    var body: some View {
+        CapsuleTabBar(
+            tabs: [CapsuleTab(id: chatID, title: "Chat", icon: Image(systemName: "bubble.left"), help: "Chat",
+                              isPinned: true)]
+                + tabs.map(\.capsuleTab),
+            selected: shown?.id ?? chatID,
+            select: { stage.select(tab($0)) },
+            close: { id in if let tab = tab(id) { stage.close(tab) } },
+            // Nothing goes before the chat.
+            move: { id, index in if let tab = tab(id) { stage.move(tab, to: max(index - 1, 0)) } },
+            openTab: { id in if case .editor(let editor) = tab(id) { editor.pin() } }
+        ) {
+            NewTabButton()
+        }
+    }
+
+    private var chatID: ObjectIdentifier { ObjectIdentifier(stage) }
+
+    private func tab(_ id: ObjectIdentifier) -> StageTab? {
+        tabs.first { $0.id == id }
+    }
+}
+
+/// A tab of the chat area, in the chat's place.
+struct StageTabView: View {
+    let tab: StageTab
+    let project: Project?
+    @AppStorage(ChatFontSize.key) private var chatFontSize = ChatFontSize.default
+
+    var body: some View {
+        Group {
+            switch tab {
+            case .editor(let editor):
+                EditorTabView(tab: editor)
+            case .browser(let browser):
+                BrowserWebView(browser: browser)
+            case .sideChat(let sideChat):
+                if let item = sideChat.item {
+                    SideChatTabView(item: item, project: project)
+                } else {
+                    // Until its host lists the side chat just started.
+                    ProgressView()
+                }
+            }
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .environment(\.editorFontSize, EditorFontSize.matching(chat: chatFontSize))
+    }
+}
+
+extension StageTab {
+    var isBrowser: Bool {
+        if case .browser = self { true } else { false }
+    }
+
+    /// The window's title while the tab shows.
+    var title: String {
+        switch self {
+        case .editor(let editor): editor.fileURL.lastPathComponent
+        case .browser(let browser): browser.tabTitle
+        case .sideChat(let sideChat): sideChat.item?.task.title ?? "Side Chat"
+        }
+    }
+
+    /// The window's subtitle while the tab shows: where the file is, or which
+    /// changes a diff shows.
+    var subtitle: String {
+        switch self {
+        case .editor(let editor):
+            switch editor.content {
+            case .file(let url):
+                let path = url.relativePath(from: editor.project.root)
+                return editor.project.isLocal ? path : "\(path) · Read Only"
+            case .diff(let reference):
+                let changes = "\(reference.repositoryRelativePath) · \(reference.stage.title)"
+                guard case .text(let presentation, _) = editor.diff.phase, !presentation.lineKinds.isEmpty else { return changes }
+                let kinds = presentation.lineKinds.values
+                return "\(changes) · +\(kinds.count { $0 == .added }) −\(kinds.count { $0 == .removed })"
+            }
+        case .browser(let browser):
+            return browser.url?.host() ?? ""
+        case .sideChat:
+            return "Side Chat"
+        }
+    }
+
+    var capsuleTab: CapsuleTab<ObjectIdentifier> {
+        switch self {
+        case .editor(let editor):
+            let icon: Image = switch editor.content {
+            case .file(let url): Image(nsImage: FileIcon.image(for: url))
+            case .diff: Image(systemName: "plus.forwardslash.minus")
+            }
+            return CapsuleTab(id: id, title: title, icon: icon, isItalic: editor.isPreview, help: subtitle,
+                              status: editor.isDirty ? .unsaved : .none)
+        case .browser(let browser):
+            return browser.capsuleTab
+        case .sideChat(let sideChat):
+            let isWorking = sideChat.item?.task.status.isWorking == true
+            return CapsuleTab(id: id, title: title, icon: Image(systemName: "bubble.left.and.bubble.right"),
+                              help: "Side Chat", status: isWorking ? .loading : .none)
+        }
+    }
+}
+
+/// A file or diff tab, which asks about unsaved changes before it shows
+/// something else or closes, whichever it shows now.
+private struct EditorTabView: View {
+    let tab: EditorTab
+
+    var body: some View {
+        Group {
+            switch tab.content {
+            case .file(let url): FileEditorPanel(fileURL: url, tab: tab)
+            case .diff(let reference): DiffPanel(reference: reference, tab: tab)
+            }
+        }
+        .alert("Unsaved Changes", isPresented: Binding(
+            get: { tab.showUnsavedAlert },
+            set: { if !$0 { tab.cancelDiscard() } }
+        )) {
+            Button("Save") {
+                tab.save()
+                tab.confirmDiscard()
+            }
+            Button("Don’t Save", role: .destructive) { tab.confirmDiscard() }
+            Button("Cancel", role: .cancel) { tab.cancelDiscard() }
+        } message: {
+            Text("Do you want to save changes to “\(tab.fileURL.lastPathComponent)”?")
+        }
+        .alert("Couldn’t Save File", isPresented: Binding(
+            get: { tab.saveError != nil },
+            set: { if !$0 { tab.saveError = nil } }
+        )) {
+            Button("OK", role: .cancel) { tab.saveError = nil }
+        } message: {
+            Text(tab.saveError ?? "")
+        }
+    }
+}
+
+/// The chat's side chat in its tab: the same chat view as any chat's, read
+/// as it's shown, with the cursor in its composer.
+private struct SideChatTabView: View {
+    let item: HostTask
+    let project: Project?
+    @Environment(AppModel.self) private var app
+    /// The side chat last read here, so a change to it isn't taken as opening it.
+    @State private var readRef: TaskRef?
+
+    var body: some View {
+        ZStack {
+            SessionChatView(item: item, project: project)
+                // A replacement side chat is a new chat.
+                .id(item.id)
+        }
+        .task(id: TaskReadTrigger(item)) {
+            app.hosts.read(item, opening: readRef != item.id)
+            readRef = item.id
+        }
+        .onAppear { app.hosts.composer(for: item.id).isFocused = true }
+    }
+}
+
+extension EditorTab {
+    /// The file shown, or whose changes are.
+    var fileURL: URL {
+        switch content {
+        case .file(let url): url
+        case .diff(let reference): reference.fileURL
+        }
+    }
+}
+
+private extension GitDiffStage {
+    var title: String {
+        switch self {
+        case .unstaged: "Changes"
+        case .staged: "Staged Changes"
+        case .commit(let hash): "Commit \(hash.prefix(7))"
+        case .comparison: "Branch Changes"
+        }
+    }
+}

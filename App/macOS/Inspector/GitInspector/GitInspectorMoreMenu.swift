@@ -4,7 +4,6 @@ import SwiftUI
 /// commit log and reviewing the branch's changes. The branch itself is switched at the inspector's foot.
 struct GitInspectorMoreMenu: View {
     @Bindable var state: GitInspectorState
-    @Environment(\.openWindow) private var openWindow
 
     private var snapshot: GitRepositoryStatus? { state.currentSnapshot }
 
@@ -38,11 +37,7 @@ struct GitInspectorMoreMenu: View {
 
             Button {
                 guard let snapshot else { return }
-                openWindow(value: GitDiffWindowItem(
-                    project: state.project.id,
-                    repositoryRootURL: snapshot.repositoryRootURL,
-                    subject: .review(head: nil, name: snapshot.branchName ?? "HEAD")
-                ))
+                state.showReview(GitReview.Target(subject: .branch(head: nil), repository: snapshot.repositoryRootURL))
             } label: {
                 Label("Review Changes", systemImage: "text.magnifyingglass")
             }

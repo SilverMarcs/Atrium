@@ -103,7 +103,8 @@ struct FileTreeView: View {
                     model.pendingRevealID = nil
                     return
                 }
-                project.editor.openFile(URL(filePath: id))
+                // A click is for a look; a double click keeps the file open.
+                project.editor.openFile(URL(filePath: id), preview: true)
             }
             .alert("Move to Trash?", isPresented: Binding(get: { pendingTrash != nil }, set: { if !$0 { pendingTrash = nil } }), presenting: pendingTrash) { entry in
                 Button("Move to Trash", role: .confirm) { Task { await model.trash(entry.path) } }

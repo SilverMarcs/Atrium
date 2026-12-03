@@ -1,10 +1,18 @@
 import SwiftUI
 
-/// Lays the chat out as a card in the browser's corner, where its button
-/// was, while it shows over the browser in the chat area; leaves it as it
-/// is otherwise. The card grows out of the button and shrinks back into it.
-struct ChatOverBrowserCard: ViewModifier {
+/// Lays the chat out as a card in the chat area's corner, where its button
+/// was, while it shows over what's on the stage there; leaves it as it is
+/// otherwise. The card grows out of the button and shrinks back into it.
+struct ChatOverStageCard: ViewModifier {
     static let margin: CGFloat = 16
+    /// About a chat's composer at rest, with the space below it.
+    private static let composerHeight: CGFloat = 52
+
+    /// How far the button and card sit from the bottom: above a side chat's
+    /// composer, whose send button they'd cover otherwise.
+    static func bottomMargin(over tab: StageTab?) -> CGFloat {
+        if case .sideChat? = tab { margin + composerHeight } else { margin }
+    }
     /// How the card grows out of the button and shrinks back into it.
     static let animation = Animation.smooth(duration: 0.35)
     private static let cornerRadius: CGFloat = 18
@@ -23,8 +31,10 @@ struct ChatOverBrowserCard: ViewModifier {
     /// Grown to full size; laid out as a card but shrunk into the button
     /// while it opens or closes.
     let isExpanded: Bool
+    /// The corner's distance from the bottom, as the button's.
+    let bottomMargin: CGFloat
     let close: () -> Void
-    /// Puts the chat back in the chat area, in place of what it shows over.
+    /// Puts the chat back in the chat area, in place of the stage it shows over.
     let expand: () -> Void
 
     func body(content: Content) -> some View {
@@ -54,12 +64,12 @@ struct ChatOverBrowserCard: ViewModifier {
             }
             // Shrunk to the button's size at the corner they share. Scaling
             // only draws it smaller, so the timeline doesn't lay out again.
-            .scaleEffect(x: isShrunk ? ChatOverBrowserButton.size / size.width : 1,
-                         y: isShrunk ? ChatOverBrowserButton.size / size.height : 1,
+            .scaleEffect(x: isShrunk ? ChatOverStageButton.size / size.width : 1,
+                         y: isShrunk ? ChatOverStageButton.size / size.height : 1,
                          anchor: .bottomTrailing)
             .opacity(isShrunk ? 0 : 1)
             .allowsHitTesting(!isShrunk)
-            .padding(isCard ? Self.margin : 0)
+            .padding(isCard ? EdgeInsets(top: Self.margin, leading: Self.margin, bottom: bottomMargin, trailing: Self.margin) : EdgeInsets())
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomTrailing)
             .onGeometryChange(for: CGSize.self, of: \.size) { area = $0 }
             .onExitCommand(perform: isCard ? close : nil)
@@ -69,11 +79,11 @@ struct ChatOverBrowserCard: ViewModifier {
     /// the view never lays the chat out at no size first.
     private var cardSize: CGSize {
         guard area != .zero else { return CGSize(width: Self.widthRange.lowerBound, height: Self.heightRange.lowerBound) }
-        func side(_ length: CGFloat, _ fraction: CGFloat, _ range: ClosedRange<CGFloat>) -> CGFloat {
-            max(min(range.upperBound, length - 2 * Self.margin, max(range.lowerBound, length * fraction)), 1)
+        func side(_ length: CGFloat, _ fraction: CGFloat, _ range: ClosedRange<CGFloat>, inset: CGFloat) -> CGFloat {
+            max(min(range.upperBound, length - inset, max(range.lowerBound, length * fraction)), 1)
         }
-        return CGSize(width: side(area.width, Self.widthFraction, Self.widthRange),
-                      height: side(area.height, Self.heightFraction, Self.heightRange))
+        return CGSize(width: side(area.width, Self.widthFraction, Self.widthRange, inset: 2 * Self.margin),
+                      height: side(area.height, Self.heightFraction, Self.heightRange, inset: Self.margin + bottomMargin))
     }
 
     /// A small symbol in the large glass button's 21pt circle.
@@ -104,11 +114,11 @@ struct ChatOverBrowserCard: ViewModifier {
     }
 }
 
-/// The browser's corner button that shows the chat over it. Its bubble
+/// The stage's corner button that shows the chat over it. Its bubble
 /// pulses while the agent works; otherwise it's marked as the chat's row
 /// in the sidebar is, for input it waits on or a result not yet read. It
 /// swells and fades as the card grows out of it.
-struct ChatOverBrowserButton: View {
+struct ChatOverStageButton: View {
     /// About the extra-large glass circle's size.
     static let size: CGFloat = 40
 

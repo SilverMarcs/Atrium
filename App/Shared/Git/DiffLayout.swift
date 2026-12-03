@@ -17,8 +17,4 @@ enum DiffLayout: String, CaseIterable, Identifiable {
         case .sideBySide: "Side by Side"
         }
     }
-
-    var toggled: DiffLayout {
-        self == .unified ? .sideBySide : .unified
-    }
 }

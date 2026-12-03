@@ -22,6 +22,11 @@ final class GitInspectorState {
     /// The repository the branch sheet manages while it's shown. Kept as it
     /// was opened, so the sheet stays put while the status reloads under it.
     var branchListSnapshot: GitRepositoryStatus?
+    /// What the tab lists in place of the working changes, if anything.
+    var review: GitReview?
+    /// The branches of a repository, kept to name and switch what a branch
+    /// review of it is compared with.
+    private var branchListing: (repository: URL, listing: GitBranchListing)?
 
     init(project: Project) {
         self.project = project
@@ -72,6 +77,31 @@ final class GitInspectorState {
             await model.amendCommitMessage(message, in: snapshot)
             renameCommitMessage = ""
         }
+    }
+
+    /// Lists a review's changes in place of the working changes, keeping the
+    /// one already shown. A pull request's checkout is its own, so its review
+    /// starts before the tab shows a repository, or while it shows another.
+    func showReview(_ target: GitReview.Target) {
+        guard review?.target != target else { return }
+        if case .pullRequest = target.subject {
+            review = GitReview(target, in: project, shownRepository: nil)
+        } else if let shown = currentSnapshot?.repositoryRootURL {
+            review = GitReview(target, in: project, shownRepository: shown)
+        }
+    }
+
+    /// The shown repository's branches, once listed.
+    var branches: GitBranchListing? {
+        branchListing.flatMap { $0.repository == currentSnapshot?.repositoryRootURL ? $0.listing : nil }
+    }
+
+    /// Lists the shown repository's branches, unless they're listed already
+    /// and not `reloading`.
+    func loadBranches(reloading: Bool = false) async {
+        guard let root = currentSnapshot?.repositoryRootURL, reloading || branches == nil,
+              case .branches(let listing) = try? await project.git(.branches, in: root) else { return }
+        branchListing = (root, listing)
     }
 
     func fetch() {

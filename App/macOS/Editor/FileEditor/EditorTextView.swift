@@ -929,6 +929,12 @@ final class EditorTextView: NSTextView {
         }
         let lineRange = text.lineRange(for: NSRange(location: lineStart, length: 0))
         scrollRangeToVisible(lineRange)
+        // A line wider than the view, while lines don't wrap, scrolls it
+        // sideways past the line numbers; only the line's height matters.
+        if let scrollView = enclosingScrollView, scrollView.contentView.bounds.minX != 0 {
+            scrollView.contentView.setBoundsOrigin(NSPoint(x: 0, y: scrollView.contentView.bounds.minY))
+            scrollView.reflectScrolledClipView(scrollView.contentView)
+        }
     }
 
     /// 1-based logical line currently at the very top of the visible viewport.

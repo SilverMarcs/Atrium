@@ -39,7 +39,7 @@ struct NewSideChatButton: View {
     }
 }
 
-private extension HostClient {
+extension HostClient {
     /// Starts a side chat about a task, replacing its previous one, and opens it.
     func startSideChat(about taskID: String, open: @escaping (TaskRef) -> Void) {
         Task {

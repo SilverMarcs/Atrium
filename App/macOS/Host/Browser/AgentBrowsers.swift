@@ -1,59 +1,48 @@
 import Foundation
 import Observation
 
-/// One chat's browser tabs: the one the chat shows, and the one its agent
-/// drives, which the user can leave to try something in another.
+/// One chat's browser tabs, in the order they opened, and the one its agent
+/// drives, which the user can leave to try something in another. Where they
+/// sit in the chat area's strip, and which one shows, is the chat's stage's.
 @MainActor
 @Observable
 final class BrowserTabs {
     private(set) var tabs: [AgentBrowser] = []
-    /// The tab the chat shows.
-    var selected: AgentBrowser?
+    /// The tab the chat area showed last, which the agent takes up when it
+    /// has none of its own.
+    var lastShown: AgentBrowser?
     /// The tab the agent's browser tools act on: the one it has been using,
-    /// or once that's closed, the one shown when it next uses the browser.
+    /// or once that's closed, the one shown last when it next uses the browser.
     private(set) var agentTab: AgentBrowser?
     /// The last tab closed.
     @ObservationIgnored var onEmpty: (() -> Void)?
 
-    /// Opens an empty tab after the one shown, and shows it.
+    /// Opens an empty tab.
     @discardableResult
     func newTab() -> AgentBrowser {
         let tab = AgentBrowser()
-        let index = selected.flatMap(index(of:)).map { $0 + 1 } ?? tabs.endIndex
-        tabs.insert(tab, at: index)
-        selected = tab
+        tabs.append(tab)
         return tab
     }
 
-    /// The tab the agent acts on, taking the one shown when it has none.
+    /// The tab the agent acts on, taking the one shown last when it has none.
     func agentTabOpening() -> AgentBrowser {
-        let tab = agentTab ?? selected ?? newTab()
+        let tab = agentTab ?? lastShown ?? newTab()
         agentTab = tab
         return tab
     }
 
     func close(_ tab: AgentBrowser) {
-        guard let index = index(of: tab) else { return }
-        tabs.remove(at: index)
+        guard tabs.contains(where: { $0 === tab }) else { return }
+        tabs.removeAll { $0 === tab }
         tab.close()
         if agentTab === tab { agentTab = nil }
-        if selected === tab { selected = tabs.indices.contains(index) ? tabs[index] : tabs.last }
+        if lastShown === tab { lastShown = nil }
         if tabs.isEmpty { onEmpty?() }
-    }
-
-    /// Moves a tab to another place in the row, such as where the user drags it.
-    func move(_ tab: AgentBrowser, to index: Int) {
-        guard let from = self.index(of: tab), tabs.indices.contains(index), from != index else { return }
-        tabs.remove(at: from)
-        tabs.insert(tab, at: index)
     }
 
     func closeAll() {
         for tab in tabs { close(tab) }
-    }
-
-    private func index(of tab: AgentBrowser) -> Int? {
-        tabs.firstIndex { $0 === tab }
     }
 }
 
@@ -70,8 +59,6 @@ final class AgentBrowsers {
     static let turnEndGrace: Duration = .seconds(4)
 
     private var chats: [String: BrowserTabs] = [:]
-    /// A chat's first tab opened, by task ID, for the window to show it.
-    @ObservationIgnored var onOpen: ((String) -> Void)?
     /// Closes tabs left idle, while any are open.
     @ObservationIgnored private var idleSweep: Task<Void, Never>?
 
@@ -80,14 +67,13 @@ final class AgentBrowsers {
         chats[taskID]
     }
 
-    /// The chat's tabs, made when it has none, which tells the window to show them.
+    /// The chat's tabs, made when it has none.
     private func tabsOpening(for taskID: String) -> BrowserTabs {
         if let tabs = chats[taskID] { return tabs }
         let tabs = BrowserTabs()
         tabs.onEmpty = { [weak self] in self?.close(taskID) }
         chats[taskID] = tabs
         startIdleSweep()
-        onOpen?(taskID)
         return tabs
     }
 
@@ -101,7 +87,7 @@ final class AgentBrowsers {
         used(tabsOpening(for: taskID).agentTabOpening())
     }
 
-    /// A new tab in the chat, shown, such as for a link the user opens from it.
+    /// A new tab in the chat, such as for a link the user opens from it.
     func newTab(for taskID: String) -> AgentBrowser {
         used(tabsOpening(for: taskID).newTab())
     }

@@ -1,7 +1,7 @@
 import AppKit
 
-/// Holds a chat's web view wherever it shows: the inspector, the chat area,
-/// or the hidden window it waits in. When a showing view goes away, the page
+/// Holds a chat's web view wherever it shows: its tab in the chat area, or
+/// the hidden window it waits in. When a showing view goes away, the page
 /// goes back to its hidden window, so the agent can keep using it.
 final class BrowserHostView: NSView {
     private weak var browser: AgentBrowser?
@@ -37,7 +37,7 @@ final class BrowserHostView: NSView {
         if window == nil { leave() } else { reclaim() }
     }
 
-    // A hidden inspector keeps its views in the window, hidden.
+    // A view hidden in place keeps its place in the window.
     override func viewDidHide() {
         super.viewDidHide()
         leave()
@@ -53,8 +53,8 @@ final class BrowserHostView: NSView {
         browser.hostLeft(self)
     }
 
-    /// Shown again, such as the inspector reopened, without SwiftUI updating
-    /// it: takes the page back from its hidden window.
+    /// Shown again without SwiftUI updating it: takes the page back from its
+    /// hidden window.
     private func reclaim() {
         guard let browser, self !== browser.parking.contentView, window != nil, !isHiddenOrHasHiddenAncestor,
               browser.webView.window === browser.parking else { return }

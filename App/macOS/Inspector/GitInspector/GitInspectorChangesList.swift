@@ -2,7 +2,6 @@ import SwiftUI
 
 struct GitInspectorChangesList: View {
     @Bindable var state: GitInspectorState
-    @Environment(\.openWindow) private var openWindow
     @Environment(AppModel.self) private var app
 
     private var project: Project { state.project }
@@ -59,10 +58,9 @@ struct GitInspectorChangesList: View {
                                         state.showUndoLastCommitAlert = true
                                     },
                                     onShowChanges: {
-                                        openWindow(value: GitDiffWindowItem(
-                                            project: project.id,
-                                            repositoryRootURL: snapshot.repositoryRootURL,
-                                            subject: .commit(hash: commit.hash, message: commit.message)
+                                        state.showReview(GitReview.Target(
+                                            subject: .commit(hash: commit.hash, message: commit.message),
+                                            repository: snapshot.repositoryRootURL
                                         ))
                                     }
                                 )
