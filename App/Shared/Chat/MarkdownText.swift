@@ -6,12 +6,6 @@ import SwiftMarkdownView
 /// lists, headings and images. Images load from the web, or from the task's
 /// host for the paths an agent writes, and open in the image viewer when tapped.
 struct MarkdownText: View {
-    /// Matches LynkChat's default iOS body size so replies read identically.
-    #if os(iOS)
-    private static let fontSize: CGFloat = 17.5
-    #else
-    @AppStorage(ChatFontSize.key) private var fontSize = ChatFontSize.default
-    #endif
     /// Sharp at a reply's width on any screen.
     private static let imagePixelSize = 1600
 
@@ -22,12 +16,7 @@ struct MarkdownText: View {
 
     var body: some View {
         SwiftMarkdownView(text)
-            #if os(iOS)
-            .markdownFontSize(Self.fontSize)
-            #else
-            .markdownFontSize(fontSize)
-            #endif
-            .markdownCodeTheme(light: "atom-one-light", dark: "atom-one-dark")
+            .chatMarkdownStyle()
             // The same path means a different file in another chat or on another host.
             .markdownImageLoader(id: media.map { "\($0.host.id)/\($0.taskID)" } ?? "") { [media] source in
                 await MediaSource(source)?.imageData(from: media, maxPixelSize: Self.imagePixelSize)
@@ -37,6 +26,33 @@ struct MarkdownText: View {
             }
             .transaction { $0.animation = nil }
             .imageViewer($viewedImage, namespace: namespace)
+    }
+}
+
+extension View {
+    /// The font size and code theme chat Markdown shows in, for the views
+    /// below, such as a reply's `MarkdownText` and the text it formats ahead.
+    func chatMarkdownStyle() -> some View {
+        modifier(ChatMarkdownStyle())
+    }
+}
+
+private struct ChatMarkdownStyle: ViewModifier {
+    /// Matches LynkChat's default iOS body size so replies read identically.
+    #if os(iOS)
+    private static let fontSize: CGFloat = 17.5
+    #else
+    @AppStorage(ChatFontSize.key) private var fontSize = ChatFontSize.default
+    #endif
+
+    func body(content: Content) -> some View {
+        content
+            #if os(iOS)
+            .markdownFontSize(Self.fontSize)
+            #else
+            .markdownFontSize(fontSize)
+            #endif
+            .markdownCodeTheme(light: "atom-one-light", dark: "atom-one-dark")
     }
 }
 
