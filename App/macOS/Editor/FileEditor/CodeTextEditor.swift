@@ -415,17 +415,18 @@ struct CodeTextEditor: NSViewRepresentable {
         guard let textView = coordinator.textView else { return }
         let bounds = container.bounds
 
-        let scrollViewFrame = NSRect(
-            x: 0,
-            y: 0,
-            width: bounds.width - minimapWidth,
-            height: bounds.height
-        )
+        // The full width, so the bars' soft edge spans the minimap's column
+        // too, as the chat's does; the text keeps clear of the minimap,
+        // which lies over the scroll view below the bars.
+        let scrollViewFrame = NSRect(x: 0, y: 0, width: bounds.width, height: bounds.height)
+        let textWidth = bounds.width - minimapWidth
         coordinator.scrollView?.frame = scrollViewFrame
         // The text starts below the bars it scrolls under; the minimap stays below them.
-        if let scrollView = coordinator.scrollView, scrollView.contentInsets.top != topInset {
+        let insets = NSEdgeInsets(top: topInset, left: 0, bottom: 0, right: minimapWidth)
+        if let scrollView = coordinator.scrollView,
+           scrollView.contentInsets.top != insets.top || scrollView.contentInsets.right != insets.right {
             let wasAtTop = scrollView.contentView.bounds.minY <= -scrollView.contentInsets.top
-            scrollView.contentInsets = NSEdgeInsets(top: topInset, left: 0, bottom: 0, right: 0)
+            scrollView.contentInsets = insets
             if wasAtTop { textView.scrollToTop() }
         }
         coordinator.minimap?.frame = NSRect(
@@ -451,7 +452,7 @@ struct CodeTextEditor: NSViewRepresentable {
         let geometryUsable = bounds.width >= minimumWidth
 
         if geometryUsable {
-            applyWrapping(textView: textView, contentWidth: scrollViewFrame.width, coordinator: coordinator)
+            applyWrapping(textView: textView, contentWidth: textWidth, coordinator: coordinator)
         }
 
         if !coordinator.didConfigureMode, geometryUsable {

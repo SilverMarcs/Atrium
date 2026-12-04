@@ -29,11 +29,10 @@ struct StageToolbar: ToolbarContent {
             ToolbarSpacer(.flexible)
             ToolbarItem {
                 StageAddressBar(browser: browser)
-                    .frame(idealWidth: 260)
+                    .frame(idealWidth: 312)
             }
-            // The page's size at the trailing edge, as a file's buttons are,
-            // not in the field's glass.
-            ToolbarSpacer(.flexible)
+            // The page's size right after the field, in glass of its own.
+            ToolbarSpacer(.fixed)
             ToolbarItem {
                 Menu {
                     BrowserSizeOptions(browser: browser)
@@ -43,6 +42,7 @@ struct StageToolbar: ToolbarContent {
                 .menuIndicator(.hidden)
                 .help("Page Size")
             }
+            ToolbarSpacer(.flexible)
         }
     }
 
