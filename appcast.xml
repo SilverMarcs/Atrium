@@ -6,6 +6,21 @@
         <description>Diffs updates</description>
         <language>en</language>
         <item>
+            <title>Version 1.3.97</title>
+            <pubDate>Fri, 04 Dec 2026 14:52:51 +0000</pubDate>
+            <sparkle:version>162</sparkle:version>
+            <sparkle:shortVersionString>1.3.97</sparkle:shortVersionString>
+            <sparkle:minimumSystemVersion>26.0</sparkle:minimumSystemVersion>
+            <description><![CDATA[<ul>
+<li>Keep Claude&#x27;s replies unfolded once a turn ends</li>
+</ul>]]></description>
+            <enclosure
+                url="https://github.com/SilverMarcs/Atrium/releases/download/v1.3.97/Diffs.dmg"
+                length="13469963"
+                type="application/x-apple-diskimage"
+                sparkle:edSignature="6lTRTbb4/gTfBNQlrhlR6isH2sAq/XolF8aTEGwaGMQzuFzG4FIba86gTX08qCncPAgKay8Z2S+pl4Kyr+AuBg==" />
+        </item>
+        <item>
             <title>Version 1.3.96</title>
             <pubDate>Fri, 04 Dec 2026 14:40:46 +0000</pubDate>
             <sparkle:version>161</sparkle:version>
@@ -1281,6 +1296,6 @@
     </channel>
 </rss>
 <!-- sparkle-signatures:
-edSignature: bSqNT8bW7wHaEXo8t3EzwvT/l950wKGQksuoz+D69Q+Yc4WclCVpsuMT9HzzWnJC300ZBd34xrcN5aqUL/41Dw==
-length: 72591
+edSignature: QbeJzvwOWZAg7Z5Oxz32hzVFWK4NbjGa0ZzEAmTR87TRg3f7HVL2hmoJ6guF7oCRGcy8OYAjjoADQycT1VJ4AA==
+length: 73392
 -->
