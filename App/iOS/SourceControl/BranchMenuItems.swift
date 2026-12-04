@@ -2,7 +2,8 @@ import SwiftUI
 
 /// The title menu of a project's pages: the branches and linked worktrees of
 /// the repository shown, a new branch, and the project's other folders when
-/// it has more than one.
+/// it has more than one: in a Folder submenu beside branches, or as the menu
+/// itself when there's no branch to pick.
 struct BranchMenuItems: View {
     @Bindable var source: SourceControl
     /// The repository shown, or nil for a plain folder or one a task's worktree locks.
@@ -22,6 +23,7 @@ struct BranchMenuItems: View {
         let localBranches = status?.localBranches ?? []
         let branches = localBranches.filter { !linkedBranches.contains($0) }
         let worktrees = localBranches.filter { linkedBranches.contains($0) }
+        let hasBranchItems = !localBranches.isEmpty || (status != nil && Self.showsNewBranch && onNewBranch != nil)
 
         if let status {
             ForEach(branches, id: \.self) { branch in
@@ -45,14 +47,13 @@ struct BranchMenuItems: View {
         }
 
         if source.scope.pickableFolderCount > 1 {
-            if !branches.isEmpty || !worktrees.isEmpty || (status != nil && Self.showsNewBranch && onNewBranch != nil) {
+            if hasBranchItems {
                 Divider()
-            }
-            Menu("Folder", systemImage: "folder") {
-                FolderPicker(scope: source.scope, selection: Binding(
-                    get: { source.scope.selected?.key },
-                    set: { source.scope.selectedFolder = $0 }
-                ))
+                Menu("Folder", systemImage: "folder") { FolderPicker(scope: source.scope) }
+            } else {
+                // Nothing else to pick, as for a task's worktrees or a plain
+                // folder: the folders are the menu, without a submenu to open first.
+                FolderPicker(scope: source.scope)
             }
         }
     }
