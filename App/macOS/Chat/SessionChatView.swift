@@ -17,6 +17,7 @@ struct SessionChatView: View {
   /// Replaced to lay the lazy stack out afresh; see `TimelineEndCheck`.
   @State private var stackID = 0
   @Environment(\.accessibilityReduceMotion) private var reduceMotion
+  @Environment(\.promptPreviewLength) private var promptPreviewLength
 
   private static let topID = "top"
   private static let bottomID = "bottom"
@@ -267,6 +268,7 @@ struct SessionChatView: View {
       }
       .onChange(of: chatFontSize, initial: true) { flights.fontSize = chatFontSize }
       .onChange(of: reduceMotion, initial: true) { flights.reduceMotion = reduceMotion }
+      .onChange(of: promptPreviewLength, initial: true) { flights.promptPreviewLength = promptPreviewLength }
       .task(id: task.id) {
         // A draft has no conversation on the host until its first prompt creates it.
         guard !TaskDraft.isDraftID(task.id) else { return }

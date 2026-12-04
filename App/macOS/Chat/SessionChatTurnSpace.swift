@@ -65,8 +65,11 @@ struct TurnFiller: View {
   let bottomGap: CGFloat
 
   var body: some View {
+    // The whole viewport tall with the bottom gap, the timeline's end target.
+    // The iPhone's minimum leaves out the point its own end target takes,
+    // which here held the prompt a point short of where its copy flew.
     Color.clear
-      .frame(height: isHolding ? fill.height(minimum: anchorSpace.turnMinimumHeight - bottomGap) : 0)
+      .frame(height: isHolding ? fill.height(minimum: anchorSpace.restingViewportHeight - bottomGap) : 0)
       .onGeometryChange(for: CGFloat.self) { $0.frame(in: .named(TurnFill.coordinateSpace)).minY } action: { end in
         fill.noteTurnEnd(end)
         if let height = fill.turnHeight { anchorSpace.setTurnHeight(height + bottomGap) }
