@@ -2,7 +2,8 @@ import SwiftUI
 
 /// A chat area tab's own toolbar items: a file's or diff's actions, or a
 /// page's address, Safari-like, with reload inside it and the page's size
-/// after it. A side chat has none: the + starts one.
+/// after it. Another chat has none: the + starts a side chat, and the
+/// chat's subagent menu stays at the trailing edge.
 struct StageToolbar: ToolbarContent {
     let tab: StageTab
     @Environment(AppModel.self) private var app
