@@ -40,6 +40,7 @@ struct FileEditorPanel: View {
                         },
                         onSave: tab.save
                     )
+                    .underBars()
                 }
             case .image(let image):
                 ScrollView([.horizontal, .vertical]) {

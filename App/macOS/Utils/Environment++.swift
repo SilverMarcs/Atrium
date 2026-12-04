@@ -9,6 +9,9 @@ enum EditorFontSize {
 extension EnvironmentValues {
     @Entry var editorFontSize: CGFloat = EditorFontSize.default
     @Entry var fileTreeAction: (FileTreeAction) -> Void = { _ in }
+    /// How far the toolbar and the chat area's tab strip reach over an
+    /// editor laid out under them.
+    @Entry var editorTopInset: CGFloat = 0
 }
 
 extension FocusedValues {

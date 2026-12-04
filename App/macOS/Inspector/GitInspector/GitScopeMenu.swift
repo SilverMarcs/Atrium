@@ -13,53 +13,9 @@ struct GitScopeMenu: View {
 
     var body: some View {
         Menu {
-            Picker("Show", selection: Binding(
-                get: { review?.target },
-                set: { target in
-                    if let target { state.showReview(target) } else { state.review = nil }
-                }
-            )) {
-                Label("Working Changes", systemImage: "circle.dashed")
-                    .tag(GitReview.Target?.none)
-                ForEach(branches, id: \.self) { target in
-                    Label(title(of: target), systemImage: "arrow.triangle.branch")
-                        .tag(Optional(target))
-                }
-                if !pullRequests.isEmpty {
-                    Section("Pull Requests") {
-                        ForEach(pullRequests) { item in
-                            Label(item.pullRequest.menuTitle, image: item.pullRequest.icon)
-                                .tag(Optional(item.target))
-                        }
-                    }
-                }
-                if !commits.isEmpty {
-                    Section("Commits") {
-                        ForEach(commits, id: \.self) { target in
-                            Label(title(of: target), systemImage: "circle.fill")
-                                .tag(Optional(target))
-                        }
-                    }
-                }
-            }
-            .pickerStyle(.inline)
-            // Mac menus leave out item icons unless asked for.
-            .labelStyle(.titleAndIcon)
-
-            if let review {
-                Divider()
-                if case .branch = review.target.subject {
-                    baseMenu(review)
-                }
-                Button("Refresh", systemImage: "arrow.clockwise") {
-                    Task {
-                        await review.load(fetching: true)
-                        await state.loadBranches(reloading: true)
-                    }
-                }
+            Group { items }
+                // Mac menus leave out item icons unless asked for.
                 .labelStyle(.titleAndIcon)
-                .disabled(review.isLoading)
-            }
         } label: {
             label
                 .lineLimit(1)
@@ -67,6 +23,59 @@ struct GitScopeMenu: View {
         // As the footer's branch menu, which it pairs with.
         .controlSize(.large)
         .buttonSizing(.flexible)
+    }
+
+    @ViewBuilder
+    private var items: some View {
+        Picker("Show", selection: Binding(
+            get: { review?.target },
+            set: { target in
+                if let target { state.showReview(target) } else { state.review = nil }
+            }
+        )) {
+            Label("Working Changes", systemImage: "circle.dashed")
+                .tag(GitReview.Target?.none)
+            ForEach(branches, id: \.self) { target in
+                Label(title(of: target), systemImage: "arrow.triangle.branch")
+                    .tag(Optional(target))
+            }
+        }
+        .pickerStyle(.inline)
+
+        // Toggles rather than picker options, whose titles keep to one
+        // line: a pull request's runs onto a second, as in the toolbar's menu.
+        if !pullRequests.isEmpty {
+            Section("Pull Requests") {
+                ForEach(pullRequests) { item in
+                    Toggle(isOn: shows(item.target)) {
+                        Label(item.pullRequest.menuTitle, image: item.pullRequest.icon)
+                    }
+                }
+            }
+        }
+        if !commits.isEmpty {
+            Section("Commits") {
+                ForEach(commits, id: \.self) { target in
+                    Toggle(isOn: shows(target)) {
+                        Label(title(of: target), systemImage: "circle.fill")
+                    }
+                }
+            }
+        }
+
+        if let review {
+            Divider()
+            if case .branch = review.target.subject {
+                baseMenu(review)
+            }
+            Button("Refresh", systemImage: "arrow.clockwise") {
+                Task {
+                    await review.load(fetching: true)
+                    await state.loadBranches(reloading: true)
+                }
+            }
+            .disabled(review.isLoading)
+        }
     }
 
     @ViewBuilder
@@ -165,9 +174,19 @@ struct GitScopeMenu: View {
                 }
             }
             .pickerStyle(.inline)
+            // The submenu already says what it picks.
+            .labelsHidden()
         }
-        .labelStyle(.titleAndIcon)
         .disabled(review.isLoading)
+    }
+
+    /// Checked while the list shows a target; checking it shows that one.
+    private func shows(_ target: GitReview.Target) -> Binding<Bool> {
+        Binding {
+            review?.target == target
+        } set: { isOn in
+            if isOn { state.showReview(target) }
+        }
     }
 }
 

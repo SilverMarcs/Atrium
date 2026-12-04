@@ -32,8 +32,11 @@ final class EditorMinimap: NSView {
         guard let documentView = scrollView.documentView else { return }
         let totalHeight = documentView.frame.height
         guard totalHeight > 0 else { return }
-        let visible = scrollView.contentView.bounds
-        viewportStart = visible.origin.y / totalHeight
+        // Only what's below the bars the editor scrolls under is in view.
+        var visible = scrollView.contentView.bounds
+        visible.origin.y += scrollView.contentInsets.top
+        visible.size.height -= scrollView.contentInsets.top
+        viewportStart = max(visible.origin.y / totalHeight, 0)
         viewportEnd = min((visible.origin.y + visible.height) / totalHeight, 1)
         needsDisplay = true
     }

@@ -937,6 +937,13 @@ final class EditorTextView: NSTextView {
         }
     }
 
+    /// Back at the top, its first line just below the bars it scrolls under.
+    func scrollToTop() {
+        guard let scrollView = enclosingScrollView else { return }
+        scrollView.contentView.setBoundsOrigin(NSPoint(x: 0, y: -scrollView.contentInsets.top))
+        scrollView.reflectScrolledClipView(scrollView.contentView)
+    }
+
     /// 1-based logical line currently at the very top of the visible viewport.
     /// Used to hand the diff view's scroll position to the editor when "Open
     /// File" is tapped, so the editor lands at roughly the same place.
@@ -944,7 +951,12 @@ final class EditorTextView: NSTextView {
         guard let layoutManager, let textContainer else { return nil }
         let text = string as NSString
         guard text.length > 0 else { return 1 }
-        let glyphRange = layoutManager.glyphRange(forBoundingRect: visibleRect, in: textContainer)
+        // The part under the bars the editor scrolls under isn't in view.
+        var visible = visibleRect
+        let hidden = enclosingScrollView?.contentInsets.top ?? 0
+        visible.origin.y += hidden
+        visible.size.height = max(visible.height - hidden, 1)
+        let glyphRange = layoutManager.glyphRange(forBoundingRect: visible, in: textContainer)
         let charRange = layoutManager.characterRange(forGlyphRange: glyphRange, actualGlyphRange: nil)
         guard charRange.location != NSNotFound else { return nil }
         if charRange.location == 0 { return 1 }
@@ -961,8 +973,7 @@ final class EditorTextView: NSTextView {
         let clipView = scrollView.contentView
 
         guard lineNumber > 1 else {
-            clipView.setBoundsOrigin(.zero)
-            scrollView.reflectScrolledClipView(clipView)
+            scrollToTop()
             return
         }
         guard let layoutManager, let textContainer else { return }
@@ -994,7 +1005,8 @@ final class EditorTextView: NSTextView {
         var fragmentRect = layoutManager.lineFragmentRect(forGlyphAt: glyphRange.location, effectiveRange: nil)
         fragmentRect.origin.y += textContainerOrigin.y
 
-        let target = NSRect(origin: NSPoint(x: 0, y: fragmentRect.minY), size: clipView.bounds.size)
+        // Below the bars the editor scrolls under, rather than under them.
+        let target = NSRect(origin: NSPoint(x: 0, y: fragmentRect.minY - scrollView.contentInsets.top), size: clipView.bounds.size)
         let constrained = clipView.constrainBoundsRect(target)
         clipView.setBoundsOrigin(constrained.origin)
         scrollView.reflectScrolledClipView(clipView)

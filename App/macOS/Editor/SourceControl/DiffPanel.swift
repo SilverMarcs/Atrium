@@ -47,6 +47,7 @@ struct DiffPanel: View {
                         scrollAnchor: tab.scrollAnchor,
                         onReload: reload
                     )
+                    .underBars()
                 }
             case .message(let text):
                 ContentUnavailableView {
@@ -71,6 +72,7 @@ struct DiffPanel: View {
                 column: DiffColumn(side: .old, link: columnLink),
                 onReload: reload
             )
+            .underBars()
             Divider()
             CodeTextEditor(
                 presentation: columns.new,
@@ -82,6 +84,7 @@ struct DiffPanel: View {
                 column: DiffColumn(side: .new, link: columnLink),
                 onReload: reload
             )
+            .underBars()
         }
     }
 
