@@ -74,15 +74,14 @@ struct TaskDetailToolbar: ToolbarContent {
     }
 }
 
-/// New Chat, or the way back to the chat a side chat or subagent works for.
+/// New Chat, in a side chat or subagent too: the sidebar leads back to the
+/// chat it works for.
 private struct TaskLeadingButton: View {
     let item: HostTask
     @Environment(AppModel.self) private var app
 
     var body: some View {
-        if let parent = item.parent {
-            TaskParentButton(parent: parent, hostID: item.host.id) { app.selection = $0 }
-        } else if item.task.workspaceID != nil {
+        if item.task.workspaceID != nil || item.parent != nil {
             Button("New Chat", systemImage: "square.and.pencil") { app.hosts.openNewChat() }
                 .help("New Chat")
                 .disabled(!app.hosts.canStartNewChat)
