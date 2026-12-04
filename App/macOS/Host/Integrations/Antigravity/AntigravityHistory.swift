@@ -635,7 +635,8 @@ actor AntigravityHistory {
                 directory: task.directory.isEmpty ? directory : task.directory,
                 startedAt: task.startedAt,
                 outputFilePath: task.logPath,
-                itemID: nil
+                itemID: nil,
+                canStop: false
             )
         }.sorted(by: AgentBackgroundSession.newestFirst)
     }

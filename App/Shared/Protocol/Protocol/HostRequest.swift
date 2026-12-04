@@ -114,6 +114,9 @@ nonisolated enum TaskAction: Codable, Sendable {
     /// edited. Replies `.queuedPrompt`.
     case takeQueuedPrompt
     case respond(interactionID: String, decision: AgentDecision)
+    /// Stops one of the task's background shells, which its agent hears
+    /// about as a failed command. Only for shells listed as `canStop`.
+    case stopBackgroundSession(id: String)
 }
 
 nonisolated enum WorkspaceAction: Codable, Sendable {

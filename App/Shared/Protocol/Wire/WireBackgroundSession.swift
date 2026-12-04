@@ -14,6 +14,8 @@ nonisolated struct WireBackgroundSession: Codable, Sendable, Hashable, Identifia
     var directory: String
     /// When the background session started, if known.
     var startedAt: Date?
+    /// Whether its provider can stop this one shell on its own.
+    var canStop: Bool
 
     init(
         id: String,
@@ -22,7 +24,8 @@ nonisolated struct WireBackgroundSession: Codable, Sendable, Hashable, Identifia
         title: String,
         command: String,
         directory: String,
-        startedAt: Date? = nil
+        startedAt: Date? = nil,
+        canStop: Bool = false
     ) {
         self.id = id
         self.provider = provider
@@ -31,6 +34,7 @@ nonisolated struct WireBackgroundSession: Codable, Sendable, Hashable, Identifia
         self.command = command
         self.directory = directory
         self.startedAt = startedAt
+        self.canStop = canStop
     }
 
     init(from decoder: any Decoder) throws {
@@ -42,5 +46,6 @@ nonisolated struct WireBackgroundSession: Codable, Sendable, Hashable, Identifia
         command = container.lenient(.command, or: "")
         directory = container.lenient(.directory, or: "")
         startedAt = container.lenient(.startedAt, or: nil)
+        canStop = container.lenient(.canStop, or: false)
     }
 }

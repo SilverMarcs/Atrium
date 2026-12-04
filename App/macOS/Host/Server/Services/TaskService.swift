@@ -65,6 +65,9 @@ struct TaskService {
                 return await changeSettings(.fastMode(isOn), of: thread)
             case .setPermissionMode(let mode):
                 return await changeSettings(.permissionMode(mode), of: thread)
+            case .stopBackgroundSession(let sessionID):
+                do { try await integrations.stopBackgroundSession(id: sessionID, of: thread.id) }
+                catch { return .failed(message: error.localizedDescription) }
             }
             return .done
         }

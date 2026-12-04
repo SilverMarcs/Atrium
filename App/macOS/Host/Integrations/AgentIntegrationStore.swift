@@ -1141,6 +1141,11 @@ final class AgentIntegrationStore {
         return adapter
     }
 
+    func stopBackgroundSession(id: String, of taskID: String) async throws {
+        guard let session = backgroundSessions.first(where: { $0.id == id && $0.taskID == taskID }) else { return }
+        try await availableAdapter(for: session.provider).stopBackgroundSession(session)
+    }
+
     func backgroundSessionOutput(for session: AgentBackgroundSession) async -> WireCommandOutput? {
         guard available.contains(session.provider), let adapter = adapters[session.provider] else { return nil }
         return await adapter.backgroundSessionOutput(for: session)

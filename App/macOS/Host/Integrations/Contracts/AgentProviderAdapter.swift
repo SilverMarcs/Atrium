@@ -49,6 +49,9 @@ protocol AgentProviderAdapter: AnyObject {
     /// Ends what a thread keeps running after its turn is interrupted, such as
     /// background commands and agents.
     func endBackgroundWork(_ thread: AgentThread) async throws
+    /// Stops one background shell listed as `canStop`.
+    /// It's gone from the adapter's list once this returns.
+    func stopBackgroundSession(_ session: AgentBackgroundSession) async throws
     /// The models threads can switch to, as the provider's own picker lists them.
     func models() async throws -> [AgentModel]
     /// Applies the change from the thread's next turn.
@@ -69,6 +72,10 @@ extension AgentProviderAdapter {
 
     func markUnread(_ thread: AgentThread) async throws -> AgentReadState {
         throw IntegrationError(message: "\(provider.name) does not support marking a thread unread.")
+    }
+
+    func stopBackgroundSession(_ session: AgentBackgroundSession) async throws {
+        throw IntegrationError(message: "\(provider.name) can’t stop one background shell on its own.")
     }
 
     func backgroundSessionOutput(for session: AgentBackgroundSession) async -> WireCommandOutput? { nil }

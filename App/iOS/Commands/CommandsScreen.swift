@@ -23,7 +23,7 @@ struct CommandsScreen: View {
                 Section("Background") {
                     ForEach(backgroundSessions) { session in
                         NavigationLink(value: Route.backgroundSession(workspaceRef, taskID: taskID, sessionID: session.id)) {
-                            BackgroundSessionRowiOS(session: session)
+                            BackgroundSessionRowiOS(session: session) { host.stop(session) }
                         }
                     }
                 }
@@ -51,16 +51,26 @@ struct CommandsScreen: View {
 
 private struct BackgroundSessionRowiOS: View {
     let session: WireBackgroundSession
+    let stop: () -> Void
 
     var body: some View {
-        Label {
-            HStack(spacing: 6) {
-                Text(session.title)
-                    .lineLimit(1)
-                ProgressView()
+        LabeledContent {
+            if session.canStop {
+                Button("Stop", systemImage: "stop.fill", action: stop)
+                    .labelStyle(.iconOnly)
+                    .foregroundStyle(.red)
+                    .buttonStyle(.borderless)
             }
-        } icon: {
-            ProviderIcon(provider: session.provider)
+        } label: {
+            Label {
+                HStack(spacing: 6) {
+                    Text(session.title)
+                        .lineLimit(1)
+                    ProgressView()
+                }
+            } icon: {
+                ProviderIcon(provider: session.provider)
+            }
         }
     }
 }

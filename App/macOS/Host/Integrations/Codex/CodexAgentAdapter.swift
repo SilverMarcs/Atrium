@@ -210,7 +210,7 @@ final class CodexAgentAdapter: AgentProviderAdapter {
             for row in rows {
                 guard let processID = row["processId"] as? String, !processID.isEmpty,
                       let command = row["command"] as? String else { continue }
-                let id = "codex:\(threadID):\(processID)"
+                let id = Self.backgroundTerminalID(threadID: threadID, processID: processID)
                 let startedAt = backgroundStartedAt[id] ?? .now
                 backgroundStartedAt[id] = startedAt
                 sessions.append(AgentBackgroundSession(
@@ -222,12 +222,17 @@ final class CodexAgentAdapter: AgentProviderAdapter {
                     directory: row["cwd"] as? String ?? "",
                     startedAt: startedAt,
                     outputFilePath: nil,
-                    itemID: row["itemId"] as? String
+                    itemID: row["itemId"] as? String,
+                    canStop: true
                 ))
             }
             cursor = result["nextCursor"] as? String
         } while cursor != nil
         return sessions
+    }
+
+    private static func backgroundTerminalID(threadID: String, processID: String) -> String {
+        "codex:\(threadID):\(processID)"
     }
 
     private func clearBackgroundTerminals(for threadID: String) {
@@ -888,6 +893,17 @@ final class CodexAgentAdapter: AgentProviderAdapter {
         try await connect()
         _ = try await request("thread/backgroundTerminals/clean", params: ["threadId": thread.sessionID])
         await refreshBackgroundTerminals(for: thread.sessionID)
+    }
+
+    func stopBackgroundSession(_ session: AgentBackgroundSession) async throws {
+        try await connect()
+        let prefix = Self.backgroundTerminalID(threadID: session.sessionID, processID: "")
+        let processID = String(session.id.dropFirst(prefix.count))
+        _ = try await request("thread/backgroundTerminals/terminate", params: ["threadId": session.sessionID, "processId": processID])
+        var updated = backgroundTerminalsByThread
+        updated[session.sessionID]?.removeAll { $0.id == session.id }
+        if updated[session.sessionID]?.isEmpty == true { updated[session.sessionID] = nil }
+        applyBackgroundTerminals(updated)
     }
 
     /// A thread's whole history, oldest first.

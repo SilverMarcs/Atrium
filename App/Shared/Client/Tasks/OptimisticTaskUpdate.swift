@@ -67,6 +67,8 @@ struct OptimisticTaskUpdate: Identifiable {
             snapshot.tasks.remove(at: index)
         case .takeQueuedPrompt:
             snapshot.tasks[index].queuedPrompt = nil
+        case .stopBackgroundSession(let id):
+            snapshot.tasks[index].backgroundSessions.removeAll { $0.id == id }
         case .fork, .startSideChat, .respond, .rewind, .openTerminal:
             break
         }

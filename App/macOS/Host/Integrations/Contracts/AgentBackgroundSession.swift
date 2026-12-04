@@ -18,6 +18,8 @@ nonisolated struct AgentBackgroundSession: Identifiable, Sendable, Equatable, Ha
     let outputFilePath: String?
     /// Provider-specific item ID when live output comes from adapter notifications.
     let itemID: String?
+    /// Whether the adapter can stop this shell without the rest of its thread's work.
+    let canStop: Bool
 
     var taskID: String { "\(provider.rawValue):\(sessionID)" }
 

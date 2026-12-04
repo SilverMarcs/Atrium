@@ -26,4 +26,9 @@ extension HostClient {
             run(command.id, in: workspaceID)
         }
     }
+
+    /// Stops an agent's background shell, which its agent hears as a failed command.
+    func stop(_ session: WireBackgroundSession) {
+        send(.task(id: session.taskID, action: .stopBackgroundSession(id: session.id)))
+    }
 }

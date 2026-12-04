@@ -37,6 +37,13 @@ struct BackgroundSessionConsoleScreen: View {
         .navigationTitle(session?.title ?? "Background Session")
         .navigationSubtitle(session?.command ?? "Ended")
         .toolbarTitleDisplayMode(.inline)
+        .toolbar {
+            if let session, session.canStop {
+                ToolbarItem(placement: .primaryAction) {
+                    Button("Stop", systemImage: "stop.fill") { host.stop(session) }
+                }
+            }
+        }
         .task(id: sessionID) {
             await host.follow(.backgroundSessionOutput(workspaceID: workspaceID, sessionID: sessionID))
         }

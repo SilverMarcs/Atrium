@@ -63,6 +63,8 @@ final class ClaudeAgentAdapter: AgentProviderAdapter {
     private var hookConnections: [String: Task<Bool, Never>] = [:]
     /// Running background Bash/Monitor tasks across active Claude sessions.
     private var activeBackgroundShells: [AgentBackgroundSession] = []
+    /// Shells stopped from Atrium, hidden until Claude records that they ended.
+    private var stoppedShells: Set<String> = []
     private var backgroundShellLivenessTask: Task<Void, Never>?
     /// Counts refreshes, so only the latest one's findings are kept.
     private var backgroundShellRefreshes = 0
@@ -118,11 +120,15 @@ final class ClaudeAgentAdapter: AgentProviderAdapter {
             live[sessionID] = (startedAt, job.cwd)
         }
         var found: [AgentBackgroundSession] = []
+        var listed: Set<String> = []
         for (sessionID, info) in live {
             let tasks = await history.backgroundTasks(of: sessionID)
             for task in tasks where task.startedAt >= info.startedAt.addingTimeInterval(-2) {
+                let id = "claude:\(sessionID):\(task.taskID)"
+                listed.insert(id)
+                guard !stoppedShells.contains(id) else { continue }
                 found.append(AgentBackgroundSession(
-                    id: "claude:\(sessionID):\(task.taskID)",
+                    id: id,
                     provider: .claude,
                     sessionID: sessionID,
                     title: task.title,
@@ -130,16 +136,38 @@ final class ClaudeAgentAdapter: AgentProviderAdapter {
                     directory: task.directory.isEmpty ? info.cwd : task.directory,
                     startedAt: task.startedAt,
                     outputFilePath: task.outputFilePath,
-                    itemID: nil
+                    itemID: nil,
+                    // Stopping finds the shell by its output file, which a Monitor has none of.
+                    canStop: task.outputFilePath != nil
                 ))
             }
         }
         guard refresh == backgroundShellRefreshes, isEnabled else { return }
+        stoppedShells.formIntersection(listed)
         found.sort(by: AgentBackgroundSession.newestFirst)
         updateBackgroundShellLiveness(hasActive: !found.isEmpty)
         guard found != activeBackgroundShells else { return }
         activeBackgroundShells = found
         onEvent?(.backgroundSessionsChanged(found))
+    }
+
+    /// Claude can't stop one background shell from outside, so this ends the
+    /// processes writing its output file, as its own TaskStop tool would: each
+    /// shell leads its own process group. Claude hears the command failed, and
+    /// the shell stays hidden until its transcript records that.
+    func stopBackgroundSession(_ session: AgentBackgroundSession) async throws {
+        guard let path = session.outputFilePath else {
+            throw IntegrationError(message: "Claude can’t stop this background task on its own.")
+        }
+        // Only processes with their standard output on the file: the shell and what it runs.
+        let data = try await IntegrationProcess.run("/usr/sbin/lsof", arguments: ["-t", "-a", "-d", "1", path], acceptedExitCodes: [0, 1])
+        let writers = String(decoding: data, as: UTF8.self).split(whereSeparator: \.isNewline).compactMap { pid_t($0) }
+        let stopped = Set(writers).filter { getpgid($0) == $0 && kill(-$0, SIGTERM) == 0 }
+        guard !stopped.isEmpty else {
+            throw IntegrationError(message: "This shell has already ended, or Atrium couldn’t find it.")
+        }
+        stoppedShells.insert(session.id)
+        await refreshBackgroundShells()
     }
 
     /// Re-checks live PIDs periodically while background shells are active so an interactive

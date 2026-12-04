@@ -177,7 +177,8 @@ final class TasksFeed: TopicFeed {
                     title: $0.title,
                     command: $0.command,
                     directory: $0.directory,
-                    startedAt: $0.startedAt
+                    startedAt: $0.startedAt,
+                    canStop: $0.canStop
                 )
             }
         )
