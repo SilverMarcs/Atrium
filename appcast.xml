@@ -6,6 +6,21 @@
         <description>Diffs updates</description>
         <language>en</language>
         <item>
+            <title>Version 1.3.94</title>
+            <pubDate>Fri, 04 Dec 2026 06:23:11 +0000</pubDate>
+            <sparkle:version>159</sparkle:version>
+            <sparkle:shortVersionString>1.3.94</sparkle:shortVersionString>
+            <sparkle:minimumSystemVersion>26.0</sparkle:minimumSystemVersion>
+            <description><![CDATA[<ul>
+<li>Review a chat&#x27;s pull request when its link is clicked, and offer other ways to open web links</li>
+</ul>]]></description>
+            <enclosure
+                url="https://github.com/SilverMarcs/Atrium/releases/download/v1.3.94/Diffs.dmg"
+                length="13379054"
+                type="application/x-apple-diskimage"
+                sparkle:edSignature="BxdRi+cIYDT/jrrk2jZcCYXn0WoMrJ//7NGoeNLzgSlRlOH/6XhfC4zOzyiJMISQsx8vCmaiRT+VDr3DwchoBw==" />
+        </item>
+        <item>
             <title>Version 1.3.93</title>
             <pubDate>Fri, 04 Dec 2026 04:29:05 +0000</pubDate>
             <sparkle:version>158</sparkle:version>
@@ -1226,6 +1241,6 @@
     </channel>
 </rss>
 <!-- sparkle-signatures:
-edSignature: t0zho1gBiFbXxaU0hre9hT33E3I9rn8EMOG85j0gVxHPd3klWrARHrRrVz9rXzRtzZiwhIkTWM6SUJb/UP6ZCw==
-length: 69396
+edSignature: 78qfW5pCtpamLJdrFh8LbsgoEeVXc9P1dTk/8r+hqDuUKFfbq43zOrPikOelphIVe0qX5KEmHBRJKrPRIjqkDw==
+length: 70243
 -->
