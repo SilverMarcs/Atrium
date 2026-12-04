@@ -20,12 +20,6 @@ struct TaskDetailToolbar: ToolbarContent {
 
     @ToolbarContentBuilder
     private var chatItems: some ToolbarContent {
-        // Until the strip shows, with its own + after the tabs.
-        if app.stageTabs.isEmpty, !app.newTabKinds.isEmpty {
-            ToolbarItem {
-                NewTabButton()
-            }
-        }
         if !item.task.pullRequests.isEmpty {
             ToolbarItem {
                 PullRequestMenu(item: item)
@@ -42,6 +36,18 @@ struct TaskDetailToolbar: ToolbarContent {
                 NewSideChatButton(sideChat: item) { app.selection = $0 }
             }
         }
+        // Until the strip shows, with its own + after the tabs: on its own,
+        // after the chat's buttons.
+        if app.stageTabs.isEmpty, !app.newTabKinds.isEmpty {
+            if hasChatButtons { ToolbarSpacer(.fixed) }
+            ToolbarItem {
+                NewTabButton()
+            }
+        }
+    }
+
+    private var hasChatButtons: Bool {
+        !item.task.pullRequests.isEmpty || item.hasSubagents || item.task.isSideChat
     }
 }
 

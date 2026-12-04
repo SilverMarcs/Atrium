@@ -37,41 +37,37 @@ struct AppCommands: Commands {
             .disabled(!updater.canCheckForUpdates)
         }
 
+        // Outside the main window's gate: with no window group, the File
+        // menu is only there while something's in it, so it went away
+        // whenever another window, or none, was the main one.
+        CommandGroup(after: .newItem) {
+            Button("New Chat", systemImage: "square.and.pencil") {
+                app.hosts.openNewChat()
+            }
+            .keyboardShortcut("n", modifiers: .command)
+            .disabled(!mainWindowActive || !app.hosts.canStartNewChat)
+
+            Button(NewTabKind.browser.title, systemImage: NewTabKind.browser.systemImage) { app.newBrowserTab() }
+                .keyboardShortcut("t", modifiers: .command)
+                .disabled(!mainWindowActive || !app.canBrowse)
+
+            Button(NewTabKind.sideChat.title, systemImage: NewTabKind.sideChat.systemImage) { app.openSideChat() }
+                .keyboardShortcut("n", modifiers: [.command, .option])
+                .disabled(!mainWindowActive || !app.canOpenSideChat)
+
+            // The terminal runs on the task's host, so only this Mac's own chats open in one.
+            Button("Open in Terminal", systemImage: "terminal") {
+                guard let task = app.selectedTask else { return }
+                task.host.send(.task(id: task.task.id, action: .openTerminal))
+            }
+            .disabled(!mainWindowActive || !canOpenTerminal)
+        }
+
         if mainWindowActive {
             SidebarCommands()
             
             InspectorCommands()
             
-            // ⌘W closes the chat area's tab shown, and the window only from the chat.
-            CommandGroup(before: .saveItem) {
-                if let tab = app.shownStageTab {
-                    Button("Close Tab", systemImage: "xmark") { app.chatStage?.close(tab) }
-                        .keyboardShortcut("w", modifiers: .command)
-                }
-            }
-
-            CommandGroup(after: .newItem) {
-                Button("New Chat", systemImage: "square.and.pencil") {
-                    app.hosts.openNewChat()
-                }
-                .keyboardShortcut("n", modifiers: .command)
-                .disabled(!app.hosts.canStartNewChat)
-
-                Button(NewTabKind.browser.title, systemImage: NewTabKind.browser.systemImage) { app.newBrowserTab() }
-                    .keyboardShortcut("t", modifiers: .command)
-                    .disabled(!app.canBrowse)
-
-                Button(NewTabKind.sideChat.title, systemImage: NewTabKind.sideChat.systemImage) { app.openSideChat() }
-                    .keyboardShortcut("n", modifiers: [.command, .option])
-                    .disabled(!app.canOpenSideChat)
-
-                // The terminal runs on the task's host, so only this Mac's own chats open in one.
-                Button("Open in Terminal", systemImage: "terminal") {
-                    guard let task = app.selectedTask else { return }
-                    task.host.send(.task(id: task.task.id, action: .openTerminal))
-                }
-                .disabled(!canOpenTerminal)
-            }
 
             CommandGroup(after: .sidebar) {
                 Button {

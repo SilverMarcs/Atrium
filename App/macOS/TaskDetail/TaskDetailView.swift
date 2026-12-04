@@ -107,13 +107,20 @@ struct TaskDetailView: View {
         })
     }
 
-    /// ⌃Tab and ⌃⇧Tab go round the strip's tabs, as ⌘⇧] and ⌘⇧[ do from the menu.
+    /// ⌃Tab and ⌃⇧Tab go round the strip's tabs, as ⌘⇧] and ⌘⇧[ do from
+    /// the menu; ⌘W closes the tab shown.
     private var tabShortcuts: some View {
         Group {
             Button("Show Next Tab") { app.chatStage?.cycle(by: 1) }
                 .keyboardShortcut(.tab, modifiers: .control)
             Button("Show Previous Tab") { app.chatStage?.cycle(by: -1) }
                 .keyboardShortcut(.tab, modifiers: [.control, .shift])
+            // Ahead of the menu's Close, which closes the window from the
+            // chat. Not a File menu item: a group there whose items came and
+            // went took the whole File menu away.
+            Button("Close Tab") { if let shown = app.shownStageTab { app.chatStage?.close(shown) } }
+                .keyboardShortcut("w", modifiers: .command)
+                .disabled(app.shownStageTab == nil)
         }
         .disabled(app.stageTabs.isEmpty)
         .opacity(0)
@@ -125,13 +132,13 @@ struct TaskDetailView: View {
     private func openCard() {
         app.showsChatOverStage = true
         DispatchQueue.main.async {
-            withAnimation(ChatOverStageCard.animation) { isCardExpanded = true }
+            withAnimation(ChatOverStageCard.openAnimation) { isCardExpanded = true }
         }
     }
 
     /// Shrinks the card into the button, then puts the chat out of sight.
     private func closeCard() {
-        withAnimation(ChatOverStageCard.animation, completionCriteria: .logicallyComplete) {
+        withAnimation(ChatOverStageCard.closeAnimation, completionCriteria: .logicallyComplete) {
             isCardExpanded = false
         } completion: {
             // Unless it opened again meanwhile.

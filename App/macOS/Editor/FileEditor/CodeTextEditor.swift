@@ -220,6 +220,7 @@ struct CodeTextEditor: NSViewRepresentable {
     /// wrap, and only the new column has the minimap.
     private var column: DiffColumn?
     @Environment(\.editorFontSize) private var fontSize
+    @Environment(\.editorTopInset) private var topInset
     @Environment(\.colorScheme) private var colorScheme
     @AppStorage("editorWrapLines") private var wrapLines: Bool = true
 
@@ -317,6 +318,17 @@ struct CodeTextEditor: NSViewRepresentable {
         scrollView.drawsBackground = false
         scrollView.contentView.drawsBackground = false
         scrollView.autoresizingMask = [.width, .height]
+        // Inset by `topInset`, set as it lays out.
+        scrollView.automaticallyAdjustsContentInsets = false
+        // The soft edge the chat's timeline has under the toolbar, rather
+        // than AppKit's hard line there. NSScrollView has no public setting
+        // for it yet, so through its own method, while it has it.
+        let setPocketStyle = NSSelectorFromString("setScrollPocketStyle:onEdge:")
+        if scrollView.responds(to: setPocketStyle) {
+            typealias SetPocketStyle = @convention(c) (AnyObject, Selector, Int, Int) -> Void
+            // Style 1 on edge 0: what the chat's scroll view reports for its top.
+            unsafeBitCast(scrollView.method(for: setPocketStyle), to: SetPocketStyle.self)(scrollView, setPocketStyle, 1, 0)
+        }
 
         let textContainer = NSTextContainer(
             containerSize: NSSize(width: CGFloat.greatestFiniteMagnitude, height: CGFloat.greatestFiniteMagnitude)
@@ -338,13 +350,14 @@ struct CodeTextEditor: NSViewRepresentable {
         minimap.autoresizingMask = [.minXMargin, .height]
         minimap.onScrollToFraction = { [weak scrollView] fraction in
             guard let scrollView, let documentView = scrollView.documentView else { return }
-            let totalHeight = documentView.frame.height
-            let visibleHeight = scrollView.contentView.bounds.height
-            let targetY = max(0, min(fraction * totalHeight - visibleHeight / 2, totalHeight - visibleHeight))
-            scrollView.contentView.setBoundsOrigin(
-                NSPoint(x: scrollView.contentView.bounds.origin.x, y: targetY)
-            )
-            scrollView.reflectScrolledClipView(scrollView.contentView)
+            let clipView = scrollView.contentView
+            // Centered in what's below the bars the editor scrolls under.
+            let hidden = scrollView.contentInsets.top
+            let visibleHeight = clipView.bounds.height - hidden
+            let target = NSRect(x: clipView.bounds.origin.x, y: fraction * documentView.frame.height - visibleHeight / 2 - hidden,
+                                width: clipView.bounds.width, height: clipView.bounds.height)
+            clipView.setBoundsOrigin(clipView.constrainBoundsRect(target).origin)
+            scrollView.reflectScrolledClipView(clipView)
         }
 
         scrollView.documentView = textView
@@ -409,11 +422,17 @@ struct CodeTextEditor: NSViewRepresentable {
             height: bounds.height
         )
         coordinator.scrollView?.frame = scrollViewFrame
+        // The text starts below the bars it scrolls under; the minimap stays below them.
+        if let scrollView = coordinator.scrollView, scrollView.contentInsets.top != topInset {
+            let wasAtTop = scrollView.contentView.bounds.minY <= -scrollView.contentInsets.top
+            scrollView.contentInsets = NSEdgeInsets(top: topInset, left: 0, bottom: 0, right: 0)
+            if wasAtTop { textView.scrollToTop() }
+        }
         coordinator.minimap?.frame = NSRect(
             x: bounds.width - minimapWidth,
             y: 0,
             width: minimapWidth,
-            height: bounds.height
+            height: max(bounds.height - topInset, 0)
         )
 
         updateSharedTextView(textView)
@@ -712,8 +731,7 @@ struct CodeTextEditor: NSViewRepresentable {
         }
 
         if let scrollView = coordinator.scrollView {
-            scrollView.contentView.setBoundsOrigin(.zero)
-            scrollView.reflectScrolledClipView(scrollView.contentView)
+            textView.scrollToTop()
             coordinator.minimap?.updateViewport(from: scrollView)
         }
 
@@ -783,8 +801,7 @@ struct CodeTextEditor: NSViewRepresentable {
                 Task { @MainActor in
                     textView.setSelectedRange(NSRange(location: 0, length: 0))
                     if let scrollView = coordinator.scrollView {
-                        scrollView.contentView.setBoundsOrigin(.zero)
-                        scrollView.reflectScrolledClipView(scrollView.contentView)
+                        textView.scrollToTop()
                         coordinator.minimap?.updateViewport(from: scrollView)
                     } else {
                         textView.scrollToLine(1)
@@ -1224,6 +1241,34 @@ struct CodeTextEditor: NSViewRepresentable {
                     await DiffPopoverPresenter.showError("Apply failed: \(error.localizedDescription)")
                 }
             }
+        }
+    }
+}
+
+extension View {
+    /// Lays an editor out under the toolbar and the chat area's tab strip,
+    /// as the chat's timeline is: its text starts below them and scrolls up
+    /// under them.
+    func underBars() -> some View {
+        modifier(UnderBars())
+    }
+}
+
+/// How far the bars reach over an editor laid out under them: from where it
+/// starts to where the safe area does, which a geometry reader that ignores
+/// the safe area reports as none.
+private struct UnderBars: ViewModifier {
+    @State private var top: CGFloat = 0
+    @State private var barsEnd: CGFloat = 0
+
+    func body(content: Content) -> some View {
+        ZStack {
+            Color.clear
+                .onGeometryChange(for: CGFloat.self) { $0.frame(in: .global).minY } action: { barsEnd = $0 }
+            content
+                .environment(\.editorTopInset, max(barsEnd - top, 0))
+                .onGeometryChange(for: CGFloat.self) { $0.frame(in: .global).minY } action: { top = $0 }
+                .ignoresSafeArea(.container, edges: .top)
         }
     }
 }

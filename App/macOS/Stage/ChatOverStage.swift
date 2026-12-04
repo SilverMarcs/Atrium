@@ -13,8 +13,10 @@ struct ChatOverStageCard: ViewModifier {
     static func bottomMargin(over tab: StageTab?) -> CGFloat {
         if case .sideChat? = tab { margin + composerHeight } else { margin }
     }
-    /// How the card grows out of the button and shrinks back into it.
-    static let animation = Animation.smooth(duration: 0.35)
+    /// How the card grows out of the button: a touch quicker than it shrinks
+    /// back, so it's there to type in sooner.
+    static let openAnimation = Animation.smooth(duration: 0.28)
+    static let closeAnimation = Animation.smooth(duration: 0.35)
     private static let cornerRadius: CGFloat = 18
     /// The card's share of the chat area, kept between a size the chat
     /// reads well at and one that leaves the browser in view; never past
