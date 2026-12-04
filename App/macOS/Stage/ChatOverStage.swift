@@ -26,8 +26,8 @@ struct ChatOverStageCard: ViewModifier {
     /// The card's share of the chat area, kept between a size the chat
     /// reads well at and one that leaves the browser in view; never past
     /// the area's own edges.
-    private static let widthFraction: CGFloat = 0.4
-    private static let widthRange: ClosedRange<CGFloat> = 420...560
+    private static let widthFraction: CGFloat = 0.55
+    private static let widthRange: ClosedRange<CGFloat> = 420...760
     private static let heightFraction: CGFloat = 0.75
     private static let heightRange: ClosedRange<CGFloat> = 520...900
     private static let promptPreviewLength = 180
