@@ -29,7 +29,7 @@ enum ChatPageScripts {
     /// background: the page sits on the window's own, whatever it paints.
     private static let components = """
         html{font:-apple-system-body;font-family:var(--font-sans);color:var(--foreground);
-        -webkit-text-size-adjust:100%;padding:4px 0}
+        -webkit-text-size-adjust:100%}
         html,body{background:transparent!important}body{margin:0}code,kbd,pre,samp{font-family:var(--font-mono)}
         h1,h2,h3{font-weight:500;line-height:1.3;margin:0 0 .5em}h1{font-size:1.4em}h2{font-size:1.2em}h3{font-size:1.05em}
         p{margin:0 0 .75em}a{color:var(--accent-foreground)}b,strong,th{font-weight:500}

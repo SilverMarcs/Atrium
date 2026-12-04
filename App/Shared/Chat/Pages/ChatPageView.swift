@@ -56,6 +56,8 @@ private struct ChatPageInline: View {
             }
         }
         .frame(height: model?.phase == .unavailable ? nil : height)
+        // Outside the page, so the height it reports is its content alone.
+        .padding(.vertical, 4)
         .frame(maxWidth: .infinity)
         #if os(iOS)
         // Mac opens it from the context menu instead.
