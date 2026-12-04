@@ -15,10 +15,19 @@ final class AppModel {
     let readUsage: (AgentProvider) async throws -> AgentUsageSnapshot
     /// The tasks selected in the sidebar, on whichever hosts they live.
     var selectedTasks: Set<TaskRef> = []
-    /// The task the window shows: the selection when it's a single task.
+    /// The task the window shows: the selection when it's a single task. A
+    /// subagent or side chat, as from an alert, shows as a tab of the chat
+    /// it works for, which is selected instead.
     var selection: TaskRef? {
         get { selectedTasks.count == 1 ? selectedTasks.first : nil }
-        set { selectedTasks = newValue.map { [$0] } ?? [] }
+        set {
+            if let ref = newValue, let child = hosts.task(ref), let parent = child.parent {
+                selectedTasks = [TaskRef(hostID: ref.hostID, taskID: parent.id)]
+                showInTab(child)
+            } else {
+                selectedTasks = newValue.map { [$0] } ?? []
+            }
+        }
     }
     var showingProjects = false
     var sidebarVisibility: NavigationSplitViewVisibility = .automatic
