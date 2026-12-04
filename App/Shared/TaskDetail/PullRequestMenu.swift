@@ -52,7 +52,7 @@ struct PullRequestButtons: View {
         let reviewable = pullRequests.filter { $0.local != nil }
         ForEach(reviewable) { pullRequest in
             Button(reviewable.count > 1 ? "Review \(pullRequest.numberText)" : "Review Changes", systemImage: "text.magnifyingglass") {
-                review(pullRequest)
+                app.review(pullRequest, of: item)
             }
         }
         .labelStyle(.titleAndIcon)
@@ -73,19 +73,6 @@ struct PullRequestButtons: View {
         }
         #endif
     }
-
-    #if os(macOS)
-    /// Lists a pull request's changes in the Git tab of the task's project.
-    private func review(_ pullRequest: PullRequest) {
-        guard let local = pullRequest.local, let workspaceID = item.task.workspaceID,
-              let project = app.project(WorkspaceRef(hostID: item.host.id, workspaceID: workspaceID)) else { return }
-        project.git.showReview(GitReview.Target(
-            subject: .pullRequest(taskID: item.task.id, url: pullRequest.url),
-            repository: local.repository
-        ))
-        app.showInspector(.git, in: project)
-    }
-    #endif
 
     private func reportPullRequestOpened() {
         // Best effort, since opening GitHub can put Atrium in the background.

@@ -1,3 +1,4 @@
+import SwiftMarkdownView
 import SwiftUI
 
 /// A task's conversation on its host, with a composer that sends to its agent.
@@ -302,9 +303,17 @@ struct SessionChatView: View {
     // One action for the chat's lifetime: a new one on every update would
     // update every reply's Markdown view.
     .environment(\.openURL, links.action)
+    .markdownActions { [links] target in
+      guard case .link(let link) = target, let url = URL(string: link) else { return [] }
+      return links.menuActions(for: url)
+    }
     .onChange(of: project?.id, initial: true) { links.project = project }
     // A draft's chat keeps this view once its task has an ID on the host.
-    .onChange(of: task.id, initial: true) { links.browse = app.browse(in: item) }
+    .onChange(of: task.id, initial: true) {
+      links.app = app
+      links.item = item
+      links.browse = app.browse(in: item)
+    }
   }
 
   /// Reads the task's state when a bubble's menu asks, rather than handing
@@ -424,11 +433,14 @@ final class TimelineEndCheck {
   }
 }
 
-/// Opens links in replies: web pages and HTML files in the chat's browser,
-/// other files in the project in its editor, files elsewhere on this Mac in
-/// Finder, and anything else with the system.
+/// Opens links in replies: one of the chat's pull requests in the Git tab,
+/// other web pages and HTML files in the chat's browser, other files in the
+/// project in its editor, files elsewhere on this Mac in Finder, and anything
+/// else with the system. A web link's context menu offers the other places.
 @MainActor
 final class ChatLinkOpener {
+  weak var app: AppModel?
+  var item: HostTask?
   var project: Project?
   /// Opens a page in the chat's browser, for a chat that has one.
   var browse: ((URL) -> Void)?
@@ -438,6 +450,10 @@ final class ChatLinkOpener {
   }
 
   private func open(_ url: URL) -> OpenURLAction.Result {
+    if let review = review(url) {
+      review()
+      return .handled
+    }
     if url.isWebPage, let browse {
       browse(url)
       return .handled
@@ -446,5 +462,29 @@ final class ChatLinkOpener {
     let link = url.isFileURL ? url.absoluteString : (url.relativeString.removingPercentEncoding ?? url.relativeString)
     project.openLink(link, browse: browse)
     return .handled
+  }
+
+  /// Ways to open a web link other than a click's.
+  func menuActions(for url: URL) -> [MarkdownAction] {
+    guard url.isWebPage else { return [] }
+    var actions: [MarkdownAction] = []
+    if let review = review(url) {
+      actions.append(MarkdownAction("Review Changes", systemImage: "text.magnifyingglass", perform: review))
+    }
+    if let browse, app?.integrationSettings.isBrowserEnabled == true {
+      actions.append(MarkdownAction("Open in Browser Tab", systemImage: "globe") { browse(url) })
+    }
+    let browser = NSWorkspace.shared.urlForApplication(toOpen: url).map { FileManager.default.displayName(atPath: $0.path) }
+    actions.append(MarkdownAction("Open in \(browser ?? "Default Browser")", systemImage: "safari") {
+      NSWorkspace.shared.open(url)
+    })
+    return actions
+  }
+
+  /// Lists the changes of the chat's pull request `url` goes to in the Git
+  /// tab; nil for any other link.
+  private func review(_ url: URL) -> (@MainActor () -> Void)? {
+    guard let app, let item, let pullRequest = app.reviewablePullRequest(at: url, in: item) else { return nil }
+    return { app.review(pullRequest, of: item) }
   }
 }

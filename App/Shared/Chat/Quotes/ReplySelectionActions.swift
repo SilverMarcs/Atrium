@@ -8,28 +8,25 @@ struct ReplySelectionActions: ViewModifier {
     @Bindable var composer: TaskComposer
     let item: HostTask?
 
-    private var isEnabled: Bool { item?.task.isSubagent != true }
-
     func body(content: Content) -> some View {
         content
             #if os(macOS)
             .markdownSelectionPopover()
             #endif
-            // An edit doesn't take quotes.
-            .markdownSelectionAction(
-                "Quote",
-                systemImage: "quote.opening",
-                isEnabled: isEnabled && composer.messageEdit == nil
-            ) { [composer] text in
-                composer.quote(text)
-            }
-            // Only a project's chats have a scratchpad.
-            .markdownSelectionAction(
-                "Scratchpad",
-                systemImage: "note.text",
-                isEnabled: isEnabled && item?.task.workspaceID != nil
-            ) { [composer, item] text in
-                if let item { composer.addTextToScratchpad(text, of: item) }
+            .markdownActions { [composer, item] target in
+                guard case .selection(let text) = target, item?.task.isSubagent != true else { return [] }
+                var actions: [MarkdownAction] = []
+                // An edit doesn't take quotes.
+                if composer.messageEdit == nil {
+                    actions.append(MarkdownAction("Quote", systemImage: "quote.opening") { composer.quote(text) })
+                }
+                // Only a project's chats have a scratchpad.
+                if let item, item.task.workspaceID != nil {
+                    actions.append(MarkdownAction("Scratchpad", systemImage: "note.text") {
+                        composer.addTextToScratchpad(text, of: item)
+                    })
+                }
+                return actions
             }
             .sheet(item: $composer.editedQuote) { quote in
                 ComposerQuoteSheet(quote: quote, isNew: !composer.quotes.contains { $0.id == quote.id }) {
