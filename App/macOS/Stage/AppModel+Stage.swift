@@ -39,11 +39,9 @@ extension AppModel {
         chatStage?.select(tab)
     }
 
-    /// What the + can open for the chat on screen: nothing in a subagent's or
-    /// side chat's own view, as either is a tab of the chat it works for.
+    /// What the + can open for the chat on screen.
     var newTabKinds: [NewTabKind] {
-        guard let item = selectedTask, !item.task.isSubagent, !item.task.isSideChat else { return [] }
-        return NewTabKind.allCases.filter { kind in
+        NewTabKind.allCases.filter { kind in
             switch kind {
             case .browser: canBrowse
             case .sideChat: canOpenSideChat
@@ -66,10 +64,9 @@ extension AppModel {
         chatStage?.focusAddress(of: browser)
     }
 
-    /// Whether the chat on screen has a side chat, or can start one. A side
-    /// chat has none of its own.
+    /// Whether the chat on screen has a side chat, or can start one.
     var canOpenSideChat: Bool {
-        guard let item = selectedTask, !item.task.isSideChat else { return false }
+        guard let item = selectedTask else { return false }
         return item.sideChat != nil || item.task.actions.contains(.sideChat)
     }
 
@@ -85,11 +82,12 @@ extension AppModel {
         }
     }
 
-    /// Shows one of the chat's subagents in a tab, so the chat it works for
-    /// stays a click away; the sidebar and alerts still open it in full.
-    func openSubagent(_ ref: TaskRef) {
-        guard let item = selectedTask, ref.hostID == item.host.id, let stage = stageOpening() else { return }
-        stage.openChat(.subagent(ref.taskID), on: item.host)
+    /// Shows a subagent or side chat in a tab of the chat on screen, the one
+    /// it works for: they never show on their own.
+    func showInTab(_ child: HostTask) {
+        guard let parent = child.parent, let stage = stageOpening() else { return }
+        let source: ChatTab.Source = child.task.isSideChat ? .sideChat(of: parent.id) : .subagent(child.task.id)
+        stage.openChat(source, on: child.host)
     }
 
     /// Opens a web page, or an HTML file on this Mac, in a new tab of the
