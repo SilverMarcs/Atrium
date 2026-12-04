@@ -11,6 +11,7 @@ struct PromptBubble: View {
     /// so it also tints the bubble's controls.
     var accent: Color = .accentColor
     @Environment(\.skillNames) private var skillNames
+    @Environment(\.promptPreviewLength) private var previewLength
 
     var body: some View {
         Group {
@@ -27,7 +28,7 @@ struct PromptBubble: View {
                 }
                 .textSelection(.enabled)
             } else {
-                ExpandableText(text: text, skillNames: skillNames, skillTint: accent)
+                ExpandableText(text: text, maxCharacters: previewLength, skillNames: skillNames, skillTint: accent)
             }
         }
             #if os(macOS)

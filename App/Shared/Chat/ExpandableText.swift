@@ -21,7 +21,7 @@ struct ExpandableText: View {
     @State private var showingFullText = false
     private let needsExpansion: Bool
 
-    init(text: String, maxCharacters: Int = 400, skillNames: Set<String>, skillTint: Color) {
+    init(text: String, maxCharacters: Int, skillNames: Set<String>, skillTint: Color) {
         self.text = text
         self.maxCharacters = maxCharacters
         self.skillNames = skillNames
@@ -41,11 +41,14 @@ struct ExpandableText: View {
                     isExpanded.toggle()
                 }
                 .buttonBorderShape(.capsule)
+                // Plain on the bubble's colour, rather than in its accent.
+                .tint(.primary)
                 #else
                 Button("Show More") {
                     showingFullText = true
                 }
                 .buttonBorderShape(.capsule)
+                .tint(.primary)
                 .sheet(isPresented: $showingFullText) {
                     FullMessageSheet(text: text)
                 }
@@ -60,4 +63,9 @@ struct ExpandableText: View {
         }
         return String(text.prefix(maxCharacters))
     }
+}
+
+extension EnvironmentValues {
+    /// How many characters of a long prompt its bubble shows before Show More.
+    @Entry var promptPreviewLength = 400
 }

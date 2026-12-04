@@ -25,6 +25,7 @@ struct ChatOverStageCard: ViewModifier {
     private static let widthRange: ClosedRange<CGFloat> = 420...560
     private static let heightFraction: CGFloat = 0.75
     private static let heightRange: ClosedRange<CGFloat> = 520...900
+    private static let promptPreviewLength = 180
 
     /// The chat area the card sits in.
     @State private var area: CGSize = .zero
@@ -43,6 +44,9 @@ struct ChatOverStageCard: ViewModifier {
         let isShrunk = isCard && !isExpanded
         let size = cardSize
         return content
+            // A long prompt shows less of itself in the card, which it
+            // would otherwise fill.
+            .transformEnvironment(\.promptPreviewLength) { if isCard { $0 = Self.promptPreviewLength } }
             .frame(maxWidth: isCard ? size.width : .infinity, maxHeight: isCard ? size.height : .infinity)
             .clipShape(CardShape(isCard: isCard, cornerRadius: Self.cornerRadius))
             .background {

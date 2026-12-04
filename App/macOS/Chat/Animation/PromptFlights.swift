@@ -26,6 +26,8 @@ final class PromptFlights: PromptSendAnimating {
   @ObservationIgnored var reduceMotion = false
   /// The chat's skills, which the copy tints as its bubble does.
   @ObservationIgnored var skillNames: Set<String> = []
+  /// How much of a long prompt the chat's bubbles show, which the copy matches.
+  @ObservationIgnored var promptPreviewLength = EnvironmentValues().promptPreviewLength
 
   /// The timeline's scroll view, whose content slides on the render server.
   @ObservationIgnored weak var scrollView: NSScrollView?
@@ -101,19 +103,23 @@ final class PromptFlights: PromptSendAnimating {
   /// once, and follows its row once the timeline has laid it out; any other
   /// waits for the row.
   func begin(_ rowID: String, bubble: PromptBubbleCopy, heldAtTop: Bool, from source: CGRect?) {
-    guard let source, source.width > 0, let overlay = overlayView(),
-          let image = render(bubble, width: rowWidth - Self.bubbleInset, in: overlay) else { return }
+    guard let source, source.width > 0, let overlay = overlayView() else { return }
     let flight = Flight(source: source, bubble: bubble)
+    flights[rowID] = flight
+    // The row's bubble hides before the copy is drawn: drawing it can run
+    // the update that lays out the row. Not in `withTransaction`, which runs
+    // that update first. Either way the row missed the flight and never
+    // heard of it, and showed under its copy all the way in.
+    hidden.insert(rowID)
+    guard let image = render(bubble, width: rowWidth - Self.bubbleInset, in: overlay) else {
+      return land(rowID, drawingNow: false)
+    }
     flight.layer.contents = image.image
     flight.layer.contentsScale = image.scale
     flight.layer.bounds = CGRect(origin: .zero, size: image.size)
     flight.layer.position = CGPoint(x: source.midX, y: source.midY)
     flight.layer.transform = CATransform3DMakeScale(0.9, 0.9, 1)
     without { overlay.layer?.addSublayer(flight.layer) }
-    flights[rowID] = flight
-    var transaction = Transaction()
-    transaction.disablesAnimations = true
-    withTransaction(transaction) { _ = hidden.insert(rowID) }
     // A row that never lays out shows anyway.
     flight.expiry = Task { [weak self] in
       try? await Task.sleep(for: .seconds(2))
@@ -375,6 +381,7 @@ final class PromptFlights: PromptSendAnimating {
     let renderer = ImageRenderer(content: PromptBubble(text: bubble.text, isFromAgent: bubble.isFromAgent, accent: Color("AccentColor"))
       .font(.system(size: bubble.fontSize))
       .environment(\.skillNames, skillNames)
+      .environment(\.promptPreviewLength, promptPreviewLength)
       .environment(\.colorScheme, isDark ? .dark : .light))
     renderer.proposedSize = ProposedViewSize(width: width, height: nil)
     renderer.scale = view.window?.backingScaleFactor ?? 2
