@@ -19,7 +19,8 @@ struct CapsuleTab<ID: Hashable>: Identifiable {
     var isItalic = false
     var help: String
     var status = Status.none
-    /// Just its icon, at the start of the row, where it stays.
+    /// At the start of the row, where it stays: no closing or dragging it,
+    /// and no other tab dragged before it.
     var isPinned = false
 }
 
@@ -44,7 +45,6 @@ struct CapsuleTabBar<ID: Hashable, NewTab: View>: View {
     @State private var drag: (id: ID, startX: CGFloat, translation: CGFloat)?
 
     private static var separatorWidth: CGFloat { 5 }
-    private static var pinnedWidth: CGFloat { 36 }
     private static var space: String { "capsuleTabs" }
     /// Each tab's height, and the strip's within its inset.
     private static var tabHeight: CGFloat { 24 }
@@ -70,13 +70,12 @@ struct CapsuleTabBar<ID: Hashable, NewTab: View>: View {
 
     private var strip: some View {
         GeometryReader { proxy in
-            let widths = widths(in: proxy.size.width)
-            let xs = positions(of: widths)
+            let width = tabWidth(in: proxy.size.width)
             ScrollView(.horizontal) {
                 HStack(spacing: 0) {
                     ForEach(tabs.enumerated(), id: \.element.id) { index, tab in
                         if index > 0 { separator(before: index) }
-                        item(tab, index: index, widths: widths, xs: xs)
+                        item(tab, index: index, width: width)
                     }
                 }
                 .coordinateSpace(name: Self.space)
@@ -96,30 +95,23 @@ struct CapsuleTabBar<ID: Hashable, NewTab: View>: View {
         )
     }
 
-    /// Each tab's width: a pinned tab's own, the rest sharing what's left.
-    private func widths(in total: CGFloat) -> [CGFloat] {
-        let pinned = tabs.count { $0.isPinned }
-        let others = tabs.count - pinned
-        let room = total - CGFloat(max(tabs.count - 1, 0)) * Self.separatorWidth - CGFloat(pinned) * Self.pinnedWidth
-        let width = max(room / CGFloat(max(others, 1)), 90)
-        return tabs.map { $0.isPinned ? Self.pinnedWidth : width }
+    /// Each tab's width, all sharing the row alike.
+    private func tabWidth(in total: CGFloat) -> CGFloat {
+        let room = total - CGFloat(max(tabs.count - 1, 0)) * Self.separatorWidth
+        return max(room / CGFloat(max(tabs.count, 1)), 90)
     }
 
-    /// Where each tab starts along the row.
-    private func positions(of widths: [CGFloat]) -> [CGFloat] {
-        var x: CGFloat = 0
-        return widths.map { width in
-            defer { x += width + Self.separatorWidth }
-            return x
-        }
+    /// Where the tab at `index` starts along the row.
+    private func x(of index: Int, width: CGFloat) -> CGFloat {
+        CGFloat(index) * (width + Self.separatorWidth)
     }
 
     @ViewBuilder
-    private func item(_ tab: CapsuleTab<ID>, index: Int, widths: [CGFloat], xs: [CGFloat]) -> some View {
-        capsule(tab, width: widths[index])
-            .offset(x: drag.map { $0.id == tab.id ? $0.startX + $0.translation - xs[index] : 0 } ?? 0)
+    private func item(_ tab: CapsuleTab<ID>, index: Int, width: CGFloat) -> some View {
+        capsule(tab, width: width)
+            .offset(x: drag.map { $0.id == tab.id ? draggedX($0.startX + $0.translation, width: width) - x(of: index, width: width) : 0 } ?? 0)
             .zIndex(drag?.id == tab.id ? 1 : 0)
-            .simultaneousGesture(dragGesture(tab, index: index, widths: widths, xs: xs), isEnabled: !tab.isPinned)
+            .simultaneousGesture(dragGesture(tab, index: index, width: width), isEnabled: !tab.isPinned)
             .overlay(alignment: .leading) {
                 if !tab.isPinned {
                     leadingMark(tab)
@@ -163,30 +155,22 @@ struct CapsuleTabBar<ID: Hashable, NewTab: View>: View {
         return Button {
             select(tab.id)
         } label: {
-            Group {
-                if tab.isPinned {
-                    icon(of: tab, isSelected: isSelected)
-                        .frame(height: 16)
-                        .accessibilityLabel(tab.title)
-                } else {
-                    HStack(spacing: 0) {
-                        Color.clear.frame(width: 10, height: 10)
-                        HStack(spacing: 4) {
-                            icon(of: tab, isSelected: false)
-                            Text(tab.title)
-                                .font(.subheadline)
-                                .fontWeight(.medium)
-                                .italic(tab.isItalic)
-                                .foregroundStyle(isSelected ? .primary : .secondary)
-                                .lineLimit(1)
-                                .truncationMode(.middle)
-                        }
-                        .frame(maxWidth: .infinity)
-                        indicator(for: tab)
-                    }
-                    .padding(.horizontal, 10)
+            HStack(spacing: 0) {
+                Color.clear.frame(width: 10, height: 10)
+                HStack(spacing: 4) {
+                    icon(of: tab)
+                    Text(tab.title)
+                        .font(.subheadline)
+                        .fontWeight(.medium)
+                        .italic(tab.isItalic)
+                        .foregroundStyle(isSelected ? .primary : .secondary)
+                        .lineLimit(1)
+                        .truncationMode(.middle)
                 }
+                .frame(maxWidth: .infinity)
+                indicator(for: tab)
             }
+            .padding(.horizontal, 10)
             .frame(width: width, height: Self.tabHeight)
             .background(
                 Self.shape
@@ -203,24 +187,24 @@ struct CapsuleTabBar<ID: Hashable, NewTab: View>: View {
     }
 
     @ViewBuilder
-    private func icon(of tab: CapsuleTab<ID>, isSelected: Bool) -> some View {
+    private func icon(of tab: CapsuleTab<ID>) -> some View {
         if let icon = tab.icon {
             icon
                 .resizable()
                 .scaledToFit()
                 .frame(width: 13, height: 13)
-                .foregroundStyle(isSelected ? .primary : .secondary)
+                .foregroundStyle(.secondary)
         }
     }
 
     /// Moves the tab as it's dragged past the middle of another.
-    private func dragGesture(_ tab: CapsuleTab<ID>, index: Int, widths: [CGFloat], xs: [CGFloat]) -> some Gesture {
+    private func dragGesture(_ tab: CapsuleTab<ID>, index: Int, width: CGFloat) -> some Gesture {
         DragGesture(minimumDistance: 4, coordinateSpace: .named(Self.space))
             .onChanged { value in
-                let startX = drag.flatMap { $0.id == tab.id ? $0.startX : nil } ?? xs[index]
+                let startX = drag.flatMap { $0.id == tab.id ? $0.startX : nil } ?? x(of: index, width: width)
                 drag = (tab.id, startX, value.translation.width)
-                let middle = startX + value.translation.width + widths[index] / 2
-                let target = tabs.indices.filter { $0 != index && xs[$0] + widths[$0] / 2 < middle }.count
+                let middle = draggedX(startX + value.translation.width, width: width) + width / 2
+                let target = tabs.indices.filter { $0 != index && x(of: $0, width: width) + width / 2 < middle }.count
                 if target != index {
                     withAnimation(.snappy(duration: 0.18)) { move(tab.id, target) }
                 }
@@ -228,6 +212,11 @@ struct CapsuleTabBar<ID: Hashable, NewTab: View>: View {
             .onEnded { _ in
                 withAnimation(.snappy(duration: 0.18)) { drag = nil }
             }
+    }
+
+    /// Where a dragged tab is along the row, kept after the pinned tabs.
+    private func draggedX(_ x: CGFloat, width: CGFloat) -> CGFloat {
+        max(x, self.x(of: tabs.count { $0.isPinned }, width: width))
     }
 
     /// The agent's sparkles while it uses the tab, else a spinner while the page loads.

@@ -1,7 +1,7 @@
 import SwiftUI
 
 /// The strip of the chat area's tabs under the toolbar: the chat, pinned
-/// at the start as just its symbol, then each file, diff, page and other chat.
+/// at the start, then each file, diff, page and other chat.
 struct StageTabBar: View {
     let stage: ChatStage
     let tabs: [StageTab]
@@ -16,8 +16,8 @@ struct StageTabBar: View {
             selected: shown?.id ?? chatID,
             select: { stage.select(tab($0)) },
             close: { id in if let tab = tab(id) { stage.close(tab) } },
-            // Nothing goes before the chat.
-            move: { id, index in if let tab = tab(id) { stage.move(tab, to: max(index - 1, 0)) } },
+            // The strip's index counts the chat, which the stage's tabs don't.
+            move: { id, index in if let tab = tab(id) { stage.move(tab, to: index - 1) } },
             openTab: { id in if case .editor(let editor) = tab(id) { editor.pin() } }
         ) {
             if !app.newTabKinds.isEmpty {
