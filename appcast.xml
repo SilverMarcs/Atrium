@@ -6,6 +6,24 @@
         <description>Diffs updates</description>
         <language>en</language>
         <item>
+            <title>Version 1.3.93</title>
+            <pubDate>Fri, 04 Dec 2026 04:29:05 +0000</pubDate>
+            <sparkle:version>158</sparkle:version>
+            <sparkle:shortVersionString>1.3.93</sparkle:shortVersionString>
+            <sparkle:minimumSystemVersion>26.0</sparkle:minimumSystemVersion>
+            <description><![CDATA[<ul>
+<li>Show simulators as chat area tabs, several per chat, with zoom in the toolbar</li>
+<li>Show the Simulator tab only for apps that run in one, restyle its controls and fold iPhone Duo</li>
+<li>Compare a branch review with the branch it left, not always main</li>
+<li>Match TextEdit&#x27;s tabs in light mode, and inset the selected tab alike on every side</li>
+</ul>]]></description>
+            <enclosure
+                url="https://github.com/SilverMarcs/Atrium/releases/download/v1.3.93/Diffs.dmg"
+                length="13356018"
+                type="application/x-apple-diskimage"
+                sparkle:edSignature="tOOlfvUydIUpVMW8toGeKfGF9hPaUMpkAkzKc/1nfmgU8giSCnQOdSfn/bGXlALDkNyjrWlzuHnEgM9HIOdVBw==" />
+        </item>
+        <item>
             <title>Version 1.3.92</title>
             <pubDate>Fri, 04 Dec 2026 02:34:00 +0000</pubDate>
             <sparkle:version>157</sparkle:version>
@@ -1208,6 +1226,6 @@
     </channel>
 </rss>
 <!-- sparkle-signatures:
-edSignature: 34ep/ScXPMKn2Ir1WcWky4U4WEIEm4pCwbQcDRSm8lfu/F9Ggq1FWxtocVf5ndF/UPlswcCu+kA1hU7dN2isBw==
-length: 68294
+edSignature: t0zho1gBiFbXxaU0hre9hT33E3I9rn8EMOG85j0gVxHPd3klWrARHrRrVz9rXzRtzZiwhIkTWM6SUJb/UP6ZCw==
+length: 69396
 -->
