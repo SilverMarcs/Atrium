@@ -81,7 +81,7 @@ struct GitScopeMenu: View {
     @ViewBuilder
     private var label: some View {
         if let pullRequest = review?.pullRequest {
-            Label("\(pullRequest.numberText) \(pullRequest.title)", image: pullRequest.icon)
+            Text("\(pullRequest.numberText) \(pullRequest.title)")
                 .help("\(pullRequest.numberText) \(pullRequest.title)")
         } else if let review {
             let title = title(of: review.target)
