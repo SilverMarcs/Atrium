@@ -55,7 +55,7 @@ struct TaskDetailToolbar: ToolbarContent {
         }
         if item.hasSubagents {
             ToolbarItem {
-                SubagentMenu(item: item) { app.selection = $0 }
+                SubagentMenu(item: item) { app.openSubagent($0) }
             }
         }
     }
@@ -67,7 +67,7 @@ struct TaskDetailToolbar: ToolbarContent {
     /// Whether what shows puts items of its own before the chat's buttons.
     private var hasShownItems: Bool {
         switch shown {
-        case .sideChat: false
+        case .chat: false
         case .editor, .browser: true
         case nil: app.stageTabs.isEmpty && !app.newTabKinds.isEmpty
         }
@@ -94,7 +94,7 @@ private extension StageTab {
         switch self {
         case .editor(let tab): tab.canGoBack
         case .browser(let browser): browser.canGoBack
-        case .sideChat: false
+        case .chat: false
         }
     }
 
@@ -102,7 +102,7 @@ private extension StageTab {
         switch self {
         case .editor(let tab): tab.canGoForward
         case .browser(let browser): browser.canGoForward
-        case .sideChat: false
+        case .chat: false
         }
     }
 
@@ -110,7 +110,7 @@ private extension StageTab {
         switch self {
         case .editor(let tab): tab.goBack()
         case .browser(let browser): Task { try? await browser.goBack() }
-        case .sideChat: break
+        case .chat: break
         }
     }
 
@@ -118,7 +118,7 @@ private extension StageTab {
         switch self {
         case .editor(let tab): tab.goForward()
         case .browser(let browser): Task { try? await browser.goForward() }
-        case .sideChat: break
+        case .chat: break
         }
     }
 }

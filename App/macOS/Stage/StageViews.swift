@@ -1,11 +1,12 @@
 import SwiftUI
 
 /// The strip of the chat area's tabs under the toolbar: the chat, pinned
-/// at the start as just its symbol, then each file, diff and page.
+/// at the start as just its symbol, then each file, diff, page and other chat.
 struct StageTabBar: View {
     let stage: ChatStage
     let tabs: [StageTab]
     let shown: StageTab?
+    @Environment(AppModel.self) private var app
 
     var body: some View {
         CapsuleTabBar(
@@ -19,7 +20,9 @@ struct StageTabBar: View {
             move: { id, index in if let tab = tab(id) { stage.move(tab, to: max(index - 1, 0)) } },
             openTab: { id in if case .editor(let editor) = tab(id) { editor.pin() } }
         ) {
-            NewTabButton()
+            if !app.newTabKinds.isEmpty {
+                NewTabButton()
+            }
         }
     }
 
@@ -46,9 +49,9 @@ struct StageTabView: View {
                 if browser.url != nil || browser.isLoading {
                     BrowserWebView(browser: browser)
                 }
-            case .sideChat(let sideChat):
-                if let item = sideChat.item {
-                    SideChatTabView(item: item, project: project)
+            case .chat(let chat):
+                if let item = chat.item {
+                    ChatTabView(item: item, project: project)
                 } else {
                     // Until its host lists the side chat just started.
                     ProgressView()
@@ -70,7 +73,7 @@ extension StageTab {
         switch self {
         case .editor(let editor): editor.fileURL.lastPathComponent
         case .browser(let browser): browser.tabTitle
-        case .sideChat(let sideChat): sideChat.item?.task.title ?? "Side Chat"
+        case .chat(let chat): chat.item?.task.title ?? chat.source.title
         }
     }
 
@@ -91,8 +94,8 @@ extension StageTab {
             }
         case .browser(let browser):
             return browser.url?.host() ?? ""
-        case .sideChat:
-            return "Side Chat"
+        case .chat(let chat):
+            return chat.source.title
         }
     }
 
@@ -107,10 +110,28 @@ extension StageTab {
                               status: editor.isDirty ? .unsaved : .none)
         case .browser(let browser):
             return browser.capsuleTab
-        case .sideChat(let sideChat):
-            let isWorking = sideChat.item?.task.status.isWorking == true
-            return CapsuleTab(id: id, title: title, icon: Image(systemName: "bubble.left.and.bubble.right"),
-                              help: "Side Chat", status: isWorking ? .loading : .none)
+        case .chat(let chat):
+            let isWorking = chat.item?.task.status.isWorking == true
+            return CapsuleTab(id: id, title: title, icon: Image(systemName: chat.source.systemImage),
+                              help: chat.source.title, status: isWorking ? .loading : .none)
+        }
+    }
+}
+
+private extension ChatTab.Source {
+    /// What kind of chat it is, until its own title is known and after.
+    var title: String {
+        switch self {
+        case .sideChat: "Side Chat"
+        case .subagent: "Subagent"
+        }
+    }
+
+    /// As the + and the toolbar's menus show each.
+    var systemImage: String {
+        switch self {
+        case .sideChat: NewTabKind.sideChat.systemImage
+        case .subagent: "rectangle.stack"
         }
     }
 }
@@ -151,13 +172,13 @@ private struct EditorTabView: View {
     }
 }
 
-/// The chat's side chat in its tab: the same chat view as any chat's, read
-/// as it's shown, with the cursor in its composer.
-private struct SideChatTabView: View {
+/// A side chat or subagent in its tab: the same chat view as any chat's,
+/// read as it's shown, with the cursor in its composer when it has one.
+private struct ChatTabView: View {
     let item: HostTask
     let project: Project?
     @Environment(AppModel.self) private var app
-    /// The side chat last read here, so a change to it isn't taken as opening it.
+    /// The chat last read here, so a change to it isn't taken as opening it.
     @State private var readRef: TaskRef?
 
     var body: some View {
@@ -170,7 +191,9 @@ private struct SideChatTabView: View {
             app.hosts.read(item, opening: readRef != item.id)
             readRef = item.id
         }
-        .onAppear { app.hosts.composer(for: item.id).isFocused = true }
+        .onAppear {
+            if !item.task.isSubagent { app.hosts.composer(for: item.id).isFocused = true }
+        }
     }
 }
 

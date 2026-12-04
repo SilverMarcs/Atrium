@@ -39,9 +39,11 @@ extension AppModel {
         chatStage?.select(tab)
     }
 
-    /// What the + can open for the chat on screen.
+    /// What the + can open for the chat on screen: nothing in a subagent's or
+    /// side chat's own view, as either is a tab of the chat it works for.
     var newTabKinds: [NewTabKind] {
-        NewTabKind.allCases.filter { kind in
+        guard let item = selectedTask, !item.task.isSubagent, !item.task.isSideChat else { return [] }
+        return NewTabKind.allCases.filter { kind in
             switch kind {
             case .browser: canBrowse
             case .sideChat: canOpenSideChat
@@ -75,11 +77,19 @@ extension AppModel {
     /// none, as the agent's own side chat does: a fork that sees the chat so far.
     func openSideChat() {
         guard canOpenSideChat, let item = selectedTask, let stage = stageOpening() else { return }
+        let source = ChatTab.Source.sideChat(of: item.task.id)
         if item.sideChat != nil {
-            stage.openSideChat(of: item)
+            stage.openChat(source, on: item.host)
         } else {
-            item.host.startSideChat(about: item.task.id) { _ in stage.openSideChat(of: item) }
+            item.host.startSideChat(about: item.task.id) { _ in stage.openChat(source, on: item.host) }
         }
+    }
+
+    /// Shows one of the chat's subagents in a tab, so the chat it works for
+    /// stays a click away; the sidebar and alerts still open it in full.
+    func openSubagent(_ ref: TaskRef) {
+        guard let item = selectedTask, ref.hostID == item.host.id, let stage = stageOpening() else { return }
+        stage.openChat(.subagent(ref.taskID), on: item.host)
     }
 
     /// Opens a web page, or an HTML file on this Mac, in a new tab of the

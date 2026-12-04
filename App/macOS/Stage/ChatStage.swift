@@ -2,38 +2,55 @@ import Foundation
 import Observation
 
 /// A tab in a chat's area beside the chat itself: a file or diff, a page
-/// of the chat's browser, or the chat's side chat.
+/// of the chat's browser, or another chat: its side chat or a subagent.
 enum StageTab: Identifiable, Equatable {
     case editor(EditorTab)
     case browser(AgentBrowser)
-    case sideChat(SideChatTab)
+    case chat(ChatTab)
 
     var id: ObjectIdentifier {
         switch self {
         case .editor(let tab): ObjectIdentifier(tab)
         case .browser(let browser): ObjectIdentifier(browser)
-        case .sideChat(let tab): ObjectIdentifier(tab)
+        case .chat(let tab): ObjectIdentifier(tab)
         }
     }
 
     static func == (lhs: Self, rhs: Self) -> Bool { lhs.id == rhs.id }
 }
 
-/// A chat's side chat in a tab: whichever side chat the chat has now, so
-/// starting a new one shows in the same tab.
+/// Another chat in a tab of the chat it belongs to, as the same chat view.
 @MainActor
-final class SideChatTab {
-    let host: HostClient
-    let parentID: String
-
-    init(host: HostClient, parentID: String) {
-        self.host = host
-        self.parentID = parentID
+final class ChatTab {
+    /// Which chat the tab shows.
+    enum Source: Equatable {
+        /// Whichever side chat the chat, by task ID, has now, so starting a
+        /// new one shows in the same tab.
+        case sideChat(of: String)
+        /// One of the chat's subagents, by task ID.
+        case subagent(String)
     }
 
-    /// The side chat, once its host lists it.
+    let host: HostClient
+    let source: Source
+
+    init(host: HostClient, source: Source) {
+        self.host = host
+        self.source = source
+    }
+
+    /// The chat, once its host lists it.
     var item: HostTask? {
-        host.tasks?.sideChat(of: parentID).map { HostTask(host: host, task: $0) }
+        let task = switch source {
+        case .sideChat(let parentID): host.tasks?.sideChat(of: parentID)
+        case .subagent(let id): host.task(id)
+        }
+        return task.map { HostTask(host: host, task: $0) }
+    }
+
+    /// A subagent answers only to its own agent, so it has no composer.
+    var hasComposer: Bool {
+        if case .sideChat = source { true } else { false }
     }
 }
 
@@ -93,16 +110,16 @@ final class ChatStage {
         case .browser(let browser):
             remove(tab)
             browsers?.close(browser)
-        case .sideChat:
-            // The side chat itself stays, for the next time it's opened.
+        case .chat:
+            // The chat itself stays, for the next time it's opened.
             remove(tab)
         }
     }
 
-    /// Shows the chat's side chat: its tab, or a new one after the tab shown.
-    func openSideChat(of item: HostTask) {
-        let existing = tabs.first { if case .sideChat = $0 { true } else { false } }
-        let tab = existing ?? .sideChat(SideChatTab(host: item.host, parentID: item.task.id))
+    /// Shows another chat: the tab that already has it, or a new one after the tab shown.
+    func openChat(_ source: ChatTab.Source, on host: HostClient) {
+        let existing = tabs.first { if case .chat(let tab) = $0 { tab.source == source } else { false } }
+        let tab = existing ?? .chat(ChatTab(host: host, source: source))
         if existing == nil { insert(tab) }
         select(tab)
     }
