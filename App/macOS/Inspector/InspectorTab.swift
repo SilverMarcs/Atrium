@@ -5,16 +5,12 @@ enum InspectorTab: String, CaseIterable, Identifiable {
     case git
     case search
     case commands
-    case simulator
 
     var id: String { rawValue }
 
     /// The tabs the inspector's picker offers: Search still works but stays
     /// out of the picker and the menus for now.
-    static let shown: [InspectorTab] = [.files, .git, .simulator, .commands]
-
-    /// Whether the tab shows something only this Mac has.
-    var isOnThisMac: Bool { self == .simulator }
+    static let shown: [InspectorTab] = [.files, .git, .commands]
 
     #if DEBUG
     init?(debugName: String) {
@@ -29,7 +25,6 @@ enum InspectorTab: String, CaseIterable, Identifiable {
         case .search: "Search"
         case .git: "Git"
         case .commands: "Commands"
-        case .simulator: "Simulator"
         }
     }
 
@@ -39,7 +34,6 @@ enum InspectorTab: String, CaseIterable, Identifiable {
         case .search: "magnifyingglass"
         case .git: "point.topleft.down.curvedto.point.bottomright.up"
         case .commands: "terminal"
-        case .simulator: "iphone"
         }
     }
 }

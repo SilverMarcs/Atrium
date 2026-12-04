@@ -40,7 +40,7 @@ final class AppModel {
     var stages: [TaskRef: ChatStage] = [:]
     /// The browser each of this Mac's chats has open, as tabs in its chat area.
     let browsers: AgentBrowsers
-    /// The simulator each of this Mac's chats shows, in the inspector.
+    /// The simulators each of this Mac's chats shows, as tabs of its chat area.
     let simulators: AgentSimulators
     /// Bumped to put the cursor in the sidebar's filter field.
     var sidebarSearchFocusRequest = 0
@@ -72,7 +72,6 @@ final class AppModel {
         hosts.onDraftResolved = { [weak self] draft, task in self?.transferInspector(from: draft, to: task) }
         hosts.start()
         Self.shared = self
-        simulators.onOpen = { [weak self] taskID in self?.showInspector(.simulator, for: taskID) }
     }
 
     /// A pairing link connects this Mac to another host; ChatGPT's request

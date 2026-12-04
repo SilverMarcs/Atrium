@@ -39,7 +39,7 @@ struct IntegrationsSettingsView: View {
                     Label {
                         Text("Simulator")
                         Text(hasXcode
-                            ? "Agents can open and use iPhone and iPad simulators in the chat's Simulator tab."
+                            ? "Agents can open and use iPhone and iPad simulators in tabs of the chat."
                             : "Install Xcode to let agents use simulators.")
                     } icon: {
                         SettingsSymbolBadge(symbolName: "iphone", color: .indigo)

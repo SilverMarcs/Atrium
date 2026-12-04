@@ -24,7 +24,7 @@ final class IntegrationSettings {
         didSet { defaults.set(isBrowserEnabled, forKey: Self.browserKey) }
     }
 
-    /// Agents can open and use simulators in their chat's Simulator tab with
+    /// Agents can open and use simulators in tabs of their chat with
     /// the `simulator_*` tools, when Xcode is selected.
     var isSimulatorEnabled: Bool {
         didSet { defaults.set(isSimulatorEnabled, forKey: Self.simulatorKey) }

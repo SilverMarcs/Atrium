@@ -167,6 +167,14 @@ nonisolated struct SimulatorDevice: Identifiable, Hashable, Sendable {
 
     var id: String { udid }
 
+    /// Whether a `SimDeviceType` folds, like iPhone Duo.
+    static func isFoldable(_ type: NSObject?) -> Bool {
+        (type?.value(forKey: "identifier") as? String)?.hasSuffix(".iPhone-Duo") == true
+    }
+
+    /// Its family's symbol, or a foldable's own.
+    var symbol: String { isFoldable ? "iphone.duo" : family.symbol }
+
     init?(device: NSObject) {
         guard let uuid = device.value(forKey: "UDID") as? NSUUID else { return nil }
         let type = device.value(forKey: "deviceType") as? NSObject
@@ -175,6 +183,6 @@ nonisolated struct SimulatorDevice: Identifiable, Hashable, Sendable {
         runtime = (device.value(forKey: "runtime") as? NSObject)?.value(forKey: "name") as? String ?? ""
         state = (device.value(forKey: "state") as? NSNumber).flatMap { State(rawValue: $0.intValue) } ?? .shutdown
         family = (type?.value(forKey: "productFamilyID") as? NSNumber).flatMap { Family(rawValue: $0.intValue) } ?? .other
-        isFoldable = (type?.value(forKey: "identifier") as? String)?.hasSuffix(".iPhone-Duo") == true
+        isFoldable = Self.isFoldable(type)
     }
 }

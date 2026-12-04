@@ -1,7 +1,7 @@
 import SwiftUI
 
 /// The column beside the chat: the selected task's project with its files,
-/// Git and commands, from whichever host it's on, and the chat's simulator.
+/// Git and commands, from whichever host it's on.
 struct InspectorView: View {
     let item: HostTask?
     let project: Project?
@@ -37,9 +37,6 @@ struct InspectorView: View {
                     InspectorTabPicker(project: project, item: item)
                 }
             }
-            .task(id: project?.workspace?.folders) {
-                if let project { await app.detectSimulatorApp(in: project) }
-            }
             // One width for every tab, which can be dragged wide.
             .inspectorColumnWidth(min: 240, ideal: 280, max: 900, rememberedFor: item?.id)
     }
@@ -49,7 +46,7 @@ struct InspectorView: View {
         // A project is always the selected task's, so the two come together.
         if let project, let item {
             Group {
-                switch app.inspectorTab(for: project) {
+                switch app.inspectorTab {
                 case .files:
                     FileTreeView(project: project)
                 case .search:
@@ -58,8 +55,6 @@ struct InspectorView: View {
                     GitInspectorView(state: project.git)
                 case .commands:
                     CommandsInspectorView(project: project, item: item)
-                case .simulator:
-                    SimulatorInspectorView(item: item)
                 }
             }
             // The project tabs' feet switch branches, so what that asks to
@@ -71,7 +66,7 @@ struct InspectorView: View {
     }
 }
 
-/// The inspector's tabs: the project's tools and the chat's simulator.
+/// The inspector's tabs: the project's tools.
 private struct InspectorTabPicker: View {
     let project: Project
     let item: HostTask
@@ -80,11 +75,11 @@ private struct InspectorTabPicker: View {
     var body: some View {
         let runningCount = item.runningCount
         Picker("Inspector", selection: Binding {
-            app.inspectorTab(for: project)
+            app.inspectorTab
         } set: { tab in
             app.showInspector(tab, in: project)
         }) {
-            ForEach(app.inspectorTabs(for: project)) { tab in
+            ForEach(InspectorTab.shown) { tab in
                 Image(systemName: iconName(for: tab, runningCount: runningCount))
                     .help(helpText(for: tab, runningCount: runningCount))
                     .tag(tab)

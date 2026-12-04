@@ -18,6 +18,7 @@ final class SimulatorScreen {
     private(set) var nativeSize: CGSize
     /// The device type's main screen: a foldable's cover.
     private let mainSize: CGSize
+    private let isFoldable: Bool
     /// A foldable shows its inner screen while open. Its framebuffer is
     /// stored turned a quarter turn counterclockwise.
     private(set) var showsInnerScreen = false
@@ -47,6 +48,7 @@ final class SimulatorScreen {
         self.device = device
         let type = device.value(forKey: "deviceType") as? NSObject
         mainSize = Self.mainScreenSize(of: type) ?? CGSize(width: 1170, height: 2532)
+        isFoldable = SimulatorDevice.isFoldable(type)
         nativeSize = mainSize
         scale = (type?.value(forKey: "mainScreenScale") as? NSNumber).map { CGFloat($0.floatValue) } ?? 3
     }
@@ -205,16 +207,13 @@ final class SimulatorScreen {
     /// the device type's native size wins over the largest. A foldable shows
     /// whichever of its two screens is lit.
     private func resolveSurface() {
-        if let inner = innerScreen, let cover = descriptor(named: Self.coverName) {
+        if isFoldable, let inner = innerScreen, let cover = descriptor(named: Self.coverName) {
             let shown = showsInnerScreen ? inner : cover
             surface = Self.surface(of: shown)
             if let surface { nativeSize = CGSize(width: IOSurfaceGetWidth(surface), height: IOSurfaceGetHeight(surface)) }
             return
         }
-        let surfaces = descriptors.compactMap { descriptor -> IOSurface? in
-            guard let object = descriptor.perform(NSSelectorFromString("framebufferSurface"))?.takeUnretainedValue() else { return nil }
-            return unsafeBitCast(object, to: IOSurface.self)
-        }
+        let surfaces = descriptors.compactMap(Self.surface(of:))
         let native = surfaces.first { surface in
             let size = CGSize(width: IOSurfaceGetWidth(surface), height: IOSurfaceGetHeight(surface))
             return size == mainSize || size == CGSize(width: mainSize.height, height: mainSize.width)
@@ -278,7 +277,7 @@ final class SimulatorScreen {
     /// Shows whichever of a foldable's screens is lit, a moment after either
     /// draws. The one that's off is black: its backlight state never changes.
     private func checkLitScreen() {
-        guard litCheck == nil, innerScreen != nil else { return }
+        guard isFoldable, litCheck == nil else { return }
         litCheck = Task { [weak self] in
             try? await Task.sleep(for: .milliseconds(300))
             guard let self, !Task.isCancelled else { return }

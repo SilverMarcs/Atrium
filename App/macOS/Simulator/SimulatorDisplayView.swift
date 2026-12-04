@@ -57,6 +57,13 @@ final class SimulatorDisplayView: NSView {
         }
     }
 
+    /// The device as drawn, turned as it is, with the margin around it: its
+    /// size at actual size, which the view that zooms it sizes it to.
+    var deviceSize: CGSize {
+        let turned = quarterTurns % 2 == 0 ? drawing.size : CGSize(width: drawing.height, height: drawing.width)
+        return CGSize(width: turned.width + Self.margin * 2, height: turned.height + Self.margin * 2)
+    }
+
     /// The room left around the device.
     static let margin: CGFloat = 12
 
@@ -66,7 +73,6 @@ final class SimulatorDisplayView: NSView {
     /// The device's drawing: its size and where its screen sits.
     private var drawing = CGRect.zero
     private var screenRect = CGRect.zero
-    private var scale: CGFloat = 1
     private var viewer: UUID?
 
     private enum Gesture {
@@ -77,6 +83,8 @@ final class SimulatorDisplayView: NSView {
     /// A scroll or pinch drag in progress, as fractions of the upright screen.
     private var scrollFinger: CGPoint?
     private var scrollEnd: Task<Void, Never>?
+    /// A scroll that started off the screen, which moves the view, not a finger.
+    private var isPanning = false
     private var pinch: (center: CGPoint, spread: CGFloat)?
     private var heldKeys: Set<UInt32> = []
 
@@ -159,14 +167,11 @@ final class SimulatorDisplayView: NSView {
     override func layout() {
         super.layout()
         guard drawing.width > 0 else { return }
-        let turned = quarterTurns % 2 == 0 ? drawing.size : CGSize(width: drawing.height, height: drawing.width)
-        let margin = Self.margin
-        scale = max(0.05, min((bounds.width - margin * 2) / turned.width, (bounds.height - margin * 2) / turned.height, 1.5))
         CATransaction.begin()
         CATransaction.setDisableActions(true)
         deviceLayer.position = CGPoint(x: bounds.midX, y: bounds.midY)
         // The view is flipped, so a positive angle turns the device clockwise.
-        deviceLayer.setAffineTransform(CGAffineTransform(scaleX: scale, y: scale).rotated(by: CGFloat(quarterTurns) * .pi / 2))
+        deviceLayer.setAffineTransform(CGAffineTransform(rotationAngle: CGFloat(quarterTurns) * .pi / 2))
         CATransaction.commit()
     }
 
@@ -231,8 +236,8 @@ final class SimulatorDisplayView: NSView {
 
     private func devicePoint(fromView point: CGPoint) -> CGPoint {
         let angle = CGFloat(quarterTurns) * .pi / 2
-        let x = (point.x - bounds.midX) / scale
-        let y = (point.y - bounds.midY) / scale
+        let x = point.x - bounds.midX
+        let y = point.y - bounds.midY
         // Undo the clockwise turn.
         let upright = CGPoint(x: x * cos(angle) + y * sin(angle), y: -x * sin(angle) + y * cos(angle))
         return CGPoint(x: upright.x + drawing.width / 2, y: upright.y + drawing.height / 2)
@@ -246,7 +251,7 @@ final class SimulatorDisplayView: NSView {
     /// A move in this view as a move in fractions of the upright screen.
     private func screenFractionDelta(dx: CGFloat, dy: CGFloat) -> CGPoint {
         let angle = CGFloat(quarterTurns) * .pi / 2
-        let x = dx / scale, y = dy / scale
+        let x = dx, y = dy
         let upright = CGPoint(x: x * cos(angle) + y * sin(angle), y: -x * sin(angle) + y * cos(angle))
         return CGPoint(x: upright.x / screenRect.width, y: upright.y / screenRect.height)
     }
@@ -314,11 +319,19 @@ final class SimulatorDisplayView: NSView {
 
     /// Scrolling drags a finger across the screen from under the pointer,
     /// lifting it once the scroll ends, so iOS flings as it would after a swipe.
+    /// Scrolling that starts off the screen, such as on the bezel, scrolls
+    /// the zoomed view instead.
     override func scrollWheel(with event: NSEvent) {
-        guard let session, isBooted, gesture == nil else { return }
+        guard let session, isBooted, gesture == nil else { return super.scrollWheel(with: event) }
+        // A mouse wheel has no phases: each turn starts afresh.
+        if event.phase == .began || (event.phase.isEmpty && event.momentumPhase.isEmpty) { isPanning = false }
+        if isPanning { return super.scrollWheel(with: event) }
         let start = devicePoint(event)
         if event.phase == .began || (scrollFinger == nil && event.momentumPhase.isEmpty) {
-            guard screenRect.contains(start) else { return }
+            guard screenRect.contains(start) else {
+                isPanning = true
+                return super.scrollWheel(with: event)
+            }
             endScroll()
             let fraction = screenFraction(start)
             scrollFinger = fraction
@@ -356,12 +369,14 @@ final class SimulatorDisplayView: NSView {
     }
 
     /// Pinching on the trackpad spreads two fingers around the pointer.
+    /// Pinching off the screen zooms the view instead.
     override func magnify(with event: NSEvent) {
-        guard let session, isBooted, gesture == nil else { return }
+        guard let session, isBooted, gesture == nil else { return super.magnify(with: event) }
+        if event.phase != .began, pinch == nil { return super.magnify(with: event) }
         switch event.phase {
         case .began:
             let point = devicePoint(event)
-            guard screenRect.contains(point) else { return }
+            guard screenRect.contains(point) else { return super.magnify(with: event) }
             pinch = (screenFraction(point), 0.08)
             if let pinch { session.input.touch(.began, at: finger(pinch, -1), second: finger(pinch, 1)) }
         case .changed:

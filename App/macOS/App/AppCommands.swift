@@ -56,6 +56,10 @@ struct AppCommands: Commands {
                 .keyboardShortcut("n", modifiers: [.command, .option])
                 .disabled(!mainWindowActive || !app.canOpenSideChat)
 
+            Button(NewTabKind.simulator.title, systemImage: NewTabKind.simulator.systemImage) { app.showSimulatorTab() }
+                .keyboardShortcut("4", modifiers: .command)
+                .disabled(!mainWindowActive || !app.newTabKinds.contains(.simulator))
+
             // The terminal runs on the task's host, so only this Mac's own chats open in one.
             Button("Open in Terminal", systemImage: "terminal") {
                 guard let task = app.selectedTask else { return }
@@ -170,22 +174,12 @@ struct AppCommands: Commands {
                 }
                 .keyboardShortcut("2", modifiers: .command)
 
-                if app.isInspectorTabEnabled(.simulator) {
-                    Button {
-                        app.showInspector(.simulator)
-                    } label: {
-                        Label("Simulator", systemImage: "iphone")
-                    }
-                    .keyboardShortcut("3", modifiers: .command)
-                    .disabled(app.selectedProject?.isLocal == false)
-                }
-
                 Button {
                     app.showInspector(.commands)
                 } label: {
                     Label("Command Runner", systemImage: "apple.terminal")
                 }
-                .keyboardShortcut("4", modifiers: .command)
+                .keyboardShortcut("3", modifiers: .command)
 
                 Divider()
 

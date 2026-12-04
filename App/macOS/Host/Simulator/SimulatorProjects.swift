@@ -1,7 +1,7 @@
 import Foundation
 
 /// Whether a project holds an app that runs in a simulator, so the
-/// inspector offers its Simulator tab: an Xcode project with an iOS,
+/// + offers simulator tabs in its chats: an Xcode project with an iOS,
 /// visionOS, tvOS or watchOS target (a Mac-only one doesn't count), a Tuist
 /// or XcodeGen project for one of those, or an Expo or React Native app.
 /// Flutter, Capacitor and Kotlin Multiplatform apps count through the

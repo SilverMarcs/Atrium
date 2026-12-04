@@ -62,6 +62,14 @@ struct TaskDetailView: View {
         .onChange(of: BrowserTabsState(app.browsers.tabs(for: item.task.id), in: item, canBrowse: app.canBrowse), initial: true) {
             app.syncStageBrowsers()
         }
+        .onChange(of: SimulatorTabsState(app.simulators.shown[item.task.id], enabled: app.integrationSettings.isSimulatorEnabled),
+                  initial: true) {
+            app.syncStageSimulators()
+        }
+        // Whether the project has an app that runs in a simulator, for the +.
+        .task(id: project?.workspace?.folders) {
+            if let project { await app.detectSimulatorApp(in: project) }
+        }
         .task(id: ChatReadTrigger(trigger: TaskReadTrigger(item), isHidden: chatHidden)) {
             // Viewing a finished task reads it, on whichever host it's on;
             // out of sight behind a tab it stays unread until shown.
@@ -73,8 +81,9 @@ struct TaskDetailView: View {
             TaskDetailToolbar(item: item, shown: shown)
         }
         .navigationTitle(shown?.title ?? app.hosts.navigationTitle(for: item))
-        // A page's address takes the title's place, as in Safari.
-        .toolbar(removing: shown?.isBrowser == true ? .title : nil)
+        // A page's address takes the title's place, as in Safari, and so
+        // does a simulator's picker.
+        .toolbar(removing: shown?.replacesTitle == true ? .title : nil)
         .modifier(ConnectionStatusSubtitle(
             hosts: [item.host],
             subtitle: shown?.subtitle ?? app.hosts.navigationSubtitle(for: item)
@@ -158,5 +167,16 @@ private struct BrowserTabsState: Equatable {
         chat = item.id
         self.tabs = item.host.isLocal ? tabs?.tabs.map(ObjectIdentifier.init) ?? [] : []
         self.canBrowse = canBrowse
+    }
+}
+
+/// What a chat's simulator tabs follow: the simulators it shows, while Settings leaves them on.
+private struct SimulatorTabsState: Equatable {
+    let udids: [String]
+    let enabled: Bool
+
+    init(_ udids: [String]?, enabled: Bool) {
+        self.udids = udids ?? []
+        self.enabled = enabled
     }
 }

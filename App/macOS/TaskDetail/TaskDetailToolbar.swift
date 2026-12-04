@@ -68,7 +68,7 @@ struct TaskDetailToolbar: ToolbarContent {
     private var hasShownItems: Bool {
         switch shown {
         case .chat: false
-        case .editor, .browser: true
+        case .editor, .browser, .simulator: true
         case nil: app.stageTabs.isEmpty && !app.newTabKinds.isEmpty
         }
     }
@@ -93,7 +93,7 @@ private extension StageTab {
         switch self {
         case .editor(let tab): tab.canGoBack
         case .browser(let browser): browser.canGoBack
-        case .chat: false
+        case .chat, .simulator: false
         }
     }
 
@@ -101,7 +101,7 @@ private extension StageTab {
         switch self {
         case .editor(let tab): tab.canGoForward
         case .browser(let browser): browser.canGoForward
-        case .chat: false
+        case .chat, .simulator: false
         }
     }
 
@@ -109,7 +109,7 @@ private extension StageTab {
         switch self {
         case .editor(let tab): tab.goBack()
         case .browser(let browser): Task { try? await browser.goBack() }
-        case .chat: break
+        case .chat, .simulator: break
         }
     }
 
@@ -117,7 +117,7 @@ private extension StageTab {
         switch self {
         case .editor(let tab): tab.goForward()
         case .browser(let browser): Task { try? await browser.goForward() }
-        case .chat: break
+        case .chat, .simulator: break
         }
     }
 }

@@ -4,6 +4,7 @@ import SwiftUI
 enum NewTabKind: CaseIterable, Identifiable {
     case browser
     case sideChat
+    case simulator
 
     var id: Self { self }
 
@@ -11,6 +12,7 @@ enum NewTabKind: CaseIterable, Identifiable {
         switch self {
         case .browser: "New Browser Tab"
         case .sideChat: "Side Chat"
+        case .simulator: "Simulator"
         }
     }
 
@@ -18,6 +20,7 @@ enum NewTabKind: CaseIterable, Identifiable {
         switch self {
         case .browser: "globe"
         case .sideChat: "bubble.left.and.bubble.right"
+        case .simulator: "iphone"
         }
     }
 }

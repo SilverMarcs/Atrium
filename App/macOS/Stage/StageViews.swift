@@ -56,6 +56,8 @@ struct StageTabView: View {
                     // Until its host lists the side chat just started.
                     ProgressView()
                 }
+            case .simulator(let simulator):
+                SimulatorTabView(tab: simulator)
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -64,8 +66,13 @@ struct StageTabView: View {
 }
 
 extension StageTab {
-    var isBrowser: Bool {
-        if case .browser = self { true } else { false }
+    /// Whether the toolbar shows what the tab holds in the title's place: a
+    /// page's address, or which simulator.
+    var replacesTitle: Bool {
+        switch self {
+        case .browser, .simulator: true
+        case .editor, .chat: false
+        }
     }
 
     /// The window's title while the tab shows.
@@ -74,6 +81,7 @@ extension StageTab {
         case .editor(let editor): editor.fileURL.lastPathComponent
         case .browser(let browser): browser.tabTitle
         case .chat(let chat): chat.item?.task.title ?? chat.source.title
+        case .simulator(let simulator): simulator.device?.name ?? NewTabKind.simulator.title
         }
     }
 
@@ -96,6 +104,8 @@ extension StageTab {
             return browser.url?.host() ?? ""
         case .chat(let chat):
             return chat.source.title
+        case .simulator(let simulator):
+            return simulator.device?.runtime ?? ""
         }
     }
 
@@ -114,6 +124,11 @@ extension StageTab {
             let isWorking = chat.item?.task.status.isWorking == true
             return CapsuleTab(id: id, title: title, icon: Image(systemName: chat.source.systemImage),
                               help: chat.source.title, status: isWorking ? .loading : .none)
+        case .simulator(let simulator):
+            let device = simulator.device
+            return CapsuleTab(id: id, title: title, icon: Image(systemName: device?.symbol ?? NewTabKind.simulator.systemImage),
+                              help: device.map { "\($0.name) · \($0.runtime)" } ?? title,
+                              status: simulator.isAgentUsing ? .agentUsing : .none)
         }
     }
 }

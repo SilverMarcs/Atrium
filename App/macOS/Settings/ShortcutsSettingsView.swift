@@ -6,6 +6,7 @@ struct ShortcutsSettingsView: View {
             Section("General") {
                 LabeledContent("New Chat", value: "⌘ N")
                 LabeledContent("Go to File", value: "⌘ P")
+                LabeledContent("Simulator", value: "⌘ 4")
             }
 
             Section("View") {
@@ -20,8 +21,7 @@ struct ShortcutsSettingsView: View {
             Section("Inspector") {
                 LabeledContent("Files Navigator", value: "⌘ 1")
                 LabeledContent("Git Navigator", value: "⌘ 2")
-                LabeledContent("Simulator", value: "⌘ 3")
-                LabeledContent("Command Runner", value: "⌘ 4")
+                LabeledContent("Command Runner", value: "⌘ 3")
             }
 
             Section("Commands") {

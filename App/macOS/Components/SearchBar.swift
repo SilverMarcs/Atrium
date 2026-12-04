@@ -68,8 +68,8 @@ struct SearchBar<Leading: View, Trailing: View>: View {
 }
 
 /// The capsule bars along the top of the inspector's tabs, such as the
-/// search bars and the Simulator tab's picker, all take one height, so
-/// switching tabs never moves what's below them.
+/// search bars, all take one height, so switching tabs never moves what's
+/// below them.
 enum InspectorBar {
     static let height: CGFloat = 25
 }

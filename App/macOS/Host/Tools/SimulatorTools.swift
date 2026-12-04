@@ -2,7 +2,7 @@ import CoreGraphics
 import Foundation
 
 /// The tools that show a simulator beside a chat, for the agents this Mac
-/// runs: the chat's Simulator tab shows the one its agent opens, live, and
+/// runs: a tab of the chat shows each one its agent opens, live, and
 /// the user can use it there too. Agents read the screen as text with
 /// element refs and act with real touches and keys, as with the browser
 /// tools; other simulator tools work on it too, and the tab shows them.
@@ -18,20 +18,20 @@ struct SimulatorTools {
     private static let actions = ["tap", "long_press", "swipe", "pinch", "type", "key", "set_value", "button", "rotate",
                                   "open_url", "launch"]
     private static let udidProperty = ToolSchema.string(
-        "Use this booted simulator without showing it in your chat, as for experiments the user didn't ask to watch.")
+        "A booted simulator: one your chat shows, or one it doesn't, for experiments the user didn't ask to watch. Without it, the one your chat showed last.")
 
     var tools: [Tool] {
         [
             Tool(
                 name: "simulator_list",
-                description: "Lists Xcode's simulators with their UDIDs and states, and which one your chat shows.",
+                description: "Lists Xcode's simulators with their UDIDs and states, and which ones your chat shows.",
                 properties: [:], audience: .localAgents, readsOnly: true, run: list
             ),
             Tool(
                 name: "simulator_open",
                 description: """
-                    Shows a simulator in your chat's Simulator tab, booting it if it's off, where the user watches it live \
-                    and can use it. Open the simulator you run an app in for the user, as soon as you have its UDID; skip \
+                    Shows a simulator in a tab of your chat, booting it if it's off, where the user watches it live and \
+                    can use it; each simulator gets its own tab. Open the simulator you run an app in for the user, as soon as you have its UDID; skip \
                     it for experiments the user didn't ask to watch and pass the UDID to the other simulator_* tools. \
                     Drive simulators with simulator_snapshot and simulator_act, not computer use, unless the user names \
                     another tool.
@@ -90,8 +90,8 @@ struct SimulatorTools {
             ),
             Tool(
                 name: "simulator_close",
-                description: "Takes the simulator out of your chat's Simulator tab. It keeps running unless you shut it down.",
-                properties: ["shutdown": ToolSchema.boolean()],
+                description: "Takes a simulator out of your chat, closing its tab. It keeps running unless you shut it down.",
+                properties: ["udid": ToolSchema.string("Without it, the one your chat showed last."), "shutdown": ToolSchema.boolean()],
                 audience: .localAgents, run: close
             ),
         ]
@@ -102,10 +102,10 @@ struct SimulatorTools {
     private func list(_ call: ToolCall) async throws -> String {
         try requireXcode()
         await simulators.refreshDevices()
-        let shown = call.caller.flatMap { simulators.shown[$0] }
+        let shown = call.caller.flatMap { simulators.shown[$0] } ?? []
         let lines = simulators.devices.map { device in
             "- \(device.name) (\(device.runtime)), \(device.state.title.lowercased()): \(device.udid)"
-                + (device.udid == shown ? " ← your chat shows this one" : "")
+                + (shown.contains(device.udid) ? " ← your chat shows this one" : "")
         }
         return lines.isEmpty ? "Xcode has no simulators." : lines.joined(separator: "\n")
     }
@@ -125,7 +125,7 @@ struct SimulatorTools {
         session.prepareReading()
         let size = session.turnedPointSize
         return Reply(text: """
-            Your chat's Simulator tab shows \(session.device.name) (\(session.device.runtime), \(session.device.state.title.lowercased()), \
+            Your chat shows \(session.device.name) in a tab (\(session.device.runtime), \(session.device.state.title.lowercased()), \
             UDID \(udid)). Its screen is \(Int(size.width))×\(Int(size.height)) points. Read it with simulator_snapshot.
             """)
     }
@@ -271,8 +271,11 @@ struct SimulatorTools {
 
     private func close(_ call: ToolCall) async throws -> String {
         let caller = try call.requiredCaller()
-        guard let session = simulators.session(for: caller) else { return "Your chat shows no simulator." }
-        simulators.close(caller)
+        let named = call.string("udid")?.uppercased()
+        guard let session = named.flatMap(simulators.session(udid:)) ?? simulators.session(for: caller) else {
+            return "Your chat shows no simulator."
+        }
+        simulators.close(session.udid, in: caller)
         if call.bool("shutdown") == true {
             try await session.shutDown()
             return "\(session.device.name) is out of your chat and shut down."
@@ -293,13 +296,14 @@ struct SimulatorTools {
             guard let found = simulators.session(udid: udid) else { throw Failure("No simulator has UDID \(udid); simulator_list lists them.") }
             if found.lastAgentUse == .distantPast { found.prepareReading() }
             found.lastAgentUse = .now
+            if let caller = call.caller { simulators.noteAgentUse(of: udid, by: caller) }
             session = found
         } else {
             let caller = try call.requiredCaller()
             guard let found = simulators.session(for: caller) else {
                 throw Failure("Your chat shows no simulator; open one with simulator_open.")
             }
-            simulators.noteAgentUse(by: caller)
+            simulators.noteAgentUse(of: found.udid, by: caller)
             session = found
         }
         guard session.isBooted else { throw Failure("\(session.device.name) is shut down; boot it with simulator_open.") }

@@ -1,9 +1,10 @@
 import SwiftUI
 
-/// A chat area tab's own toolbar items: a file's or diff's actions, or a
+/// A chat area tab's own toolbar items: a file's or diff's actions, a
 /// page's address, Safari-like, with reload inside it and the page's size
-/// after it. Another chat has none: the + starts a side chat, and the
-/// chat's subagent menu stays at the trailing edge.
+/// after it, or which simulator shows and how big. Another chat has none:
+/// the + starts a side chat, and the chat's subagent menu stays at the
+/// trailing edge.
 struct StageToolbar: ToolbarContent {
     let tab: StageTab
     @Environment(AppModel.self) private var app
@@ -36,6 +37,34 @@ struct StageToolbar: ToolbarContent {
                 .help("Page Size")
             }
             ToolbarSpacer(.flexible)
+        } else if case .simulator(let simulator) = tab {
+            // Which simulator, centered in the title's place as a page's
+            // address is.
+            ToolbarSpacer(.flexible)
+            ToolbarItem {
+                SimulatorToolbarPicker(tab: simulator)
+                    .frame(idealWidth: 312)
+            }
+            ToolbarSpacer(.flexible)
+            // How big it shows, at the trailing edge as a file's Save is.
+            ToolbarItemGroup {
+                Button("Zoom Out", systemImage: "minus.magnifyingglass", action: simulator.zoomOut)
+                    .help("Zoom Out")
+                Toggle("Zoom to Fit", systemImage: "arrow.up.left.and.down.right.magnifyingglass", isOn: Binding {
+                    simulator.zoom == .fit
+                } set: { _ in
+                    simulator.zoom(.fit)
+                })
+                .help("Zoom to Fit")
+                Toggle("Actual Size", systemImage: "1.magnifyingglass", isOn: Binding {
+                    simulator.zoom == .scale(1)
+                } set: { _ in
+                    simulator.zoom(.scale(1))
+                })
+                .help("Actual Size")
+                Button("Zoom In", systemImage: "plus.magnifyingglass", action: simulator.zoomIn)
+                    .help("Zoom In")
+            }
         }
     }
 
