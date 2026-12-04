@@ -46,6 +46,11 @@ struct CapsuleTabBar<ID: Hashable, NewTab: View>: View {
     private static var separatorWidth: CGFloat { 5 }
     private static var pinnedWidth: CGFloat { 36 }
     private static var space: String { "capsuleTabs" }
+    /// Each tab's height, and the strip's within its inset.
+    private static var tabHeight: CGFloat { 24 }
+    /// Circular, as a continuous capsule's fill pokes out past its inset
+    /// border at the ends.
+    private static var shape: Capsule { Capsule(style: .circular) }
 
     var body: some View {
         HStack(spacing: 5) {
@@ -80,10 +85,15 @@ struct CapsuleTabBar<ID: Hashable, NewTab: View>: View {
             .scrollIndicators(.hidden)
             .scrollClipDisabled()
         }
-        .frame(height: 26)
-        .padding(.top, 2)
-        .padding(.horizontal, 2)
-        .background(Capsule().fill(colorScheme == .dark ? AnyShapeStyle(.fill.tertiary) : AnyShapeStyle(.fill.secondary)))
+        .frame(height: Self.tabHeight)
+        // The selected capsule inset alike on every side.
+        .padding(2)
+        .background(
+            Self.shape
+                .fill(colorScheme == .dark ? AnyShapeStyle(.fill.tertiary) : AnyShapeStyle(.fill.secondary))
+                // A hairline edge in light mode, as TextEdit's tabs have.
+                .strokeBorder(colorScheme == .light ? AnyShapeStyle(.fill.secondary) : AnyShapeStyle(.clear), lineWidth: 0.5)
+        )
     }
 
     /// Each tab's width: a pinned tab's own, the rest sharing what's left.
@@ -177,14 +187,15 @@ struct CapsuleTabBar<ID: Hashable, NewTab: View>: View {
                     .padding(.horizontal, 10)
                 }
             }
-            .padding(.vertical, 5)
-            .frame(width: width)
+            .frame(width: width, height: Self.tabHeight)
             .background(
-                Capsule()
+                Self.shape
                     .fill(background(isSelected: isSelected, isHovered: hovered == tab.id))
-                    .strokeBorder(isSelected ? (colorScheme == .dark ? AnyShapeStyle(.separator) : AnyShapeStyle(.background)) : AnyShapeStyle(.clear), lineWidth: 1)
+                    // A lit edge in dark mode, as TextEdit's tabs have; in
+                    // light mode, plain white on the gray strip.
+                    .strokeBorder(isSelected && colorScheme == .dark ? AnyShapeStyle(.separator) : AnyShapeStyle(.clear), lineWidth: 1)
             )
-            .contentShape(.capsule)
+            .contentShape(Self.shape)
         }
         .buttonStyle(.plain)
         .simultaneousGesture(TapGesture(count: 2).onEnded { openTab?(tab.id) }, isEnabled: openTab != nil)
@@ -240,7 +251,7 @@ struct CapsuleTabBar<ID: Hashable, NewTab: View>: View {
 
     private func background(isSelected: Bool, isHovered: Bool) -> AnyShapeStyle {
         if isSelected {
-            return colorScheme == .dark ? AnyShapeStyle(.quaternary) : AnyShapeStyle(.background.secondary)
+            return colorScheme == .dark ? AnyShapeStyle(.quaternary) : AnyShapeStyle(.background)
         }
         return isHovered ? AnyShapeStyle(.quinary) : AnyShapeStyle(.clear)
     }
