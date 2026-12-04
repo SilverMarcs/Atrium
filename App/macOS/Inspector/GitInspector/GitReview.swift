@@ -24,10 +24,22 @@ final class GitReview {
 
     unowned let project: Project
     let target: Target
-    /// The repository the Git tab showed when the review began; the review
-    /// ends once the tab shows another. Nil for a pull request, whose
-    /// checkout is its own.
-    let shownRepository: URL?
+    /// A checkout the Git tab shows, on its branch.
+    struct Checkout: Equatable {
+        var repository: URL
+        var branch: String?
+
+        init(_ status: GitRepositoryStatus) {
+            repository = status.repositoryRootURL
+            branch = status.branchName
+        }
+    }
+
+    /// The checkout the Git tab showed when the review began: once the tab
+    /// shows another, the checkout's own review moves to it and any other
+    /// ends. A pull request's is its own, which the tab moves to; nil until
+    /// its status arrives.
+    var shown: Checkout?
     private(set) var files: [GitComparedFile] = []
     /// What the files' diffs are taken between, once they've loaded.
     private(set) var stage: GitDiffStage?
@@ -36,10 +48,10 @@ final class GitReview {
     private(set) var loadError: String?
     var selectedFileID: GitComparedFile.ID?
 
-    init(_ target: Target, in project: Project, shownRepository: URL?) {
+    init(_ target: Target, in project: Project, shown: GitRepositoryStatus?) {
         self.target = target
         self.project = project
-        self.shownRepository = shownRepository
+        self.shown = shown.map(Checkout.init)
     }
 
     /// The pull request as its task has it now; nil once it's unlinked.

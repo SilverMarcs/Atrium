@@ -130,18 +130,18 @@ struct GitInspectorView: View {
         .task(id: snapshot?.repositoryRootURL) {
             await state.loadBranches()
         }
+        .onChange(of: snapshot.map(GitReview.Checkout.init), initial: true) {
+            state.follow()
+        }
         .onChange(of: reviewIsStale, initial: true) { _, isStale in
             if isStale { state.review = nil }
         }
     }
 
-    /// A review ends once the tab shows another repository than the one it
-    /// began on, or once its pull request is no longer the open chat's, or
+    /// A pull request's review ends once it's no longer the open chat's, or
     /// no longer checked out here.
     private var reviewIsStale: Bool {
-        guard let review = state.review else { return false }
-        if let shown = review.shownRepository, let snapshot, shown != snapshot.repositoryRootURL { return true }
-        guard case .pullRequest(let taskID, _) = review.target.subject else { return false }
+        guard let review = state.review, case .pullRequest(let taskID, _) = review.target.subject else { return false }
         return taskID != app.selectedTask?.task.id || review.pullRequest?.local == nil
     }
 

@@ -84,13 +84,53 @@ final class GitInspectorState {
 
     /// Lists a review's changes in place of the working changes, keeping the
     /// one already shown. A pull request's checkout is its own, so its review
-    /// starts before the tab shows a repository, or while it shows another.
+    /// starts before the tab shows a repository, or while it shows another,
+    /// and moves the project's pages to it.
     func showReview(_ target: GitReview.Target) {
         guard review?.target != target else { return }
+        let review = GitReview(target, in: project, shown: nil)
         if case .pullRequest = target.subject {
-            review = GitReview(target, in: project, shownRepository: nil)
-        } else if let shown = currentSnapshot?.repositoryRootURL {
-            review = GitReview(target, in: project, shownRepository: shown)
+            showCheckout(of: review)
+        } else if currentSnapshot == nil {
+            return
+        }
+        // A pull request's checkout shows now, or once its status arrives.
+        review.shown = currentSnapshot.map(GitReview.Checkout.init)
+        self.review = review
+    }
+
+    /// Shows a pull request's repository, through the checkout of its branch
+    /// when it has one, so the footer names what the tab lists.
+    private func showCheckout(of review: GitReview) {
+        guard let pullRequest = review.pullRequest,
+              let status = project.scope.repositories?.first(where: { $0.mainRepositoryURL == review.target.repository }) else { return }
+        if !project.scope.isLocked(status),
+           let worktree = status.worktrees.first(where: { !$0.isBare && $0.branch == pullRequest.branch }) {
+            activateWorktree(worktree, in: status)
+        } else {
+            project.scope.selectedFolder = status.mainRepositoryURL
+        }
+    }
+
+    /// Keeps the review with the checkout the tab shows, as the footer or the
+    /// task followed changes it: the checkout's own review moves to the new
+    /// one, and any other ends.
+    func follow() {
+        guard let review, let snapshot = currentSnapshot else { return }
+        let checkout = GitReview.Checkout(snapshot)
+        guard let shown = review.shown else {
+            review.shown = checkout
+            return
+        }
+        guard shown != checkout else { return }
+        if case .branch(nil) = review.target.subject, review.target.repository == shown.repository {
+            self.review = GitReview(
+                GitReview.Target(subject: .branch(head: nil), repository: snapshot.repositoryRootURL),
+                in: project,
+                shown: snapshot
+            )
+        } else {
+            self.review = nil
         }
     }
 
