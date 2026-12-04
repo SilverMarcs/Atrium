@@ -11,6 +11,7 @@ struct SearchBar<Leading: View, Trailing: View>: View {
     var clears = true
     /// Whether the capsule is filled; off where the bar sits on a track of its own.
     var filled = true
+    var font = Font.subheadline
     /// Tells the owner whether the field is being edited.
     var onEditingChange: ((Bool) -> Void)?
     var onSubmit: (() -> Void)?
@@ -25,7 +26,7 @@ struct SearchBar<Leading: View, Trailing: View>: View {
 
             TextField(placeholder, text: $text)
                 .textFieldStyle(.plain)
-                .font(.subheadline)
+                .font(font)
                 .focused($isFocused)
                 .onSubmit { onSubmit?() }
                 .onChange(of: isFocused) { onEditingChange?(isFocused) }

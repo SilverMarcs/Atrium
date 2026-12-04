@@ -16,6 +16,12 @@ final class LayoutAwareContainer: NSView {
         super.setFrameSize(newSize)
         if changed { onResize?() }
     }
+
+    /// The toolbar the editor scrolls under is the window's to measure.
+    override func viewDidMoveToWindow() {
+        super.viewDidMoveToWindow()
+        if window != nil { onResize?() }
+    }
 }
 
 /// Bridges an editor's scroll position to what's outside it: the toolbar's
@@ -428,6 +434,16 @@ struct CodeTextEditor: NSViewRepresentable {
             let wasAtTop = scrollView.contentView.bounds.minY <= -scrollView.contentInsets.top
             scrollView.contentInsets = insets
             if wasAtTop { textView.scrollToTop() }
+        }
+        // AppKit's soft edge spans the scroll view's top safe area, which is
+        // the toolbar's; the tab strip under it joins it there, as it does
+        // over the chat's timeline.
+        if let scrollView = coordinator.scrollView, let window = scrollView.window, let content = window.contentView {
+            let toolbar = content.bounds.height - window.contentLayoutRect.height
+            let strip = max(topInset - toolbar, 0)
+            if scrollView.additionalSafeAreaInsets.top != strip {
+                scrollView.additionalSafeAreaInsets = NSEdgeInsets(top: strip, left: 0, bottom: 0, right: 0)
+            }
         }
         coordinator.minimap?.frame = NSRect(
             x: bounds.width - minimapWidth,
