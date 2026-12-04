@@ -49,7 +49,15 @@ struct SearchBar<Leading: View, Trailing: View>: View {
         }
         .padding(.horizontal, 7)
         .frame(height: InspectorBar.height)
-        .background(filled ? AnyShapeStyle(.quaternary) : AnyShapeStyle(.clear), in: Capsule())
+        .background {
+            // A click anywhere on the bar, not just on the text, starts
+            // typing. Behind the field, so clicks on the text still place
+            // the cursor and select as they do.
+            Capsule()
+                .fill(filled ? AnyShapeStyle(.quaternary) : AnyShapeStyle(.clear))
+                .contentShape(Capsule())
+                .onTapGesture { isFocused = true }
+        }
         .task(id: focusTrigger) {
             guard focusTrigger > 0 else { return }
             try? await Task.sleep(for: .milliseconds(150))

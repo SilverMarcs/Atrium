@@ -22,26 +22,22 @@ enum NewTabKind: CaseIterable, Identifiable {
     }
 }
 
-/// The + for a new tab: a plain button while the chat can open one kind,
-/// a menu of them while it can open more.
+/// The + for a new tab: a menu of every kind, the ones the chat can't open
+/// right now dimmed, so each kind is always where it's looked for.
 struct NewTabButton: View {
     @Environment(AppModel.self) private var app
 
     var body: some View {
-        let kinds = app.newTabKinds
-        if kinds.count == 1, let kind = kinds.first {
-            Button(kind.title, systemImage: "plus") { app.openNewTab(kind) }
-                .help(kind.title)
-        } else if !kinds.isEmpty {
-            Menu("New Tab", systemImage: "plus") {
-                ForEach(kinds) { kind in
-                    Button(kind.title, systemImage: kind.systemImage) { app.openNewTab(kind) }
-                }
-                // Mac menus leave out item icons unless asked.
-                .labelStyle(.titleAndIcon)
+        let available = app.newTabKinds
+        Menu("New Tab", systemImage: "plus") {
+            ForEach(NewTabKind.allCases) { kind in
+                Button(kind.title, systemImage: kind.systemImage) { app.openNewTab(kind) }
+                    .disabled(!available.contains(kind))
             }
-            .menuIndicator(.hidden)
-            .help("New Tab")
+            // Mac menus leave out item icons unless asked.
+            .labelStyle(.titleAndIcon)
         }
+        .menuIndicator(.hidden)
+        .help("New Tab")
     }
 }
