@@ -6,6 +6,31 @@
         <description>Diffs updates</description>
         <language>en</language>
         <item>
+            <title>Version 1.3.92</title>
+            <pubDate>Fri, 04 Dec 2026 02:34:00 +0000</pubDate>
+            <sparkle:version>157</sparkle:version>
+            <sparkle:shortVersionString>1.3.92</sparkle:shortVersionString>
+            <sparkle:minimumSystemVersion>26.0</sparkle:minimumSystemVersion>
+            <description><![CDATA[<ul>
+<li>Show subagents and side chats only as tabs of the chat they work for</li>
+<li>Offer ⌘T only where the + offers a browser tab</li>
+<li>Open subagents as chat area tabs, and drop the + in a subagent&#x27;s or side chat&#x27;s own view</li>
+<li>Soften file and diff tabs under the tab strip too, and enlarge the address text</li>
+<li>Hide a sent prompt&#x27;s bubble before its copy is drawn, and show less of long prompts in the chat card</li>
+<li>Show New Chat in side chats and subagents too</li>
+<li>Start side chats only from the +, and lead with New Chat or back and forward</li>
+<li>Drop the simulator empty state&#x27;s description</li>
+<li>Native back and forward, chat buttons at the trailing edge, and ⌘W closes tabs</li>
+<li>Keep the File menu, scroll editors under the toolbar, and tidy the chat area</li>
+<li>Always offer both tab kinds in the + menu, and fix two browser tab rough edges</li>
+</ul>]]></description>
+            <enclosure
+                url="https://github.com/SilverMarcs/Atrium/releases/download/v1.3.92/Diffs.dmg"
+                length="13261247"
+                type="application/x-apple-diskimage"
+                sparkle:edSignature="rtDZhhgrt7zmZvVkGqmdAm8EmiCHq3sJUu945lLnsZntYNsDWRqLWMTa2Ssuodv1Z3/2SwYRy5Nf7kxLYLm+Dw==" />
+        </item>
+        <item>
             <title>Version 1.3.91</title>
             <pubDate>Thu, 03 Dec 2026 23:55:35 +0000</pubDate>
             <sparkle:version>156</sparkle:version>
@@ -1183,6 +1208,6 @@
     </channel>
 </rss>
 <!-- sparkle-signatures:
-edSignature: KTEUYMqJBuJl0OHO1edGIcaNoXsn19qm4XC6Wp+HHUmMWLsanG4R1FiajpN8t14vYA91lURR6ozAsBC02U45Cw==
-length: 66643
+edSignature: 34ep/ScXPMKn2Ir1WcWky4U4WEIEm4pCwbQcDRSm8lfu/F9Ggq1FWxtocVf5ndF/UPlswcCu+kA1hU7dN2isBw==
+length: 68294
 -->
