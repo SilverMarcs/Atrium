@@ -63,6 +63,20 @@ struct AppCommands: Commands {
             .disabled(!mainWindowActive || !canOpenTerminal)
         }
 
+        // ⌘W closes the chat area's tab shown, and nothing on the chat: the
+        // app has one main window. Other windows, such as Settings, close.
+        CommandGroup(replacing: .saveItem) {
+            Button(mainWindowActive ? "Close Tab" : "Close Window", systemImage: "xmark") {
+                if mainWindowActive {
+                    if let tab = app.shownStageTab { app.chatStage?.close(tab) }
+                } else {
+                    NSApp.keyWindow?.performClose(nil)
+                }
+            }
+            .keyboardShortcut("w", modifiers: .command)
+            .disabled(mainWindowActive && app.shownStageTab == nil)
+        }
+
         if mainWindowActive {
             SidebarCommands()
             

@@ -107,20 +107,13 @@ struct TaskDetailView: View {
         })
     }
 
-    /// ⌃Tab and ⌃⇧Tab go round the strip's tabs, as ⌘⇧] and ⌘⇧[ do from
-    /// the menu; ⌘W closes the tab shown.
+    /// ⌃Tab and ⌃⇧Tab go round the strip's tabs, as ⌘⇧] and ⌘⇧[ do from the menu.
     private var tabShortcuts: some View {
         Group {
             Button("Show Next Tab") { app.chatStage?.cycle(by: 1) }
                 .keyboardShortcut(.tab, modifiers: .control)
             Button("Show Previous Tab") { app.chatStage?.cycle(by: -1) }
                 .keyboardShortcut(.tab, modifiers: [.control, .shift])
-            // Ahead of the menu's Close, which closes the window from the
-            // chat. Not a File menu item: a group there whose items came and
-            // went took the whole File menu away.
-            Button("Close Tab") { if let shown = app.shownStageTab { app.chatStage?.close(shown) } }
-                .keyboardShortcut("w", modifiers: .command)
-                .disabled(app.shownStageTab == nil)
         }
         .disabled(app.stageTabs.isEmpty)
         .opacity(0)

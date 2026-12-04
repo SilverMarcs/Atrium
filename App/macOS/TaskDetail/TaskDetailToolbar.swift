@@ -7,19 +7,45 @@ struct TaskDetailToolbar: ToolbarContent {
     let shown: StageTab?
     @Environment(AppModel.self) private var app
 
+    /// What shows decides the items before the chat's own buttons, which
+    /// stay at the trailing edge whatever shows, so they're the same items
+    /// throughout.
     var body: some ToolbarContent {
+        // New Chat, or back to the chat a side chat or subagent works for,
+        // then back and forward through the tab shown: items of their own,
+        // there throughout, as NSToolbar makes an item again when what it
+        // holds changes shape. In the navigation style the pair stays before
+        // the title; a plain control group lands after it.
         ToolbarItem(placement: .navigation) {
-            TaskNavigationButtons(item: item, shown: shown)
+            TaskLeadingButton(item: item)
+        }
+        ToolbarItem(placement: .navigation) {
+            ControlGroup {
+                Button("Back", systemImage: "chevron.left") { shown?.goBack() }
+                    .disabled(shown?.canGoBack != true)
+                    .help("Back")
+                Button("Forward", systemImage: "chevron.right") { shown?.goForward() }
+                    .disabled(shown?.canGoForward != true)
+                    .help("Forward")
+            }
+            .controlGroupStyle(.navigation)
         }
         if let shown {
             StageToolbar(tab: shown)
-        } else {
-            chatItems
+        } else if app.stageTabs.isEmpty, !app.newTabKinds.isEmpty {
+            // Until the strip shows, with its own + after the tabs.
+            ToolbarItem {
+                NewTabButton()
+            }
         }
+        if hasChatButtons, hasShownItems {
+            ToolbarSpacer(.fixed)
+        }
+        chatButtons
     }
 
     @ToolbarContentBuilder
-    private var chatItems: some ToolbarContent {
+    private var chatButtons: some ToolbarContent {
         if !item.task.pullRequests.isEmpty {
             ToolbarItem {
                 PullRequestMenu(item: item)
@@ -36,41 +62,29 @@ struct TaskDetailToolbar: ToolbarContent {
                 NewSideChatButton(sideChat: item) { app.selection = $0 }
             }
         }
-        // Until the strip shows, with its own + after the tabs: on its own,
-        // after the chat's buttons.
-        if app.stageTabs.isEmpty, !app.newTabKinds.isEmpty {
-            if hasChatButtons { ToolbarSpacer(.fixed) }
-            ToolbarItem {
-                NewTabButton()
-            }
-        }
     }
 
     private var hasChatButtons: Bool {
         !item.task.pullRequests.isEmpty || item.hasSubagents || item.task.isSideChat
     }
+
+    /// Whether what shows puts items of its own before the chat's buttons.
+    private var hasShownItems: Bool {
+        switch shown {
+        case .sideChat(let sideChat): sideChat.item != nil
+        case .editor, .browser: true
+        case nil: app.stageTabs.isEmpty && !app.newTabKinds.isEmpty
+        }
+    }
 }
 
-/// The chat's leading toolbar button, or back and forward through the tab
-/// shown. The same buttons for every kind of tab: NSToolbar makes the item
-/// again whenever what it holds changes shape. A view rather than a control
-/// group, which as an item group of its own lands after the title.
-private struct TaskNavigationButtons: View {
+/// New Chat, or the way back to the chat a side chat or subagent works for.
+private struct TaskLeadingButton: View {
     let item: HostTask
-    let shown: StageTab?
     @Environment(AppModel.self) private var app
 
     var body: some View {
-        if let shown {
-            HStack(spacing: 0) {
-                Button("Back", systemImage: "chevron.left") { shown.goBack() }
-                    .disabled(!shown.canGoBack)
-                    .help("Back")
-                Button("Forward", systemImage: "chevron.right") { shown.goForward() }
-                    .disabled(!shown.canGoForward)
-                    .help("Forward")
-            }
-        } else if let parent = item.parent {
+        if let parent = item.parent {
             TaskParentButton(parent: parent, hostID: item.host.id) { app.selection = $0 }
         } else if item.task.workspaceID != nil {
             Button("New Chat", systemImage: "square.and.pencil") { app.hosts.openNewChat() }
