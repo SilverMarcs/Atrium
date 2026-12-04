@@ -1,27 +1,19 @@
 import SwiftUI
 
-/// A chat area tab's own toolbar items: a file's or diff's actions, a
+/// A chat area tab's own toolbar items: a file's or diff's actions, or a
 /// page's address, Safari-like, with reload inside it and the page's size
-/// after it, or starting a new side chat.
+/// after it. A side chat has none: the + starts one.
 struct StageToolbar: ToolbarContent {
     let tab: StageTab
     @Environment(AppModel.self) private var app
 
     var body: some ToolbarContent {
-        switch tab {
-        case .editor(let editor):
+        if case .editor(let editor) = tab {
             switch editor.content {
             case .file(let url): fileItems(url, in: editor)
             case .diff(let reference): diffItems(reference, in: editor)
             }
-        case .sideChat(let sideChat):
-            if let item = sideChat.item {
-                ToolbarItem {
-                    // The tab shows whichever side chat the chat has, so the new one too.
-                    NewSideChatButton(sideChat: item) { _ in }
-                }
-            }
-        case .browser(let browser):
+        } else if case .browser(let browser) = tab {
             // Among the chat area's own items, centered between equal
             // spacers: as the principal item, it's centered in the window,
             // and left out when the chat area is narrow. The toolbar gives it

@@ -11,24 +11,26 @@ struct TaskDetailToolbar: ToolbarContent {
     /// stay at the trailing edge whatever shows, so they're the same items
     /// throughout.
     var body: some ToolbarContent {
-        // New Chat, or back to the chat a side chat or subagent works for,
-        // then back and forward through the tab shown: items of their own,
-        // there throughout, as NSToolbar makes an item again when what it
-        // holds changes shape. In the navigation style the pair stays before
-        // the title; a plain control group lands after it.
-        ToolbarItem(placement: .navigation) {
-            TaskLeadingButton(item: item)
-        }
-        ToolbarItem(placement: .navigation) {
-            ControlGroup {
-                Button("Back", systemImage: "chevron.left") { shown?.goBack() }
-                    .disabled(shown?.canGoBack != true)
-                    .help("Back")
-                Button("Forward", systemImage: "chevron.right") { shown?.goForward() }
-                    .disabled(shown?.canGoForward != true)
-                    .help("Forward")
+        // On the chat, New Chat or back to the chat a side chat or subagent
+        // works for; on a tab, back and forward through it instead. In the
+        // navigation style the pair stays before the title; a plain control
+        // group lands after it.
+        if let shown {
+            ToolbarItem(placement: .navigation) {
+                ControlGroup {
+                    Button("Back", systemImage: "chevron.left") { shown.goBack() }
+                        .disabled(!shown.canGoBack)
+                        .help("Back")
+                    Button("Forward", systemImage: "chevron.right") { shown.goForward() }
+                        .disabled(!shown.canGoForward)
+                        .help("Forward")
+                }
+                .controlGroupStyle(.navigation)
             }
-            .controlGroupStyle(.navigation)
+        } else {
+            ToolbarItem(placement: .navigation) {
+                TaskLeadingButton(item: item)
+            }
         }
         if let shown {
             StageToolbar(tab: shown)
@@ -56,22 +58,16 @@ struct TaskDetailToolbar: ToolbarContent {
                 SubagentMenu(item: item) { app.selection = $0 }
             }
         }
-        // A side chat opened on its own, as from an alert, rather than in its chat's tab.
-        if item.task.isSideChat {
-            ToolbarItem {
-                NewSideChatButton(sideChat: item) { app.selection = $0 }
-            }
-        }
     }
 
     private var hasChatButtons: Bool {
-        !item.task.pullRequests.isEmpty || item.hasSubagents || item.task.isSideChat
+        !item.task.pullRequests.isEmpty || item.hasSubagents
     }
 
     /// Whether what shows puts items of its own before the chat's buttons.
     private var hasShownItems: Bool {
         switch shown {
-        case .sideChat(let sideChat): sideChat.item != nil
+        case .sideChat: false
         case .editor, .browser: true
         case nil: app.stageTabs.isEmpty && !app.newTabKinds.isEmpty
         }
