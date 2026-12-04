@@ -37,6 +37,9 @@ struct InspectorView: View {
                     InspectorTabPicker(project: project, item: item)
                 }
             }
+            .task(id: project?.workspace?.folders) {
+                if let project { await app.detectSimulatorApp(in: project) }
+            }
             // One width for every tab, which can be dragged wide.
             .inspectorColumnWidth(min: 240, ideal: 280, max: 900, rememberedFor: item?.id)
     }

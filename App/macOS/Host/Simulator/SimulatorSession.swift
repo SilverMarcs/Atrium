@@ -12,6 +12,8 @@ final class SimulatorSession {
     private(set) var device: SimulatorDevice
     /// How far the device is turned clockwise, in quarter turns.
     private(set) var quarterTurns = 0
+    /// A foldable shows its inner screen, lit while it's open, rather than its cover.
+    private(set) var showsInnerScreen = false
     /// Whether Atrium is booting or shutting it down.
     private(set) var isChangingPower = false
     /// Booted, but iOS is still bringing up its home screen, which takes
@@ -37,6 +39,11 @@ final class SimulatorSession {
         screen = SimulatorScreen(device: simDevice)
         input = SimulatorInput(device: simDevice)
         chrome = SimulatorChrome.load(for: simDevice, screen: screen.pointSize)
+        screen.onInnerScreenChange = { [weak self] inner in
+            guard let self else { return }
+            input.touchScreen = screen.touchScreenID
+            showsInnerScreen = inner
+        }
         watchState()
         if device.state == .booting { followStartUp() }
     }
@@ -144,10 +151,36 @@ final class SimulatorSession {
         }
     }
 
+    /// How a foldable device is folded, as Device Hub's poses set its hinge.
+    enum FoldPose: CaseIterable {
+        case closed, open
+
+        var degrees: Double { self == .closed ? 0 : 180 }
+        var title: String { self == .closed ? "Close" : "Open" }
+        var symbol: String { self == .closed ? "iphone.duo" : "iphone.duo.open.landscape" }
+    }
+
+    /// How a foldable is folded, going by which of its screens is lit.
+    var foldPose: FoldPose? {
+        guard device.isFoldable else { return nil }
+        return showsInnerScreen ? .open : .closed
+    }
+
+    /// Folds a foldable device. The screen it lights shows once it draws.
+    func fold(to pose: FoldPose) {
+        guard device.isFoldable else { return }
+        screen.watch()
+        input.setHinge(degrees: pose.degrees)
+    }
+
+    /// How far the screen as stored is drawn turned clockwise, in quarter
+    /// turns: the device's turn, and one more for a foldable's inner screen.
+    var screenTurns: Int { (quarterTurns + (showsInnerScreen ? 1 : 0)) % 4 }
+
     /// The screen's size in points as it's turned now.
     var turnedPointSize: CGSize {
         let size = screen.pointSize
-        return quarterTurns % 2 == 0 ? size : CGSize(width: size.height, height: size.width)
+        return screenTurns % 2 == 0 ? size : CGSize(width: size.height, height: size.width)
     }
 
     /// A point on the screen as it's turned now, in points, as the simulator's
@@ -159,7 +192,7 @@ final class SimulatorSession {
 
     /// Undoes the turn: a fraction of the turned screen to one of the upright screen.
     private func uprightFraction(ofTurned point: CGPoint) -> CGPoint {
-        switch quarterTurns {
+        switch screenTurns {
         case 1: CGPoint(x: point.y, y: 1 - point.x)
         case 2: CGPoint(x: 1 - point.x, y: 1 - point.y)
         case 3: CGPoint(x: 1 - point.y, y: point.x)
@@ -170,7 +203,7 @@ final class SimulatorSession {
     /// The upright screen edge that's at the bottom as the device is turned,
     /// where swiping up goes home.
     var bottomEdge: SimulatorInput.Edge {
-        switch quarterTurns {
+        switch screenTurns {
         case 1: .right
         case 2: .top
         case 3: .left
@@ -248,7 +281,7 @@ final class SimulatorSession {
     func screenshot(points: Bool = false) async throws -> Data {
         guard isBooted else { throw SimulatorError("\(device.name) is shut down; boot it first.") }
         guard var image = await screen.image() else { throw SimulatorError("\(device.name) has drawn nothing yet.") }
-        if quarterTurns != 0 { image = Self.turned(image, quarterTurns: quarterTurns) ?? image }
+        if screenTurns != 0 { image = Self.turned(image, quarterTurns: screenTurns) ?? image }
         if points, screen.scale > 1 { image = Self.scaled(image, by: 1 / screen.scale) ?? image }
         let data = NSMutableData()
         guard let destination = CGImageDestinationCreateWithData(data, UTType.png.identifier as CFString, 1, nil) else {

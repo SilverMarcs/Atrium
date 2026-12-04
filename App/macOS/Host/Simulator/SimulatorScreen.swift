@@ -13,8 +13,17 @@ import IOSurface
 final class SimulatorScreen {
     /// The surface the screen draws into, once it has one.
     private(set) var surface: IOSurface?
-    /// The screen's size in pixels, which the device type gives before any frame.
-    let nativeSize: CGSize
+    /// The screen's size in pixels, which the device type gives before any
+    /// frame: a foldable's inner screen's once it shows that one.
+    private(set) var nativeSize: CGSize
+    /// The device type's main screen: a foldable's cover.
+    private let mainSize: CGSize
+    /// A foldable shows its inner screen while open. Its framebuffer is
+    /// stored turned a quarter turn counterclockwise.
+    private(set) var showsInnerScreen = false
+    /// A foldable's lit screen changed, inner or not.
+    var onInnerScreenChange: ((Bool) -> Void)?
+    private var litCheck: Task<Void, Never>?
     /// Points per pixel row, such as 3 on most iPhones.
     let scale: CGFloat
 
@@ -37,7 +46,8 @@ final class SimulatorScreen {
     init(device: NSObject) {
         self.device = device
         let type = device.value(forKey: "deviceType") as? NSObject
-        nativeSize = Self.mainScreenSize(of: type) ?? CGSize(width: 1170, height: 2532)
+        mainSize = Self.mainScreenSize(of: type) ?? CGSize(width: 1170, height: 2532)
+        nativeSize = mainSize
         scale = (type?.value(forKey: "mainScreenScale") as? NSNumber).map { CGFloat($0.floatValue) } ?? 3
     }
 
@@ -130,6 +140,8 @@ final class SimulatorScreen {
         descriptors = []
         surface = nil
         settle?.cancel()
+        litCheck?.cancel()
+        litCheck = nil
     }
 
     private func stopWhenIdle() {
@@ -190,15 +202,22 @@ final class SimulatorScreen {
 
     /// Picks the port drawing the device's own screen: Xcode 27 can also
     /// show a much larger presentation surface while Device Hub resizes, so
-    /// the device type's native size wins over the largest.
+    /// the device type's native size wins over the largest. A foldable shows
+    /// whichever of its two screens is lit.
     private func resolveSurface() {
+        if let inner = innerScreen, let cover = descriptor(named: Self.coverName) {
+            let shown = showsInnerScreen ? inner : cover
+            surface = Self.surface(of: shown)
+            if let surface { nativeSize = CGSize(width: IOSurfaceGetWidth(surface), height: IOSurfaceGetHeight(surface)) }
+            return
+        }
         let surfaces = descriptors.compactMap { descriptor -> IOSurface? in
             guard let object = descriptor.perform(NSSelectorFromString("framebufferSurface"))?.takeUnretainedValue() else { return nil }
             return unsafeBitCast(object, to: IOSurface.self)
         }
         let native = surfaces.first { surface in
             let size = CGSize(width: IOSurfaceGetWidth(surface), height: IOSurfaceGetHeight(surface))
-            return size == nativeSize || size == CGSize(width: nativeSize.height, height: nativeSize.width)
+            return size == mainSize || size == CGSize(width: mainSize.height, height: mainSize.width)
         }
         surface = native ?? surfaces.max { IOSurfaceGetWidth($0) * IOSurfaceGetHeight($0) < IOSurfaceGetWidth($1) * IOSurfaceGetHeight($1) }
     }
@@ -221,6 +240,71 @@ final class SimulatorScreen {
             guard (try? await Task.sleep(for: .milliseconds(80))) != nil, let self else { return }
             for onFrame in viewers.values { onFrame() }
         }
+        checkLitScreen()
+    }
+
+    // MARK: - Foldables
+
+    private static let coverName = "primary"
+    private static let innerName = "primary-1"
+
+    /// A foldable's inner screen, which other devices don't have.
+    private var innerScreen: NSObject? { descriptor(named: Self.innerName) }
+
+    /// The screen ID touches go to: the shown screen's, which is 0 but for a
+    /// foldable's inner screen.
+    var touchScreenID: UInt64 {
+        let selector = NSSelectorFromString("screenID")
+        guard showsInnerScreen,
+              let properties = innerScreen?.perform(NSSelectorFromString("screenProperties"))?.takeUnretainedValue() as? NSObject,
+              properties.responds(to: selector) else { return 0 }
+        typealias GetID = @convention(c) (AnyObject, Selector) -> UInt32
+        return UInt64(unsafeBitCast(properties.method(for: selector), to: GetID.self)(properties, selector))
+    }
+
+    private func descriptor(named name: String) -> NSObject? {
+        descriptors.first { descriptor in
+            let properties = descriptor.perform(NSSelectorFromString("screenProperties"))?.takeUnretainedValue() as? NSObject
+            return properties.map { $0.responds(to: NSSelectorFromString("deviceName")) } == true
+                && properties?.perform(NSSelectorFromString("deviceName"))?.takeUnretainedValue() as? String == name
+        }
+    }
+
+    private static func surface(of descriptor: NSObject) -> IOSurface? {
+        guard let object = descriptor.perform(NSSelectorFromString("framebufferSurface"))?.takeUnretainedValue() else { return nil }
+        return unsafeBitCast(object, to: IOSurface.self)
+    }
+
+    /// Shows whichever of a foldable's screens is lit, a moment after either
+    /// draws. The one that's off is black: its backlight state never changes.
+    private func checkLitScreen() {
+        guard litCheck == nil, innerScreen != nil else { return }
+        litCheck = Task { [weak self] in
+            try? await Task.sleep(for: .milliseconds(300))
+            guard let self, !Task.isCancelled else { return }
+            litCheck = nil
+            guard let inner = innerScreen.flatMap(Self.surface(of:)),
+                  let cover = descriptor(named: Self.coverName).flatMap(Self.surface(of:)) else { return }
+            let innerLit = Self.isLit(inner), coverLit = Self.isLit(cover)
+            // While both draw, the fold is still moving.
+            guard innerLit != coverLit, innerLit != showsInnerScreen else { return }
+            showsInnerScreen = innerLit
+            resolveSurface()
+            onInnerScreenChange?(innerLit)
+            for onFrame in viewers.values { onFrame() }
+        }
+    }
+
+    private static let litContext = CIContext(options: [.cacheIntermediates: false])
+
+    /// Whether any pixel of a screen is brighter than black.
+    private static func isLit(_ surface: IOSurface) -> Bool {
+        let image = CIImage(ioSurface: unsafeBitCast(surface, to: IOSurfaceRef.self))
+        let brightest = image.applyingFilter("CIAreaMaximum", parameters: [kCIInputExtentKey: CIVector(cgRect: image.extent)])
+        var pixel = [UInt8](repeating: 0, count: 4)
+        litContext.render(brightest, toBitmap: &pixel, rowBytes: 4, bounds: CGRect(x: 0, y: 0, width: 1, height: 1),
+                          format: .RGBA8, colorSpace: nil)
+        return pixel[0] > 8 || pixel[1] > 8 || pixel[2] > 8
     }
 
     /// `SimDeviceType.mainScreenSize`: the screen's pixels, returned as a

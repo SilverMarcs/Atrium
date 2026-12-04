@@ -14,7 +14,7 @@ extension SimulatorSession {
         let size = turnedPointSize
         let screen = CGRect(origin: .zero, size: size)
         var lines = ["\(self.device.name) (\(self.device.runtime)), \(Int(size.width))×\(Int(size.height)) points"
-            + (quarterTurns % 2 == 1 ? ", landscape" : "")]
+            + (screenTurns % 2 == 1 ? ", landscape" : "")]
         if let app = snapshot.app { lines.append("App: \(app)") }
         lines.append("")
         var refs: [String: SimulatorAccessibility.Element] = [:]

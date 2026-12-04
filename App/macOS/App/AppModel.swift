@@ -33,6 +33,9 @@ final class AppModel {
     var sidebarVisibility: NavigationSplitViewVisibility = .automatic
     var inspectorByChat: [TaskRef: ChatInspectorState] = [:]
     var inspectorWithoutChat = ChatInspectorState()
+    /// Whether each of this Mac's projects holds an app that runs in a
+    /// simulator, by its folders, once looked at: see `SimulatorProjects`.
+    var simulatorProjects: [[String]: Bool] = [:]
     /// What each chat's area holds besides the chat, once it has held anything.
     var stages: [TaskRef: ChatStage] = [:]
     /// The browser each of this Mac's chats has open, as tabs in its chat area.

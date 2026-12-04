@@ -162,6 +162,8 @@ nonisolated struct SimulatorDevice: Identifiable, Hashable, Sendable {
     let runtime: String
     let state: State
     let family: Family
+    /// Folds, like iPhone Duo, with a screen inside and one on its cover.
+    let isFoldable: Bool
 
     var id: String { udid }
 
@@ -173,5 +175,6 @@ nonisolated struct SimulatorDevice: Identifiable, Hashable, Sendable {
         runtime = (device.value(forKey: "runtime") as? NSObject)?.value(forKey: "name") as? String ?? ""
         state = (device.value(forKey: "state") as? NSNumber).flatMap { State(rawValue: $0.intValue) } ?? .shutdown
         family = (type?.value(forKey: "productFamilyID") as? NSNumber).flatMap { Family(rawValue: $0.intValue) } ?? .other
+        isFoldable = (type?.value(forKey: "identifier") as? String)?.hasSuffix(".iPhone-Duo") == true
     }
 }

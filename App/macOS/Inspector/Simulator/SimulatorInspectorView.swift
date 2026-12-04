@@ -95,8 +95,9 @@ private struct SimulatorScreenArea: View {
 
     /// The device as drawn, turned as it is, with the margin the display view leaves around it.
     private var displaySize: CGSize {
-        let drawing = showsBezel ? session.chrome.size : session.chrome.screen.size
-        let turned = session.quarterTurns % 2 == 0 ? drawing : CGSize(width: drawing.height, height: drawing.width)
+        let drawing = session.showsInnerScreen ? session.screen.pointSize
+            : showsBezel ? session.chrome.size : session.chrome.screen.size
+        let turned = session.screenTurns % 2 == 0 ? drawing : CGSize(width: drawing.height, height: drawing.width)
         let margin = SimulatorDisplayView.margin * 2
         return CGSize(width: turned.width + margin, height: turned.height + margin)
     }
@@ -145,36 +146,58 @@ private struct SimulatorScreenArea: View {
     }
 }
 
-/// The device's own controls in a bar below it, as Device Hub shows them:
-/// Home, the side button, rotation, a screenshot and a screen recording.
+/// The device's own controls below it, grouped as Device Hub groups them:
+/// Home, a screenshot and a screen recording, then rotation.
 private struct SimulatorActionBar: View {
     let session: SimulatorSession
     let report: ReportProblem
 
     var body: some View {
-        HStack(spacing: 2) {
-            control("Home (⇧⌘H)", "house") { session.input.press(.home) }
-            control("Side Button", "lock") { session.input.press(.lock) }
-            control("Rotate (⌘→)", "rotate.right") { session.rotate(clockwise: true) }
-            control("Save Screenshot to Desktop", "camera") { saveScreenshot() }
-            control(session.isRecording ? "Stop Recording and Save to Desktop" : "Record Screen",
-                    session.isRecording ? "stop.circle.fill" : "record.circle", tint: session.isRecording ? .red : nil) {
-                toggleRecording()
+        GlassEffectContainer {
+            HStack(spacing: 8) {
+                group {
+                    control("Home (⇧⌘H)", "house") { session.input.press(.home) }
+                    control("Save Screenshot to Desktop", "camera.viewfinder") { saveScreenshot() }
+                    control(session.isRecording ? "Stop Recording and Save to Desktop" : "Record Screen",
+                            session.isRecording ? "stop.circle.fill" : "record.circle", tint: session.isRecording ? .red : nil) {
+                        toggleRecording()
+                    }
+                }
+                group {
+                    // Device Hub's rotate symbol turns clockwise: this one mirrored.
+                    control("Rotate (⌘→)", "rectangle.portrait.rotate", mirrored: true) { session.rotate(clockwise: true) }
+                    if session.device.isFoldable {
+                        Divider()
+                            .frame(height: 18)
+                            .padding(.horizontal, 4)
+                        ForEach(SimulatorSession.FoldPose.allCases, id: \.self) { pose in
+                            control(pose.title, pose.symbol, tint: session.foldPose == pose ? .accentColor : nil) {
+                                session.fold(to: pose)
+                            }
+                        }
+                    }
+                }
             }
         }
-        .padding(.horizontal, 6)
-        .padding(.vertical, 4)
-        .glassEffect(.regular, in: Capsule())
         .animation(.easeOut(duration: 0.2), value: session.isRecording)
     }
 
-    private func control(_ title: String, _ symbol: String, tint: Color? = nil, action: @escaping () -> Void) -> some View {
+    private func group(@ViewBuilder _ controls: () -> some View) -> some View {
+        HStack(spacing: 2) { controls() }
+            .padding(.horizontal, 5)
+            .padding(.vertical, 3)
+            .glassEffect(.regular, in: Capsule())
+    }
+
+    private func control(_ title: String, _ symbol: String, tint: Color? = nil, mirrored: Bool = false,
+                         action: @escaping () -> Void) -> some View {
         Button(action: action) {
             Image(systemName: symbol)
-                .font(.system(size: 14))
+                .font(.system(size: 15))
                 .foregroundStyle(tint.map { AnyShapeStyle($0) } ?? AnyShapeStyle(.primary))
                 .contentTransition(.symbolEffect(.replace))
-                .frame(width: 32, height: 28)
+                .scaleEffect(x: mirrored ? -1 : 1)
+                .frame(width: 34, height: 30)
                 .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
@@ -213,8 +236,9 @@ private struct SimulatorDisplay: NSViewRepresentable {
     func updateNSView(_ view: SimulatorDisplayView, context: Context) {
         view.session = session
         view.showsBezel = showsBezel
+        view.showsInnerScreen = session.showsInnerScreen
         view.isBooted = session.isBooted
-        view.quarterTurns = session.quarterTurns
+        view.quarterTurns = session.screenTurns
     }
 }
 
@@ -315,6 +339,7 @@ private struct SimulatorBar: View {
             }
 
             Section("Buttons") {
+                Button("Side Button", systemImage: "lock") { session?.input.press(.lock) }
                 Button("Siri", systemImage: "waveform") { session?.input.press(.siri) }
                 Button("Volume Up", systemImage: "speaker.plus") { session?.input.press(.volumeUp) }
                 Button("Volume Down", systemImage: "speaker.minus") { session?.input.press(.volumeDown) }

@@ -1,6 +1,7 @@
 import CoreGraphics
 import Darwin
 import Foundation
+import IOKit
 @preconcurrency import XPC
 
 /// Touches, keys and hardware buttons for one simulator, in the order they're
@@ -66,10 +67,20 @@ nonisolated final class SimulatorInput: @unchecked Sendable {
         queue.async { _ = self.connected() }
     }
 
+    /// The screen touches land on, by its screen ID: 0 for the main one, or a
+    /// foldable's inner screen while it shows. Points are fractions of that
+    /// screen's framebuffer as stored.
+    var touchScreen: UInt64 {
+        get { touchScreenLock.withLock { _touchScreen } }
+        set { touchScreenLock.withLock { _touchScreen = newValue } }
+    }
+    private var _touchScreen: UInt64 = 0
+    private let touchScreenLock = NSLock()
+
     func touch(_ phase: Phase, at point: CGPoint, second: CGPoint? = nil, edge: Edge = .none) {
         let point = Self.clamped(point)
         let second = second.map(Self.clamped)
-        send(at: Date(), needsKeys: false) { $0.touch(phase, point, second, edge) }
+        send(at: Date(), needsKeys: false) { [screen = touchScreen] in $0.touch(phase, point, second, edge, screen: screen) }
     }
 
     func key(_ usage: UInt32, down: Bool) {
@@ -105,6 +116,20 @@ nonisolated final class SimulatorInput: @unchecked Sendable {
             if wait > 0 { Thread.sleep(forTimeInterval: wait) }
             event(transport)
         }
+    }
+
+    /// Folds a foldable device to `degrees`, from 0 (closed) to 180 (flat
+    /// open), as Device Hub's poses do: a vendor-defined HID report whose
+    /// data is IOKit-serialized properties naming the hinge control.
+    func setHinge(degrees: Double) {
+        let properties: NSDictionary = [
+            "provider": "com.apple.Virtualization.VirtualMachines",
+            "source": "hinge-slider-control",
+            "type": "range",
+            "value": min(max(degrees, 0), 180),
+        ]
+        guard let data = IOCFSerialize(properties, CFOptionFlags(kIOCFSerializeToBinary)) as Data? else { return }
+        send(at: Date(), needsKeys: false) { $0.vendorDefined(page: 0xFF61, usage: 0x5B, data: data) }
     }
 
     /// Turns the device, which the simulator answers by drawing its screen turned.
@@ -176,9 +201,10 @@ nonisolated final class SimulatorInput: @unchecked Sendable {
 
 private nonisolated protocol Transport: AnyObject {
     var isOpen: Bool { get }
-    func touch(_ phase: SimulatorInput.Phase, _ point: CGPoint, _ second: CGPoint?, _ edge: SimulatorInput.Edge)
+    func touch(_ phase: SimulatorInput.Phase, _ point: CGPoint, _ second: CGPoint?, _ edge: SimulatorInput.Edge, screen: UInt64)
     func key(_ usage: UInt32, down: Bool)
     func button(_ page: UInt32, _ usage: UInt32, down: Bool)
+    func vendorDefined(page: UInt32, usage: UInt32, data: Data)
     func close()
 }
 
@@ -233,13 +259,13 @@ private nonisolated final class DTUHIDTransport: Transport, @unchecked Sendable 
         DispatchQueue.global().asyncAfter(deadline: .now() + 0.4) { xpc_connection_cancel(connection) }
     }
 
-    func touch(_ phase: SimulatorInput.Phase, _ point: CGPoint, _ second: CGPoint?, _ edge: SimulatorInput.Edge) {
+    func touch(_ phase: SimulatorInput.Phase, _ point: CGPoint, _ second: CGPoint?, _ edge: SimulatorInput.Edge, screen: UInt64) {
         send("IndigoDigitizerEvent") { payload in
             xpc_dictionary_set_value(payload, "pointOne", Self.point(point))
             if let second { xpc_dictionary_set_value(payload, "pointTwo", Self.point(second)) }
             xpc_dictionary_set_uint64(payload, "eventType", phase.rawValue)
             xpc_dictionary_set_uint64(payload, "edge", edge.rawValue)
-            xpc_dictionary_set_uint64(payload, "target", 0)
+            xpc_dictionary_set_uint64(payload, "target", screen)
         }
     }
 
@@ -255,6 +281,15 @@ private nonisolated final class DTUHIDTransport: Transport, @unchecked Sendable 
             xpc_dictionary_set_uint64(payload, "usagePage", UInt64(page))
             xpc_dictionary_set_uint64(payload, "usageCode", UInt64(usage))
             xpc_dictionary_set_uint64(payload, "state", down ? 1 : 2)
+        }
+    }
+
+    func vendorDefined(page: UInt32, usage: UInt32, data: Data) {
+        send("IndigoVendorDefinedEvent") { payload in
+            xpc_dictionary_set_uint64(payload, "usagePage", UInt64(page))
+            xpc_dictionary_set_uint64(payload, "usage", UInt64(usage))
+            xpc_dictionary_set_uint64(payload, "version", 0)
+            data.withUnsafeBytes { xpc_dictionary_set_data(payload, "data", $0.baseAddress!, data.count) }
         }
     }
 
@@ -315,7 +350,7 @@ private nonisolated final class IndigoTransport: Transport {
 
     func close() { open = false }
 
-    func touch(_ phase: SimulatorInput.Phase, _ point: CGPoint, _ second: CGPoint?, _ edge: SimulatorInput.Edge) {
+    func touch(_ phase: SimulatorInput.Phase, _ point: CGPoint, _ second: CGPoint?, _ edge: SimulatorInput.Edge, screen: UInt64) {
         // Moves are downs at the new place; the function takes no drag type.
         let type: Int32 = phase == .ended ? 2 : 1
         var first = point
@@ -335,6 +370,9 @@ private nonisolated final class IndigoTransport: Transport {
     func button(_ page: UInt32, _ usage: UInt32, down: Bool) {
         arbitrary?(0x32, page, usage, down ? 1 : 2).map(send)
     }
+
+    /// Only `dtuhidd` simulators fold.
+    func vendorDefined(page: UInt32, usage: UInt32, data: Data) {}
 
     private func send(_ message: UnsafeMutableRawPointer) {
         guard let implementation = class_getMethodImplementation(object_getClass(client), sendSelector) else {

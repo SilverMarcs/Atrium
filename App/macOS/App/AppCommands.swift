@@ -176,7 +176,7 @@ struct AppCommands: Commands {
                     } label: {
                         Label("Simulator", systemImage: "iphone")
                     }
-                    .keyboardShortcut("4", modifiers: .command)
+                    .keyboardShortcut("3", modifiers: .command)
                     .disabled(app.selectedProject?.isLocal == false)
                 }
 
@@ -185,7 +185,7 @@ struct AppCommands: Commands {
                 } label: {
                     Label("Command Runner", systemImage: "apple.terminal")
                 }
-                .keyboardShortcut("5", modifiers: .command)
+                .keyboardShortcut("4", modifiers: .command)
 
                 Divider()
 
