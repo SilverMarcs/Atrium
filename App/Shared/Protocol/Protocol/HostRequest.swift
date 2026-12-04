@@ -24,6 +24,11 @@ nonisolated enum HostRequest: Codable, Sendable {
     /// include their key to use that page's image folders, even for paths
     /// JavaScript assembles at runtime. Omitted by Markdown and older clients.
     case image(taskID: String, path: String, maxPixelSize: Int, pageKey: String? = nil)
+    /// Fetches up to `length` bytes, from `offset`, of an audio or video file
+    /// an agent showed in a task's transcript, by the path it wrote, so a
+    /// client can stream and seek through it. `length` is capped at
+    /// `HostProtocol.maxMediaRangeBytes`.
+    case mediaRange(taskID: String, path: String, offset: Int64, length: Int)
     /// Fetches an image attached to a prompt in a task's transcript as it was
     /// sent, rather than the preview the transcript carries, by the prompt's
     /// message ID and the image's place among its images. Images wider or

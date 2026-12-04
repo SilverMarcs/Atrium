@@ -1,3 +1,4 @@
+import AVFoundation
 import Foundation
 import ImageIO
 import UniformTypeIdentifiers
@@ -90,5 +91,25 @@ nonisolated enum TranscriptImage {
         CGImageDestinationAddImage(destination, image, [kCGImageDestinationLossyCompressionQuality: quality] as CFDictionary)
         guard CGImageDestinationFinalize(destination) else { return nil }
         return output as Data
+    }
+}
+
+extension TranscriptImage {
+    /// A frame from early in a video, upright and scaled to fit `maxPixelSize`,
+    /// for a client to show before it plays. Nil for a file that isn't a video.
+    @concurrent
+    static func poster(ofVideoAt url: URL, maxPixelSize: Int) async -> Data? {
+        let limit = min(max(maxPixelSize, displaySizes.lowerBound), displaySizes.upperBound)
+        guard let image = await AVURLAsset(url: url).posterFrame(maxPixelSize: limit) else { return nil }
+        return encode(image, as: .jpeg, quality: 0.85)
+    }
+
+    /// A video's size in pixels as it plays, upright.
+    @concurrent
+    static func size(ofVideoAt url: URL) async -> CGSize? {
+        guard let track = try? await AVURLAsset(url: url).loadTracks(withMediaType: .video).first,
+              let (size, transform) = try? await track.load(.naturalSize, .preferredTransform) else { return nil }
+        let upright = CGRect(origin: .zero, size: size).applying(transform)
+        return CGSize(width: abs(upright.width).rounded(), height: abs(upright.height).rounded())
     }
 }

@@ -13,7 +13,7 @@ import Foundation
 /// field another build changed costs only that field. The version only tells
 /// a client that it's older than its host.
 nonisolated enum HostProtocol {
-    static let version = 14
+    static let version = 15
     /// Bounds a single message so a corrupt or hostile peer can't exhaust memory.
     static let maxMessageBytes = 16 * 1024 * 1024
 
@@ -37,6 +37,8 @@ nonisolated enum HostProtocol {
     static let maxPreviewTextBytes: Int64 = 512 * 1024
     static let maxPreviewImageBytes: Int64 = 8 * 1024 * 1024
     static let maxDiffBytes = 2 * 1024 * 1024
+    /// The most of an audio or video file one reply carries.
+    static let maxMediaRangeBytes = 2 * 1024 * 1024
     static let maxFoundFiles = 300
     /// Images one prompt can attach. Hosts accept JPEG only.
     static let maxPromptImages = 10

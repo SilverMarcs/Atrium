@@ -575,6 +575,14 @@ final class HostClient: Identifiable {
         }
     }
 
+    /// Part of an audio or video file an agent showed in a task's transcript,
+    /// by the path it wrote, for streaming it. Never cached.
+    func mediaRange(taskID: String, path: String, offset: Int64, length: Int) async throws -> MediaRange {
+        let reply = try await requestMedia(.mediaRange(taskID: taskID, path: path, offset: offset, length: length))
+        guard case .mediaRange(let data, let totalLength, let contentType) = reply else { throw HostClientError.unexpectedReply }
+        return MediaRange(data: data, totalLength: totalLength, contentType: contentType)
+    }
+
     /// An image attached to a prompt in a task's transcript as it was sent,
     /// scaled to fit `maxPixelSize`, or nil if the host can't provide it.
     func promptImage(taskID: String, messageID: String, index: Int, maxPixelSize: Int) async -> Data? {
@@ -594,17 +602,20 @@ final class HostClient: Identifiable {
         }
     }
 
+    /// `requestMedia`, with any failure as nil.
+    private func fetchMedia(_ request: HostRequest) async -> HostReply? {
+        try? await requestMedia(request)
+    }
+
     /// A chat asks for its media as soon as it shows, which can be while its
     /// host is still connecting or while a direct connection takes over from
     /// the relay, so a request that couldn't reach the host waits to try once more.
-    private func fetchMedia(_ request: HostRequest) async -> HostReply? {
+    private func requestMedia(_ request: HostRequest) async throws -> HostReply {
         do {
             return try await self.request(request)
         } catch HostClientError.notConnected, HostClientError.disconnected {
             await waitUntilConnected(for: .seconds(20))
-            return try? await self.request(request)
-        } catch {
-            return nil
+            return try await self.request(request)
         }
     }
 

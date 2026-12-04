@@ -19,6 +19,11 @@ nonisolated struct ChatMedia: Equatable, Sendable {
         await host.image(taskID: taskID, path: path, maxPixelSize: maxPixelSize, pageKey: pageKey)
     }
 
+    /// Part of an audio or video file on the host, for streaming it.
+    func mediaRange(path: String, offset: Int64, length: Int) async throws -> MediaRange {
+        try await host.mediaRange(taskID: taskID, path: path, offset: offset, length: length)
+    }
+
     /// An image on the host as a URL, for views that load images by URL.
     @MainActor func url(of image: HostImageURL.Image) -> URL? {
         HostImageURL(hostID: host.id, taskID: taskID, image: image).url
@@ -56,4 +61,12 @@ extension MediaSource {
 
 extension EnvironmentValues {
     @Entry var chatMedia: ChatMedia?
+}
+
+/// Part of an audio or video file a host sent: the bytes, the whole file's
+/// length, and its type as a uniform type identifier.
+nonisolated struct MediaRange: Sendable {
+    let data: Data
+    let totalLength: Int64
+    let contentType: String
 }

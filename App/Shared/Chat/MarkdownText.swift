@@ -5,24 +5,44 @@ import SwiftMarkdownView
 /// does: syntax-highlighted code blocks with copy buttons, tables, quotes,
 /// lists, headings and images. Images load from the web, or from the task's
 /// host for the paths an agent writes, and open in the image viewer when tapped.
+/// Audio and video written the same way show a poster and play when tapped:
+/// in place on Mac, full screen on iOS.
 struct MarkdownText: View {
     /// Sharp at a reply's width on any screen.
     private static let imagePixelSize = 1600
 
     let text: String
     @Environment(\.chatMedia) private var media
+    @Environment(\.displayScale) private var displayScale
     @State private var viewedImage: ViewedImages?
     @Namespace private var namespace
 
     var body: some View {
         SwiftMarkdownView(text)
             .chatMarkdownStyle()
-            // The same path means a different file in another chat or on another host.
-            .markdownImageLoader(id: media.map { "\($0.host.id)/\($0.taskID)" } ?? "") { [media] source in
-                await MediaSource(source)?.imageData(from: media, maxPixelSize: Self.imagePixelSize)
+            // The same path means a different file in another chat or on another
+            // host, and audio cards are drawn for the screen's scale.
+            .markdownImageLoader(
+                id: (media.map { "\($0.host.id)/\($0.taskID)" } ?? "") + "@\(displayScale)",
+                placeholderSize: { [displayScale] image in
+                    MediaSource(image.source).flatMap {
+                        MediaPoster.size(for: $0, title: image.title, maxPixelSize: Self.imagePixelSize, displayScale: displayScale)
+                    }
+                }
+            ) { [media, displayScale] source in
+                guard let source = MediaSource(source) else { return nil }
+                // Audio and video show as a poster, and play when tapped.
+                if source.playback != nil {
+                    return await MediaPoster.data(for: source, in: media, maxPixelSize: Self.imagePixelSize, displayScale: displayScale)
+                }
+                return await source.imageData(from: media, maxPixelSize: Self.imagePixelSize)
             }
             .onMarkdownImageTap { tap in
-                viewedImage = ViewedImages(tap, in: media)
+                if let source = MediaSource(tap.image.source), source.playback != nil {
+                    MediaPlayer.play(source, from: tap.sourceView, in: media)
+                } else {
+                    viewedImage = ViewedImages(tap, in: media)
+                }
             }
             .transaction { $0.animation = nil }
             .imageViewer($viewedImage, namespace: namespace)
@@ -58,9 +78,11 @@ private struct ChatMarkdownStyle: ViewModifier {
 
 extension ViewedImages {
     /// The tapped image and the rest of its gallery, to swipe between,
-    /// leaving out any that can't load. Nil if the tapped one can't.
+    /// leaving out any that can't load or that play. Nil if the tapped one can't.
     @MainActor init?(_ tap: MarkdownImageTap, in media: ChatMedia?) {
-        let urls = tap.images.map { MediaSource($0.source)?.url(in: media) }
+        let urls = tap.images.map { image in
+            MediaSource(image.source).flatMap { $0.playback == nil ? $0.url(in: media) : nil }
+        }
         guard urls[tap.index] != nil else { return nil }
         self.init(urls: urls.compactMap(\.self), startIndex: urls[..<tap.index].count { $0 != nil })
     }

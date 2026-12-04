@@ -301,7 +301,7 @@ nonisolated enum ClaudeTranscript {
 
     // MARK: - Tool calls
 
-    /// The block a tool call shows as: the images `SendUserFile` sent, written
+    /// The block a tool call shows as: the images, audio and video `SendUserFile` sent, written
     /// as Markdown, or the report a subagent hands back, which closes its
     /// reply. Nil for a call that's only counted.
     static func block(forTool name: String?, input: Any?, directory: String?, id: String) -> TranscriptBlock? {
@@ -313,8 +313,9 @@ nonisolated enum ClaudeTranscript {
             return .text(report, id: id)
         case "SendUserFile":
             guard let input = input as? [String: Any] else { return nil }
+            // Audio and video show the way images do, and play.
             let images = (input["files"] as? [String] ?? []).filter {
-                TranscriptImage.fileExtensions.contains(URL(filePath: $0).pathExtension.lowercased())
+                TranscriptImage.fileExtensions.contains(URL(filePath: $0).pathExtension.lowercased()) || MediaPlayback(path: $0) != nil
             }
             guard !images.isEmpty else { return nil }
             let caption = (input["caption"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""

@@ -210,8 +210,10 @@ final class HostServer {
             simulators.close(id)
         }
         NotificationRouting.shared.onCameToFront = { [weak self] device in self?.clearAlerts(except: device) }
+        let mediaHosting = MacMediaHosting()
+        mediaHosting.removeExpiredHourly()
         tools.register(HostTools(
-            integrations: integrations, secrets: secrets, snapshot: { [tasksFeed] in tasksFeed.snapshot() },
+            integrations: integrations, secrets: secrets, mediaHosting: mediaHosting, snapshot: { [tasksFeed] in tasksFeed.snapshot() },
             defaultMode: { [integrationSettings] in integrationSettings.defaultPermissionMode },
             perform: { [weak self] request, actor in
                 await self?.performTool(request, as: actor) ?? .failed(message: "This host has stopped.")
@@ -455,6 +457,8 @@ final class HostServer {
             return await media.page(key, inTask: taskID)
         case .image(let taskID, let path, let maxPixelSize, let pageKey):
             return await media.image(path, maxPixelSize: maxPixelSize, inTask: taskID, pageKey: pageKey)
+        case .mediaRange(let taskID, let path, let offset, let length):
+            return await media.mediaRange(path, offset: offset, length: length, inTask: taskID)
         case .promptImage(let taskID, let messageID, let index, let maxPixelSize):
             return await media.promptImage(index, of: messageID, maxPixelSize: maxPixelSize, inTask: taskID)
         case .scratchpadImage(let key, let maxPixelSize):

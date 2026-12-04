@@ -1,4 +1,5 @@
 import Foundation
+import UniformTypeIdentifiers
 
 /// Serves the pages and images agents show in a task's chat, and the images
 /// its prompts attached. Pages come from memory, images from disk and prompts'
@@ -47,10 +48,43 @@ final class MediaService {
         guard allowed else {
             return .failed(message: "That image isn’t part of this chat.")
         }
-        guard let data = await TranscriptImage.display(at: URL(filePath: file), maxPixelSize: maxPixelSize) else {
+        // A video shows as a frame of it until it plays.
+        let isVideo = MediaPlayback(path: file) == .video
+        let display = isVideo
+            ? await TranscriptImage.poster(ofVideoAt: URL(filePath: file), maxPixelSize: maxPixelSize)
+            : await TranscriptImage.display(at: URL(filePath: file), maxPixelSize: maxPixelSize)
+        guard let data = display else {
             return .failed(message: "That image is no longer available.")
         }
         return .image(data: data)
+    }
+
+    /// Part of an audio or video file the task's transcript shows, read as it is now.
+    func mediaRange(_ path: String, offset: Int64, length: Int, inTask taskID: String) async -> HostReply {
+        guard let thread = integrations.threads.first(where: { $0.id == taskID }) else {
+            return .failed(message: "This task no longer exists.")
+        }
+        let file = TranscriptMedia.resolve(path, in: thread.directory)
+        guard MediaPlayback(path: file) != nil else { return .failed(message: "That file doesn’t play.") }
+        if !integrations.media.shows(image: file, in: taskID) { await reread(thread) }
+        guard integrations.media.shows(image: file, in: taskID) else {
+            return .failed(message: "That recording isn’t part of this chat.")
+        }
+        guard let range = await Self.read(URL(filePath: file), offset: offset, length: min(length, HostProtocol.maxMediaRangeBytes)) else {
+            return .failed(message: "That recording is no longer available.")
+        }
+        return range
+    }
+
+    @concurrent
+    private static func read(_ url: URL, offset: Int64, length: Int) async -> HostReply? {
+        guard offset >= 0, length >= 0, let handle = try? FileHandle(forReadingFrom: url) else { return nil }
+        defer { try? handle.close() }
+        guard let total = try? handle.seekToEnd() else { return nil }
+        let start = min(UInt64(offset), total)
+        guard (try? handle.seek(toOffset: start)) != nil, let data = try? handle.read(upToCount: length) ?? Data() else { return nil }
+        let type = UTType(filenameExtension: url.pathExtension) ?? .audiovisualContent
+        return .mediaRange(data: data, totalLength: Int64(total), contentType: type.identifier)
     }
 
     func promptImage(_ index: Int, of messageID: String, maxPixelSize: Int, inTask taskID: String) async -> HostReply {

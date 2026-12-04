@@ -1,3 +1,4 @@
+import CoreGraphics
 import Foundation
 
 /// Where an image an agent showed comes from, as written in its Markdown or
@@ -32,6 +33,14 @@ nonisolated enum MediaSource: Hashable, Sendable {
             self = .web(url)
         } else {
             self = .host(path: source.removingPercentEncoding ?? source)
+        }
+    }
+
+    /// Whether this plays rather than shows, as audio or video, by its file extension.
+    var playback: MediaPlayback? {
+        switch self {
+        case .web(let url): MediaPlayback(path: url.path(percentEncoded: false))
+        case .host(let path): MediaPlayback(path: path)
         }
     }
 
@@ -97,10 +106,12 @@ nonisolated enum MediaSource: Hashable, Sendable {
     }
 
     /// Writes a host path as a Markdown image destination, safe for spaces and brackets.
-    static func markdownImage(path: String, alt: String = "") -> String {
+    /// A video's `size` in pixels goes in the title, as `MediaPlayback.size(fromTitle:)` reads it.
+    static func markdownImage(path: String, alt: String = "", size: CGSize? = nil) -> String {
         let alt = alt.replacing("[", with: "\\[").replacing("]", with: "\\]").replacing("\n", with: " ")
         let destination = path.replacing("<", with: "\\<").replacing(">", with: "\\>").replacing("\n", with: "")
-        return "![\(alt)](<\(destination)>)"
+        let title = size.map { " \"\(MediaPlayback.title(for: $0))\"" } ?? ""
+        return "![\(alt)](<\(destination)>\(title))"
     }
 
     private static func decodingEntities(_ value: String) -> String {
@@ -125,4 +136,39 @@ nonisolated enum MediaSource: Hashable, Sendable {
     nonisolated(unsafe) private static let htmlAttribute = #/(?i)\s(src|srcset|poster)\s*=\s*(?:"([^"]*)"|'([^']*)')/#
     // `url(` that isn't part of a longer name, so script calls like `toDataURL(…)` don't count.
     nonisolated(unsafe) private static let cssURL = #/(?:^|[^\w.$])url\(\s*["']?([^"')]+)["']?\s*\)/#
+}
+
+/// Audio and video an agent shows the way it shows an image, which clients
+/// play: from the web as it is, or streamed from the task's host with
+/// `HostRequest.mediaRange`. Only formats every client plays count.
+nonisolated enum MediaPlayback: Sendable, Hashable {
+    case video
+    case audio
+
+    static let videoExtensions: Set = ["mp4", "m4v", "mov"]
+    static let audioExtensions: Set = ["m4a", "mp3", "wav", "aac", "aif", "aiff", "caf", "flac"]
+
+    /// The Markdown image title that gives a video's size in pixels, such as "1280x720".
+    static func title(for size: CGSize) -> String {
+        "\(Int(size.width))x\(Int(size.height))"
+    }
+
+    /// A video's size in pixels from a Markdown image title such as "1280x720",
+    /// which lets a reply leave it room before its poster loads.
+    static func size(fromTitle title: String?) -> CGSize? {
+        guard let parts = title?.split(separator: "x"), parts.count == 2,
+              let width = Int(parts[0]), let height = Int(parts[1]), width > 0, height > 0 else { return nil }
+        return CGSize(width: width, height: height)
+    }
+
+    init?(path: String) {
+        let pathExtension = URL(filePath: path).pathExtension.lowercased()
+        if Self.videoExtensions.contains(pathExtension) {
+            self = .video
+        } else if Self.audioExtensions.contains(pathExtension) {
+            self = .audio
+        } else {
+            return nil
+        }
+    }
 }

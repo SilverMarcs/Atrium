@@ -16,6 +16,7 @@ struct HostTools {
 
     let integrations: AgentIntegrationStore
     let secrets: SecretRequests
+    let mediaHosting: any MediaHosting
     let snapshot: () -> WireTasksSnapshot
     /// The mode new chats start in, as Settings sets it.
     let defaultMode: () -> PermissionMode
@@ -184,6 +185,19 @@ struct HostTools {
                     "file": ToolSchema.string("Absolute path."),
                 ],
                 required: ["title", "file"], audience: .localAgents, isEnabled: { $0.isVisualizationsEnabled }, alwaysLoads: true, run: showPage
+            ),
+            Tool(
+                name: "show_media",
+                description: """
+                    Shows an audio or video file, such as a screen recording, in your reply on every device: put the \
+                    Markdown it returns in your reply. Diffs plays its own copy, deleted after a day. It streams to \
+                    phones, so keep videos small: 720p H.264 or HEVC MP4, short.
+                    """,
+                properties: [
+                    "file": ToolSchema.string("Absolute path."),
+                    "caption": ToolSchema.string(),
+                ],
+                required: ["file"], audience: .localAgents, run: showMedia
             ),
         ]
     }
@@ -395,6 +409,24 @@ struct HostTools {
         }
         if let caller = call.caller { refreshTranscript(caller) }
         return "Shown in the chat as “\(title)”."
+    }
+
+    /// The copy plays from wherever the hosting keeps it; the chat shows it
+    /// once the agent's reply has the Markdown.
+    private func showMedia(_ call: ToolCall) async throws -> String {
+        let path = try call.required("file")
+        guard path.hasPrefix("/") else { throw Failure("Give the file's absolute path.") }
+        guard FileManager.default.fileExists(atPath: path) else { throw Failure("There's no file at \(path).") }
+        guard MediaPlayback(path: path) != nil else {
+            let formats = (MediaPlayback.videoExtensions.sorted() + MediaPlayback.audioExtensions.sorted()).joined(separator: ", ")
+            throw Failure("Diffs plays only \(formats) files; convert it to one first.")
+        }
+        let source: String
+        do { source = try await mediaHosting.publish(URL(filePath: path)) }
+        catch { throw Failure("Diffs couldn't keep a copy of it: \(error.localizedDescription)") }
+        // A video's size lets the chat leave it room before its poster loads.
+        let size = MediaPlayback(path: path) == .video ? await TranscriptImage.size(ofVideoAt: URL(filePath: path)) : nil
+        return MediaSource.markdownImage(path: source, alt: call.string("caption") ?? "", size: size)
     }
 
     // MARK: - Helpers
