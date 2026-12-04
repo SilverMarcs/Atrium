@@ -49,7 +49,8 @@ struct AppCommands: Commands {
 
             Button(NewTabKind.browser.title, systemImage: NewTabKind.browser.systemImage) { app.newBrowserTab() }
                 .keyboardShortcut("t", modifiers: .command)
-                .disabled(!mainWindowActive || !app.canBrowse)
+                // As the + offers it: not in a subagent's or side chat's own view.
+                .disabled(!mainWindowActive || !app.newTabKinds.contains(.browser))
 
             Button(NewTabKind.sideChat.title, systemImage: NewTabKind.sideChat.systemImage) { app.openSideChat() }
                 .keyboardShortcut("n", modifiers: [.command, .option])
