@@ -3,14 +3,15 @@ import SwiftUI
 
 /// An agent's reply. One chip above its text counts every tool call folded
 /// behind it. While it's being written, all notes stay in the timeline.
-/// Once finished, only its closing text stays and every step before it folds:
-/// the notes minimize into the chip, then a closing text that wasn't on
-/// screen yet fades in under it. The chip only opens when there is
-/// folded text to read or an agent reported back. Pages the agent showed sit
-/// between the chip and the text. Once finished, Copy and Fork sit below it.
+/// Once finished, a reply from an agent whose replies fold keeps only its
+/// closing text, and every step before it folds: the notes minimize into
+/// the chip, then a closing text that wasn't on screen yet fades in under it.
+/// The chip only opens when there is folded text to read or an agent
+/// reported back. Pages the agent showed sit between the chip and the text. Once finished, Copy and Fork sit below it.
 struct AssistantMessageView: View {
     let blocks: [TranscriptBlock]
     let isStreaming: Bool
+    @Environment(\.foldsReplies) private var foldsReplies
     /// Forks the chat through this reply; nil where it can't be forked.
     var fork: (() -> Void)?
     /// The reply finishing in front of the reader, from the moment it ends
@@ -27,10 +28,10 @@ struct AssistantMessageView: View {
     #endif
 
     var body: some View {
-        let reply = AssistantReply(blocks: blocks, isStreaming: isStreaming)
+        let reply = AssistantReply(blocks: blocks, folds: foldsReplies && !isStreaming)
         let phase = fold?.phase
         // Until the notes land, the chip stays as it was on screen as the reply ended.
-        let chipReply = phase != nil && phase != .landed ? AssistantReply(blocks: blocks, isStreaming: true) : reply
+        let chipReply = phase != nil && phase != .landed ? AssistantReply(blocks: blocks, folds: false) : reply
         let isFolding = phase == .folding || phase == .landed
         let notes = isFolding ? fold?.notes : nil
         let text = phase == .preparing ? fold?.shownText : reply.text
@@ -88,7 +89,7 @@ struct AssistantMessageView: View {
         .onChange(of: ShownReply(text: isStreaming ? reply.text : nil, isStreaming: isStreaming)) { old, new in
             if new.isStreaming {
                 fold = nil
-            } else if old.isStreaming {
+            } else if old.isStreaming, foldsReplies {
                 prepareFold(shownText: old.text, closingText: reply.text)
             }
         }
@@ -149,6 +150,11 @@ struct AssistantMessageView: View {
 private struct ShownReply: Equatable {
     let text: String?
     let isStreaming: Bool
+}
+
+extension EnvironmentValues {
+    /// Whether the chat's finished replies fold their notes into their steps.
+    @Entry var foldsReplies = true
 }
 
 /// A reply that just finished, folding the notes it showed into its chip.

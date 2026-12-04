@@ -492,7 +492,7 @@ final class CodexAgentAdapter: AgentProviderAdapter {
     /// user's own, then Atrium's. Codex takes them
     /// when it starts or resumes a thread, so threads it already has loaded keep theirs.
     private func developerInstructions(directory: String) -> String {
-        [userDeveloperInstructions, instructions.text(directory: directory)].compactMap(\.self).joined(separator: "\n\n")
+        [userDeveloperInstructions, instructions.text(directory: directory, provider: .codex)].compactMap(\.self).joined(separator: "\n\n")
     }
 
     /// Config every thread Atrium runs gets: Atrium's tools, which it calls

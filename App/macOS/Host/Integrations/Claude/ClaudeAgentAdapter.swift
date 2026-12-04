@@ -230,7 +230,7 @@ final class ClaudeAgentAdapter: AgentProviderAdapter {
             launch.firstIndex(of: option).flatMap { launch.indices.contains($0 + 1) ? launch[$0 + 1] : nil }
         }
         let prompt = value(of: "--append-system-prompt")
-            ?? instructions.text(directory: backgroundSessions[sessionID]?.cwd ?? "")
+            ?? instructions.text(directory: backgroundSessions[sessionID]?.cwd ?? "", provider: .claude)
         var options = ["--append-system-prompt", prompt]
         if let model = model ?? value(of: "--model") {
             options += ["--model", model]
@@ -345,7 +345,7 @@ final class ClaudeAgentAdapter: AgentProviderAdapter {
         if let existing = sessions.first(where: { $0.kind == "background" && $0.sessionID == thread.sessionID && $0.isRunning }) {
             session = existing
         } else {
-            session = try await startBackgroundSession(directory: thread.directory, instructions: instructions.text(directory: thread.directory), resuming: thread.sessionID)
+            session = try await startBackgroundSession(directory: thread.directory, instructions: instructions.text(directory: thread.directory, provider: .claude), resuming: thread.sessionID)
         }
         guard let id = session.id else { throw IntegrationError(message: "Claude did not provide a background identifier.") }
         backgroundIDs[thread.sessionID] = id
@@ -439,7 +439,7 @@ final class ClaudeAgentAdapter: AgentProviderAdapter {
         do {
             try await rewindSavedSession(forkID, before: messageID ?? commandID, lastSeen: commandID, directory: thread.directory)
             try await history.renameThread(forkID, to: thread.forkTitle, directory: thread.directory)
-            let session = try await startBackgroundSession(directory: thread.directory, instructions: instructions.text(directory: thread.directory),
+            let session = try await startBackgroundSession(directory: thread.directory, instructions: instructions.text(directory: thread.directory, provider: .claude),
                                                            resuming: forkID, name: thread.forkTitle)
             guard let fork = session.thread else { throw IntegrationError(message: "Claude did not provide a forked session identifier.") }
             return fork
@@ -643,7 +643,7 @@ final class ClaudeAgentAdapter: AgentProviderAdapter {
 
     func createThread(directory: String, settings: TaskStartSettings?, title: String?) async throws -> AgentThread {
         // Claude saves the name as the thread's title once it's saved, and lists it as the job's name until then.
-        let session = try await startBackgroundSession(directory: directory, instructions: instructions.text(directory: directory), name: title, settings: settings)
+        let session = try await startBackgroundSession(directory: directory, instructions: instructions.text(directory: directory, provider: .claude), name: title, settings: settings)
         guard var thread = session.thread else {
             throw IntegrationError(message: "Claude did not provide a session identifier.")
         }
@@ -1173,7 +1173,7 @@ final class ClaudeAgentAdapter: AgentProviderAdapter {
         var options = try daemon.launchOptions(jobID: jobID) + (try await missingLaunchOptions(jobID: jobID))
         // The chat's instructions as they are now: a job from before Atrium's
         // tools was told about the command-line client they replace.
-        let text = instructions.text(directory: thread.directory)
+        let text = instructions.text(directory: thread.directory, provider: .claude)
         if let index = options.firstIndex(of: "--append-system-prompt"), options.indices.contains(index + 1) {
             options[index + 1] = text
         } else {

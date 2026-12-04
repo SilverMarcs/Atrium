@@ -13,4 +13,8 @@ nonisolated enum AgentProvider: String, CaseIterable, Codable, Identifiable, Sen
         case .antigravity: "Antigravity"
         }
     }
+
+    /// Whether a finished reply folds the notes before its closing text into
+    /// its steps. Claude's replies keep every note, as Claude itself shows them.
+    var foldsReplies: Bool { self != .claude }
 }

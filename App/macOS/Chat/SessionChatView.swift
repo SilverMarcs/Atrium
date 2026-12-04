@@ -39,7 +39,8 @@ struct SessionChatView: View {
     let transcript = conversation.transcripts[task.id]
     let prompts = conversation.pendingPrompts[task.id] ?? []
     let turns = ConversationTurns(
-      messages: conversation.displayMessages(for: task.id), pendingPrompts: prompts, status: task.status)
+      messages: conversation.displayMessages(for: task.id), pendingPrompts: prompts, status: task.status,
+      foldsReplies: task.provider.foldsReplies)
     let rows = conversation.rows(for: task.id, turns: turns, queued: task.queuedPrompt)
     let footerStatus = conversation.footerStatus(for: task.id, status: item.progressStatus)
     let replyForks = task.actions.contains(.fork)
@@ -108,7 +109,7 @@ struct SessionChatView: View {
         }
         .id(stackID)
         .coordinateSpace(.named(TurnFill.coordinateSpace))
-        .modifier(ReplyPrefetch(rows: rows, liveIDs: turns.liveIDs))
+        .modifier(ReplyPrefetch(rows: rows, liveIDs: turns.liveIDs, foldsReplies: task.provider.foldsReplies))
         .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { flights.rowWidth = $0 }
         // Only across: the rows' frame in the window moves with every scrolled frame.
         .onGeometryChange(for: CGFloat.self) { $0.frame(in: .global).maxX } action: { flights.rowsMaxX = $0 }
@@ -120,6 +121,7 @@ struct SessionChatView: View {
       // Pages and images agents show in replies load from the task's host.
       .environment(\.chatMedia, ChatMedia(host: host, taskID: task.id, directory: task.path))
       .environment(\.skillNames, skillNames)
+      .environment(\.foldsReplies, task.provider.foldsReplies)
       .onChange(of: skillNames, initial: true) { flights.skillNames = skillNames }
       .environment(\.promptActions, actions)
       .environment(flights)

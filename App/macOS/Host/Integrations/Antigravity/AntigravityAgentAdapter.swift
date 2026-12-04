@@ -372,7 +372,7 @@ final class AntigravityAgentAdapter: AgentProviderAdapter {
         let reply = try await connection.request("session/new", [
             "cwd": directory, "mcpServers": try await toolServers(),
             "additionalDirectories": instructions.otherFolders(for: directory),
-            "_meta": ["antigravity": ["systemPrompt": ["append": instructions.text(directory: directory)]]],
+            "_meta": ["antigravity": ["systemPrompt": ["append": instructions.text(directory: directory, provider: .antigravity)]]],
         ])
         guard let id = reply["sessionId"] as? String else { throw IntegrationError(message: "Antigravity didn’t start a session.") }
         let session = Session(id: id, directory: directory)

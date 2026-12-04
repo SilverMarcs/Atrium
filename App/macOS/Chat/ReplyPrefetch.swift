@@ -8,6 +8,7 @@ import SwiftUI
 struct ReplyPrefetch: ViewModifier {
   let rows: [ConversationRow]
   let liveIDs: Set<String>
+  let foldsReplies: Bool
   @State private var texts: [String] = []
 
   func body(content: Content) -> some View {
@@ -15,7 +16,7 @@ struct ReplyPrefetch: ViewModifier {
     content
       .markdownPrefetch(texts)
       .onChange(of: finished, initial: true) {
-        texts = finished.compactMap { AssistantReply(blocks: $0.blocks, isStreaming: false).text }
+        texts = finished.compactMap { AssistantReply(blocks: $0.blocks, folds: foldsReplies).text }
       }
   }
 }
