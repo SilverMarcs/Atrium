@@ -245,7 +245,8 @@ final class SimulatorScreen {
     // MARK: - Foldables
 
     private static let coverName = "primary"
-    private static let innerName = "primary-1"
+    /// A foldable's inner screen's name among its displays.
+    static let innerName = "primary-1"
 
     /// A foldable's inner screen, which other devices don't have.
     private var innerScreen: NSObject? { descriptor(named: Self.innerName) }

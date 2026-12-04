@@ -1,7 +1,7 @@
 import SwiftUI
 
 /// A simulator in a tab of the chat area: live in its bezel, which the user
-/// can use like Simulator, with its controls along the bottom. The chat's
+/// can use like Simulator, with its controls right below it. The chat's
 /// agent opens one with `simulator_open`; a tab opened from the + picks one.
 struct SimulatorTabView: View {
     let tab: SimulatorTab
@@ -34,6 +34,7 @@ struct SimulatorTabView: View {
             ContentUnavailableView("Simulators Need Xcode", systemImage: "xmark.octagon",
                                    description: Text("Install Xcode to show and use simulators here."))
         } else if let session = tab.session {
+            // The controls sit right below the device, the two kept together in the middle.
             VStack(spacing: 0) {
                 screen(session)
                 SimulatorControls(tab: tab, session: session) { problem = SimulatorProblem($0, $1) }
@@ -51,46 +52,47 @@ struct SimulatorTabView: View {
     }
 
     private func screen(_ session: SimulatorSession) -> some View {
-        ZStack {
-            SimulatorZoomView(tab: tab, session: session, showsBezel: showsBezel)
-                .opacity(session.isBooted ? 1 : 0.35)
-                .overlay(alignment: .bottom) {
-                    if session.isBooted, session.isStarting {
-                        Label {
-                            Text("iOS is starting…")
-                        } icon: {
-                            ProgressView().controlSize(.mini)
-                        }
-                        .font(.caption)
-                        .padding(.horizontal, 10)
-                        .padding(.vertical, 6)
-                        .glassEffect(.regular, in: Capsule())
-                        .padding(.bottom, 16)
-                        .allowsHitTesting(false)
-                        .transition(.opacity)
+        SimulatorZoomView(tab: tab, session: session, showsBezel: showsBezel)
+            .opacity(session.isBooted ? 1 : 0.35)
+            .overlay(alignment: .bottom) {
+                if session.isBooted, session.isStarting {
+                    Label {
+                        Text("iOS is starting…")
+                    } icon: {
+                        ProgressView().controlSize(.mini)
                     }
+                    .font(.caption)
+                    .padding(.horizontal, 10)
+                    .padding(.vertical, 6)
+                    .glassEffect(.regular, in: Capsule())
+                    .padding(.bottom, 16)
+                    .allowsHitTesting(false)
+                    .transition(.opacity)
                 }
-                .animation(.easeOut(duration: 0.2), value: session.isStarting)
-            if !session.isBooted {
-                ContentUnavailableView {
-                    Label(session.device.name, systemImage: session.device.symbol)
-                } description: {
-                    Text(session.device.state == .booting || session.isChangingPower
-                         ? "Starting…" : "\(session.device.runtime) · \(session.device.state.title)")
-                } actions: {
-                    if session.device.state == .shutdown {
-                        Button("Boot") {
-                            Task {
-                                do { try await session.boot() } catch { problem = SimulatorProblem("Couldn't Boot", error) }
+            }
+            .animation(.easeOut(duration: 0.2), value: session.isStarting)
+            // Over the device, so it takes no more room than the device does.
+            .overlay {
+                if !session.isBooted {
+                    ContentUnavailableView {
+                        Label(session.device.name, systemImage: session.device.symbol)
+                    } description: {
+                        Text(session.device.state == .booting || session.isChangingPower
+                             ? "Starting…" : "\(session.device.runtime) · \(session.device.state.title)")
+                    } actions: {
+                        if session.device.state == .shutdown {
+                            Button("Boot") {
+                                Task {
+                                    do { try await session.boot() } catch { problem = SimulatorProblem("Couldn't Boot", error) }
+                                }
                             }
+                            .disabled(session.isChangingPower)
+                        } else {
+                            ProgressView().controlSize(.small)
                         }
-                        .disabled(session.isChangingPower)
-                    } else {
-                        ProgressView().controlSize(.small)
                     }
                 }
             }
-        }
     }
 }
 
@@ -117,9 +119,6 @@ struct SimulatorControls: View {
     let tab: SimulatorTab
     let session: SimulatorSession
     let report: (String, any Error) -> Void
-
-    /// The room the controls take along the bottom of the tab.
-    static let height: CGFloat = 60
 
     var body: some View {
         GlassEffectContainer {
@@ -152,7 +151,7 @@ struct SimulatorControls: View {
                 }
             }
         }
-        .frame(height: Self.height)
+        .frame(height: 60)
         .animation(.easeOut(duration: 0.2), value: session.isRecording)
     }
 

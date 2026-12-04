@@ -23,6 +23,8 @@ final class SimulatorSession {
     @ObservationIgnored let screen: SimulatorScreen
     @ObservationIgnored let input: SimulatorInput
     @ObservationIgnored let chrome: SimulatorChrome
+    /// A foldable's bezel around its inner screen, when Xcode has one.
+    @ObservationIgnored let innerChrome: SimulatorChrome?
     /// CoreSimulator's `SimDevice`, which the screen, input and accessibility reads go through.
     @ObservationIgnored nonisolated(unsafe) let simDevice: NSObject
     @ObservationIgnored private var notificationID: UInt?
@@ -39,6 +41,7 @@ final class SimulatorSession {
         screen = SimulatorScreen(device: simDevice)
         input = SimulatorInput(device: simDevice)
         chrome = SimulatorChrome.load(for: simDevice, screen: screen.pointSize)
+        innerChrome = device.isFoldable ? SimulatorChrome.loadInner(for: simDevice) : nil
         screen.onInnerScreenChange = { [weak self] inner in
             guard let self else { return }
             input.touchScreen = screen.touchScreenID
@@ -171,6 +174,11 @@ final class SimulatorSession {
         guard device.isFoldable else { return }
         screen.watch()
         input.setHinge(degrees: pose.degrees)
+    }
+
+    /// The bezel around the screen that shows: a foldable's inner screen has its own.
+    var shownChrome: SimulatorChrome {
+        showsInnerScreen ? innerChrome ?? .plain(screen: screen.pointSize) : chrome
     }
 
     /// How far the screen as stored is drawn turned clockwise, in quarter

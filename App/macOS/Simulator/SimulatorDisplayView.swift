@@ -31,15 +31,14 @@ final class SimulatorDisplayView: NSView {
         }
     }
 
-    /// A foldable's inner screen shows, which the cover's bezel doesn't fit.
+    /// A foldable's inner screen shows: redraws the device for the screen
+    /// that shows, which brings its own bezel.
     var showsInnerScreen = false {
         didSet {
             guard showsInnerScreen != oldValue else { return }
             rebuild()
         }
     }
-
-    private var drawsBezel: Bool { showsBezel && !showsInnerScreen }
 
     var isBooted = false {
         didSet {
@@ -112,9 +111,9 @@ final class SimulatorDisplayView: NSView {
         deviceLayer.sublayers = nil
         buttonLayers = []
         guard let session else { return }
-        let chrome = session.chrome
+        let chrome = session.shownChrome
         let contentsScale = window?.backingScaleFactor ?? 2
-        if drawsBezel {
+        if showsBezel {
             drawing = CGRect(origin: .zero, size: chrome.size)
             screenRect = chrome.screen
             for button in chrome.buttons where !button.onTop {
@@ -128,13 +127,13 @@ final class SimulatorDisplayView: NSView {
                 deviceLayer.addSublayer(body)
             }
         } else {
-            drawing = CGRect(origin: .zero, size: showsInnerScreen ? session.screen.pointSize : chrome.screen.size)
+            drawing = CGRect(origin: .zero, size: chrome.screen.size)
             screenRect = drawing
         }
         screenLayer.frame = screenRect
         screenLayer.mask = nil
         screenLayer.cornerRadius = 0
-        if !showsInnerScreen, let mask = chrome.screenMask {
+        if let mask = chrome.screenMask {
             let maskLayer = CALayer()
             maskLayer.frame = CGRect(origin: .zero, size: screenRect.size)
             maskLayer.contents = mask.layerContents(forContentsScale: contentsScale * 2)
@@ -144,7 +143,7 @@ final class SimulatorDisplayView: NSView {
             screenLayer.cornerRadius = chrome.screenCornerRadius
         }
         deviceLayer.addSublayer(screenLayer)
-        if drawsBezel {
+        if showsBezel {
             for button in chrome.buttons where button.onTop {
                 addButton(button, scale: contentsScale)
             }
@@ -275,7 +274,7 @@ final class SimulatorDisplayView: NSView {
         window?.makeFirstResponder(self)
         guard let session, isBooted else { return }
         let point = devicePoint(event)
-        if drawsBezel, let index = buttonLayers.firstIndex(where: { $0.button.frame.contains(point) }) {
+        if showsBezel, let index = buttonLayers.firstIndex(where: { $0.button.frame.contains(point) }) {
             let entry = buttonLayers[index]
             if let down = entry.button.imageDown {
                 entry.layer.contents = down.layerContents(forContentsScale: (window?.backingScaleFactor ?? 2) * 2)

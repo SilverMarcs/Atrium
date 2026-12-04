@@ -8,6 +8,21 @@ struct SimulatorZoomView: NSViewRepresentable {
     let tab: SimulatorTab
     let session: SimulatorSession
     let showsBezel: Bool
+    // What the view's size depends on, as values, so SwiftUI sizes it again when they change.
+    private let zoom: SimulatorTab.Zoom
+    private let showsInnerScreen: Bool
+    private let screenTurns: Int
+    private let isBooted: Bool
+
+    init(tab: SimulatorTab, session: SimulatorSession, showsBezel: Bool) {
+        self.tab = tab
+        self.session = session
+        self.showsBezel = showsBezel
+        zoom = tab.zoom
+        showsInnerScreen = session.showsInnerScreen
+        screenTurns = session.screenTurns
+        isBooted = session.isBooted
+    }
 
     func makeNSView(context: Context) -> SimulatorScrollView {
         let view = SimulatorScrollView()
@@ -20,10 +35,18 @@ struct SimulatorZoomView: NSViewRepresentable {
         let display = view.display
         display.session = session
         display.showsBezel = showsBezel
-        display.showsInnerScreen = session.showsInnerScreen
-        display.isBooted = session.isBooted
-        display.quarterTurns = session.screenTurns
-        view.update(deviceSize: display.deviceSize, zoom: tab.zoom, animated: context.transaction.animation != nil)
+        display.showsInnerScreen = showsInnerScreen
+        display.isBooted = isBooted
+        display.quarterTurns = screenTurns
+        view.update(deviceSize: display.deviceSize, zoom: zoom, animated: context.transaction.animation != nil)
+    }
+
+    /// Takes the width offered, and only the height the device shows at,
+    /// so what's laid out below sits right under it.
+    func sizeThatFits(_ proposal: ProposedViewSize, nsView view: SimulatorScrollView, context: Context) -> CGSize? {
+        guard let width = proposal.width, let height = proposal.height else { return nil }
+        let room = CGSize(width: width, height: height)
+        return CGSize(width: width, height: min(view.display.frame.height * view.scale(for: zoom, in: room), height))
     }
 }
 
@@ -59,27 +82,35 @@ final class SimulatorScrollView: NSScrollView {
         if resized { display.frame = CGRect(origin: .zero, size: deviceSize) }
         guard resized || zoom != self.zoom else { return }
         self.zoom = zoom
-        magnify(to: scale(for: zoom), animated: animated && !resized)
+        magnify(to: scale(for: zoom, in: contentSize), animated: animated && !resized)
     }
 
     override func layout() {
         super.layout()
-        // A fitted device follows the tab's size.
-        if zoom == .fit { magnify(to: scale(for: .fit), animated: false) }
+        // A fitted device follows the tab's size; left alone while it's
+        // already zooming there, as when the tab resizes to the zoom it's going to.
+        guard zoom == .fit else { return }
+        let scale = scale(for: .fit, in: contentSize)
+        if abs(target - scale) > 0.0005 { magnify(to: scale, animated: false) }
     }
 
-    private func scale(for zoom: SimulatorTab.Zoom) -> CGFloat {
+    /// How big the device shows at a zoom, in a room that size.
+    func scale(for zoom: SimulatorTab.Zoom, in room: CGSize) -> CGFloat {
         switch zoom {
         case .scale(let scale):
             return scale
         case .fit:
             let device = display.frame.size
-            guard device.width > 0, device.height > 0, contentSize.width > 0, contentSize.height > 0 else { return 1 }
-            return SimulatorTab.scales.clamp(min(contentSize.width / device.width, contentSize.height / device.height))
+            guard device.width > 0, device.height > 0, room.width > 0, room.height > 0 else { return 1 }
+            return SimulatorTab.scales.clamp(min(room.width / device.width, room.height / device.height))
         }
     }
 
+    /// The magnification the view is at or zooming to.
+    private var target: CGFloat = 1
+
     private func magnify(to scale: CGFloat, animated: Bool) {
+        target = scale
         guard abs(magnification - scale) > 0.0005 else { return }
         if animated {
             NSAnimationContext.runAnimationGroup { context in
@@ -95,6 +126,7 @@ final class SimulatorScrollView: NSScrollView {
 
     @objc private func liveMagnifyEnded() {
         zoom = .scale(magnification)
+        target = magnification
         onScale?(magnification)
         onUserZoom?(magnification)
     }

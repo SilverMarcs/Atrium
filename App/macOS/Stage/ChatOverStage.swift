@@ -13,8 +13,6 @@ struct ChatOverStageCard: ViewModifier {
     static func bottomMargin(over tab: StageTab?) -> CGFloat {
         switch tab {
         case .chat(let chat)? where chat.hasComposer: margin + composerHeight
-        // Clear of the simulator's controls along the bottom.
-        case .simulator?: margin + SimulatorControls.height
         default: margin
         }
     }

@@ -42,11 +42,37 @@ struct SimulatorChrome {
         return chrome
     }
 
+    /// A foldable's bezel around its inner screen, which Xcode names for that
+    /// screen alone, or a plain one; nil when the device lists no inner
+    /// screen. It has no side buttons: they're drawn for another phone, not
+    /// where the foldable has them.
+    @MainActor
+    static func loadInner(for device: NSObject) -> SimulatorChrome? {
+        let key = "\(typeID(device)) inner"
+        if let chrome = cache[key] { return chrome }
+        guard let resources = resources(of: device),
+              let capabilities = NSDictionary(contentsOf: resources.appending(path: "capabilities.plist"))?["capabilities"] as? [String: Any],
+              let displays = capabilities["displays"] as? [[String: Any]],
+              let inner = displays.first(where: { $0["deviceName"] as? String == SimulatorScreen.innerName }) else { return nil }
+        let scale = max(number(inner["scale"]), 1)
+        let screen = CGSize(width: number(inner["width"]) / scale, height: number(inner["height"]) / scale)
+        guard screen.width > 0, screen.height > 0 else { return nil }
+        let chrome = (inner["chromeIdentifier"] as? String).flatMap {
+            read(resources: resources, chromeID: $0, maskID: inner["framebufferMaskIdentifier"] as? String,
+                 screen: screen, withButtons: false)
+        } ?? plain(screen: screen)
+        cache[key] = chrome
+        return chrome
+    }
+
     @MainActor private static var cache: [String: SimulatorChrome] = [:]
 
     private static func screenKey(_ device: NSObject, _ screen: CGSize) -> String {
-        let type = (device.value(forKey: "deviceType") as? NSObject)?.value(forKey: "identifier") as? String ?? ""
-        return "\(type) \(screen.width)x\(screen.height)"
+        "\(typeID(device)) \(screen.width)x\(screen.height)"
+    }
+
+    private static func typeID(_ device: NSObject) -> String {
+        (device.value(forKey: "deviceType") as? NSObject)?.value(forKey: "identifier") as? String ?? ""
     }
 
     /// A black case with rounded corners, for devices without a bezel.
@@ -65,12 +91,23 @@ struct SimulatorChrome {
         )
     }
 
-    private static func read(device: NSObject, screen screenSize: CGSize) -> SimulatorChrome? {
+    /// The device type's resources, where its profile and screen masks are.
+    private static func resources(of device: NSObject) -> URL? {
         guard let type = device.value(forKey: "deviceType") as? NSObject,
               let typePath = type.value(forKey: "bundlePath") as? String else { return nil }
-        let resources = URL(filePath: typePath).appending(path: "Contents/Resources")
-        guard let profile = NSDictionary(contentsOf: resources.appending(path: "profile.plist")),
+        return URL(filePath: typePath).appending(path: "Contents/Resources")
+    }
+
+    private static func read(device: NSObject, screen screenSize: CGSize) -> SimulatorChrome? {
+        guard let resources = resources(of: device),
+              let profile = NSDictionary(contentsOf: resources.appending(path: "profile.plist")),
               let chromeID = profile["chromeIdentifier"] as? String else { return nil }
+        return read(resources: resources, chromeID: chromeID, maskID: profile["framebufferMask"] as? String,
+                    screen: screenSize, withButtons: true)
+    }
+
+    private static func read(resources: URL, chromeID: String, maskID: String?, screen screenSize: CGSize,
+                             withButtons: Bool) -> SimulatorChrome? {
         let name = chromeID.replacingOccurrences(of: "com.apple.dt.devicekit.chrome.", with: "")
         guard name.allSatisfy({ $0.isLetter || $0.isNumber || $0 == "-" || $0 == "_" }) else { return nil }
         let chromeResources = chromeRoot.appending(path: "\(name).devicechrome/Contents/Resources")
@@ -89,23 +126,31 @@ struct SimulatorChrome {
                                bottom: number(padding["bottom"]), right: number(padding["right"]))
         let outerRadius = number(((json["paths"] as? [String: Any])?["simpleOutsideBorder"] as? [String: Any])?["cornerRadiusX"])
 
-        // The case: one drawing, or nine pieces around the screen.
+        // The case: one drawing, or nine pieces around the screen. A drawing
+        // smaller than the screen, as a foldable's inner one's is, stretches
+        // to the screen and the case's edges around it.
+        let fittedSize = CGSize(width: screenSize.width + insets.left + insets.right,
+                                height: screenSize.height + insets.top + insets.bottom)
         let bodyImage: NSImage
+        let bodySize: CGSize
         if let composite = pdf(images["composite"]) {
             bodyImage = composite
-        } else if let sliced = nineSlice(images: images, pdf: pdf, size: CGSize(
-            width: screenSize.width + insets.left + insets.right, height: screenSize.height + insets.top + insets.bottom)) {
+            let holdsScreen = composite.size.width >= screenSize.width && composite.size.height >= screenSize.height
+            bodySize = holdsScreen ? composite.size : fittedSize
+        } else if let sliced = nineSlice(images: images, pdf: pdf, size: fittedSize) {
             bodyImage = sliced
+            bodySize = fittedSize
         } else {
             return nil
         }
-        let body = CGRect(origin: CGPoint(x: pad.left, y: pad.top), size: bodyImage.size)
+        let body = CGRect(origin: CGPoint(x: pad.left, y: pad.top), size: bodySize)
         let screen = CGRect(x: body.minX + (body.width - screenSize.width) / 2,
                             y: body.minY + (body.height - screenSize.height) / 2,
                             width: screenSize.width, height: screenSize.height)
-        let mask = (profile["framebufferMask"] as? String).flatMap { NSImage(contentsOf: resources.appending(path: "\($0).pdf")) }
+        let mask = maskID.flatMap { NSImage(contentsOf: resources.appending(path: "\($0).pdf")) }
 
-        let buttons = (json["inputs"] as? [[String: Any]] ?? []).compactMap { input -> Button? in
+        let inputs = withButtons ? json["inputs"] as? [[String: Any]] ?? [] : []
+        let buttons = inputs.compactMap { input -> Button? in
             guard let name = input["name"] as? String, let image = pdf(input["image"]),
                   let page = input["usagePage"] as? Int, let usage = input["usage"] as? Int else { return nil }
             let offsets = input["offsets"] as? [String: Any] ?? [:]
