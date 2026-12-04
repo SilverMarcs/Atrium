@@ -13,6 +13,8 @@ struct BrowserAddressBar: View {
         SearchBar(text: $address, placeholder: "Search or enter address", focusTrigger: focusTrigger, clears: false,
                   // On the toolbar item's own glass, without a second capsule on it.
                   filled: false,
+                  // A point bigger than the inspector's search fields.
+                  font: .callout,
                   onEditingChange: { isEditing = $0 }, onSubmit: { browser.open(typed: address) }) {
             EmptyView()
         } trailing: {
