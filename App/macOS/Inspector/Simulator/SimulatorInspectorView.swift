@@ -50,8 +50,6 @@ struct SimulatorInspectorView: View {
         } else {
             ContentUnavailableView {
                 Label("No Simulator", systemImage: "iphone")
-            } description: {
-                Text("Choose a simulator to show it beside this chat. Agents show the one they use here too.")
             } actions: {
                 if let taskID {
                     SimulatorPicker(taskID: taskID, current: nil) {
