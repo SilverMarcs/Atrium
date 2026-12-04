@@ -9,7 +9,6 @@ struct GitReviewList: View {
         Group {
             if review.files.isEmpty && review.loadError == nil && (review.isLoading || review.stage == nil) {
                 ProgressView()
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
             } else if let loadError = review.loadError {
                 ContentUnavailableView(
                     "Unable to Load Changes",
@@ -33,6 +32,9 @@ struct GitReviewList: View {
                 .scrollContentBackground(.hidden)
             }
         }
+        // Fills the space between the bars, so the scope footer stays at
+        // the bottom while the list is empty.
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
         .onChange(of: InspectorSelection(review, review.selectedFileID)) { old, new in
             guard old.owner == new.owner, let id = new.selection else { return }
             review.openDiff(of: id)
