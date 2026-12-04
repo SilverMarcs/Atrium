@@ -313,9 +313,9 @@ actor GitRepository {
 
     /// What `head` changed since it left `base`, as a pull request would show
     /// it. A nil `head` is the checkout itself, uncommitted and untracked
-    /// files included; a nil `base` is the repository's default branch.
+    /// files included; a nil `base` is the branch it most likely left.
     func compare(base: String?, head: String?, at root: URL) async throws -> GitComparison {
-        let base = if let base { base } else { try await self.defaultCompareBase(at: root, localBranches: nil) }
+        let base = if let base { base } else { try await self.inferredCompareBase(of: head, at: root) }
         let tip = head ?? "HEAD"
         let mergeBase = try await self.executor.execute(GitMergeBaseCommand(base: base, tip: tip), at: root)
         async let baseRef = self.executor.execute(GitFullRefNameCommand(ref: base), at: root)
@@ -357,6 +357,35 @@ actor GitRepository {
             throw GitError.commandFailed(command: "git for-each-ref", message: "This repository has no default branch to compare with.")
         }
         return base
+    }
+
+    /// The branch `head` (or the checkout's) most likely left, as Git keeps no
+    /// record of it: the local branch it's fewest commits ahead of. One that
+    /// began after `head`'s own was likely branched from it instead. The
+    /// default branch wins ties.
+    private func inferredCompareBase(of head: String?, at root: URL) async throws -> String {
+        let local = try await self.executor.execute(GitLocalBranchesCommand(), at: root)
+        let fallback = try await self.defaultCompareBase(at: root, localBranches: local)
+        var branch = head
+        if head == nil, let ref = try? await self.executor.execute(GitFullRefNameCommand(ref: "HEAD"), at: root),
+           ref.hasPrefix("refs/heads/") {
+            branch = String(ref.dropFirst("refs/heads/".count))
+        }
+        let tip = head ?? "HEAD"
+        guard let branch, local.contains(branch), branch != fallback,
+              let fallbackCount = try? await self.executor.execute(GitRevListCountCommand(range: "\(fallback)..\(tip)"), at: root)
+        else { return fallback }
+        let began = try? await self.executor.execute(GitBranchBeganCommand(branch: branch), at: root)
+        var best: (branch: String, count: Int)?
+        for candidate in local where candidate != branch && candidate != fallback {
+            // None ahead: the candidate holds all of `head`, so it isn't its base.
+            guard let count = try? await self.executor.execute(GitRevListCountCommand(range: "\(candidate)..\(tip)"), at: root),
+                  count > 0, count < best?.count ?? fallbackCount else { continue }
+            if let began, let candidateBegan = try? await self.executor.execute(GitBranchBeganCommand(branch: candidate), at: root),
+               candidateBegan > began { continue }
+            best = (candidate, count)
+        }
+        return best?.branch ?? fallback
     }
 
     /// The default branch as a local branch, when one exists, and as its
@@ -770,6 +799,19 @@ private struct GitLocalBranchesCommand: GitCommand {
 
     func parse(output: String) throws -> [String] {
         parseNameList(output)
+    }
+}
+
+/// When a local branch began, as its oldest reflog entry has it: nil without one.
+private struct GitBranchBeganCommand: GitCommand {
+    let branch: String
+
+    var arguments: [String] { ["reflog", "show", "--date=unix", "--format=%gd", "refs/heads/\(branch)"] }
+
+    /// Lines read `branch@{1733300000}`, newest first.
+    func parse(output: String) throws -> Int? {
+        guard let oldest = output.split(separator: "\n").last, let open = oldest.lastIndex(of: "{") else { return nil }
+        return Int(oldest[oldest.index(after: open)...].dropLast())
     }
 }
 

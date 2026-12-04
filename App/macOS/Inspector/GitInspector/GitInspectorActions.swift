@@ -27,6 +27,9 @@ final class GitInspectorState {
     /// The branches of a repository, kept to name and switch what a branch
     /// review of it is compared with.
     private var branchListing: (repository: URL, listing: GitBranchListing)?
+    /// The bases branch reviews were switched to, by repository and branch
+    /// name. Kept only while the app runs.
+    private var chosenBases: [GitReview.Target: String] = [:]
 
     init(project: Project) {
         self.project = project
@@ -89,6 +92,35 @@ final class GitInspectorState {
         } else if let shown = currentSnapshot?.repositoryRootURL {
             review = GitReview(target, in: project, shownRepository: shown)
         }
+    }
+
+    /// Compares a branch review with `base`, and keeps comparing that branch
+    /// with it while the app runs.
+    func compare(_ review: GitReview, with base: String) async {
+        if let branch = namedBranch(of: review.target) { chosenBases[branch] = base }
+        await review.load()
+    }
+
+    /// A branch's base as last chosen, else that of this repository's pull
+    /// request it's the head of; nil leaves the host to tell the branch it
+    /// most likely left.
+    func base(of target: GitReview.Target) -> String? {
+        guard let branch = namedBranch(of: target), case .branch(let name?) = branch.subject else { return nil }
+        if let chosen = chosenBases[branch] { return chosen }
+        guard let snapshot = currentSnapshot,
+              let pullRequest = project.host.tasks?.tasks.lazy.flatMap(\.pullRequests).first(where: {
+                  $0.branch == name && $0.base != nil && $0.local?.repository == snapshot.mainRepositoryURL
+              }),
+              let base = pullRequest.base, let remote = pullRequest.local?.remote else { return nil }
+        return snapshot.localBranches.contains(base) ? base : "\(remote)/\(base)"
+    }
+
+    /// A branch target with the checkout's branch named, so a choice stays
+    /// with the branch rather than the checkout; nil when it has no name.
+    private func namedBranch(of target: GitReview.Target) -> GitReview.Target? {
+        guard case .branch(let head) = target.subject else { return nil }
+        let name = head ?? (target.repository == currentSnapshot?.repositoryRootURL ? currentSnapshot?.branchName : nil)
+        return name.map { GitReview.Target(subject: .branch(head: $0), repository: target.repository) }
     }
 
     /// The shown repository's branches, once listed.

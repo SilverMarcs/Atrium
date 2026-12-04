@@ -104,8 +104,8 @@ struct GitBranchListSheet: View {
         }
     }
 
-    /// Lists what a branch changed since it left the default branch in the
-    /// Git tab, or nothing for the default branch itself. A nil `head` is the
+    /// Lists what a branch changed since it left its base in the Git tab, or
+    /// nothing for the default branch itself. A nil `head` is the
     /// checkout at `root` with its uncommitted changes.
     @ViewBuilder
     private func reviewButton(head: String?, name: String, in root: URL? = nil) -> some View {

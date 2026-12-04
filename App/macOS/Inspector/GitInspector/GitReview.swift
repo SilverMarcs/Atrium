@@ -35,8 +35,6 @@ final class GitReview {
     private(set) var isLoading = false
     private(set) var loadError: String?
     var selectedFileID: GitComparedFile.ID?
-    /// The base a branch was switched to; nil is the repository's default branch.
-    private var chosenBase: String?
 
     init(_ target: Target, in project: Project, shownRepository: URL?) {
         self.target = target
@@ -48,11 +46,6 @@ final class GitReview {
     var pullRequest: PullRequest? {
         guard case .pullRequest(let taskID, let url) = target.subject else { return nil }
         return project.host.task(taskID)?.pullRequests.first { $0.url == url }
-    }
-
-    func choose(base: String) async {
-        chosenBase = base
-        await load()
     }
 
     /// Loads the files; a pull request's are fetched first, always when
@@ -72,7 +65,8 @@ final class GitReview {
                 files = commitFiles.map { GitComparedFile(file: $0, added: nil, removed: nil) }
                 stage = .commit(hash: hash)
             case .branch(let head):
-                try await compare(base: chosenBase, head: head)
+                // Asked on every load: the checkout may have switched branch.
+                try await compare(base: project.git.base(of: target), head: head)
             case .pullRequest:
                 guard let pullRequest, let remote = pullRequest.local?.remote else { throw UnlinkedPullRequest() }
                 // Offline, the remote's branches as last fetched.

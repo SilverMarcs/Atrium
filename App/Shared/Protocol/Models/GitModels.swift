@@ -13,8 +13,8 @@ nonisolated struct GitRepositoryStatus: Codable, Sendable, Equatable {
     /// Lines the unstaged files add and remove, untracked files counted as added.
     var unstagedLines = GitLineCounts()
     /// Lines the branch's commits add and remove since it left the default
-    /// branch, as Review Changes shows them without the uncommitted work.
-    /// Nil on the default branch itself or without one.
+    /// branch, which Review Changes may not compare with: it takes the branch
+    /// the work most likely left. Nil on the default branch itself or without one.
     var branchLines: GitLineCounts?
     var unpushedCommits: [GitUnpushedCommit]
     var remoteAheadCount: Int

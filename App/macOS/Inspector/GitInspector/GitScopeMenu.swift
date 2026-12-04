@@ -137,14 +137,20 @@ struct GitScopeMenu: View {
         return targets
     }
 
-    /// "Branch vs main" for the checkout, "feature vs main" for another
-    /// branch or worktree, and a commit's short hash and message.
+    /// "vs main" for the checkout, "feature vs main" for another
+    /// branch or worktree, compared with the base they left, and a commit's
+    /// short hash and message.
     private func title(of target: GitReview.Target) -> String {
         switch target.subject {
         case .branch(let head):
-            let name = head ?? (target.repository == snapshot?.repositoryRootURL ? "Branch" : target.repository.lastPathComponent)
+            // The base is the host's guess until compared, so only the shown one's.
             let base = review?.target == target ? review?.comparison?.base : nil
-            return (base ?? state.branches?.mergeTarget).map { "\(name) vs \($0)" } ?? name
+            // The checkout's branch shows in the footer below.
+            if head == nil, target.repository == snapshot?.repositoryRootURL {
+                return base.map { "vs \($0)" } ?? "Branch"
+            }
+            let name = head ?? target.repository.lastPathComponent
+            return base.map { "\(name) vs \($0)" } ?? name
         case .pullRequest(_, let url):
             return url.lastPathComponent
         case .commit(let hash, let message):
@@ -161,7 +167,7 @@ struct GitScopeMenu: View {
         return Menu("Compare With", systemImage: "arrow.left.arrow.right") {
             Picker("Compare With", selection: Binding(
                 get: { current },
-                set: { base in Task { await review.choose(base: base) } }
+                set: { base in Task { await state.compare(review, with: base) } }
             )) {
                 if !local.contains(current) && !remote.contains(current) {
                     Text(current).tag(current)
