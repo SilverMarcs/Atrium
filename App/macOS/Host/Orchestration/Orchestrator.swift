@@ -108,7 +108,8 @@ final class Orchestrator {
     /// while it calls a tool. A subagent works for its session, which counts as the caller.
     func caller(for id: String) async -> String? {
         guard let thread = await integrations.lookUpThread(id) else { return nil }
-        let session = thread.parentID.flatMap(self.thread) ?? thread
+        var session = thread
+        if let parentID = thread.parentID, let parent = await integrations.lookUpThread(parentID) { session = parent }
         return thread.status.isWorking || session.status.isWorking ? session.id : nil
     }
 

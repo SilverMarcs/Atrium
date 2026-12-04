@@ -994,15 +994,17 @@ final class ClaudeAgentAdapter: AgentProviderAdapter {
         guard let event = try JSONSerialization.jsonObject(with: body) as? [String: Any],
               let sessionID = event["session_id"] as? String, UUID(uuidString: sessionID) != nil,
               let name = event["hook_event_name"] as? String else { return Data("{}".utf8) }
-        // A call to Atrium's tools comes right after this hook; it's the session's, even from a subagent.
+        let agentID = event["agent_id"] as? String
+        // A call to Atrium's tools comes right after this hook. A subagent's call
+        // is the subagent's own: it can run on while its session is idle.
         if name == "PreToolUse", let toolUseID = event["tool_use_id"] as? String,
            (event["tool_name"] as? String)?.hasPrefix(Self.toolPrefix) == true {
             // Each entry goes when its call comes; this only bounds calls that never did.
             if toolCallSessions.count > 200 { toolCallSessions.removeAll() }
-            toolCallSessions[toolUseID] = sessionID
+            toolCallSessions[toolUseID] = agentID.map { Self.subagentSessionID(sessionID, agentID: $0) } ?? sessionID
         }
         // Subagent messages must not be mistaken for the main conversation's text or questions.
-        if event["agent_id"] as? String != nil, name != "SubagentStart", name != "SubagentStop" { return Data("{}".utf8) }
+        if agentID != nil, name != "SubagentStart", name != "SubagentStop" { return Data("{}".utf8) }
         let transcript = try await liveTranscript(sessionID)
         // Once the chat moves past an ended turn, that turn's history no longer has all of it.
         if ["UserPromptSubmit", "MessageDisplay", "PreToolUse"].contains(name) { unsavedTurns[sessionID] = nil }
