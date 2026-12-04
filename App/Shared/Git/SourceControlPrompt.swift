@@ -10,8 +10,9 @@ enum SourceControlPrompt {
     case stashAndSwitch(branch: String, repository: URL, isOtherWorktree: Bool)
     /// The branch isn't on the remote yet.
     case publish(GitRepositoryStatus)
-    /// The local branch and the remote have both moved on.
-    case diverged(GitRepositoryStatus)
+    /// The local branch and the remote have both moved on. `thenPush` when a
+    /// push asked, so the rebased commits are pushed after.
+    case diverged(GitRepositoryStatus, thenPush: Bool)
     /// Pulling would conflict with uncommitted changes, so nothing changed.
     case pullConflict
 
@@ -43,8 +44,12 @@ enum SourceControlPrompt {
             }
         case .publish(let snapshot):
             "The branch “\(snapshot.branchName ?? "")” doesn’t exist on the remote. Publishing creates it there and pushes your commits."
-        case .diverged:
-            "Your local branch and the remote have both moved forward. Rebase your local commits onto the remote to sync."
+        case .diverged(_, let thenPush):
+            if thenPush {
+                "Your local branch and the remote have both moved forward. Rebase your local commits onto the remote, then push them."
+            } else {
+                "Your local branch and the remote have both moved forward. Rebase your local commits onto the remote to sync."
+            }
         case .pullConflict:
             "Pulling would create merge conflicts with your uncommitted changes, so your working tree was left untouched. Commit or stash your changes, then try again."
         }
@@ -56,7 +61,7 @@ enum SourceControlPrompt {
         case .discard: "Discard"
         case .stashAndSwitch: "Stash & Switch"
         case .publish: "Publish"
-        case .diverged: "Rebase"
+        case .diverged(_, let thenPush): thenPush ? "Rebase & Push" : "Rebase"
         case .pullConflict: nil
         }
     }

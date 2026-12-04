@@ -74,7 +74,7 @@ final class SourceControl {
         if !snapshot.hasTrackingBranch {
             prompt = .publish(snapshot)
         } else if snapshot.remoteAheadCount > 0 {
-            prompt = .diverged(snapshot)
+            prompt = .diverged(snapshot, thenPush: true)
         } else if !snapshot.unpushedCommits.isEmpty {
             await publish(snapshot)
         }
@@ -85,7 +85,7 @@ final class SourceControl {
     func pull(_ snapshot: GitRepositoryStatus) async {
         guard let snapshot = await fetched(snapshot) else { return }
         if !snapshot.unpushedCommits.isEmpty {
-            prompt = .diverged(snapshot)
+            prompt = .diverged(snapshot, thenPush: false)
         } else if snapshot.isDirty {
             guard case .pull(let result) = await run(.pullPreservingChanges, in: snapshot.repositoryRootURL) else { return }
             if result == .wouldConflict { prompt = .pullConflict }
@@ -95,8 +95,12 @@ final class SourceControl {
         }
     }
 
-    private func syncWithRemote(_ snapshot: GitRepositoryStatus) async {
-        await perform(.pullRebase, in: snapshot, success: "Synced with remote")
+    /// Rebases local commits onto the remote, then pushes them when the
+    /// rebase came from a push.
+    private func syncWithRemote(_ snapshot: GitRepositoryStatus, thenPush: Bool) async {
+        guard await perform(.pullRebase, in: snapshot, success: thenPush ? nil : "Synced with remote"),
+              thenPush else { return }
+        await publish(snapshot)
     }
 
     func commitLog(_ snapshot: GitRepositoryStatus, limit: Int = 200) async -> [GitLogEntry] {
@@ -161,8 +165,8 @@ final class SourceControl {
             await switchBranch(to: branch, at: repository)
         case .publish(let snapshot):
             await publish(snapshot)
-        case .diverged(let snapshot):
-            await syncWithRemote(snapshot)
+        case .diverged(let snapshot, let thenPush):
+            await syncWithRemote(snapshot, thenPush: thenPush)
         case .pullConflict:
             break
         }
@@ -185,7 +189,7 @@ final class SourceControl {
 
     /// Pushes, publishing the branch when it has no upstream yet.
     private func publish(_ snapshot: GitRepositoryStatus) async {
-        await perform(.push(branch: snapshot.branchName), in: snapshot, success: "Pushed successfully")
+        await perform(.push(branch: snapshot.hasTrackingBranch ? nil : snapshot.branchName), in: snapshot, success: "Pushed successfully")
     }
 
     private func switchBranch(to branch: String, at repository: URL) async {
