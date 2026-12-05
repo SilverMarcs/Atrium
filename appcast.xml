@@ -6,6 +6,29 @@
         <description>Diffs updates</description>
         <language>en</language>
         <item>
+            <title>Version 1.3.98</title>
+            <pubDate>Sat, 05 Dec 2026 07:03:24 +0000</pubDate>
+            <sparkle:version>163</sparkle:version>
+            <sparkle:shortVersionString>1.3.98</sparkle:shortVersionString>
+            <sparkle:minimumSystemVersion>26.0</sparkle:minimumSystemVersion>
+            <description><![CDATA[<ul>
+<li>Start a new chat in a new worktree or the current checkout</li>
+<li>Show every provider&#x27;s replies unfolded, with wake-ups joining the reply before</li>
+<li>Wake agents when their watched pull requests change</li>
+<li>Let agents record their browser tab and simulator</li>
+<li>Start sessions on the caller&#x27;s own provider by default</li>
+<li>Give agents tools to manage chats</li>
+<li>Tint iOS Show More in the bubble&#x27;s accent and keep the message sheet&#x27;s close button plain</li>
+<li>Open New Chat on the host the chat list is narrowed to</li>
+<li>Push after rebasing when a push found the remote ahead</li>
+</ul>]]></description>
+            <enclosure
+                url="https://github.com/SilverMarcs/Atrium/releases/download/v1.3.98/Diffs.dmg"
+                length="13730498"
+                type="application/x-apple-diskimage"
+                sparkle:edSignature="8NGFXCEdhpIagpdQGQav7aeyhF1CdYTqzC0tG7A6f2RUKDSl1LSxWToKB8RzTpv5Ae260g7t2P1UXEnq1VL6Aw==" />
+        </item>
+        <item>
             <title>Version 1.3.97</title>
             <pubDate>Fri, 04 Dec 2026 14:52:51 +0000</pubDate>
             <sparkle:version>162</sparkle:version>
@@ -1296,6 +1319,6 @@
     </channel>
 </rss>
 <!-- sparkle-signatures:
-edSignature: QbeJzvwOWZAg7Z5Oxz32hzVFWK4NbjGa0ZzEAmTR87TRg3f7HVL2hmoJ6guF7oCRGcy8OYAjjoADQycT1VJ4AA==
-length: 73392
+edSignature: v8s6HdHkzkmaTn4ptos1QsoRwtPNjAalc4+Ms4EoZ0212DPK/ZsWU2OBDt25AXe+D/8/ezUBkAu7+sEivsqmBw==
+length: 74761
 -->
