@@ -48,7 +48,6 @@ struct ExpandableText: View {
                     showingFullText = true
                 }
                 .buttonBorderShape(.capsule)
-                .tint(.primary)
                 .sheet(isPresented: $showingFullText) {
                     FullMessageSheet(text: text)
                 }

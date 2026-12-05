@@ -24,6 +24,8 @@ struct FullMessageSheet: View {
                 }
             }
         }
+        // The bubble's accent stops here, so the close button stays the system's.
+        .tint(nil)
         .presentationDetents([.medium, .large])
     }
 }
