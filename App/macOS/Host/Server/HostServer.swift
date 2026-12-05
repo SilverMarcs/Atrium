@@ -485,7 +485,7 @@ final class HostServer {
             case .settle, .restore: orchestrator.cancelSettling(id)
             default: break
             }
-            let reply = await tasks.perform(action, onTask: id)
+            let reply = await tasks.perform(action, onTask: id, byPerson: connection.device?.kind != .agent, caller: connection.caller)
             // Reconcile optimistic client actions before acknowledging them.
             publishTasks()
             if case .rewind = action { feeds[.transcript(taskID: id)]?.refresh() }

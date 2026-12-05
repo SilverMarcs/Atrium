@@ -115,10 +115,46 @@ struct HostTools {
                 required: ["session"], audience: [.localAgents, .paired], isEnabled: orchestrating, run: stopSession
             ),
             Tool(
-                name: "settle_session",
-                description: "Moves a session out of the active list and stops its agent.",
+                name: "update_session",
+                description: """
+                    Changes only what you give. Settling moves a session out of the active list and stops its agent; \
+                    your own settles once your turn ends. Model, effort and fast mode apply from its next turn.
+                    """,
+                properties: [
+                    "session": session,
+                    "title": ToolSchema.string(),
+                    "settled": ToolSchema.boolean(),
+                    "snooze_until": ToolSchema.string("ISO 8601 time to hide it until; empty unsnoozes."),
+                    "unread": ToolSchema.boolean(),
+                    "model": ToolSchema.string(),
+                    "effort": ToolSchema.string(),
+                    "fast": ToolSchema.boolean(),
+                    "permission_mode": ToolSchema.choice(
+                        PermissionMode.allCases.map(\.rawValue), "Capped at yours. A mode it started without restarts it once its turn ends."),
+                    "take_queued_prompt": ToolSchema.boolean("Removes the prompt you queued for it and returns its text."),
+                ],
+                required: ["session"], audience: [.localAgents, .paired], isEnabled: orchestrating, run: updateSession
+            ),
+            Tool(
+                name: "fork_session",
+                description: """
+                    Copies a session's conversation into a new session that waits for a prompt. A side chat instead \
+                    answers questions about the conversation without changing it, replacing the session's previous one.
+                    """,
+                properties: [
+                    "session": session,
+                    "provider": ToolSchema.choice(
+                        AgentProvider.allCases.map(\.rawValue), "Another provider takes over the conversation so far. Defaults to the session's."),
+                    "before": ToolSchema.string("A prompt's message ID: copy only the conversation before it."),
+                    "side_chat": ToolSchema.boolean(),
+                ],
+                required: ["session"], audience: [.localAgents, .paired], isEnabled: orchestrating, run: forkSession
+            ),
+            Tool(
+                name: "delete_session",
+                description: "Deletes a session and its conversation for good. Only when the user asks.",
                 properties: ["session": session],
-                required: ["session"], audience: [.localAgents, .paired], isEnabled: orchestrating, run: settleSession
+                required: ["session"], audience: [.localAgents, .paired], isEnabled: orchestrating, run: deleteSession
             ),
             Tool(
                 name: "request_secret",
@@ -334,12 +370,105 @@ struct HostTools {
         return try json(["session": currentSession(task.id)])
     }
 
-    private func settleSession(_ call: ToolCall) async throws -> String {
+    // MARK: - Managing sessions
+
+    private func updateSession(_ call: ToolCall) async throws -> String {
         let task = try session(try call.required("session"))
-        let reply = await perform(.task(id: task.id, action: .settle), try actingAs(call))
+        let actor = managingAs(call)
+        // Settings first, as the model decides the fast mode and permission
+        // modes it takes, and settling last, as it stops the agent.
+        var changes: [(field: String, action: TaskAction, allowedBy: TaskActions?)] = []
+        let model = call.string("model"), effort = call.string("effort")
+        if model != nil || effort != nil {
+            let models = snapshot().providers.first { $0.provider == task.provider }?.models ?? []
+            let current = models.model(running: task.model)?.id ?? task.model
+            guard let id = model.map({ models.model(running: $0)?.id ?? $0 }) ?? current else {
+                throw Failure("Give model too: Diffs doesn't know which model this session runs.")
+            }
+            changes.append(("model", .selectModel(id: id, reasoningEffort: effort ?? (id == current ? task.reasoningEffort : nil)), nil))
+        }
+        if let fast = call.bool("fast") { changes.append(("fast", .setFastMode(fast), nil)) }
+        if let name = call.string("permission_mode") {
+            guard let mode = PermissionMode(rawValue: name) else { throw Failure("Unknown permission mode “\(name)”.") }
+            changes.append(("permission_mode", .setPermissionMode(mode.capped(at: try ceiling(of: call))), nil))
+        }
+        if let title = call.string("title") { changes.append(("title", .rename(title: title), .rename)) }
+        if let unread = call.bool("unread"), unread != task.hasUnreadResult {
+            changes.append(("unread", unread ? .markUnread : .markRead, unread ? .markUnread : .markRead))
+        }
+        if call.arguments["snooze_until"] != nil {
+            if let text = call.string("snooze_until") {
+                guard let date = try? Date(text, strategy: .iso8601), date > .now else {
+                    throw Failure("snooze_until takes a future ISO 8601 time.")
+                }
+                changes.append(("snooze_until", .snooze(until: date), .snooze))
+            } else if task.isSnoozed {
+                changes.append(("snooze_until", .unsnooze, .unsnooze))
+            }
+        }
+        if call.bool("take_queued_prompt") == true { changes.append(("take_queued_prompt", .takeQueuedPrompt, nil)) }
+        if let settled = call.bool("settled"), settled != task.isSettled {
+            changes.append(("settled", settled ? .settle : .restore, settled ? .settle : .restore))
+        }
+        // Organizing a session that can't take it now would do nothing, so it's refused up front.
+        if let refused = changes.first(where: { $0.allowedBy.map { !task.actions.contains($0) } ?? false }) {
+            throw Failure("Diffs can't change \(refused.field) for this session right now.")
+        }
+        var result = Updated()
+        var changed: [String] = []
+        for change in changes {
+            let reply = await perform(.task(id: task.id, action: change.action), actor)
+            switch reply {
+            case .failed(let message):
+                throw Failure(changed.isEmpty ? message : "\(message) It did change \(changed.joined(separator: ", ")).")
+            case .queuedPrompt(let text, _): result.takenPrompt = text
+            default: break
+            }
+            changed.append(change.field)
+        }
+        if call.bool("settled") == true, !task.isSettled, task.id == call.caller { result.settlesWhenTurnEnds = true }
+        result.session = currentSession(task.id)
+        return try json(result)
+    }
+
+    private func forkSession(_ call: ToolCall) async throws -> String {
+        let task = try session(try call.required("session"))
+        // A fork runs as its session does, so it never widens what the caller may hand work to.
+        try checkMode(of: task, for: call)
+        let actor = managingAs(call)
+        if call.bool("side_chat") == true {
+            guard task.actions.contains(.sideChat) else { throw Failure("This session can't start a side chat right now.") }
+            let reply = await perform(.task(id: task.id, action: .startSideChat), actor)
+            guard case .task(let id) = reply else { throw failure(reply) }
+            return try json(["session": currentSession(id)])
+        }
+        guard task.actions.contains(.fork) else { throw Failure("This session can't be forked right now.") }
+        let provider = try call.string("provider").map { name in
+            guard let provider = AgentProvider(rawValue: name) else { throw Failure("Unknown provider “\(name)”.") }
+            return provider
+        } ?? task.provider
+        // Forks start before a prompt's edit target, which isn't always its message ID.
+        var target: String?
+        if let before = call.string("before") {
+            guard let thread = integrations.threads.first(where: { $0.id == task.id }) else { throw Failure("That session no longer exists.") }
+            guard let message = try await integrations.transcript(for: thread).first(where: { $0.id == before }) else {
+                throw Failure("The conversation has no message with the ID “\(before)”.")
+            }
+            guard let editTarget = message.editTarget else { throw Failure("before takes the ID of one of its prompts.") }
+            target = editTarget
+        }
+        let reply = await perform(.task(id: task.id, action: .fork(into: provider, before: target)), actor)
+        guard case .forked(let id, _) = reply else { throw failure(reply) }
+        return try json(["session": currentSession(id)])
+    }
+
+    private func deleteSession(_ call: ToolCall) async throws -> String {
+        let task = try session(try call.required("session"))
+        guard task.id != call.caller else { throw Failure("A session can't delete itself; ask the user to.") }
+        guard task.actions.contains(.delete) else { throw Failure("Diffs can't delete this session now.") }
+        let reply = await perform(.task(id: task.id, action: .delete), managingAs(call))
         if case .failed = reply { throw failure(reply) }
-        if task.id == call.caller { return try json(["settlesWhenTurnEnds": true]) }
-        return try json(["session": currentSession(task.id)])
+        return try json(["deleted": task.id])
     }
 
     // MARK: - The caller's own chat
@@ -450,6 +579,15 @@ struct HostTools {
         }
     }
 
+    /// Who managing a session acts as: as `actingAs`, but an agent on the Mac
+    /// Diffs can't place may still, for anything but its own session.
+    private func managingAs(_ call: ToolCall) -> Actor {
+        switch call.credential {
+        case .localAgent: Actor(device: .localAgents, caller: call.caller)
+        case .paired(let device, _): Actor(device: device, caller: nil)
+        }
+    }
+
     /// The broadest mode work the caller hands over may run in: its own
     /// session's for an agent on the Mac, what the user approved for a paired one.
     private func ceiling(of call: ToolCall) throws -> PermissionMode {
@@ -471,9 +609,11 @@ struct HostTools {
         }
     }
 
+    /// A side chat matches only its whole ID, as fork_session returns it.
     private func session(_ selector: String) throws -> WireTask {
-        let tasks = snapshot().tasks.filter { !$0.isSideChat }
-        if let task = tasks.first(where: { $0.id == selector }) { return task }
+        let all = snapshot().tasks
+        if let task = all.first(where: { $0.id == selector }) { return task }
+        let tasks = all.filter { !$0.isSideChat }
         let matches = tasks.filter { $0.id.hasPrefix(selector) || $0.id.split(separator: ":", maxSplits: 1).last?.hasPrefix(selector) == true }
         guard matches.count == 1 else {
             throw Failure(matches.isEmpty ? "No session has the ID “\(selector)”." : "Several sessions start with “\(selector)”; give more of the ID.")
@@ -535,6 +675,12 @@ private nonisolated struct ProjectsResult: Encodable {
 private nonisolated struct ReadResult: Encodable {
     var session: SessionJSON
     var messages: [MessageJSON]
+}
+
+private nonisolated struct Updated: Encodable {
+    var session: SessionJSON?
+    var takenPrompt: String?
+    var settlesWhenTurnEnds: Bool?
 }
 
 private nonisolated struct Delivered: Encodable {

@@ -10,7 +10,9 @@ struct TaskService {
     let queue: PromptQueue
     let orchestrator: Orchestrator
 
-    func perform(_ action: TaskAction, onTask id: String) async -> HostReply {
+    /// A person may take back only a person's queued prompt, and an agent only
+    /// one it queued from `caller`, its session, as with `interrupt`.
+    func perform(_ action: TaskAction, onTask id: String, byPerson isPerson: Bool, caller: String?) async -> HostReply {
         guard let thread = integrations.threads.first(where: { $0.id == id }) else {
             return .failed(message: "This task no longer exists.")
         }
@@ -23,7 +25,11 @@ struct TaskService {
                 } catch { return .failed(message: error.localizedDescription) }
             case .takeQueuedPrompt:
                 guard let waiting = queue.entries[id] else { return .failed(message: "This message has already been sent.") }
-                guard waiting.requester == nil else { return .failed(message: "Another session queued this message, so only it can change it.") }
+                guard isPerson ? waiting.requester == nil : waiting.requester != nil && waiting.requester == caller else {
+                    return .failed(message: waiting.requester == nil
+                        ? "The user queued this message, so only they can change it."
+                        : "Another session queued this message, so only it can change it.")
+                }
                 _ = queue.take(from: id)
                 return .queuedPrompt(text: waiting.text, images: waiting.images)
             case .respond(let interactionID, let decision):

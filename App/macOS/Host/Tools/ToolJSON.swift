@@ -14,12 +14,15 @@ nonisolated struct SessionJSON: Encodable {
     var updatedAt: Date
     var unread: Bool
     var settled: Bool
+    /// Hidden from the active list until then.
+    var snoozedUntil: Date?
     var model: String?
     var reasoningEffort: String?
+    var fastMode: Bool?
     /// How freely its agent acts without asking: supervised, acceptEdits, auto or fullAccess.
     var permissionMode: String?
-    /// A prompt waiting for the agent's turn to end.
-    var queuedPrompt: Bool
+    /// The prompt waiting for the agent's turn to end.
+    var queuedPrompt: String?
     /// Questions and approvals waiting for an answer.
     var interactions: [InteractionJSON]
     /// The session this one belongs to: one whose agent started it, or runs it as a subagent.
@@ -43,10 +46,12 @@ nonisolated struct SessionJSON: Encodable {
         updatedAt = task.updatedAt
         unread = task.hasUnreadResult
         settled = task.isSettled
+        snoozedUntil = task.isSnoozed ? task.snoozedUntil : nil
         model = task.model
         reasoningEffort = task.reasoningEffort
+        fastMode = task.isFastMode
         permissionMode = task.permissionMode?.rawValue
-        queuedPrompt = task.queuedPrompt != nil
+        queuedPrompt = task.queuedPrompt?.text
         interactions = task.interactions.map(InteractionJSON.init)
         parent = task.origin?.parentID
         subagent = task.isSubagent
