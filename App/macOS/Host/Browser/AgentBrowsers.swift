@@ -59,6 +59,9 @@ final class AgentBrowsers {
     static let turnEndGrace: Duration = .seconds(4)
 
     private var chats: [String: BrowserTabs] = [:]
+    /// Each chat's latest recording by its agent, kept once stopped so
+    /// stopping again returns its movie, until the chat closes.
+    @ObservationIgnored var recordings: [String: BrowserRecording] = [:]
     /// Closes tabs left idle, while any are open.
     @ObservationIgnored private var idleSweep: Task<Void, Never>?
 
@@ -109,6 +112,7 @@ final class AgentBrowsers {
     }
 
     func close(_ taskID: String) {
+        if let recording = recordings.removeValue(forKey: taskID) { Task { await recording.stop() } }
         chats.removeValue(forKey: taskID)?.closeAll()
         if chats.isEmpty {
             idleSweep?.cancel()

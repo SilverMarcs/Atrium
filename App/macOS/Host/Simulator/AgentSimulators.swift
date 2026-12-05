@@ -63,6 +63,7 @@ final class AgentSimulators {
 
     /// Takes a simulator out of a chat, leaving it running.
     func close(_ udid: String, in taskID: String) {
+        stopRecordings(by: taskID, of: udid)
         guard var list = shown[taskID], let index = list.firstIndex(of: udid) else { return }
         list.remove(at: index)
         shown[taskID] = list.isEmpty ? nil : list
@@ -73,10 +74,22 @@ final class AgentSimulators {
 
     /// Takes every simulator out of a chat, as it goes away.
     func close(_ taskID: String) {
+        stopRecordings(by: taskID)
         guard shown.removeValue(forKey: taskID) != nil else { return }
         current[taskID] = nil
         agentUsing = agentUsing.filter { $0.taskID != taskID }
         releaseUnused()
+    }
+
+    /// The simulator the chat's agent is recording; it records one at a time.
+    func recordingSession(by taskID: String) -> SimulatorSession? {
+        sessions.values.first { $0.recordingChat == taskID }
+    }
+
+    /// Stops what the chat's agent records, of one simulator or any.
+    private func stopRecordings(by taskID: String, of udid: String? = nil) {
+        guard let session = recordingSession(by: taskID), udid == nil || session.udid == udid else { return }
+        Task { await session.stopRecording() }
     }
 
     /// Sessions no chat shows, no agent has used for a while and nothing

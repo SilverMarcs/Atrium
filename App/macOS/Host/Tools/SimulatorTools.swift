@@ -89,6 +89,15 @@ struct SimulatorTools {
                 audience: .localAgents, reply: act
             ),
             Tool(
+                name: "simulator_record",
+                description: """
+                    Records a simulator's screen as a video until you stop it, for at most \
+                    \(AgentRecordings.limitMinutes) minutes. Stopping returns a 720p MP4's path, for show_media.
+                    """,
+                properties: ["action": ToolSchema.choice(["start", "stop"]), "udid": Self.udidProperty],
+                required: ["action"], audience: .localAgents, run: record
+            ),
+            Tool(
                 name: "simulator_close",
                 description: "Takes a simulator out of your chat, closing its tab. It keeps running unless you shut it down.",
                 properties: ["udid": ToolSchema.string("Without it, the one your chat showed last."), "shutdown": ToolSchema.boolean()],
@@ -269,6 +278,26 @@ struct SimulatorTools {
         return Reply(text: text, png: png)
     }
 
+    private func record(_ call: ToolCall) async throws -> String {
+        let caller = try call.requiredCaller()
+        let recording = simulators.recordingSession(by: caller)
+        guard try call.required("action") == "start" else {
+            guard let recording else {
+                throw Failure("You aren't recording. One that stopped by itself left its movie at the path start gave.")
+            }
+            guard let movie = await recording.stopRecording() else { throw Failure("The movie couldn't be written.") }
+            return await AgentRecordings.summary(of: movie)
+        }
+        if let recording { throw Failure("You're already recording \(recording.device.name); stop that first.") }
+        let session = try bootedSession(call)
+        do {
+            let movie = try session.startRecording(for: caller)
+            return "Recording \(session.device.name) to \(movie.path(percentEncoded: false)). Stop it with action stop."
+        } catch {
+            throw Failure("Couldn't record: \(error.localizedDescription)")
+        }
+    }
+
     private func close(_ call: ToolCall) async throws -> String {
         let caller = try call.requiredCaller()
         let named = call.string("udid")?.uppercased()
@@ -311,9 +340,7 @@ struct SimulatorTools {
     }
 
     private func save(_ png: Data) throws -> URL {
-        let folder = FileManager.default.temporaryDirectory.appending(path: "Diffs Simulator Screenshots", directoryHint: .isDirectory)
-        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-        let file = folder.appending(path: "\(UUID().uuidString.prefix(8)).png")
+        let file = try AgentRecordings.temporaryFile(in: "Diffs Simulator Screenshots", extension: "png")
         try png.write(to: file)
         return file
     }

@@ -127,6 +127,15 @@ struct BrowserTools {
                 ],
                 audience: .localAgents, reply: setViewport
             ),
+            Tool(
+                name: "browser_record",
+                description: """
+                    Records your chat's browser tab as a video, at about 10 frames a second, until you stop it, for at \
+                    most \(AgentRecordings.limitMinutes) minutes. Stopping returns the MP4's path, for show_media.
+                    """,
+                properties: ["action": ToolSchema.choice(["start", "stop"])],
+                required: ["action"], audience: .localAgents, run: record
+            ),
         ]
     }
 
@@ -234,6 +243,22 @@ struct BrowserTools {
             throw Failure("Give a device, width and height (100 to 4000), or reset.")
         }
         return Reply(text: browser.status())
+    }
+
+    private func record(_ call: ToolCall) async throws -> String {
+        let caller = try caller(of: call)
+        let recording = browsers.recordings[caller]
+        guard try call.required("action") == "start" else {
+            guard let recording else {
+                throw Failure("You aren't recording. One that stopped as your chat's tabs closed left its movie at the path start gave.")
+            }
+            guard let movie = await recording.stop() else { throw Failure("The recording caught no frames.") }
+            return await AgentRecordings.summary(of: movie)
+        }
+        if recording?.isRecording == true { throw Failure("You're already recording; stop that first.") }
+        let started = try BrowserRecording(try browser(for: call))
+        browsers.recordings[caller] = started
+        return "Recording to \(started.file.path(percentEncoded: false)). Stop it with action stop."
     }
 
     // MARK: - Acting
@@ -361,9 +386,7 @@ struct BrowserTools {
     /// Saves a screenshot where the agent can show it in its reply, beside
     /// the agent's downloads in the system's temporary folder.
     private func save(_ png: Data) throws -> URL {
-        let folder = FileManager.default.temporaryDirectory.appending(path: "Diffs Browser Screenshots", directoryHint: .isDirectory)
-        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-        let file = folder.appending(path: "\(UUID().uuidString.prefix(8)).png")
+        let file = try AgentRecordings.temporaryFile(in: "Diffs Browser Screenshots", extension: "png")
         try png.write(to: file)
         return file
     }

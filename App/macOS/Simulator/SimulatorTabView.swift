@@ -126,7 +126,7 @@ struct SimulatorControls: View {
                 group {
                     control("Home (⇧⌘H)", "house") { session.input.press(.home) }
                     control("Save Screenshot to Desktop", "camera.viewfinder") { saveScreenshot() }
-                    control(session.isRecording ? "Stop Recording and Save to Desktop" : "Record Screen",
+                    control(!session.isRecording ? "Record Screen" : session.recordingChat == nil ? "Stop Recording and Save to Desktop" : "Stop the Agent's Recording",
                             session.isRecording ? "stop.circle.fill" : "record.circle", tint: session.isRecording ? .red : nil) {
                         toggleRecording()
                     }

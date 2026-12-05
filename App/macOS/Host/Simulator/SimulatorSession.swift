@@ -1,4 +1,5 @@
 import AppKit
+import AVFoundation
 import CoreImage
 import UniformTypeIdentifiers
 
@@ -242,13 +243,22 @@ final class SimulatorSession {
 
     /// Whether the screen is being recorded to a movie.
     var isRecording: Bool { recording != nil }
+    /// The chat whose agent is recording, or nil while the user is.
+    private(set) var recordingChat: String?
     @ObservationIgnored private var recordingFile: URL?
+    @ObservationIgnored private var recordingLimit: Task<Void, Never>?
     private var recording: Process?
 
-    /// Records the screen to a movie until `stopRecording`, as `simctl io recordVideo` does.
-    func startRecording() throws {
-        guard recording == nil, isBooted else { return }
-        let file = Self.desktopFile("Simulator Recording", device: device.name, extension: "mov")
+    /// Records the screen to a movie until `stopRecording`, as `simctl io recordVideo` does,
+    /// and returns where the movie lands: the user's on the Desktop; an agent's
+    /// in a temporary folder, scaled down for chats, stopping by itself after
+    /// `AgentRecordings.limit`.
+    @discardableResult
+    func startRecording(for chat: String? = nil) throws -> URL {
+        guard recording == nil, isBooted else { throw SimulatorError("\(device.name) is \(isBooted ? "already being recorded" : "shut down").") }
+        let file = chat == nil
+            ? Self.desktopFile("Simulator Recording", device: device.name, extension: "mov")
+            : try AgentRecordings.temporaryFile(in: "Diffs Simulator Recordings", extension: "mov")
         let process = SimulatorKit.simctlProcess(["io", udid, "recordVideo", "--codec=h264", "--force", file.path(percentEncoded: false)])
         process.standardOutput = FileHandle.nullDevice
         process.standardError = FileHandle.nullDevice
@@ -256,22 +266,50 @@ final class SimulatorSession {
             Task { @MainActor [weak self] in
                 guard let self, recording === process else { return }
                 recording = nil
+                recordingChat = nil
+                recordingLimit?.cancel()
             }
         }
         try process.run()
         recording = process
         recordingFile = file
+        recordingChat = chat
+        guard chat != nil else { return file }
+        recordingLimit = Task { [weak self] in
+            guard (try? await Task.sleep(for: AgentRecordings.limit)) != nil else { return }
+            await self?.stopRecording()
+        }
+        return Self.chatMovie(for: file)
     }
 
-    /// Stops recording; the movie is written once `simctl` finishes it.
+    /// Stops recording; the movie is written once `simctl` finishes it. An
+    /// agent's is then scaled down to a 720p MP4 for chats.
     @discardableResult
     func stopRecording() async -> URL? {
-        guard let process = recording else { return nil }
+        guard let process = recording, let file = recordingFile else { return nil }
+        let isAgents = recordingChat != nil
         recording = nil
+        recordingChat = nil
+        recordingLimit?.cancel()
         // simctl writes the movie out when it's interrupted, as by Control-C.
         process.interrupt()
         await Task.detached { process.waitUntilExit() }.value
-        return recordingFile
+        return isAgents ? await Self.scaledForChats(file) : file
+    }
+
+    /// Where an agent's movie lands once scaled down.
+    private static func chatMovie(for file: URL) -> URL {
+        file.deletingPathExtension().appendingPathExtension("mp4")
+    }
+
+    /// The movie as an MP4 at most 720p, replacing it; nil when it can't be read.
+    private static func scaledForChats(_ movie: URL) async -> URL? {
+        let scaled = chatMovie(for: movie)
+        guard let export = AVAssetExportSession(asset: AVURLAsset(url: movie), presetName: AVAssetExportPreset1280x720) else { return nil }
+        export.shouldOptimizeForNetworkUse = true
+        defer { try? FileManager.default.removeItem(at: movie) }
+        do { try await export.export(to: scaled, as: .mp4) } catch { return nil }
+        return scaled
     }
 
     /// A file on the Desktop named as Simulator names its screenshots.
