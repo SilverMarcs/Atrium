@@ -24,6 +24,9 @@ struct TaskDetailView: View {
         let shown = app.shownStageTab
         let inCard = app.showsChatOverStage
         let chatHidden = shown != nil && !inCard
+        // A subagent has no composer to show on its own.
+        let showsChat = app.chatCardShowsChat || task.isSubagent
+        let composerOnly = inCard && !showsChat
         ZStack(alignment: .bottomTrailing) {
             if let shown {
                 StageTabView(tab: shown, project: project)
@@ -36,15 +39,9 @@ struct TaskDetailView: View {
                     .padding([.top, .horizontal], ChatOverStageCard.margin)
                     .padding(.bottom, ChatOverStageCard.bottomMargin(over: shown))
             }
-            chat(inCard: inCard)
-                // Kept out of sight while a tab shows in its place, so the
-                // chat comes back as it was. Its replies' text views still
-                // take clicks while transparent, from the views above them,
-                // so it also moves out of the window.
-                .opacity(chatHidden ? 0 : 1)
-                .allowsHitTesting(!chatHidden)
-                .offset(x: chatHidden ? 100_000 : 0)
-                .accessibilityHidden(chatHidden)
+            chat(inCard: inCard, showsChat: showsChat)
+                // Kept out of sight while a tab shows in its place.
+                .outOfWindow(chatHidden)
         }
         .safeAreaBar(edge: .top) { strip(tabs, shown: shown) }
         .background { tabShortcuts }
@@ -70,10 +67,11 @@ struct TaskDetailView: View {
         .task(id: project?.workspace?.folders) {
             if let project { await app.detectSimulatorApp(in: project) }
         }
-        .task(id: ChatReadTrigger(trigger: TaskReadTrigger(item), isHidden: chatHidden)) {
+        .task(id: ChatReadTrigger(trigger: TaskReadTrigger(item), isHidden: chatHidden || composerOnly)) {
             // Viewing a finished task reads it, on whichever host it's on;
-            // out of sight behind a tab it stays unread until shown.
-            guard !chatHidden else { return }
+            // out of sight behind a tab, or with only its composer showing,
+            // it stays unread until shown.
+            guard !chatHidden, !composerOnly else { return }
             app.hosts.read(item, opening: readRef != item.id)
             readRef = item.id
         }
@@ -100,7 +98,7 @@ struct TaskDetailView: View {
     /// The chat, in its place or, while a tab takes that, in a card over it
     /// or kept out of sight. One view throughout, so its timeline, composer
     /// and draft stay as they were.
-    private func chat(inCard: Bool) -> some View {
+    private func chat(inCard: Bool, showsChat: Bool) -> some View {
         // In a stack of its own, so the chat's identity stays inside it: the
         // toolbar would otherwise take it, and rebuild every item on each
         // chat opened.
@@ -110,8 +108,11 @@ struct TaskDetailView: View {
                 .id(app.hosts.screenID(for: item.id))
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .modifier(ChatOverStageCard(isCard: inCard, isExpanded: isCardExpanded,
-                                    bottomMargin: ChatOverStageCard.bottomMargin(over: app.shownStageTab), close: closeCard) {
+        .modifier(ChatOverStageCard(isCard: inCard, isExpanded: isCardExpanded, showsChat: showsChat,
+                                    bottomMargin: ChatOverStageCard.bottomMargin(over: app.shownStageTab),
+                                    customSize: Bindable(app).chatCardSize,
+                                    close: closeCard,
+                                    collapse: { withAnimation(ChatOverStageCard.openAnimation) { app.chatCardShowsChat = false } }) {
             app.showStageTab(nil)
         })
     }

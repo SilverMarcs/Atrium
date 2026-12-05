@@ -27,6 +27,20 @@ extension AppModel {
         set { chatStage?.showsCard = newValue }
     }
 
+    /// The size the chat on screen's card was dragged to, kept while the
+    /// app runs; nil sizes it from the chat area.
+    var chatCardSize: CGSize? {
+        get { chatStage?.cardSize }
+        set { chatStage?.cardSize = newValue }
+    }
+
+    /// Whether the chat on screen's card shows the whole chat; only its
+    /// composer otherwise.
+    var chatCardShowsChat: Bool {
+        get { chatStage?.cardShowsChat == true }
+        set { chatStage?.cardShowsChat = newValue }
+    }
+
     /// Shows a file or diff in the chat area of the chat it was opened from:
     /// the one on screen, as long as it's that chat's project's.
     func open(_ request: ProjectEditor.Request, from project: Project) {

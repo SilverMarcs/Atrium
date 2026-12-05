@@ -3,6 +3,8 @@ import SwiftUI
 /// Lays the chat out as a card in the chat area's corner, where its button
 /// was, while it shows over what's on the stage there; leaves it as it is
 /// otherwise. The card grows out of the button and shrinks back into it.
+/// It shows the whole chat, its top and leading edges dragging to resize
+/// it, or only the composer at its bottom, over the stage.
 struct ChatOverStageCard: ViewModifier {
     static let margin: CGFloat = 16
     /// About a chat's composer at rest, with the space below it.
@@ -29,27 +31,45 @@ struct ChatOverStageCard: ViewModifier {
     private static let heightFraction: CGFloat = 0.75
     private static let heightRange: ClosedRange<CGFloat> = 520...900
     private static let promptPreviewLength = 180
+    /// The smallest a drag leaves the card: its composer and a reply or two.
+    private static let minimumSize = CGSize(width: 340, height: 300)
+    /// How far the drag handles reach either side of the card's edges.
+    private static let handleThickness: CGFloat = 8
 
     /// The chat area the card sits in.
     @State private var area: CGSize = .zero
+    /// The card's size as a drag of its edges started, and the size it was
+    /// dragged to before, which a drag down to the composer leaves as it was.
+    @State private var resizeStart: (size: CGSize, saved: CGSize?)?
+    /// How far below the smallest card a drag of the top edge leaves only the composer.
+    private static let collapseDistance: CGFloat = 100
 
     let isCard: Bool
     /// Grown to full size; laid out as a card but shrunk into the button
     /// while it opens or closes.
     let isExpanded: Bool
+    /// The whole chat rather than only its composer.
+    let showsChat: Bool
     /// The corner's distance from the bottom, as the button's.
     let bottomMargin: CGFloat
+    /// The size the card was dragged to for this chat; nil sizes it from
+    /// the chat area.
+    @Binding var customSize: CGSize?
     let close: () -> Void
+    /// Leaves only the composer showing.
+    let collapse: () -> Void
     /// Puts the chat back in the chat area, in place of the stage it shows over.
     let expand: () -> Void
 
     func body(content: Content) -> some View {
         let isShrunk = isCard && !isExpanded
+        let showsCard = isCard && showsChat
         let size = cardSize
         return content
             // A long prompt shows less of itself in the card, which it
             // would otherwise fill.
             .transformEnvironment(\.promptPreviewLength) { if isCard { $0 = Self.promptPreviewLength } }
+            .environment(\.showsComposerOnly, isCard && !showsChat)
             .frame(maxWidth: isCard ? size.width : .infinity, maxHeight: isCard ? size.height : .infinity)
             .clipShape(CardShape(isCard: isCard, cornerRadius: Self.cornerRadius))
             .background {
@@ -58,15 +78,20 @@ struct ChatOverStageCard: ViewModifier {
                         .fill(Color(nsColor: .windowBackgroundColor))
                         .stroke(.separator)
                         .shadow(color: .black.opacity(0.2), radius: 16, y: 6)
+                        .opacity(showsChat ? 1 : 0)
                 }
+            }
+            // Its corner stays put, so the edges away from it drag.
+            .overlay {
+                if showsCard && !isShrunk { resizeHandles }
             }
             // Over the timeline's top corners, with no room kept for them.
             .overlay(alignment: .top) {
-                if isCard {
+                if showsCard {
                     HStack {
                         cornerButton("Show Chat in Place", systemImage: "arrow.up.left.and.arrow.down.right", action: expand)
                         Spacer()
-                        cornerButton("Hide Chat", systemImage: "chevron.down", action: close)
+                        cornerButton("Show Composer Only", systemImage: "chevron.down", action: collapse)
                     }
                     .padding(10)
                 }
@@ -86,13 +111,70 @@ struct ChatOverStageCard: ViewModifier {
 
     /// The smallest size until the area is measured, so a card opened with
     /// the view never lays the chat out at no size first.
+    /// A size dragged to stays inside the area as that shrinks.
     private var cardSize: CGSize {
         guard area != .zero else { return CGSize(width: Self.widthRange.lowerBound, height: Self.heightRange.lowerBound) }
+        if let customSize { return fitted(customSize) }
         func side(_ length: CGFloat, _ fraction: CGFloat, _ range: ClosedRange<CGFloat>, inset: CGFloat) -> CGFloat {
             max(min(range.upperBound, length - inset, max(range.lowerBound, length * fraction)), 1)
         }
         return CGSize(width: side(area.width, Self.widthFraction, Self.widthRange, inset: 2 * Self.margin),
                       height: side(area.height, Self.heightFraction, Self.heightRange, inset: Self.margin + bottomMargin))
+    }
+
+    /// No smaller than the card reads at, and no bigger than the area.
+    private func fitted(_ size: CGSize) -> CGSize {
+        let largest = CGSize(width: max(area.width - 2 * Self.margin, 1),
+                             height: max(area.height - Self.margin - bottomMargin, 1))
+        return CGSize(width: min(max(size.width, Self.minimumSize.width), largest.width),
+                      height: min(max(size.height, Self.minimumSize.height), largest.height))
+    }
+
+    /// The top edge, the leading edge and the corner between them, each
+    /// straddling its edge. A double-click goes back to the card's own size.
+    private var resizeHandles: some View {
+        let thickness = Self.handleThickness
+        return ZStack {
+            resizeHandle(position: .top, width: false, height: true)
+                .frame(height: thickness)
+                .frame(maxHeight: .infinity, alignment: .top)
+                .offset(y: -thickness / 2)
+            resizeHandle(position: .leading, width: true, height: false)
+                .frame(width: thickness)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .offset(x: -thickness / 2)
+            resizeHandle(position: .topLeading, width: true, height: true)
+                .frame(width: 2 * thickness, height: 2 * thickness)
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+                .offset(x: -thickness / 2, y: -thickness / 2)
+        }
+    }
+
+    private func resizeHandle(position: FrameResizePosition, width: Bool, height: Bool) -> some View {
+        Color.clear
+            .contentShape(Rectangle())
+            .pointerStyle(.frameResize(position: position))
+            // In the window's space: the handle moves with the edge it drags.
+            .gesture(DragGesture(minimumDistance: 1, coordinateSpace: .global)
+                .onChanged { drag in
+                    guard isCard, showsChat else { return }
+                    let start = resizeStart ?? (cardSize, customSize)
+                    resizeStart = start
+                    let proposed = CGSize(width: width ? start.size.width - drag.translation.width : start.size.width,
+                                          height: height ? start.size.height - drag.translation.height : start.size.height)
+                    if height, proposed.height < Self.minimumSize.height - Self.collapseDistance {
+                        // The handles go with the whole chat, ending the drag unended.
+                        resizeStart = nil
+                        customSize = start.saved
+                        collapse()
+                        return
+                    }
+                    customSize = fitted(proposed)
+                }
+                .onEnded { _ in resizeStart = nil })
+            .onTapGesture(count: 2) {
+                withAnimation(Self.openAnimation) { customSize = nil }
+            }
     }
 
     /// A small symbol in the large glass button's 21pt circle.
@@ -120,6 +202,36 @@ struct ChatOverStageCard: ViewModifier {
                 ? Path(roundedRect: rect, cornerRadius: cornerRadius, style: .continuous)
                 : Path(rect.insetBy(dx: -100_000, dy: -100_000))
         }
+    }
+}
+
+extension EnvironmentValues {
+    /// The chat shows only its composer, in the card over the stage.
+    @Entry var showsComposerOnly = false
+}
+
+/// The handle above the composer while it shows on its own: a click or a
+/// drag up shows the whole chat.
+struct ChatCardGrabber: View {
+    static let height: CGFloat = 16
+    let showChat: () -> Void
+
+    var body: some View {
+        Color.clear
+            .frame(width: 44, height: 7)
+            .glassEffect(.regular, in: .capsule)
+            .frame(width: 88, height: Self.height)
+            .contentShape(Rectangle())
+            .pointerStyle(.frameResize(position: .top, directions: .outward))
+            .onTapGesture(perform: showChat)
+            .gesture(DragGesture(minimumDistance: 4).onEnded { drag in
+                if drag.translation.height < -20 { showChat() }
+            })
+            .help("Show Chat")
+            .accessibilityElement()
+            .accessibilityLabel("Show Chat")
+            .accessibilityAddTraits(.isButton)
+            .accessibilityAction(.default, showChat)
     }
 }
 

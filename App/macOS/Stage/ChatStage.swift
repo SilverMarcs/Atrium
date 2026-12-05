@@ -67,6 +67,11 @@ final class ChatStage {
     private(set) var selected: StageTab?
     /// The chat shows in a card over the tab shown.
     var showsCard = false
+    /// The size the card was dragged to; nil sizes it from the chat area.
+    var cardSize: CGSize?
+    /// The card shows the whole chat rather than only its composer; it
+    /// opens again as it was left.
+    var cardShowsChat = false
     /// Puts the cursor in the address field of the browser tab just opened.
     private(set) var addressFocus: (tab: ObjectIdentifier, count: Int)?
 

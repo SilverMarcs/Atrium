@@ -19,6 +19,8 @@ struct SessionChatView: View {
   @State private var stackID = 0
   @Environment(\.accessibilityReduceMotion) private var reduceMotion
   @Environment(\.promptPreviewLength) private var promptPreviewLength
+  /// Only the composer shows, in the card over the chat area's stage.
+  @Environment(\.showsComposerOnly) private var composerOnly
 
   private static let topID = "top"
   private static let bottomID = "bottom"
@@ -179,15 +181,27 @@ struct SessionChatView: View {
         }
       }
       .font(.system(size: chatFontSize))
+      // With only the composer showing, over the stage, once the card's
+      // animation has faded the timeline.
+      .outOfWindow(composerOnly, after: .seconds(0.4))
       .safeAreaInset(edge: .bottom) {
         // A subagent answers only to its own agent.
         if !task.isSubagent {
-          ComposerBar(item: item, prompt: "Message \(task.provider.name)…") { frame in
+          ComposerBar(item: item, prompt: composerPrompt(status: footerStatus, toolCall: turns.latestToolCall)) { frame in
             send(composer, from: frame, mode: sendMode)
           } accessory: {
             if let draft = host.newChatDraft(task.id) {
               NewChatPicker(hosts: app.hosts, host: host, draft: draft)
                 .padding(.top, 8)
+            }
+          }
+          .overlay(alignment: .top) {
+            if composerOnly {
+              ChatCardGrabber {
+                withAnimation(ChatOverStageCard.openAnimation) { app.chatCardShowsChat = true }
+              }
+              // Just above the field.
+              .offset(y: -ChatCardGrabber.height - 2)
             }
           }
           .frame(maxWidth: SessionChatLayout.maximumWidth)
@@ -268,7 +282,8 @@ struct SessionChatView: View {
         project.selectedCommand = .command(run.commandID)
       }
       .onChange(of: chatFontSize, initial: true) { flights.fontSize = chatFontSize }
-      .onChange(of: reduceMotion, initial: true) { flights.reduceMotion = reduceMotion }
+      // Nor does a sent prompt fly anywhere with only the composer showing.
+      .onChange(of: reduceMotion || composerOnly, initial: true) { _, still in flights.reduceMotion = still }
       .onChange(of: promptPreviewLength, initial: true) { flights.promptPreviewLength = promptPreviewLength }
       .task(id: task.id) {
         // A draft has no conversation on the host until its first prompt creates it.
@@ -314,6 +329,16 @@ struct SessionChatView: View {
       links.item = item
       links.browse = app.browse(in: item)
     }
+  }
+
+  /// The empty field's text. With only the composer showing, it says what
+  /// the agent's doing, as the timeline's footer would.
+  private func composerPrompt(status: AgentThreadStatus, toolCall: TranscriptToolCall?) -> String {
+    guard composerOnly, status == .processing || status == .waiting else { return "Message \(task.provider.name)…" }
+    guard let toolCall else { return "\(task.provider.name) is working…" }
+    // The field cuts a long line off.
+    let argument = toolCall.argument?.split(whereSeparator: \.isNewline).first.map(String.init)
+    return [toolCall.name, argument].compactMap { $0 }.joined(separator: " ") + "…"
   }
 
   /// Reads the task's state when a bubble's menu asks, rather than handing
