@@ -641,9 +641,10 @@ final class ClaudeAgentAdapter: AgentProviderAdapter {
         onEvent?(.threadDeleted(sessionID: thread.sessionID))
     }
 
-    func createThread(directory: String, settings: TaskStartSettings?, title: String?) async throws -> AgentThread {
+    func createThread(directory: String, settings: TaskStartSettings?, title: String?, inNewWorktree: Bool) async throws -> AgentThread {
         // Claude saves the name as the thread's title once it's saved, and lists it as the job's name until then.
-        let session = try await startBackgroundSession(directory: directory, instructions: instructions.text(directory: directory), name: title, settings: settings)
+        let session = try await startBackgroundSession(directory: directory, instructions: instructions.text(directory: directory), name: title,
+                                                       settings: settings, inNewWorktree: inNewWorktree)
         guard var thread = session.thread else {
             throw IntegrationError(message: "Claude did not provide a session identifier.")
         }
@@ -727,7 +728,9 @@ final class ClaudeAgentAdapter: AgentProviderAdapter {
 
     /// Starts a background job with the chat's instructions, which a job that
     /// already ran the session keeps from its own launch.
-    private func startBackgroundSession(directory: String, instructions: String, resuming sessionID: String? = nil, name: String? = nil, settings startSettings: TaskStartSettings? = nil) async throws -> ClaudeBackgroundSession {
+    /// A new session in a new worktree has Claude create and name the
+    /// worktree, under `.claude/worktrees/`, and work there.
+    private func startBackgroundSession(directory: String, instructions: String, resuming sessionID: String? = nil, name: String? = nil, settings startSettings: TaskStartSettings? = nil, inNewWorktree: Bool = false) async throws -> ClaudeBackgroundSession {
         try watchHistory()
         // Claude refuses an --add-dir folder it hasn't trusted, so trust the project's other folders too.
         let otherFolders = self.instructions.otherFolders(for: directory)
@@ -752,6 +755,7 @@ final class ClaudeAgentAdapter: AgentProviderAdapter {
         if let model = startSettings?.model { arguments += ["--model", model] }
         if let effort = startSettings?.reasoningEffort { arguments += ["--effort", effort] }
         if let sessionID { arguments += ["--resume", sessionID] }
+        if inNewWorktree { arguments.append("--worktree") }
         if let name { arguments += ["--name", name] }
         let output = try await IntegrationProcess.run("claude", arguments: arguments, directory: directory, timeout: .seconds(120))
         guard let line = String(decoding: output, as: UTF8.self).split(separator: "\n").first(where: { $0.hasPrefix("backgrounded") }),
@@ -1283,7 +1287,12 @@ final class ClaudeAgentAdapter: AgentProviderAdapter {
         let settings = try bridge.writePrivateFile([
             "hooks": hooks,
             "permissions": ["allow": [Self.toolRule]],
-            "env": ["CLAUDE_CODE_DISABLE_BG_EXIT_HANDOFF": "1"]
+            "env": ["CLAUDE_CODE_DISABLE_BG_EXIT_HANDOFF": "1"],
+            // Where a chat works is the user's choice when starting it: a new
+            // worktree from what the project has checked out, as Codex's are,
+            // rather than from the remote's default branch, or else the
+            // project folder, which Claude's own isolation would keep it out of.
+            "worktree": ["baseRef": "head", "bgIsolation": "none"]
         ], named: "settings.json")
         let server: [String: Any] = ["type": "http", "url": endpoint.url("mcp"), "headers": ["Authorization": endpoint.authorization]]
         let tools = try bridge.writePrivateFile(["mcpServers": [ToolServer.name: server]], named: "mcp.json")

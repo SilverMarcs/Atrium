@@ -5,7 +5,7 @@ extension HostClient {
     /// prompt is sent, so leaving it unsent leaves nothing behind.
     /// - Returns: The draft's ID.
     func openDraft(in workspaceID: UUID, provider: AgentProvider, settings: TaskStartSettings? = nil) -> String {
-        let draft = TaskDraft(workspaceID: workspaceID, provider: provider, settings: settings)
+        let draft = TaskDraft(workspaceID: workspaceID, provider: provider, settings: settings, checkout: defaultCheckout)
         drafts[draft.id] = draft
         // A new task has no messages to load.
         conversations.transcripts[draft.id] = []
@@ -25,7 +25,7 @@ extension HostClient {
         drafts[id].flatMap { !$0.isCreating && $0.taskID == nil ? $0 : nil }
     }
 
-    /// Changes a draft's project, agent or settings until its first prompt is sent.
+    /// Changes a draft's project, agent, settings or checkout until its first prompt is sent.
     func updateDraft(_ id: String, _ update: (inout TaskDraft) -> Void) {
         guard var draft = unsentDraft(id) else { return }
         update(&draft)
@@ -152,7 +152,8 @@ extension HostClient {
         Task {
             do {
                 let taskID = try await createTask(
-                    provider: draft.provider, workspaceID: draft.workspaceID, settings: draft.settings, key: draft.key
+                    provider: draft.provider, workspaceID: draft.workspaceID, settings: draft.settings,
+                    checkout: draft.checkout, key: draft.key
                 )
                 didCreateTask(taskID, from: draft.id)
             } catch {
@@ -185,6 +186,18 @@ extension HostClient {
             deliver(prompt.id, to: taskID)
         }
         connections?.delegate?.host(self, didCreateTask: taskID, from: draft)
+    }
+
+    /// The repository a new task in a project can start in a new worktree of:
+    /// the one whose main checkout is the project's primary folder.
+    /// Nil until the host has sent the folder's status, which
+    /// `.git(GitScope(workspaceID:))` follows.
+    func startingRepository(in workspaceID: UUID) -> GitRepositoryStatus? {
+        guard let workspace = workspace(workspaceID),
+              let repository = gitStatuses[GitScope(workspaceID: workspaceID)]?.first(where: { $0.projectFolder == workspace.path }),
+              repository.mainRepositoryURL.filePath == repository.repositoryRootURL.standardizedFileURL.filePath
+        else { return nil }
+        return repository
     }
 
     /// Drops drafts whose task the task list now shows, once they're off screen.

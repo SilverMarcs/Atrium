@@ -19,14 +19,20 @@ final class TaskSessionController {
     }
 
     /// Creates and opens a task, returning it once its conversation is open.
+    /// A new worktree is made only for a project folder that is a repository's
+    /// main checkout; anywhere else the task works in the folder as it is.
     @discardableResult
-    func compose(provider: AgentProvider, workspace: Workspace, settings: TaskStartSettings? = nil) async -> AgentThread? {
+    func compose(provider: AgentProvider, workspace: Workspace, settings: TaskStartSettings? = nil,
+                 checkout: TaskStartCheckout? = nil) async -> AgentThread? {
         guard !isOpening, integrations.availableProviders.contains(provider) else { return nil }
         isOpening = true
         defer { isOpening = false }
         do {
             try validateDirectory(workspace.directory)
-            var thread = try await integrations.createThread(provider: provider, directory: workspace.directory, settings: settings)
+            let inNewWorktree = checkout == .worktree && GitCheckout(rootedAt: workspace.url)?.linkedWorktreeURL == nil
+            var thread = try await integrations.createThread(
+                provider: provider, directory: workspace.directory, settings: settings, inNewWorktree: inNewWorktree
+            )
             try Task.checkCancellation()
             guard canOpen(thread) else { return nil }
             try await integrations.openConversation(thread)

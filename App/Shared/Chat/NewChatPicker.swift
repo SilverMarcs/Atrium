@@ -24,6 +24,10 @@ struct NewChatPicker: View {
             }
             NewChatHostPicker(hosts: hosts, host: host)
             NewChatProjectPicker(hosts: hosts, host: host, draft: draft)
+            #if os(iOS)
+            // The Mac's is in the composer's row.
+            NewChatCheckoutPicker(host: host, draft: draft)
+            #endif
             NewChatAgentPicker(host: host, draft: draft)
         }
         .buttonStyle(.plain)
@@ -40,5 +44,10 @@ struct NewChatPicker: View {
         .padding(.trailing, 16)
         .padding(.bottom, 26)
         #endif
+        // The project folder's own checkout, which the checkout picker reads
+        // whichever worktree the project's pages show.
+        .task(id: GitScope(workspaceID: draft.workspaceID)) {
+            await host.follow(.git(GitScope(workspaceID: draft.workspaceID)))
+        }
     }
 }

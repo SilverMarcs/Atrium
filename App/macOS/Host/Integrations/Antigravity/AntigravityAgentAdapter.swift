@@ -365,17 +365,25 @@ final class AntigravityAgentAdapter: AgentProviderAdapter {
         meta["antigravity.google/conversation_id"] as? String
     }
 
-    func createThread(directory: String, settings: TaskStartSettings?, title: String?) async throws -> AgentThread {
+    func createThread(directory: String, settings: TaskStartSettings?, title: String?, inNewWorktree: Bool) async throws -> AgentThread {
         try await start()
         watchBrain()
-        // Antigravity keeps the appended prompt with the conversation, for every later load.
-        let reply = try await connection.request("session/new", [
-            "cwd": directory, "mcpServers": try await toolServers(),
-            "additionalDirectories": instructions.otherFolders(for: directory),
-            "_meta": ["antigravity": ["systemPrompt": ["append": instructions.text(directory: directory)]]],
-        ])
+        let worktree = inNewWorktree ? try await AgentWorktree.make(of: directory, in: Self.home) : nil
+        let cwd = worktree?.filePath ?? directory
+        let reply: [String: Any]
+        do {
+            // Antigravity keeps the appended prompt with the conversation, for every later load.
+            reply = try await connection.request("session/new", [
+                "cwd": cwd, "mcpServers": try await toolServers(),
+                "additionalDirectories": instructions.otherFolders(for: cwd),
+                "_meta": ["antigravity": ["systemPrompt": ["append": instructions.text(directory: cwd)]]],
+            ])
+        } catch {
+            if let worktree { await AgentWorktree.remove(worktree, of: directory) }
+            throw error
+        }
         guard let id = reply["sessionId"] as? String else { throw IntegrationError(message: "Antigravity didn’t start a session.") }
-        let session = Session(id: id, directory: directory)
+        let session = Session(id: id, directory: cwd)
         session.settings = AntigravitySettings(configOptions: reply["configOptions"] as? [[String: Any]] ?? [])
         sessions[id] = session
         if let model = settings?.model {
@@ -385,7 +393,7 @@ final class AntigravityAgentAdapter: AgentProviderAdapter {
         // Antigravity names a conversation after its first prompt, so a name given now waits for that.
         session.pendingTitle = title
         let base = AgentThread(
-            sessionID: id, provider: .antigravity, title: title ?? "New Antigravity chat", directory: directory,
+            sessionID: id, provider: .antigravity, title: title ?? "New Antigravity chat", directory: cwd,
             updatedAt: .now, status: .idle, isMainTask: true, hasProviderTitle: title != nil, projectDirectory: directory)
         listedThreads[id] = base
         return describe(base)
@@ -444,7 +452,7 @@ final class AntigravityAgentAdapter: AgentProviderAdapter {
         let last = try await steps(of: thread.sessionID).lastStep(beforePrompt: ordinal)
         guard last >= 0 else {
             let settings = TaskStartSettings(model: thread.model, reasoningEffort: thread.reasoningEffort, permissionMode: thread.permissionMode)
-            return try await createThread(directory: thread.directory, settings: settings, title: thread.forkTitle)
+            return try await createThread(directory: thread.directory, settings: settings, title: thread.forkTitle, inNewWorktree: false)
         }
         let id = try await copy(thread, through: last)
         try await name(id, thread.forkTitle)
@@ -608,6 +616,9 @@ final class AntigravityAgentAdapter: AgentProviderAdapter {
             }
         }
     }
+
+    /// Antigravity's app data, where Atrium makes its chats' worktrees.
+    private static var home: URL { AntigravityHistory.defaultBrainDirectory.deletingLastPathComponent() }
 
     /// Antigravity names a chat by its first prompt, which for a relayed task
     /// or a fork is Atrium's framing, so such a chat is named by what it asks.

@@ -10,6 +10,9 @@ nonisolated struct TaskDraft: Identifiable, Equatable, Sendable {
     /// The agent the host creates the task with.
     var provider: AgentProvider
     var settings: TaskStartSettings?
+    /// Where in the project's repository the task works. A folder that isn't
+    /// a repository's main checkout has no choice; the task works in it.
+    var checkout: TaskStartCheckout
     /// The order it sorts in while it stands in for its task.
     let createdAt = Date.now
     /// The host is creating the task for the first prompt.

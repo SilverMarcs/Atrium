@@ -12,6 +12,8 @@ nonisolated enum ComposerBarPart {
     case action
     /// The permission-mode menu, after the attachment button.
     case permissions
+    /// A new chat's checkout menu on Mac, after the permission menu.
+    case checkout
     /// The model menu, before dictation.
     case model
     /// An empty stand-in where the editor sits at rest, in either state,
@@ -244,6 +246,10 @@ struct ComposerBarLayout: Layout {
         let permissions = fitted(.permissions, width: max(room - model.width - Self.menuSpacing * 2, 0), in: subviews)
         frames[.permissions] = CGRect(x: menusStart, y: menuY + (row - permissions.height) / 2,
                                       width: permissions.width, height: permissions.height)
+        let checkoutX = has(.permissions, in: subviews) ? menusStart + permissions.width + Self.menuSpacing : menusStart
+        let checkout = fitted(.checkout, width: max(menusEnd - model.width - Self.menuSpacing - checkoutX, 0), in: subviews)
+        frames[.checkout] = CGRect(x: checkoutX, y: menuY + (row - checkout.height) / 2,
+                                   width: checkout.width, height: checkout.height)
         return frames
     }
 }

@@ -43,13 +43,14 @@ nonisolated enum HostRequest: Codable, Sendable {
     case task(id: String, action: TaskAction)
     /// Skills for a task, or for a new chat's provider and project before the task exists.
     case skills(taskID: String, provider: AgentProvider, workspaceID: UUID?)
-    /// Creates a task in a project.
+    /// Creates a task in a project, in its folder as it is unless `checkout`
+    /// asks for a worktree and the folder is a repository's main checkout.
     /// An agent's task is listed under whoever started it, its session or
     /// else its device, unless it's `standalone`: then it's listed on its
     /// own, as one the user started, and reports to no one.
     case compose(
         provider: AgentProvider, workspaceID: UUID, settings: TaskStartSettings? = nil,
-        standalone: Bool? = nil
+        checkout: TaskStartCheckout? = nil, standalone: Bool? = nil
     )
     /// Sends a prompt to the task's agent, with any attached images as JPEG data.
     /// With `queue`, the prompt waits for the agent's current turn to end

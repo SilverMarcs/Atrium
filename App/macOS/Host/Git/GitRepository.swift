@@ -493,6 +493,12 @@ actor GitRepository {
         try await self.executor.execute(GitRemoveWorktreeCommand(worktreeURL: worktree.path, force: force), at: repositoryRootURL)
     }
 
+    /// Checks out the commit `repositoryRootURL` has checked out in a new
+    /// linked worktree at `worktreeURL`, on a new branch named `branch`.
+    func addWorktree(at worktreeURL: URL, branch: String, from repositoryRootURL: URL) async throws {
+        try await self.executor.execute(GitAddWorktreeCommand(worktreeURL: worktreeURL, branch: branch), at: repositoryRootURL)
+    }
+
     func deleteWorktree(at worktreeURL: URL, in repositoryRootURL: URL, force: Bool = false) async throws {
         let worktrees = try await self.worktrees(at: repositoryRootURL)
         let worktree = try removableWorktree(at: worktreeURL, from: worktrees)
@@ -824,6 +830,14 @@ private struct GitSwitchCommand: GitCommand {
 private struct GitCreateBranchCommand: GitCommand {
     let name: String
     var arguments: [String] { ["switch", "-c", name, "--no-track"] }
+    func parse(output: String) throws { }
+}
+
+private struct GitAddWorktreeCommand: GitCommand {
+    let worktreeURL: URL
+    let branch: String
+    /// The path is absolute, so it can't be read as an option.
+    var arguments: [String] { ["worktree", "add", "-b", branch, worktreeURL.path, "HEAD"] }
     func parse(output: String) throws { }
 }
 

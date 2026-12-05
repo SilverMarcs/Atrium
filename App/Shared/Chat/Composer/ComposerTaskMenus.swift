@@ -57,7 +57,7 @@ extension HostTask {
     }
 }
 
-private extension View {
+extension View {
     func composerRowMenuStyle() -> some View {
         self
             #if os(macOS)
