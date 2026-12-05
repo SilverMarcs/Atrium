@@ -15,6 +15,7 @@ final class TasksFeed: TopicFeed {
     private let orchestrator: Orchestrator
     private let queue: PromptQueue
     private let pullRequests: PullRequestTracker
+    private let pullRequestWatcher: PullRequestWatcher
     private let taskWorkspaces: TaskWorkspaces
     /// Resolving a task's project reads Git metadata from disk, so results
     /// are cached until the set of projects changes.
@@ -29,7 +30,8 @@ final class TasksFeed: TopicFeed {
 
     init(
         integrations: AgentIntegrationStore, sessions: TaskSessionController, workspaces: WorkspaceStore,
-        orchestrator: Orchestrator, queue: PromptQueue, pullRequests: PullRequestTracker, taskWorkspaces: TaskWorkspaces
+        orchestrator: Orchestrator, queue: PromptQueue, pullRequests: PullRequestTracker, pullRequestWatcher: PullRequestWatcher,
+        taskWorkspaces: TaskWorkspaces
     ) {
         self.integrations = integrations
         self.sessions = sessions
@@ -37,6 +39,7 @@ final class TasksFeed: TopicFeed {
         self.orchestrator = orchestrator
         self.queue = queue
         self.pullRequests = pullRequests
+        self.pullRequestWatcher = pullRequestWatcher
         self.taskWorkspaces = taskWorkspaces
     }
 
@@ -165,7 +168,11 @@ final class TasksFeed: TopicFeed {
             interactions: integrations.interactions.filter { $0.taskID == thread.id },
             checkout: checkouts.current,
             changedCheckouts: checkouts.changed,
-            pullRequests: pullRequests.pullRequests(for: thread.id, checkouts: checkouts.changed),
+            pullRequests: pullRequests.pullRequests(for: thread.id, checkouts: checkouts.changed).map { pullRequest in
+                var pullRequest = pullRequest
+                pullRequest.isWatched = pullRequestWatcher.isWatching(pullRequest.url, by: thread.id) ? true : nil
+                return pullRequest
+            },
             origin: thread.sideChatParentID.map(WireTaskOrigin.sideChat) ?? thread.parentID.map(WireTaskOrigin.subagent)
                 ?? orchestrator.origin(of: thread),
             queuedPrompt: queue.queuedPrompt(for: thread.id),

@@ -212,9 +212,17 @@ final class Orchestrator {
         settleSoon()
     }
 
+    /// Sends a session updates from outside any session, with whatever else
+    /// waits for it, once it's free. A settled session is taken back up.
+    func notify(_ id: String, _ items: [RelayedMessage.Item]) {
+        store.updates[id, default: []] += items
+        settleSoon()
+    }
+
     /// The session is gone: nothing reports to it or from it anymore.
     func sessionRemoved(_ id: String) {
         settlingThemselves.remove(id)
+        store.updates[id] = nil
         finishing.remove(id)
         store.turns[id] = nil
         store.parents[id] = nil
@@ -282,7 +290,7 @@ final class Orchestrator {
             if let thread = self.thread(id), isDone(thread) { Task { await stayedDone(id) } }
         }
         let ready = store.turns.filter { $0.value.state == .finished || !newQuestions(from: $0.key).isEmpty }
-        for requester in Set(ready.values.map(\.requester)) {
+        for requester in Set(ready.values.map(\.requester)).union(store.updates.keys) {
             Task { await flush(to: requester) }
         }
     }
@@ -355,8 +363,8 @@ final class Orchestrator {
     private func flush(to requesterID: String) async {
         guard !flushing.contains(requesterID), let requester = self.thread(requesterID), !requester.status.isWorking else { return }
         let asked = store.turns.filter { $0.value.requester == requesterID }.keys.sorted()
-        // A settled session is done with: its results aren't sent.
-        if integrations.settledThreadIDs.contains(requesterID) {
+        // A settled session is done with: its results aren't sent, unless an update takes it back up.
+        if integrations.settledThreadIDs.contains(requesterID), store.updates[requesterID] == nil {
             for id in asked where store.turns[id]?.state == .finished { store.turns[id] = nil }
             return
         }
@@ -381,6 +389,8 @@ final class Orchestrator {
             sent[id] = turn
             if turn.state == .finished { store.turns[id] = nil } else { store.turns[id]?.askedIDs.formUnion(questions.map(\.id)) }
         }
+        let pendingUpdates = store.updates.removeValue(forKey: requesterID) ?? []
+        items += pendingUpdates
         guard !items.isEmpty else { return }
         flushing.insert(requesterID)
         defer { flushing.remove(requesterID) }
@@ -391,6 +401,9 @@ final class Orchestrator {
             if let latest = self.thread(requesterID) { observe(latest) }
         } catch {
             prompted.remove(requesterID)
+            if !pendingUpdates.isEmpty, self.thread(requesterID) != nil {
+                store.updates[requesterID] = pendingUpdates + (store.updates[requesterID] ?? [])
+            }
             // Put back unless the session or the requester went meanwhile, or another turn took its place.
             for (id, turn) in sent where self.thread(id) != nil && self.thread(requesterID) != nil
                 && (store.turns[id].map { $0.requester == requesterID } ?? true) {

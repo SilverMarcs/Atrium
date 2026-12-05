@@ -2,8 +2,8 @@ import Foundation
 import Observation
 
 /// Which sessions belong to which, which ones a paired agent started,
-/// and the delegated turns still to report back, saved as they change so a
-/// restart loses neither the links nor a result. Task lists observe it to
+/// the delegated turns still to report back and the updates still to pass
+/// on, saved as they change so a restart loses neither the links nor a result. Task lists observe it to
 /// list sessions under whoever started them.
 @MainActor
 @Observable
@@ -14,6 +14,8 @@ final class OrchestrationStore {
     var devices: [String: String] = [:] { didSet { save() } }
     /// Delegated turns not yet reported back, by the delegated session's task ID.
     var turns: [String: DelegatedTurn] = [:] { didSet { save() } }
+    /// Updates from outside any session, such as a watched pull request's, waiting for their session to be free.
+    var updates: [String: [RelayedMessage.Item]] = [:] { didSet { save() } }
 
     @ObservationIgnored private let file: URL
     @ObservationIgnored private var isSaveScheduled = false
@@ -22,11 +24,13 @@ final class OrchestrationStore {
         var parents: [String: String]
         var devices: [String: String]
         var turns: [String: DelegatedTurn]
+        var updates: [String: [RelayedMessage.Item]]
 
-        init(parents: [String: String], devices: [String: String], turns: [String: DelegatedTurn]) {
+        init(parents: [String: String], devices: [String: String], turns: [String: DelegatedTurn], updates: [String: [RelayedMessage.Item]]) {
             self.parents = parents
             self.devices = devices
             self.turns = turns
+            self.updates = updates
         }
 
         /// Turns that can't be read, such as ones saved before turns named
@@ -36,6 +40,7 @@ final class OrchestrationStore {
             parents = try container.decode([String: String].self, forKey: .parents)
             devices = try container.decode([String: String].self, forKey: .devices)
             turns = (try? container.decode([String: DelegatedTurn].self, forKey: .turns)) ?? [:]
+            updates = (try? container.decode([String: [RelayedMessage.Item]].self, forKey: .updates)) ?? [:]
         }
     }
 
@@ -45,6 +50,7 @@ final class OrchestrationStore {
         parents = saved.parents
         devices = saved.devices
         turns = saved.turns
+        updates = saved.updates
     }
 
     /// Writes once the current change is through, however much it touched.
@@ -53,7 +59,7 @@ final class OrchestrationStore {
         isSaveScheduled = true
         Task {
             isSaveScheduled = false
-            guard let data = try? JSONEncoder().encode(Contents(parents: parents, devices: devices, turns: turns)) else { return }
+            guard let data = try? JSONEncoder().encode(Contents(parents: parents, devices: devices, turns: turns, updates: updates)) else { return }
             try? data.write(to: file, options: .atomic)
         }
     }

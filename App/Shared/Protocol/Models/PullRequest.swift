@@ -37,6 +37,8 @@ nonisolated struct PullRequest: Codable, Sendable, Hashable, Identifiable {
     var review: Review?
     /// Nil when none of its task's checkouts pushes to its repository.
     var local: Local?
+    /// True while its task's agent watches it, to be woken by what happens on it.
+    var isWatched: Bool?
 
     var id: URL { url }
 }

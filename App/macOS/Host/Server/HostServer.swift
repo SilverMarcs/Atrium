@@ -162,11 +162,13 @@ final class HostServer {
         tasks = TaskService(integrations: integrations, sessions: sessions, workspaces: workspaces, queue: queue, orchestrator: orchestrator)
         media = MediaService(integrations: integrations)
         let pullRequests = PullRequestTracker(file: bridge.storage.appending(path: "pull-requests.json"))
+        let pullRequestWatcher = PullRequestWatcher(
+            orchestrator: orchestrator, tracker: pullRequests, file: bridge.storage.appending(path: "pull-request-watches.json"))
         let taskWorkspaces = TaskWorkspaces(file: bridge.storage.appending(path: "task-workspaces.json"))
         secrets = SecretRequests(integrations: integrations)
         tasksFeed = TasksFeed(
             integrations: integrations, sessions: sessions, workspaces: workspaces, orchestrator: orchestrator, queue: queue,
-            pullRequests: pullRequests, taskWorkspaces: taskWorkspaces)
+            pullRequests: pullRequests, pullRequestWatcher: pullRequestWatcher, taskWorkspaces: taskWorkspaces)
         tools = ToolServer(settings: integrationSettings) { [integrations, orchestrator] meta in
             guard let id = integrations.toolCaller(meta: meta) else { return nil }
             return await orchestrator.caller(for: id)
@@ -174,8 +176,9 @@ final class HostServer {
         isRemoteAccessEnabled = UserDefaults.standard.bool(forKey: Self.remoteAccessKey)
         feeds[.tasks] = tasksFeed
         tasksFeed.start { [weak self] event in self?.publish(event, to: .tasks) }
-        integrations.onStatusChange = { [orchestrator, queue, browsers, simulators, tasksFeed] thread in
+        integrations.onStatusChange = { [orchestrator, queue, browsers, simulators, tasksFeed, pullRequestWatcher] thread in
             orchestrator.observe(thread)
+            pullRequestWatcher.observe(thread)
             tasksFeed.observe(thread)
             queue.observe(thread)
             browsers.observe(thread)
@@ -198,8 +201,9 @@ final class HostServer {
             sessions.settle(thread)
             publishTasks()
         }
-        integrations.onThreadRemoved = { [orchestrator, queue, browsers, simulators, taskWorkspaces] id in
+        integrations.onThreadRemoved = { [orchestrator, queue, browsers, simulators, taskWorkspaces, pullRequestWatcher] id in
             orchestrator.sessionRemoved(id)
+            pullRequestWatcher.remove(id)
             queue.remove(id)
             taskWorkspaces.remove(id)
             browsers.close(id)
@@ -221,6 +225,7 @@ final class HostServer {
             refreshTranscript: { [weak self] id in self?.feeds[.transcript(taskID: id)]?.refresh() }
         ).tools)
         tools.register(BrowserTools(browsers: browsers).tools, isEnabled: { $0.isBrowserEnabled })
+        tools.register(PullRequestTools(watcher: pullRequestWatcher, tracker: pullRequests, integrations: integrations).tools)
         // Once simulators are listed, a Mac without Xcode stops offering their tools.
         tools.register(SimulatorTools(simulators: simulators).tools, isEnabled: { [simulators] in
             $0.isSimulatorEnabled && simulators.isAvailable

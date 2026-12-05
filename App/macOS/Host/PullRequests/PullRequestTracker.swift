@@ -68,6 +68,11 @@ final class PullRequestTracker {
         }
     }
 
+    /// Takes the latest of pull requests read elsewhere, such as by a watch.
+    func update(_ pullRequests: [GitHubPullRequest]) {
+        updateLinks(linked, with: Dictionary(pullRequests.map { ($0.url, $0.pullRequest) }) { $1 })
+    }
+
     /// Reads the status of these tasks' pull requests, merged ones only with
     /// `includeMerged`, and looks for pull requests opened from the branches
     /// they worked on in these workspaces: with `recentListingsSuffice`, only
@@ -200,14 +205,9 @@ final class PullRequestTracker {
     }
 
     private func read(_ urls: [URL]) async {
-        let (query, aliases) = GitHubPullRequest.query(reading: urls)
-        guard !aliases.isEmpty else { return }
         let found: [URL: GitHubPullRequest?]
         do {
-            // GitHub can return data for the other PRs alongside an alias error.
-            let output = try await IntegrationProcess.run(
-                "gh", arguments: ["api", "graphql", "-f", "query=\(query)"], timeout: .seconds(30), acceptedExitCodes: [0, 1])
-            found = try GitHubPullRequest.decode(output, aliases: aliases)
+            found = try await GitHubPullRequest.read(urls)
         } catch {
             log.info("Couldn't read pull requests: \(error.localizedDescription, privacy: .public)")
             return

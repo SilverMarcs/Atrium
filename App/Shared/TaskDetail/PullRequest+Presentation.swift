@@ -49,6 +49,7 @@ extension PullRequest {
             case .required: parts.append("Review required")
             case nil: break
             }
+            if isWatched == true { parts.append("Agent watching") }
         }
         return parts.joined(separator: " · ")
     }
