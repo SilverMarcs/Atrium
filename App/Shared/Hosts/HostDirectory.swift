@@ -10,8 +10,8 @@ import SystemConfiguration
 /// Every host this app is connected to, as its windows show them: on a Mac its
 /// own host first, then every paired one, all connected at once. The
 /// connections themselves are `HostConnections`; this adds what the app does
-/// with them. The host filter only narrows what lists show; it never changes
-/// which hosts are connected.
+/// with them. The host filter narrows what lists show and which host a new
+/// chat opens on; it never changes which hosts are connected.
 @MainActor
 @Observable
 final class HostDirectory {
@@ -297,12 +297,19 @@ final class HostDirectory {
     /// a detail column with nothing in it. With no chat shown yet, or one
     /// whose host or agent can't start another, it's the unsent new chat as
     /// it is, else one in the project this device last started a task in.
+    /// While the lists are narrowed to a host that can start one, the new
+    /// chat goes there, even when the chat shown is on another host, unless
+    /// the chat shown is the new chat itself, wherever it was moved.
     @discardableResult
     func prepareNewChat() -> TaskRef? {
-        if let item = lastShownTask.flatMap(lastShown), let ref = prepareNewChat(matching: item) { return ref }
-        if let newChat { return newChat }
+        if let newChat, lastShownTask == newChat { return newChat }
+        let filterHost = newChatHosts.first { $0.id == filter }
+        func isOnFilterHost(_ hostID: String) -> Bool { filterHost.map { $0.id == hostID } ?? true }
+        if let item = lastShownTask.flatMap(lastShown), isOnFilterHost(item.host.id),
+           let ref = prepareNewChat(matching: item) { return ref }
+        if let newChat, isOnFilterHost(newChat.hostID) { return newChat }
         let lastHost = UserDefaults.standard.string(forKey: HostClient.newTaskHostKey)
-        guard let host = newChatHosts.first(where: { $0.id == lastHost }) ?? newChatHosts.first,
+        guard let host = filterHost ?? newChatHosts.first(where: { $0.id == lastHost }) ?? newChatHosts.first,
               let workspaceID = host.defaultWorkspaceID else { return nil }
         return prepareNewChat(in: WorkspaceRef(hostID: host.id, workspaceID: workspaceID))
     }
