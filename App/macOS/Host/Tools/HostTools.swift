@@ -70,16 +70,16 @@ struct HostTools {
                     to other providers' agents only this way, not through their CLIs: when it helps, to a few sessions \
                     at most, and never work handed to you. An agent on this Mac then ends its turn: Diffs sends it the \
                     session's questions as they come (answer with respond) and, once all its sessions are done, their \
-                    results in one message; others follow it with read_session. To consult several models, give each the same brief asking for an approach \
-                    without editing files, then combine the best ideas and say whose they were.
+                    results in one message; others follow it with read_session. To consult several models, give sessions on different providers and \
+                    models the same brief, asking for an approach without editing files, then combine the best ideas and say whose they were.
                     """,
                 properties: [
                     "project": project,
                     "prompt": ToolSchema.string(),
-                    "provider": ToolSchema.choice(AgentProvider.allCases.map(\.rawValue), "Defaults to the first available."),
+                    "provider": ToolSchema.choice(AgentProvider.allCases.map(\.rawValue), "Defaults to yours, else the first available."),
                     "model": ToolSchema.string(),
                     "effort": ToolSchema.string(),
-                    "standalone": ToolSchema.boolean("The user's own session, reporting to no one. Only when the user asks for one."),
+                    "standalone": ToolSchema.boolean("A top-level session reporting to no one, never nested or your subagent. Only when the user asks for an independent or standalone agent."),
                 ],
                 required: ["project", "prompt"], audience: [.localAgents, .paired], isEnabled: orchestrating, alwaysLoads: true, run: startSession
             ),
@@ -305,14 +305,19 @@ struct HostTools {
         let workspace = try project(try call.required("project"), in: snapshot)
         let prompt = try call.required("prompt")
         let standalone = call.bool("standalone") ?? false
-        let available = snapshot.providers.filter(\.isAvailable).map(\.provider)
+        let model = call.string("model"), effort = call.string("effort")
+        // A named provider wins. Otherwise the caller's own (its ID starts with it),
+        // unless only another offers the named model; failing both, the first available.
+        let own = call.caller.flatMap { id in AgentProvider(rawValue: String(id.prefix { $0 != ":" })) }
+        let candidates = snapshot.providers.filter { $0.isAvailable && $0.provider == own }
+            + snapshot.providers.filter { $0.isAvailable && $0.provider != own }
+        let offering = candidates.first { $0.models?.model(running: model) != nil }
         let provider = try call.string("provider").map { name in
             guard let provider = AgentProvider(rawValue: name) else { throw Failure("Unknown provider “\(name)”.") }
             return provider
-        } ?? available.first
+        } ?? (offering ?? candidates.first)?.provider
         guard let provider else { throw Failure("No agent is turned on on this Mac.") }
         let actor = try actingAs(call, linksCaller: !standalone)
-        let model = call.string("model"), effort = call.string("effort")
         // Delegating never widens what the caller may do.
         let mode = defaultMode().capped(at: try ceiling(of: call))
         let settings = TaskStartSettings(model: model, reasoningEffort: effort, permissionMode: mode)
