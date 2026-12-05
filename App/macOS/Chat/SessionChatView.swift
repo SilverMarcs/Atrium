@@ -39,8 +39,7 @@ struct SessionChatView: View {
     let transcript = conversation.transcripts[task.id]
     let prompts = conversation.pendingPrompts[task.id] ?? []
     let turns = ConversationTurns(
-      messages: conversation.displayMessages(for: task.id), pendingPrompts: prompts, status: task.status,
-      foldsReplies: task.provider.foldsReplies)
+      messages: conversation.displayMessages(for: task.id), pendingPrompts: prompts, status: task.status)
     let rows = conversation.rows(for: task.id, turns: turns, queued: task.queuedPrompt)
     let footerStatus = conversation.footerStatus(for: task.id, status: item.progressStatus)
     let replyForks = task.actions.contains(.fork)
@@ -109,7 +108,7 @@ struct SessionChatView: View {
         }
         .id(stackID)
         .coordinateSpace(.named(TurnFill.coordinateSpace))
-        .modifier(ReplyPrefetch(rows: rows, liveIDs: turns.liveIDs, foldsReplies: task.provider.foldsReplies))
+        .modifier(ReplyPrefetch(rows: rows, liveIDs: turns.liveIDs))
         .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { flights.rowWidth = $0 }
         // Only across: the rows' frame in the window moves with every scrolled frame.
         .onGeometryChange(for: CGFloat.self) { $0.frame(in: .global).maxX } action: { flights.rowsMaxX = $0 }
@@ -121,7 +120,6 @@ struct SessionChatView: View {
       // Pages and images agents show in replies load from the task's host.
       .environment(\.chatMedia, ChatMedia(host: host, taskID: task.id, directory: task.path))
       .environment(\.skillNames, skillNames)
-      .environment(\.foldsReplies, task.provider.foldsReplies)
       .onChange(of: skillNames, initial: true) { flights.skillNames = skillNames }
       .environment(\.promptActions, actions)
       .environment(flights)
@@ -150,11 +148,11 @@ struct SessionChatView: View {
       // Where a sent prompt is held, which its copy flies to before its row lays out.
       .onGeometryChange(for: CGFloat.self) { $0.frame(in: .global).minY } action: { flights.timelineTop = $0 }
       // Content growing below a pinned timeline (a streaming reply, the
-      // working indicator) carries it along; content shrinking under it, as a
-      // finished reply folds or the lazy stack measures rows it had
-      // estimated, puts it straight back at the end. A reply below a prompt
-      // held at the top grows into the space under it instead, and once it
-      // outgrows that the reader reads down from the prompt.
+      // working indicator) carries it along; content shrinking under it, as
+      // the lazy stack measures rows it had estimated, puts it straight back
+      // at the end. A reply below a prompt held at the top grows into the
+      // space under it instead, and once it outgrows that the reader reads
+      // down from the prompt.
       .onScrollGeometryChange(for: CGSize.self) { geometry in
         CGSize(width: geometry.containerSize.height, height: geometry.contentSize.height)
       } action: { old, new in

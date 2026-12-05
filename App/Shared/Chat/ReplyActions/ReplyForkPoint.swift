@@ -15,8 +15,8 @@ nonisolated enum ReplyForkPoint: Hashable {
     }
 
     /// The fork point of each finished reply in a timeline, by message ID.
-    /// Finished turns fold into one reply each, so the message after one is
-    /// the prompt or wake reply that starts the next turn. `hasLaterPrompts` says prompts
+    /// A reply forks before the prompt after it, so one followed by a steer
+    /// the provider can't fork at has none. `hasLaterPrompts` says prompts
     /// not in `messages` follow them.
     static func points(in messages: [TranscriptMessage], liveIDs: Set<String>, hasLaterPrompts: Bool = false) -> [String: ReplyForkPoint] {
         var points: [String: ReplyForkPoint] = [:]
@@ -27,8 +27,6 @@ nonisolated enum ReplyForkPoint: Hashable {
                 next = message.editTarget.map { .before(editTarget: $0) }
             case .assistant:
                 if !liveIDs.contains(message.id), let next { points[message.id] = next }
-                // Providers can't fork before a turn the agent woke up to.
-                if message.isWake { next = nil }
             }
         }
         return points

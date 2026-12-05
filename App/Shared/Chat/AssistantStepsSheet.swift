@@ -1,8 +1,7 @@
 import SwiftUI
 
-/// Every step behind a reply, in order: the agent's notes as Markdown like
-/// replies, then in the default system font each run of tool calls as its
-/// count and each agent that reported back by name.
+/// Every step behind a reply, in order: each run of tool calls as its count,
+/// and each agent or background job that reported back.
 struct AssistantStepsSheet: View {
     let steps: [TranscriptBlock]
     @Environment(\.dismiss) private var dismiss

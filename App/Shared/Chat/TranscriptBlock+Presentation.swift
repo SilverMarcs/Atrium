@@ -2,10 +2,10 @@ import Foundation
 
 extension TranscriptBlock {
     var symbolName: String {
-        if text != nil { "text.alignleft" } else if let reporter { reporter.event == nil ? "arrowshape.turn.up.backward" : "bell" } else { "wrench.and.screwdriver" }
+        if let reporter { reporter.event == nil ? "arrowshape.turn.up.backward" : "bell" } else { "wrench.and.screwdriver" }
     }
 
-    /// What a step reads as when it isn't the agent's own note.
+    /// What a step reads as.
     var stepTitle: String {
         reporter?.title ?? Self.toolCalls(toolCount)
     }

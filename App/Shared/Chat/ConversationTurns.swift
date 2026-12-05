@@ -2,14 +2,13 @@ import Foundation
 
 /// A conversation's messages grouped by turn. A steer, a prompt sent while the
 /// agent works, joins the turn it was sent into rather than starting one. A
-/// reply the agent woke up to on its own starts one, without a prompt.
+/// reply the agent woke up to on its own, such as when a background command
+/// or a subagent finishes after its turn ended, starts one without a prompt,
+/// and continues the reply before it as one message.
 ///
-/// While a turn runs, its messages stay in the order they happened and all of
-/// its replies show their work. Once it ends, for an agent whose replies
-/// fold, its steers move up under the prompt that started it and its replies
-/// become one, so the turn folds like any other.
+/// Messages stay in the order they happened, and every reply shows its work,
+/// while its turn runs and once it has ended.
 struct ConversationTurns {
-    /// Finished turns, folded where replies fold, then the running turn as it happened.
     let messages: [TranscriptMessage]
     /// The running turn's replies.
     let liveIDs: Set<String>
@@ -17,44 +16,32 @@ struct ConversationTurns {
     /// it: no note since, and no prompt on its way.
     let latestToolCall: TranscriptToolCall?
 
-    init(messages: [TranscriptMessage], pendingPrompts: [PendingPrompt], status: AgentThreadStatus, foldsReplies: Bool) {
+    init(messages: [TranscriptMessage], pendingPrompts: [PendingPrompt], status: AgentThreadStatus) {
         // A prompt on its way that isn't a steer starts a new turn, so the one
         // before it has finished, even once the agent starts on that prompt.
         let isRunning = (status == .processing || status == .waiting)
             && !pendingPrompts.contains { !$0.isSteer }
         let start = isRunning ? messages.lastIndex(where: \.startsTurn) ?? 0 : messages.endIndex
         let running = messages[start...]
-        self.messages = foldsReplies ? Self.fold(messages[..<start]) + running : messages
-        liveIDs = Set(running.filter { $0.role == .assistant }.map(\.id))
+        var liveIDs = Set(running.filter { $0.role == .assistant }.map(\.id))
+        self.messages = Self.joiningWakes(messages, liveIDs: &liveIDs)
+        self.liveIDs = liveIDs
         latestToolCall = isRunning && pendingPrompts.isEmpty && running.last?.role == .assistant
             ? running.last?.blocks.last?.latestToolCall : nil
     }
 
-    private static func fold(_ messages: ArraySlice<TranscriptMessage>) -> [TranscriptMessage] {
-        var folded: [TranscriptMessage] = []
-        // Where the current turn's reply is, once it has one.
-        var reply: Int?
+    /// Appends each reply the agent woke up to onto the reply before it,
+    /// which runs again while it does.
+    private static func joiningWakes(_ messages: [TranscriptMessage], liveIDs: inout Set<String>) -> [TranscriptMessage] {
+        var joined: [TranscriptMessage] = []
         for message in messages {
-            switch message.role {
-            case .user where message.isSteer:
-                guard let index = reply else {
-                    folded.append(message)
-                    continue
-                }
-                folded.insert(message, at: index)
-                reply = index + 1
-            case .user:
-                folded.append(message)
-                reply = nil
-            case .assistant:
-                if let reply, !message.isWake {
-                    folded[reply].blocks += message.blocks
-                } else {
-                    folded.append(message)
-                    reply = folded.count - 1
-                }
+            guard message.isWake, joined.last?.role == .assistant else {
+                joined.append(message)
+                continue
             }
+            joined[joined.count - 1].blocks += message.blocks
+            if liveIDs.remove(message.id) != nil { liveIDs.insert(joined[joined.count - 1].id) }
         }
-        return folded
+        return joined
     }
 }

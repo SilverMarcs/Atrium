@@ -48,8 +48,7 @@ struct TaskChatView: View {
             guard messages?.contains(where: { $0.id == id }) == false else { return id }
             return messages?.last { $0.role == .user && !$0.isSteer }?.id
         }
-        let turns = ConversationTurns(
-            messages: messages ?? [], pendingPrompts: pendingPrompts, status: task.status, foldsReplies: task.provider.foldsReplies)
+        let turns = ConversationTurns(messages: messages ?? [], pendingPrompts: pendingPrompts, status: task.status)
         let sections = TimelineSections(messages: turns.messages, pendingPrompts: pendingPrompts, anchorID: anchorID)
         let editEnabled = task.actions.contains(.editMessage) && pendingPrompts.isEmpty
         let forkEnabled = task.actions.contains(.fork)
@@ -187,7 +186,6 @@ struct TaskChatView: View {
             // Pages and images agents show in replies load from the task's host.
             .environment(\.chatMedia, ChatMedia(host: host, taskID: task.id, directory: task.path))
             .environment(\.skillNames, skillNames)
-            .environment(\.foldsReplies, task.provider.foldsReplies)
             // Opens at the end. Content shorter than the view rests at its
             // top: aligning it to the bottom gives the scroll view a top inset
             // that SwiftUI moves the offset by whenever it changes, as the

@@ -12,10 +12,9 @@ struct AgentInstructions {
 
     /// A chat's instructions: the base, then its project's other folders when
     /// it has any, last so the rest of the prompt stays cached when they change.
-    func text(directory: String, provider: AgentProvider) -> String {
-        let base = provider.foldsReplies ? Self.base + "\n\n" + Self.folding : Self.base
+    func text(directory: String) -> String {
         let others = otherFolders(for: directory)
-        return others.isEmpty ? base : base + "\n\n" + Self.folders(working: directory, others: others)
+        return others.isEmpty ? Self.base : Self.base + "\n\n" + Self.folders(working: directory, others: others)
     }
 
     /// The project's folders besides the one a chat works in, which it may also change.
@@ -45,9 +44,5 @@ struct AgentInstructions {
         Diffs shows this chat to the user on Mac, iPad and iPhone.
 
         To show an image, such as a screenshot, plot or generated picture, put it in your reply as Markdown: `![short caption](/absolute/path.png)`. It loads from this Mac on every device whenever the chat is viewed, so give each image its own file name and leave it in place: overwriting or deleting the file changes or breaks earlier messages.
-        """
-
-    private static let folding = """
-        When your turn ends, Diffs folds what you wrote before your last tool call into a collapsed list of steps, so the user sees only the message you write after it. Put everything they need in that message.
         """
 }

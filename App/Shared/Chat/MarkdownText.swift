@@ -50,8 +50,7 @@ struct MarkdownText: View {
 }
 
 extension View {
-    /// The font size and code theme chat Markdown shows in, for the views
-    /// below, such as a reply's `MarkdownText` and the text it formats ahead.
+    /// The font size and code theme chat Markdown shows in.
     func chatMarkdownStyle() -> some View {
         modifier(ChatMarkdownStyle())
     }

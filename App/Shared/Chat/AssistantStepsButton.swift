@@ -1,22 +1,19 @@
 import SwiftUI
 
-/// The folded work behind a reply: how many tool calls it took. While the
-/// agent works it only counts them; once there's folded text to read or an
-/// agent reported back, it opens every step in order, updating while the
-/// agent still works. One view for both, so its capsule grows into the
-/// button as a finished reply folds its notes into it.
+/// The work behind a reply: how many tool calls it took. It only counts
+/// them until an agent reports back; then it opens every step in order,
+/// updating while the agent still works. One view for both, so its capsule
+/// grows into the button.
 struct AssistantStepsButton: View {
     let steps: [TranscriptBlock]
-    /// Whether it opens the steps, rather than only counting tool calls.
-    let opens: Bool
-    /// Changes as a finished reply's notes fold in, to swell the capsule as they land.
-    var absorbs = 0
     @State private var showingSteps = false
     /// The symbols and chevron already shown, before the latest change.
     /// Anything new grows into its place; nil until the chip first shows.
     @State private var settled: Set<String>?
 
     var body: some View {
+        // It opens the steps, rather than only counting tool calls, once one reported back.
+        let opens = steps.contains { $0.reporter != nil }
         let symbols = Array(self.symbols.prefix(4))
         let parts = Set(symbols + (opens ? [Self.chevron] : []))
         Button {
@@ -48,15 +45,6 @@ struct AssistantStepsButton: View {
             .padding(.horizontal, 10)
             .padding(.vertical, 6)
             .background(.background.secondary, in: .capsule)
-            .keyframeAnimator(initialValue: 1.0, trigger: absorbs) { capsule, scale in
-                capsule.scaleEffect(scale, anchor: .leading)
-            } keyframes: { _ in
-                // Holds while the notes shrink into it, swells as they land
-                // (when it takes them in), then settles.
-                CubicKeyframe(1, duration: FoldingNotes.landing - 0.06)
-                CubicKeyframe(1.1, duration: 0.12)
-                SpringKeyframe(1, duration: 0.4, spring: .bouncy(extraBounce: 0.15))
-            }
         }
         .buttonStyle(.plain)
         // While it only counts, it reads as a label, not a button.
@@ -78,12 +66,11 @@ struct AssistantStepsButton: View {
     /// How long a new symbol or the chevron takes to grow in.
     private static let growth = 0.35
 
-    /// Notes and reports folded before any tool call has run are counted instead.
+    /// Reports that came before any tool call has run are counted instead.
     private var label: String {
         let toolCount = steps.reduce(0) { $0 + $1.toolCount }
         guard toolCount == 0 else { return TranscriptBlock.toolCalls(toolCount) }
-        let noun = steps.allSatisfy { $0.text != nil } ? "note" : "step"
-        return steps.count == 1 ? "1 \(noun)" : "\(steps.count) \(noun)s"
+        return steps.count == 1 ? "1 step" : "\(steps.count) steps"
     }
 
     /// Each kind of step once, in the order it first happened.
