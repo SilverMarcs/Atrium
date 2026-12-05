@@ -5,7 +5,11 @@ struct AssistantStepRow: View {
     let step: TranscriptBlock
 
     var body: some View {
-        Label(step.stepTitle, systemImage: step.symbolName)
-            .foregroundStyle(.secondary)
+        if let text = step.text {
+            MarkdownText(text: text)
+        } else {
+            Label(step.stepTitle, systemImage: step.symbolName)
+                .foregroundStyle(.secondary)
+        }
     }
 }

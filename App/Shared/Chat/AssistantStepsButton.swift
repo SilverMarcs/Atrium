@@ -1,9 +1,9 @@
 import SwiftUI
 
 /// The work behind a reply: how many tool calls it took. It only counts
-/// them until an agent reports back; then it opens every step in order,
-/// updating while the agent still works. One view for both, so its capsule
-/// grows into the button.
+/// them until an agent reports back or commentary folds; then it opens every
+/// step in order, updating while the agent still works. One view for both,
+/// so its capsule grows into the button.
 struct AssistantStepsButton: View {
     let steps: [TranscriptBlock]
     @State private var showingSteps = false
@@ -12,8 +12,7 @@ struct AssistantStepsButton: View {
     @State private var settled: Set<String>?
 
     var body: some View {
-        // It opens the steps, rather than only counting tool calls, once one reported back.
-        let opens = steps.contains { $0.reporter != nil }
+        let opens = steps.contains { $0.reporter != nil || $0.text != nil }
         let symbols = Array(self.symbols.prefix(4))
         let parts = Set(symbols + (opens ? [Self.chevron] : []))
         Button {

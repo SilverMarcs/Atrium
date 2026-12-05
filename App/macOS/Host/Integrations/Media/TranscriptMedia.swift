@@ -34,7 +34,7 @@ final class TranscriptMedia {
         var paths = imagePaths[thread.id] ?? []
         for block in messages.lazy.flatMap(\.blocks) {
             switch block {
-            case .text(let text, _):
+            case .text(let text, _, _):
                 guard text.contains("![") else { continue }
                 paths.formUnion(Self.hostPaths(MediaSource.markdownImages(in: text), directory: thread.directory))
             case .page(let page, _):

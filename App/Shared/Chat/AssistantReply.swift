@@ -1,20 +1,28 @@
 import Foundation
 
-/// Splits a reply into the notes the timeline shows and the steps behind its
-/// chip. Every note stays in the timeline, while the reply runs and once it
-/// has finished. Pages the agent showed stay above the text, where the agent
-/// was told they appear.
+/// Shows all text while the agent works. Once it finishes with an answer,
+/// progress moves behind the steps chip; partial and final answers stay visible.
+/// Unclassified text and pages keep their existing presentation.
 struct AssistantReply {
-    /// Tool calls and reports, in order, with tool calls between notes counted together.
+    /// Tool calls, reports and folded commentary, in order.
     let steps: [TranscriptBlock]
-    /// The notes as one document.
+    /// The visible text as one document, also used by Copy.
     let text: String?
     /// Every page the agent showed, in order.
     let pages: [TranscriptBlock]
 
-    init(blocks: [TranscriptBlock]) {
+    init(blocks: [TranscriptBlock], isStreaming: Bool = false, hasTurnAnswer: Bool? = nil) {
+        // An answer item can finish before the turn does. With no final
+        // answer (for example, an interrupted turn), keep progress visible.
+        let foldsCommentary = !isStreaming && (hasTurnAnswer ?? blocks.contains { $0.phase == .finalAnswer })
         var steps: [TranscriptBlock] = []
-        for block in blocks where block.text == nil && block.page == nil {
+        var texts: [String] = []
+        for block in blocks {
+            if let text = block.text, !foldsCommentary || block.phase != .commentary {
+                texts.append(text)
+                continue
+            }
+            if block.page != nil { continue }
             if case .tools(let count, let latest, _) = block, case .tools(let previous, _, let id)? = steps.last {
                 steps[steps.endIndex - 1] = .tools(count: previous + count, latest: latest, id: id)
             } else {
@@ -23,7 +31,6 @@ struct AssistantReply {
         }
         self.steps = steps
         pages = blocks.filter { $0.page != nil }
-        let texts = blocks.compactMap(\.text)
         text = texts.isEmpty ? nil : texts.joined(separator: "\n\n")
     }
 }

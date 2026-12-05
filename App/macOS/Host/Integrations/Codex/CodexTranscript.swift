@@ -11,16 +11,22 @@ nonisolated enum CodexTranscript {
         var pendingQuestions: [AgentQuestion] = []
         for turn in turns {
             guard let turnID = turn["id"] as? String else { continue }
+            let items = turn["items"] as? [[String: Any]] ?? []
+            let hasTurnAnswer = turn["status"] as? String == "completed"
+                && items.contains {
+                    $0["type"] as? String == "agentMessage" && $0["phase"] as? String == "final_answer"
+                        && !($0["text"] as? String ?? "").isEmpty
+                }
             var segment = 0
             var isStarted = false
             var blocks: [TranscriptBlock] = []
             func flushAssistant() {
                 guard !blocks.isEmpty else { return }
-                messages.append(TranscriptMessage(id: "\(turnID).\(segment)", role: .assistant, blocks: blocks))
+                messages.append(TranscriptMessage(id: "\(turnID).\(segment)", role: .assistant, blocks: blocks, hasTurnAnswer: hasTurnAnswer))
                 blocks = []
                 segment += 1
             }
-            for item in turn["items"] as? [[String: Any]] ?? [] {
+            for item in items {
                 guard let id = item["id"] as? String else { continue }
                 if item["type"] as? String == "userMessage" {
                     flushAssistant()
@@ -56,7 +62,10 @@ nonisolated enum CodexTranscript {
                     isStarted = true
                 } else if item["type"] as? String == "agentMessage" {
                     if let question = CodexAsyncQuestion(item: item) { pendingQuestions += question.questions }
-                    if let text = item["text"] as? String, !text.isEmpty { blocks.append(.text(text, id: id)) }
+                    if let text = item["text"] as? String, !text.isEmpty {
+                        let phase = (item["phase"] as? String).flatMap(TranscriptBlock.Phase.init(rawValue:))
+                        blocks.append(.text(text, id: id, phase: phase))
+                    }
                 } else if let image = generatedImage(in: item) {
                     blocks.append(.text(image, id: id))
                 } else if item["type"] as? String == "mcpToolCall",

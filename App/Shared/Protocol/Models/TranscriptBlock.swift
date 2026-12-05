@@ -1,8 +1,16 @@
 import Foundation
 
 nonisolated enum TranscriptBlock: Codable, Sendable, Hashable, Identifiable {
+    /// The provider's distinction between progress and answer content. Nil on
+    /// older messages and providers that don't classify their text.
+    enum Phase: String, Codable, Sendable {
+        case commentary
+        case partialAnswer = "partial_answer"
+        case finalAnswer = "final_answer"
+    }
+
     /// Markdown written by the user or the agent.
-    case text(String, id: String)
+    case text(String, id: String, phase: Phase? = nil)
     /// A run of consecutive tool calls. Only how many there were and the
     /// latest one are kept, so long tasks stay small on the wire and in memory.
     case tools(count: Int, latest: TranscriptToolCall?, id: String)
@@ -15,13 +23,17 @@ nonisolated enum TranscriptBlock: Codable, Sendable, Hashable, Identifiable {
 
     var id: String {
         switch self {
-        case .text(_, let id), .tools(_, _, let id), .page(_, let id), .report(_, let id): id
+        case .text(_, let id, _), .tools(_, _, let id), .page(_, let id), .report(_, let id): id
         }
     }
 
     /// The markdown of a text block.
     var text: String? {
-        if case .text(let text, _) = self { text } else { nil }
+        if case .text(let text, _, _) = self { text } else { nil }
+    }
+
+    var phase: Phase? {
+        if case .text(_, _, let phase) = self { phase } else { nil }
     }
 
     /// How many calls a tools block stands for.
@@ -47,6 +59,7 @@ nonisolated enum TranscriptBlock: Codable, Sendable, Hashable, Identifiable {
     private enum TextCodingKeys: String, CodingKey {
         case _0 = "text"
         case id
+        case phase
     }
 
     private enum PageCodingKeys: String, CodingKey {

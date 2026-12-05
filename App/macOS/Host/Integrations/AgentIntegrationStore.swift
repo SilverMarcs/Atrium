@@ -974,8 +974,8 @@ final class AgentIntegrationStore {
         guard source.role == .assistant else { return source }
         var message = source
         message.blocks = source.blocks.flatMap { block in
-            guard case .text(let text, let id) = block else { return [block] }
-            return ChatPages.blocks(inReply: text, id: id)
+            guard case .text(let text, let id, let phase) = block else { return [block] }
+            return ChatPages.blocks(inReply: text, id: id, phase: phase)
         }
         return message
     }

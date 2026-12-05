@@ -1,7 +1,7 @@
 import SwiftUI
 
 /// Every step behind a reply, in order: each run of tool calls as its count,
-/// and each agent or background job that reported back.
+/// commentary, and each agent or background job that reported back.
 struct AssistantStepsSheet: View {
     let steps: [TranscriptBlock]
     @Environment(\.dismiss) private var dismiss

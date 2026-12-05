@@ -28,8 +28,8 @@ nonisolated enum ChatPages {
     /// A reply's text block with the pages written in it taken out, each as a
     /// page block ahead of the text that's left, where Atrium shows pages. A
     /// page the agent is still writing has no key yet.
-    static func blocks(inReply text: String, id: String) -> [TranscriptBlock] {
-        guard text.contains(infoString) else { return [.text(text, id: id)] }
+    static func blocks(inReply text: String, id: String, phase: TranscriptBlock.Phase? = nil) -> [TranscriptBlock] {
+        guard text.contains(infoString) else { return [.text(text, id: id, phase: phase)] }
         var pages: [TranscriptBlock] = []
         var kept: [Substring] = []
         /// The fence the line is inside, and for a page, its title and lines so far.
@@ -62,9 +62,9 @@ nonisolated enum ChatPages {
         if let title = open?.page?.title {
             pages.append(.page(TranscriptPage(key: nil, title: title), id: "\(id).page\(pages.count)"))
         }
-        guard !pages.isEmpty else { return [.text(text, id: id)] }
+        guard !pages.isEmpty else { return [.text(text, id: id, phase: phase)] }
         let rest = kept.joined(separator: "\n").trimmingCharacters(in: .whitespacesAndNewlines)
-        return pages + (rest.isEmpty ? [] : [.text(rest, id: id)])
+        return pages + (rest.isEmpty ? [] : [.text(rest, id: id, phase: phase)])
     }
 
     /// The tool agents show a page with.

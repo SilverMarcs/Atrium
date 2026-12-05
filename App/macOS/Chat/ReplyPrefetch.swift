@@ -15,7 +15,7 @@ struct ReplyPrefetch: ViewModifier {
     content
       .markdownPrefetch(texts)
       .onChange(of: finished, initial: true) {
-        texts = finished.compactMap { AssistantReply(blocks: $0.blocks).text }
+        texts = finished.compactMap { AssistantReply(blocks: $0.blocks, hasTurnAnswer: $0.hasTurnAnswer).text }
       }
   }
 }

@@ -1,12 +1,12 @@
 import SwiftUI
 
 /// An agent's reply. One chip above its text counts every tool call it made,
-/// and opens its steps once an agent reported back. Every note stays in the
-/// timeline, as while it ran. Pages the agent showed sit between the chip and
-/// the text. Once finished, Copy and Fork sit below it.
+/// and opens its reports and folded progress. While working, all text stays
+/// visible. Pages sit between the chip and text; Copy and Fork below it.
 struct AssistantMessageView: View {
     let blocks: [TranscriptBlock]
     let isStreaming: Bool
+    var hasTurnAnswer: Bool? = nil
     /// Forks the chat through this reply; nil where it can't be forked.
     var fork: (() -> Void)?
     #if os(macOS)
@@ -15,7 +15,7 @@ struct AssistantMessageView: View {
     #endif
 
     var body: some View {
-        let reply = AssistantReply(blocks: blocks)
+        let reply = AssistantReply(blocks: blocks, isStreaming: isStreaming, hasTurnAnswer: hasTurnAnswer)
         VStack(alignment: .leading, spacing: 10) {
             if !reply.steps.isEmpty {
                 AssistantStepsButton(steps: reply.steps)

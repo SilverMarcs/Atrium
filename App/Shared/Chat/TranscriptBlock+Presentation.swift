@@ -2,7 +2,9 @@ import Foundation
 
 extension TranscriptBlock {
     var symbolName: String {
-        if let reporter { reporter.event == nil ? "arrowshape.turn.up.backward" : "bell" } else { "wrench.and.screwdriver" }
+        if text != nil { return "text.bubble" }
+        if let reporter { return reporter.event == nil ? "arrowshape.turn.up.backward" : "bell" }
+        return "wrench.and.screwdriver"
     }
 
     /// What a step reads as.

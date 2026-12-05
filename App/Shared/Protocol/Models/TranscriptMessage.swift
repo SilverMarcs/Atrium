@@ -12,6 +12,9 @@ nonisolated struct TranscriptMessage: Codable, Sendable, Hashable, Identifiable 
     var role: Role
     /// In the order the agent produced them, so text and tool runs interleave correctly.
     var blocks: [TranscriptBlock]
+    /// The provider finished this turn with a final answer, including when a
+    /// steer split it into several messages. Nil for unclassified history.
+    var hasTurnAnswer: Bool? = nil
     /// Small previews, rather than full image payloads, for local and companion
     /// history. `HostRequest.promptImage` fetches each one as it was sent.
     var images: [Data]? = nil

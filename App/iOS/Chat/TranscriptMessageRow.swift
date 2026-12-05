@@ -23,7 +23,7 @@ struct TranscriptMessageRow: View {
                 sendFlight: { [id = message.id] in $0.flight(forConfirmed: id) }
             )
         case .assistant:
-            AssistantMessageView(blocks: message.blocks, isStreaming: isStreaming, fork: forkReply)
+            AssistantMessageView(blocks: message.blocks, isStreaming: isStreaming, hasTurnAnswer: message.hasTurnAnswer, fork: forkReply)
         }
     }
 }

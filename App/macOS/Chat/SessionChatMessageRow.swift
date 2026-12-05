@@ -48,7 +48,7 @@ struct SessionChatMessageRow: View, Equatable {
     case .assistant:
       VStack(alignment: .leading, spacing: 8) {
         AssistantMessageView(
-          blocks: message.blocks, isStreaming: isStreaming,
+          blocks: message.blocks, isStreaming: isStreaming, hasTurnAnswer: message.hasTurnAnswer,
           fork: replyFork.map { point in { actions.forkAfter(point) } })
       }
       .contentShape(.rect)

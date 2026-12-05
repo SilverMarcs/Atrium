@@ -6,8 +6,8 @@ import Foundation
 /// or a subagent finishes after its turn ended, starts one without a prompt,
 /// and continues the reply before it as one message.
 ///
-/// Messages stay in the order they happened, and every reply shows its work,
-/// while its turn runs and once it has ended.
+/// Messages stay in the order they happened. Live replies show their progress;
+/// finished replies keep it in their steps.
 struct ConversationTurns {
     let messages: [TranscriptMessage]
     /// The running turn's replies.
@@ -40,6 +40,7 @@ struct ConversationTurns {
                 continue
             }
             joined[joined.count - 1].blocks += message.blocks
+            joined[joined.count - 1].hasTurnAnswer = message.hasTurnAnswer
             if liveIDs.remove(message.id) != nil { liveIDs.insert(joined[joined.count - 1].id) }
         }
         return joined

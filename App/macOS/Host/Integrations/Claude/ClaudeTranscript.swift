@@ -79,7 +79,7 @@ nonisolated enum ClaudeTranscript {
                     messages[user].images = (messages[user].images ?? []) + [preview]
                     if let filename = attachment["filename"] as? String {
                         messages[user].blocks = messages[user].blocks.compactMap { block in
-                            guard case .text(let text, let id) = block else { return block }
+                            guard case .text(let text, let id, _) = block else { return block }
                             let stripped = text.replacing("@\"\(filename)\"", with: "").replacing("@\(filename)", with: "")
                                 .trimmingCharacters(in: .whitespacesAndNewlines)
                             return stripped.isEmpty ? nil : .text(stripped, id: id)
@@ -113,7 +113,7 @@ nonisolated enum ClaudeTranscript {
     /// provider attachment record, in saved history and live hook messages alike.
     static func restoringAttachments(in message: TranscriptMessage, embeddedPreviews: [String: Data] = [:]) -> TranscriptMessage {
         guard message.role == .user, message.relay == nil,
-              case .text(let text, let id) = message.blocks.first else { return message }
+              case .text(let text, let id, _) = message.blocks.first else { return message }
         let attachments = PromptAttachments.references(in: text)
         guard !attachments.files.isEmpty else { return message }
         var restored = message
