@@ -6,6 +6,24 @@
         <description>Diffs updates</description>
         <language>en</language>
         <item>
+            <title>Version 1.3.99</title>
+            <pubDate>Sun, 06 Dec 2026 11:25:20 +0000</pubDate>
+            <sparkle:version>164</sparkle:version>
+            <sparkle:shortVersionString>1.3.99</sparkle:shortVersionString>
+            <sparkle:minimumSystemVersion>26.0</sparkle:minimumSystemVersion>
+            <description><![CDATA[<ul>
+<li>Revamp the Mac inspector into tabs that expand into the chat area</li>
+<li>Expand post-merge agent cleanup instructions</li>
+<li>Open the chat over a tab as just its composer, and resize the full card</li>
+<li>Fold completed Codex commentary into reply steps</li>
+</ul>]]></description>
+            <enclosure
+                url="https://github.com/SilverMarcs/Atrium/releases/download/v1.3.99/Diffs.dmg"
+                length="13973365"
+                type="application/x-apple-diskimage"
+                sparkle:edSignature="J84d2WnrgKQtUhDwLe0HzRPdQ7PHqpGj8n49cPW4JVM1SBLzATkgJXWM8u4Hw777HJf6KasRO2X3ethhZDN6AA==" />
+        </item>
+        <item>
             <title>Version 1.3.98</title>
             <pubDate>Sat, 05 Dec 2026 07:03:24 +0000</pubDate>
             <sparkle:version>163</sparkle:version>
@@ -1319,6 +1337,6 @@
     </channel>
 </rss>
 <!-- sparkle-signatures:
-edSignature: v8s6HdHkzkmaTn4ptos1QsoRwtPNjAalc4+Ms4EoZ0212DPK/ZsWU2OBDt25AXe+D/8/ezUBkAu7+sEivsqmBw==
-length: 74761
+edSignature: 3isjONWlgL+vbNsX3VX1AUfgNVgIL1wb8kyeGYJXIIg8rHUTlflejrwwbB/MX24y+/mUp/MECySVjRN/z9Q3Aw==
+length: 75768
 -->
