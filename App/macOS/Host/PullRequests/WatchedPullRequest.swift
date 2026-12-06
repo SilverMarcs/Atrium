@@ -304,9 +304,9 @@ nonisolated extension WatchedPullRequest {
             case .merged:
                 labels.append("merged")
                 lines.append("""
-                    - It was merged, which ends this watch. Diffs asks you to clean up: remove the worktree and local branch \
-                    you made for it, but only if nothing uncommitted or unmerged would be lost (otherwise leave them and \
-                    say what's left), then settle this chat with settle_session (session \(session)).
+                    - It was merged, which ends this watch. Diffs asks you to clean up everything this work left behind, \
+                    such as its worktree, local branch, processes and scratch files, but nothing uncommitted or unmerged \
+                    (leave that and say what's left), then settle this chat with update_session (session \(session)).
                     """)
             case .closed:
                 labels.append("closed")
