@@ -66,7 +66,7 @@ struct FileTreeView: View {
                     .help("Show only changed files")
                 }
                 .padding(.horizontal, 10)
-                .padding(.top, 9)
+                .padding(.top, 3)
             }
             .onChange(of: model.shownFolders, initial: true) { _, folders in
                 model.follow(folders)

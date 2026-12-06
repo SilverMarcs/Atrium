@@ -113,6 +113,8 @@ struct ComposerBarActionButton: View {
 struct ComposerBarActionGlass: View {
     let action: ComposerBarActionButton.Action
     let isExpanded: Bool
+    /// Folded into a plain circle with the rest of the composer.
+    let isCollapsed: Bool
     let isEnabled: Bool
     let isBusy: Bool
 
@@ -126,6 +128,7 @@ struct ComposerBarActionGlass: View {
 
     private var glass: Glass {
         if isExpanded { return .identity }
+        if isCollapsed { return .regular }
         if action == .send {
             return .regular.tint(.accentColor.opacity(!isEnabled && !isBusy ? 0.3 : 1))
                 .interactive(isEnabled && !isBusy)

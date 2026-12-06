@@ -34,7 +34,7 @@ struct TaskDetailView: View {
                     // hidden window.
                     .id(shown.id)
                 // Under the card, which grows over it.
-                ChatOverStageButton(item: item, isCardExpanded: inCard && isCardExpanded, open: openCard)
+                ChatOverStageButton(item: item, isCardExpanded: inCard && isCardExpanded, isComposerShown: composerOnly, open: openCard)
                     .padding([.top, .horizontal], ChatOverStageCard.margin)
                     .padding(.bottom, ChatOverStageCard.bottomMargin(over: shown))
             }

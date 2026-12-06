@@ -202,6 +202,7 @@ struct SessionChatView: View {
               }
               // Just above the field.
               .offset(y: -ChatCardGrabber.height - 2)
+              .hiddenWhileComposerCollapsed()
             }
           }
           .frame(maxWidth: SessionChatLayout.maximumWidth)

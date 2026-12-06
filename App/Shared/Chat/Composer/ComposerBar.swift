@@ -18,6 +18,7 @@ struct ComposerBar<Accessory: View>: View {
     @Environment(TaskComposer.self) private var composer
     @Environment(DictationSettings.self) private var dictationSettings
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.isComposerCollapsed) private var isCollapsed
     let item: HostTask?
     let prompt: String
     /// Sends the draft from the field at the given frame, if known, returning
@@ -142,21 +143,24 @@ struct ComposerBar<Accessory: View>: View {
 
         VStack(spacing: 0) {
             accessory
+                .hiddenWhileComposerCollapsed()
             // What the prompt carries sits above the composer, as it did above
             // the bottom bar.
             if let edit = composer.messageEdit {
                 ConversationEditContent(edit: edit)
+                    .hiddenWhileComposerCollapsed()
             }
             if composer.hasAttachments {
                 ComposerAttachmentStrip(composer: composer)
+                    .hiddenWhileComposerCollapsed()
             }
             ZStack {
                 // The container lets the attachment button's circle melt into
                 // the field's glass as it grows.
                 GlassEffectContainer(spacing: 0) {
-                    ComposerBarLayout(isExpanded: isExpanded, draft: composer.draft) {
+                    ComposerBarLayout(isExpanded: isExpanded, draft: composer.draft, isCollapsed: isCollapsed) {
                         Color.clear
-                            .glassEffect(.regular, in: .rect(cornerRadius: isExpanded ? ComposerBarLayout.cornerRadius : ComposerBarLayout.restingRowHeight / 2))
+                            .glassEffect(.regular, in: .rect(cornerRadius: isExpanded && !isCollapsed ? ComposerBarLayout.cornerRadius : ComposerBarLayout.restingRowHeight / 2))
                             .composerBarPart(.panel)
 
                         if showsAttach {
@@ -164,6 +168,7 @@ struct ComposerBar<Accessory: View>: View {
                                 Label { Text("Attach") } icon: { ComposerAttachGlyph(composer: composer) }
                                     .labelStyle(.iconOnly)
                                     .font(attachFont)
+                                    .hiddenWhileComposerCollapsed()
                                     .frame(maxWidth: .infinity, maxHeight: .infinity)
                                     .contentShape(.circle)
                                     .glassEffect(isExpanded ? .identity : .regular.interactive(), in: .circle)
@@ -173,8 +178,11 @@ struct ComposerBar<Accessory: View>: View {
                         }
 
                         if showsCancelEdit {
-                            Button("Cancel Edit", systemImage: "xmark") {
+                            Button {
                                 withAnimation { composer.cancelEdit() }
+                            } label: {
+                                Label("Cancel Edit", systemImage: "xmark")
+                                    .hiddenWhileComposerCollapsed()
                             }
                             .labelStyle(.iconOnly)
                             .font(.title3)
@@ -195,6 +203,7 @@ struct ComposerBar<Accessory: View>: View {
                         ComposerBarActionGlass(
                             action: action,
                             isExpanded: isExpanded,
+                            isCollapsed: isCollapsed,
                             isEnabled: action == .stop || (item != nil && composer.canSend),
                             isBusy: composer.sendState(for: item) == .sending
                         )
@@ -222,7 +231,7 @@ struct ComposerBar<Accessory: View>: View {
                 // The container draws its glass over everything inside it that
                 // isn't glass itself, so the field's contents are laid over it by
                 // an identical layout, with empty stand-ins for the buttons above.
-                ComposerBarLayout(isExpanded: isExpanded, draft: composer.draft) {
+                ComposerBarLayout(isExpanded: isExpanded, draft: composer.draft, isCollapsed: isCollapsed) {
                     if showsAttach { Color.clear.composerBarPart(.attach) }
                     if showsCancelEdit { Color.clear.composerBarPart(.cancelEdit) }
 
@@ -321,6 +330,8 @@ struct ComposerBar<Accessory: View>: View {
                     .composerBarPart(.action)
 
                 }
+                // Folded into its circle, the composer is only glass.
+                .hiddenWhileComposerCollapsed()
             }
         }
         #if os(iOS)
@@ -460,4 +471,28 @@ extension ComposerBar where Accessory == EmptyView {
     init(item: HostTask?, prompt: String, submit: @escaping (CGRect?) -> Bool) {
         self.init(item: item, prompt: prompt, submit: submit) { EmptyView() }
     }
+}
+
+extension View {
+    /// What the composer's glass holds, and what sits over it: gone as soon
+    /// as it starts to fold into its circle, and back once it has mostly
+    /// unfolded, clear of the parts sliding out past it.
+    func hiddenWhileComposerCollapsed() -> some View {
+        modifier(HiddenWhileComposerCollapsed())
+    }
+}
+
+private struct HiddenWhileComposerCollapsed: ViewModifier {
+    @Environment(\.isComposerCollapsed) private var isCollapsed
+
+    func body(content: Content) -> some View {
+        content.animation(isCollapsed ? nil : .easeIn(duration: 0.15).delay(0.12)) {
+            $0.opacity(isCollapsed ? 0 : 1)
+        }
+    }
+}
+
+extension EnvironmentValues {
+    /// The composer folded into one glass circle, which grows back out of it.
+    @Entry var isComposerCollapsed = false
 }

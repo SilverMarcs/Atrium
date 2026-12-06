@@ -70,7 +70,13 @@ struct ChatOverStageCard: ViewModifier {
             // would otherwise fill.
             .transformEnvironment(\.promptPreviewLength) { if isCard { $0 = Self.promptPreviewLength } }
             .environment(\.showsComposerOnly, isCard && !showsChat)
-            .frame(maxWidth: isCard ? size.width : .infinity, maxHeight: isCard ? size.height : .infinity)
+            // The composer on its own grows out of the button as one piece
+            // of glass, and folds back into it.
+            .environment(\.isComposerCollapsed, isShrunk && !showsChat)
+            // No wider than the composer grows, which would otherwise sit
+            // centered away from the button.
+            .frame(maxWidth: isCard ? (showsChat ? size.width : min(size.width, SessionChatLayout.maximumWidth)) : .infinity,
+                   maxHeight: isCard ? size.height : .infinity)
             .clipShape(CardShape(isCard: isCard, cornerRadius: Self.cornerRadius))
             .background {
                 if isCard {
@@ -96,17 +102,40 @@ struct ChatOverStageCard: ViewModifier {
                     .padding(10)
                 }
             }
-            // Shrunk to the button's size at the corner they share. Scaling
-            // only draws it smaller, so the timeline doesn't lay out again.
-            .scaleEffect(x: isShrunk ? ChatOverStageButton.size / size.width : 1,
-                         y: isShrunk ? ChatOverStageButton.size / size.height : 1,
+            // Folded, the composer takes the button's place, with its symbol.
+            .overlay(alignment: .bottomTrailing) {
+                if isCard && !showsChat {
+                    ChatOverStageButton.symbol
+                        .frame(width: ChatOverStageButton.size, height: ChatOverStageButton.size)
+                        .padding(ComposerBarLayout.collapsedCircleInsets)
+                        .opacity(isShrunk ? 1 : 0)
+                        .allowsHitTesting(false)
+                }
+            }
+            // The whole chat shrinks to the button's size at the corner they
+            // share. Scaling only draws it smaller, so the timeline doesn't
+            // lay out again.
+            .scaleEffect(x: isShrunk && showsChat ? ChatOverStageButton.size / size.width : 1,
+                         y: isShrunk && showsChat ? ChatOverStageButton.size / size.height : 1,
                          anchor: .bottomTrailing)
-            .opacity(isShrunk ? 0 : 1)
+            .opacity(isShrunk && showsChat ? 0 : 1)
             .allowsHitTesting(!isShrunk)
-            .padding(isCard ? EdgeInsets(top: Self.margin, leading: Self.margin, bottom: bottomMargin, trailing: Self.margin) : EdgeInsets())
+            .padding(isCard ? insets : EdgeInsets())
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomTrailing)
             .onGeometryChange(for: CGSize.self, of: \.size) { area = $0 }
             .onExitCommand(perform: isCard ? close : nil)
+    }
+
+    /// The card's distance from the area's edges. The composer on its own
+    /// reaches past them by its own margins, so its field and Send circle
+    /// line up with the button they grow out of.
+    private var insets: EdgeInsets {
+        guard showsChat else {
+            let circle = ComposerBarLayout.collapsedCircleInsets
+            return EdgeInsets(top: Self.margin, leading: Self.margin - circle.trailing,
+                              bottom: bottomMargin - circle.bottom, trailing: Self.margin - circle.trailing)
+        }
+        return EdgeInsets(top: Self.margin, leading: Self.margin, bottom: bottomMargin, trailing: Self.margin)
     }
 
     /// The smallest size until the area is measured, so a card opened with
@@ -238,39 +267,49 @@ struct ChatCardGrabber: View {
 /// The stage's corner button that shows the chat over it. Its bubble
 /// pulses while the agent works; otherwise it's marked as the chat's row
 /// in the sidebar is, for input it waits on or a result not yet read. It
-/// swells and fades as the card grows out of it.
+/// swells and fades as the card grows out of it; the composer on its own
+/// takes its place, folded into the same circle, and grows out of that.
 struct ChatOverStageButton: View {
-    /// About the extra-large glass circle's size.
-    static let size: CGFloat = 40
+    /// As tall as the composer's field at rest, which folds into its circle.
+    static let size = ComposerBarLayout.restingRowHeight
+    static var symbol: some View {
+        Image(systemName: "bubble.left.fill")
+            .font(.system(size: 15, weight: .medium))
+    }
 
     let item: HostTask
     let isCardExpanded: Bool
+    /// The composer on its own shows in the button's place.
+    let isComposerShown: Bool
     let open: () -> Void
 
     var body: some View {
         let status = item.listedStatus
         let isWorking = !item.task.isSettled && status == .processing
-        Button("Show Chat", systemImage: "bubble.left.fill", action: open)
-            .labelStyle(.iconOnly)
-            .symbolEffect(.pulse, isActive: isWorking)
-            .help("Show Chat")
-            .buttonStyle(.glass)
-            .buttonBorderShape(.circle)
-            .controlSize(.extraLarge)
-            .overlay(alignment: .topTrailing) {
-                if !isWorking {
-                    TaskStatusIndicator(
-                        status: status,
-                        hasUnreadResult: item.task.hasUnreadResult,
-                        isSettled: item.task.isSettled,
-                        waitingOn: item.pendingRequests.first
-                    )
-                    .offset(x: 4, y: -4)
-                    .allowsHitTesting(false)
-                }
+        Button(action: open) {
+            Self.symbol
+                .symbolEffect(.pulse, isActive: isWorking)
+                .frame(width: Self.size, height: Self.size)
+                .contentShape(.circle)
+                .glassEffect(.regular.interactive(), in: .circle)
+        }
+        .buttonStyle(.plain)
+        .help("Show Chat")
+        .overlay(alignment: .topTrailing) {
+            if !isWorking {
+                TaskStatusIndicator(
+                    status: status,
+                    hasUnreadResult: item.task.hasUnreadResult,
+                    isSettled: item.task.isSettled,
+                    waitingOn: item.pendingRequests.first
+                )
+                .offset(x: 4, y: -4)
+                .allowsHitTesting(false)
             }
-            .scaleEffect(isCardExpanded ? 2.5 : 1, anchor: .bottomTrailing)
-            .opacity(isCardExpanded ? 0 : 1)
-            .allowsHitTesting(!isCardExpanded)
+        }
+        .accessibilityLabel("Show Chat")
+        .scaleEffect(isCardExpanded && !isComposerShown ? 2.5 : 1, anchor: .bottomTrailing)
+        .opacity(isCardExpanded || isComposerShown ? 0 : 1)
+        .allowsHitTesting(!isCardExpanded && !isComposerShown)
     }
 }
