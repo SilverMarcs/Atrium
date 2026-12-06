@@ -5,18 +5,16 @@ enum EditorTextViewConstants {
     static let foldColumnWidth: CGFloat = 12
     static let minimapWidth: CGFloat = 16
 
-    /// Right edge x of the line number column when numbers have two digits.
-    /// Shared between editor and diff modes so the line numbers line up in
-    /// the same strip whichever mode is active; the gutter grows from here
-    /// for longer numbers (`EditorTextView.lineNumberEndX`).
+    /// Right edge x of the line number column when numbers have two digits;
+    /// the gutter grows from here for longer numbers
+    /// (`EditorTextView.lineNumberEndX`).
     static let twoDigitLineNumberEndX: CGFloat = 26
 
-    /// Gap from the numbers' right edge to the git/diff marker bar.
+    /// Gap from the numbers' right edge to the git marker bar.
     static let markerBarGap: CGFloat = 4
-    /// Room right of the numbers in each mode's gutter: the marker bar and
-    /// fold column in the editor, the marker bar alone in a diff.
+    /// Room right of the numbers in the gutter: the marker bar and the fold
+    /// column.
     static let editorGutterTrailing: CGFloat = 22
-    static let diffGutterTrailing: CGFloat = 10
 }
 
 // MARK: - Editor Text View with Gutter
@@ -25,14 +23,6 @@ final class EditorTextView: NSTextView {
     var gutterDiff: GutterDiffResult = .empty
     var fileExtension: String = ""
     let foldingManager = FoldingManager()
-
-    // Diff mode
-    var diffLineKinds: [Int: GitDiffLineKind] = [:]
-    var diffLineNumbers: [Int: GitDiffLineNumbers] = [:]
-    /// Blank lines standing in for the other column's lines in a side-by-side diff.
-    var diffFillerLines: Set<Int> = []
-    var isDiffMode = false
-    var diffGutterClickHandler: ((Int, NSPoint) -> Void)?
     var hunkTarget: HunkTarget?
     var gutterDiffReloadHandler: (() async -> Void)?
     var saveHandler: (() -> Void)?
@@ -53,7 +43,6 @@ final class EditorTextView: NSTextView {
 
     var markerBarX: CGFloat { lineNumberEndX + EditorTextViewConstants.markerBarGap }
     var gutterWidth: CGFloat { lineNumberEndX + EditorTextViewConstants.editorGutterTrailing }
-    var diffGutterWidth: CGFloat { lineNumberEndX + EditorTextViewConstants.diffGutterTrailing }
 
     /// Whether the view is currently rendering with a dark appearance. Used by
     /// `toggleFold` and the post-edit re-highlight so syntax colors stay in sync
@@ -76,13 +65,10 @@ final class EditorTextView: NSTextView {
     }
 
     /// Re-apply syntax highlighting with the new appearance's palette whenever
-    /// the system toggles light/dark mode. Diff mode re-applies inline
-    /// add/remove highlights from its SwiftUI owner, so we skip diff here and
-    /// let `CodeTextEditor.updateNSView` (driven by `@Environment(\.colorScheme)`)
-    /// handle that path.
+    /// the system toggles light/dark mode.
     override func viewDidChangeEffectiveAppearance() {
         super.viewDidChangeEffectiveAppearance()
-        guard !isDiffMode, let textStorage, textStorage.length > 0 else {
+        guard let textStorage, textStorage.length > 0 else {
             needsDisplay = true
             return
         }
@@ -552,123 +538,7 @@ final class EditorTextView: NSTextView {
         super.drawBackground(in: rect)
 
         guard let layoutManager, let textContainer else { return }
-
-        if isDiffMode {
-            drawDiffBackground(in: rect, layoutManager: layoutManager, textContainer: textContainer)
-        } else {
-            drawEditorBackground(in: rect, layoutManager: layoutManager, textContainer: textContainer)
-        }
-    }
-
-    // MARK: - Diff Mode Background
-
-    private func drawDiffBackground(in rect: NSRect, layoutManager: NSLayoutManager, textContainer: NSTextContainer) {
-        let diffGutterWidth = diffGutterWidth
-        let markerBarX = markerBarX
-        let markerBarWidth = EditorTextViewConstants.markerBarWidth
-        let lineNumberEndX = lineNumberEndX
-        // A side-by-side row padded to its taller side has a taller fragment
-        // than its text: center the number on the text's line instead.
-        let textLineHeight = layoutManager.defaultLineHeight(
-            for: font ?? NSFont.monospacedSystemFont(ofSize: editorFontSize, weight: .regular)
-        )
-        let containerOrigin = textContainerOrigin
-        let text = string as NSString
-        guard text.length > 0 else { return }
-
-        let visibleGlyphRange = layoutManager.glyphRange(forBoundingRect: rect, in: textContainer)
-        let visibleCharRange = layoutManager.characterRange(forGlyphRange: visibleGlyphRange, actualGlyphRange: nil)
-
-        let lineNumAttrs: [NSAttributedString.Key: Any] = [
-            .font: lineNumberFont,
-            .foregroundColor: NSColor.secondaryLabelColor,
-        ]
-
-        var startLineNumber = 1
-        if visibleCharRange.location > 0 {
-            let preText = text.substring(to: visibleCharRange.location)
-            startLineNumber = preText.components(separatedBy: "\n").count
-        }
-
-        let bgWidth = max(bounds.width, enclosingScrollView?.contentSize.width ?? bounds.width) - diffGutterWidth
-
-        var lineNumber = startLineNumber
-        var charIndex = visibleCharRange.location
-        let endChar = NSMaxRange(visibleCharRange)
-
-        while charIndex <= endChar && charIndex < text.length {
-            let lineRange = text.lineRange(for: NSRange(location: charIndex, length: 0))
-            let lineKind = diffLineKinds[lineNumber]
-            let lineNums = diffLineNumbers[lineNumber]
-            let isFiller = diffFillerLines.contains(lineNumber)
-
-            var firstFragmentRect: NSRect?
-            enumerateLineFragmentRects(
-                for: lineRange,
-                layoutManager: layoutManager,
-                containerOrigin: containerOrigin
-            ) { fragmentRect in
-                let isVisible = fragmentRect.height > 1
-                    && fragmentRect.minY + fragmentRect.height >= rect.minY
-                    && fragmentRect.minY <= rect.maxY
-                guard isVisible else { return }
-
-                if firstFragmentRect == nil { firstFragmentRect = fragmentRect }
-
-                if isFiller {
-                    NSColor.labelColor.withAlphaComponent(0.035).setFill()
-                    NSRect(x: 0, y: fragmentRect.minY, width: bgWidth + diffGutterWidth, height: fragmentRect.height).fill()
-                }
-
-                guard let kind = lineKind else { return }
-
-                // Line background tint — fill across full content width per fragment.
-                let bgColor = kind.color.withAlphaComponent(0.12)
-                bgColor.setFill()
-                NSRect(
-                    x: diffGutterWidth,
-                    y: fragmentRect.minY,
-                    width: bgWidth,
-                    height: fragmentRect.height
-                ).fill()
-
-                // Gutter tint per fragment.
-                let gutterBg = kind.color.withAlphaComponent(0.06)
-                gutterBg.setFill()
-                NSRect(
-                    x: 0,
-                    y: fragmentRect.minY,
-                    width: diffGutterWidth,
-                    height: fragmentRect.height
-                ).fill()
-
-                // Marker bar per fragment.
-                kind.color.setFill()
-                NSRect(
-                    x: markerBarX,
-                    y: fragmentRect.minY,
-                    width: markerBarWidth,
-                    height: fragmentRect.height
-                ).fill()
-            }
-
-            // Draw the line number once on the first visual fragment.
-            if let firstRect = firstFragmentRect {
-                let lineHeight = min(firstRect.height, textLineHeight)
-                let yCenter = firstRect.minY + (lineHeight - ("0" as NSString).size(withAttributes: lineNumAttrs).height) / 2
-                let lineNum = lineNums?.new ?? lineNums?.old
-                if let num = lineNum {
-                    let str = "\(num)" as NSString
-                    let size = str.size(withAttributes: lineNumAttrs)
-                    str.draw(at: NSPoint(x: lineNumberEndX - size.width, y: yCenter), withAttributes: lineNumAttrs)
-                }
-            }
-
-            lineNumber += 1
-            let nextIndex = NSMaxRange(lineRange)
-            if nextIndex <= charIndex { break }
-            charIndex = nextIndex
-        }
+        drawEditorBackground(in: rect, layoutManager: layoutManager, textContainer: textContainer)
     }
 
     /// Enumerates the line fragment rects (in text-view coordinates) for every
@@ -877,42 +747,6 @@ final class EditorTextView: NSTextView {
         drawBracketHighlights()
     }
 
-    // MARK: - Scroll to line and highlight match
-
-    func scrollToLineAndHighlight(lineNumber: Int, columnRange: Range<Int>) {
-        let text = string as NSString
-        guard text.length > 0 else { return }
-
-        // Find the character range for the target line
-        var currentLine = 1
-        var lineStart = 0
-        while currentLine < lineNumber && lineStart < text.length {
-            let lineRange = text.lineRange(for: NSRange(location: lineStart, length: 0))
-            lineStart = NSMaxRange(lineRange)
-            currentLine += 1
-        }
-
-        guard currentLine == lineNumber else { return }
-
-        let lineRange = text.lineRange(for: NSRange(location: lineStart, length: 0))
-
-        // The match's columns count Characters; the text view's ranges count UTF-16 units.
-        let line = text.substring(with: lineRange)
-        let lower = line.index(line.startIndex, offsetBy: max(columnRange.lowerBound, 0), limitedBy: line.endIndex) ?? line.endIndex
-        let upper = line.index(lower, offsetBy: max(columnRange.count, 0), limitedBy: line.endIndex) ?? line.endIndex
-        let inLine = NSRange(lower..<upper, in: line)
-        let matchRange = NSRange(location: lineRange.location + inLine.location, length: inLine.length)
-
-        // Select the match range and scroll to it
-        setSelectedRange(matchRange)
-        scrollRangeToVisible(lineRange)
-
-        // Show native find indicator (yellow bounce, like CotEditor)
-        if matchRange.length > 0 {
-            showFindIndicator(for: matchRange)
-        }
-    }
-
     // MARK: - Click handling for gutter diff popover
 
     // MARK: - Scroll to line
@@ -945,8 +779,7 @@ final class EditorTextView: NSTextView {
     }
 
     /// 1-based logical line currently at the very top of the visible viewport.
-    /// Used to hand the diff view's scroll position to the editor when "Open
-    /// File" is tapped, so the editor lands at roughly the same place.
+    /// Kept as the editor goes away, so its tab comes back to the same place.
     func topVisibleLine() -> Int? {
         guard let layoutManager, let textContainer else { return nil }
         let text = string as NSString
@@ -966,8 +799,7 @@ final class EditorTextView: NSTextView {
     /// Scrolls so `lineNumber` sits at the top of the viewport (clamped to the
     /// document). Unlike `scrollToLine` — which only guarantees visibility and
     /// so can leave the target line pinned to the bottom edge when scrolling
-    /// down from the top — this pins it to the top, matching where the diff
-    /// view had it.
+    /// down from the top — this pins it to the top.
     func scrollLineToTop(_ lineNumber: Int) {
         guard let scrollView = enclosingScrollView else { return }
         let clipView = scrollView.contentView
@@ -1014,27 +846,6 @@ final class EditorTextView: NSTextView {
 
     override func mouseDown(with event: NSEvent) {
         let localPoint = convert(event.locationInWindow, from: nil)
-
-        // Diff mode gutter click
-        if isDiffMode {
-            guard localPoint.x < diffGutterWidth else {
-                super.mouseDown(with: event)
-                return
-            }
-            guard let layoutManager, let textContainer else { return }
-            let text = string as NSString
-            guard text.length > 0 else { return }
-            let containerOrigin = textContainerOrigin
-            let textPoint = NSPoint(x: containerOrigin.x, y: localPoint.y - containerOrigin.y)
-            let charIndex = layoutManager.characterIndex(
-                for: textPoint, in: textContainer,
-                fractionOfDistanceBetweenInsertionPoints: nil
-            )
-            let preText = text.substring(to: min(charIndex, text.length))
-            let clickedLine = preText.components(separatedBy: "\n").count
-            diffGutterClickHandler?(clickedLine, localPoint)
-            return
-        }
 
         let gutterWidth = gutterWidth
         let foldColStart = gutterWidth - EditorTextViewConstants.foldColumnWidth

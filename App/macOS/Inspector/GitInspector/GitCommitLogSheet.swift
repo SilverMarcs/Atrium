@@ -1,13 +1,13 @@
 import AppKit
 import SwiftUI
 
+/// A repository's commits, newest first; picking one shows its changes in the Changes tab.
 struct GitCommitLogSheet: View {
-    @Bindable var state: GitInspectorState
+    let state: GitInspectorState
+    let repository: GitRepositoryStatus
     @Environment(\.dismiss) private var dismiss
     @State private var entries: [GitLogEntry] = []
     @State private var isLoading = true
-
-    private var snapshot: GitRepositoryStatus? { state.currentSnapshot }
 
     var body: some View {
         NavigationStack {
@@ -46,8 +46,7 @@ struct GitCommitLogSheet: View {
     }
 
     private func openDiffs(for entry: GitLogEntry) {
-        guard let snapshot else { return }
-        state.showReview(GitReview.Target(subject: .commit(hash: entry.hash, message: entry.subject), repository: snapshot.repositoryRootURL))
+        state.show(.review(GitReview.Target(subject: .commit(hash: entry.hash, message: entry.subject), repository: repository.repositoryRootURL)))
         dismiss()
     }
 
@@ -90,12 +89,8 @@ struct GitCommitLogSheet: View {
     }
 
     private func load() async {
-        guard let snapshot else {
-            isLoading = false
-            return
-        }
         isLoading = true
-        let result = await state.model.commitLog(snapshot)
+        let result = await state.model.commitLog(repository)
         entries = result
         isLoading = false
     }

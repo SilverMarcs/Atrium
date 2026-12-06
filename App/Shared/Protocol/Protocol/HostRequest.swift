@@ -40,6 +40,10 @@ nonisolated enum HostRequest: Codable, Sendable {
     case refreshTasks
     /// The client opened a linked pull request, so its task's PR badges need an update.
     case openedPullRequest(taskID: String)
+    /// Reads a pull request on GitHub in full, or changes it there, by its
+    /// URL. A change replies with it read again, which the badges of the
+    /// tasks it's linked to take too.
+    case pullRequest(url: URL, action: PullRequestAction)
     case task(id: String, action: TaskAction)
     /// Skills for a task, or for a new chat's provider and project before the task exists.
     case skills(taskID: String, provider: AgentProvider, workspaceID: UUID?)
@@ -123,6 +127,22 @@ nonisolated enum TaskAction: Codable, Sendable {
     /// Stops one of the task's background shells, which its agent hears
     /// about as a failed command. Only for shells listed as `canStop`.
     case stopBackgroundSession(id: String)
+}
+
+nonisolated enum PullRequestAction: Codable, Sendable {
+    /// Replies `.pullRequest` with what its tab shows.
+    case details
+    case markReady
+    case convertToDraft
+    /// Merges it, then deletes its branch on GitHub with `deleteBranch`.
+    case merge(PullRequestMergeMethod, deleteBranch: Bool)
+    case close
+    case reopen
+}
+
+/// How a pull request's commits go into the branch it merges into.
+nonisolated enum PullRequestMergeMethod: String, Codable, Sendable, CaseIterable {
+    case squash, merge, rebase
 }
 
 nonisolated enum WorkspaceAction: Codable, Sendable {

@@ -278,7 +278,7 @@ struct SessionChatView: View {
       // A "! " draft's command shows running in the project's terminal.
       .onChange(of: composer.terminalRun) { _, run in
         guard let run, let project, project.workspaceID == run.workspaceID else { return }
-        if app.selectedTask?.id == item.id { app.showInspector(.commands, in: project) }
+        if app.selectedTask?.id == item.id { app.openProjectTab(.commands, in: project) }
         project.selectedCommand = .command(run.commandID)
       }
       .onChange(of: chatFontSize, initial: true) { flights.fontSize = chatFontSize }
@@ -458,10 +458,10 @@ final class TimelineEndCheck {
   }
 }
 
-/// Opens links in replies: one of the chat's pull requests in the Git tab,
-/// other web pages and HTML files in the chat's browser, other files in the
-/// project in its editor, files elsewhere on this Mac in Finder, and anything
-/// else with the system. A web link's context menu offers the other places.
+/// Opens links in replies: one of the chat's pull requests in the Pull
+/// Requests tab, other web pages and HTML files in the chat's browser, other
+/// files in the project in its editor, files elsewhere on this Mac in Finder,
+/// and anything else with the system. A web link's context menu offers the other places.
 @MainActor
 final class ChatLinkOpener {
   weak var app: AppModel?
@@ -475,8 +475,8 @@ final class ChatLinkOpener {
   }
 
   private func open(_ url: URL) -> OpenURLAction.Result {
-    if let review = review(url) {
-      review()
+    if let openPullRequest = openPullRequest(url) {
+      openPullRequest()
       return .handled
     }
     if url.isWebPage, let browse {
@@ -493,8 +493,8 @@ final class ChatLinkOpener {
   func menuActions(for url: URL) -> [MarkdownAction] {
     guard url.isWebPage else { return [] }
     var actions: [MarkdownAction] = []
-    if let review = review(url) {
-      actions.append(MarkdownAction("Review Changes", systemImage: "text.magnifyingglass", perform: review))
+    if let openPullRequest = openPullRequest(url) {
+      actions.append(MarkdownAction("Open Pull Request", systemImage: "arrow.triangle.pull", perform: openPullRequest))
     }
     if let browse, app?.integrationSettings.isBrowserEnabled == true {
       actions.append(MarkdownAction("Open in Browser Tab", systemImage: "globe") { browse(url) })
@@ -506,10 +506,9 @@ final class ChatLinkOpener {
     return actions
   }
 
-  /// Lists the changes of the chat's pull request `url` goes to in the Git
-  /// tab; nil for any other link.
-  private func review(_ url: URL) -> (@MainActor () -> Void)? {
-    guard let app, let item, let pullRequest = app.reviewablePullRequest(at: url, in: item) else { return nil }
-    return { app.review(pullRequest, of: item) }
+  /// Shows the chat's pull request `url` goes to in a tab; nil for any other link.
+  private func openPullRequest(_ url: URL) -> (@MainActor () -> Void)? {
+    guard let app, let item, let pullRequest = app.linkedPullRequest(at: url, in: item) else { return nil }
+    return { app.openPullRequest(pullRequest, of: item) }
   }
 }

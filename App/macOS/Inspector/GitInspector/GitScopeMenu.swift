@@ -1,15 +1,15 @@
 import SwiftUI
 
-/// What the Git tab lists, at its top: the working changes, which it can
-/// commit, or a review of the branch since it left its base, of one of the
-/// open chat's pull requests, or of a commit. A branch review also picks
-/// what it's compared with.
+/// What the Changes tab shows of every repository, in its toolbar: the
+/// uncommitted changes, each branch against its base, or a commit. A branch
+/// review also picks what each repository is compared with.
 struct GitScopeMenu: View {
     let state: GitInspectorState
-    @Environment(AppModel.self) private var app
+    /// Names the scope beside its symbol; just the symbol where room is short.
+    var showsTitle = true
 
-    private var snapshot: GitRepositoryStatus? { state.currentSnapshot }
-    private var review: GitReview? { state.review }
+    private var scope: ChangesScope { state.scope }
+    private var repositories: [GitRepositoryStatus] { state.model.repositories ?? [] }
 
     var body: some View {
         Menu {
@@ -17,155 +17,118 @@ struct GitScopeMenu: View {
                 // Mac menus leave out item icons unless asked for.
                 .labelStyle(.titleAndIcon)
         } label: {
-            label
-                .lineLimit(1)
+            let label = Label(title(of: scope), systemImage: systemImage(of: scope)).lineLimit(1)
+            if showsTitle {
+                label.labelStyle(.titleAndIcon)
+            } else {
+                label.labelStyle(.iconOnly)
+            }
         }
-        // As the footer's branch menu, which it pairs with.
-        .controlSize(.large)
-        .buttonSizing(.flexible)
+        .help(title(of: scope))
     }
 
     @ViewBuilder
     private var items: some View {
-        Picker("Show", selection: Binding(
-            get: { review?.target },
-            set: { target in
-                if let target { state.showReview(target) } else { state.review = nil }
-            }
-        )) {
-            Label("Working Changes", systemImage: "circle.dashed")
-                .tag(GitReview.Target?.none)
-            ForEach(branches, id: \.self) { target in
-                Label(title(of: target), systemImage: "arrow.triangle.branch")
-                    .tag(Optional(target))
+        Picker("Show", selection: Binding(get: { scope }, set: { state.show($0) })) {
+            ForEach(scopes, id: \.self) { scope in
+                Label(title(of: scope), systemImage: systemImage(of: scope))
+                    .tag(scope)
             }
         }
         .pickerStyle(.inline)
 
-        // Toggles rather than picker options, whose titles keep to one
-        // line: a pull request's runs onto a second, as in the toolbar's menu.
-        if !pullRequests.isEmpty {
-            Section("Pull Requests") {
-                ForEach(pullRequests) { item in
-                    Toggle(isOn: shows(item.target)) {
-                        Label(item.pullRequest.menuTitle, image: item.pullRequest.icon)
-                    }
-                }
-            }
-        }
+        // Toggles rather than picker options, whose titles keep to one line.
         if !commits.isEmpty {
             Section("Commits") {
-                ForEach(commits, id: \.self) { target in
-                    Toggle(isOn: shows(target)) {
-                        Label(title(of: target), systemImage: "circle.fill")
+                ForEach(commits, id: \.self) { commit in
+                    Toggle(isOn: Binding(get: { scope == commit }, set: { if $0 { state.show(commit) } })) {
+                        Label(title(of: commit), systemImage: "circle.fill")
                     }
                 }
             }
         }
 
-        if let review {
+        if !comparedReviews.isEmpty {
             Divider()
-            if case .branch = review.target.subject {
+            ForEach(comparedReviews, id: \.target) { review in
                 baseMenu(review)
             }
-            Button("Refresh", systemImage: "arrow.clockwise") {
-                Task {
-                    await review.load(fetching: true)
-                    await state.loadBranches(reloading: true)
-                }
-            }
-            .disabled(review.isLoading)
-        }
-    }
-
-    @ViewBuilder
-    private var label: some View {
-        if let pullRequest = review?.pullRequest {
-            Text("\(pullRequest.numberText) \(pullRequest.title)")
-                .help("\(pullRequest.numberText) \(pullRequest.title)")
-        } else if let review {
-            let title = title(of: review.target)
-            Label(title, systemImage: review.target.commitHash == nil ? "arrow.triangle.branch" : "circle.fill")
-                .help(title)
-        } else {
-            Label("Working Changes", systemImage: "circle.dashed")
         }
     }
 
     // MARK: - Items
 
-    private struct PullRequestItem: Identifiable {
-        let pullRequest: PullRequest
-        let target: GitReview.Target
-        var id: URL { pullRequest.url }
+    /// Every repository's uncommitted changes and branch, then one
+    /// repository's other branch while it's shown.
+    private var scopes: [ChangesScope] {
+        if case .review(let target) = scope, case .branch = target.subject { [.uncommitted, .branches, scope] } else { [.uncommitted, .branches] }
     }
 
-    /// The checkout's branch, then another branch or worktree under review.
-    private var branches: [GitReview.Target] {
-        guard let snapshot else { return [] }
-        let checkout = GitReview.Target(subject: .branch(head: nil), repository: snapshot.repositoryRootURL)
-        guard let shown = review?.target, case .branch = shown.subject, shown != checkout else { return [checkout] }
-        return [checkout, shown]
+    /// Each repository's unpushed commits, and the commit shown when it isn't one.
+    private var commits: [ChangesScope] {
+        var commits = repositories.flatMap { status in
+            status.unpushedCommits.map {
+                ChangesScope.review(GitReview.Target(subject: .commit(hash: $0.hash, message: $0.message), repository: status.repositoryRootURL))
+            }
+        }
+        if case .review(let target) = scope, case .commit = target.subject, !commits.contains(scope) {
+            commits.append(scope)
+        }
+        return commits
     }
 
-    /// The open chat's pull requests checked out on its host.
-    private var pullRequests: [PullRequestItem] {
-        guard let task = app.selectedTask?.task else { return [] }
-        return task.pullRequests.compactMap { pullRequest in
-            pullRequest.local.map {
-                PullRequestItem(
-                    pullRequest: pullRequest,
-                    target: GitReview.Target(subject: .pullRequest(taskID: task.id, url: pullRequest.url), repository: $0.repository)
-                )
+    /// The branch reviews shown, each picking what it's compared with.
+    private var comparedReviews: [GitReview] {
+        state.reviews.values
+            .filter { if case .branch = $0.target.subject { true } else { false } }
+            .sorted { $0.target.repository.filePath < $1.target.repository.filePath }
+    }
+
+    private func title(of scope: ChangesScope) -> String {
+        switch scope {
+        case .uncommitted:
+            return "Uncommitted"
+        case .branches:
+            // The base once compared, when every repository's is the same.
+            let bases = Set(comparedReviews.compactMap(\.comparison?.base))
+            return bases.count == 1 ? "Branch vs \(bases.first!)" : "Branch vs Base"
+        case .review(let target):
+            switch target.subject {
+            case .branch(let head):
+                let name = head ?? target.repository.lastPathComponent
+                let base = comparedReviews.first?.comparison?.base
+                return base.map { "\(name) vs \($0)" } ?? name
+            case .commit(let hash, let message):
+                // Menus don't truncate on their own.
+                let message = message.count > 40 ? String(message.prefix(40)) + "…" : message
+                let commit = "\(hash.prefix(7)) \(message)"
+                return repositories.count > 1 ? "\(repositoryName(target.repository)) · \(commit)" : commit
             }
         }
     }
 
-    /// The branch's unpushed commits, and the commit under review when it isn't one.
-    private var commits: [GitReview.Target] {
-        guard let snapshot else { return [] }
-        var targets = snapshot.unpushedCommits.map {
-            GitReview.Target(subject: .commit(hash: $0.hash, message: $0.message), repository: snapshot.repositoryRootURL)
+    private func systemImage(of scope: ChangesScope) -> String {
+        switch scope {
+        case .uncommitted: "circle.dashed"
+        case .branches: "arrow.triangle.branch"
+        case .review(let target):
+            if case .commit = target.subject { "circle.fill" } else { "arrow.triangle.branch" }
         }
-        if let shown = review?.target, let hash = shown.commitHash {
-            if let index = targets.firstIndex(where: { $0.commitHash == hash }) {
-                targets[index] = shown
-            } else {
-                targets.append(shown)
-            }
-        }
-        return targets
     }
 
-    /// "vs main" for the checkout, "feature vs main" for another
-    /// branch or worktree, compared with the base they left, and a commit's
-    /// short hash and message.
-    private func title(of target: GitReview.Target) -> String {
-        switch target.subject {
-        case .branch(let head):
-            // The base is the host's guess until compared, so only the shown one's.
-            let base = review?.target == target ? review?.comparison?.base : nil
-            // The checkout's branch shows in the footer below.
-            if head == nil, target.repository == snapshot?.repositoryRootURL {
-                return base.map { "vs \($0)" } ?? "Branch"
-            }
-            let name = head ?? target.repository.lastPathComponent
-            return base.map { "\(name) vs \($0)" } ?? name
-        case .pullRequest(_, let url):
-            return url.lastPathComponent
-        case .commit(let hash, let message):
-            // Menus don't truncate on their own.
-            return "\(hash.prefix(7)) \(message.count > 40 ? String(message.prefix(40)) + "…" : message)"
-        }
+    private func repositoryName(_ checkout: URL) -> String {
+        repositories.first { $0.contains(checkout) }?.name ?? checkout.lastPathComponent
     }
 
     /// The branches a branch review can be compared with.
     private func baseMenu(_ review: GitReview) -> some View {
-        let current = review.comparison?.base ?? state.branches?.mergeTarget ?? ""
-        let local = state.branches?.branches.filter { !$0.isRemote }.map(\.name) ?? []
-        let remote = state.branches?.remoteBranches.map(\.name) ?? []
-        return Menu("Compare With", systemImage: "arrow.left.arrow.right") {
-            Picker("Compare With", selection: Binding(
+        let listing = state.branchListings[review.target.repository]
+        let current = review.comparison?.base ?? listing?.mergeTarget ?? ""
+        let local = listing?.branches.filter { !$0.isRemote }.map(\.name) ?? []
+        let remote = listing?.remoteBranches.map(\.name) ?? []
+        let title = comparedReviews.count > 1 ? "Compare \(repositoryName(review.target.repository)) With" : "Compare With"
+        return Menu(title, systemImage: "arrow.left.arrow.right") {
+            Picker(title, selection: Binding(
                 get: { current },
                 set: { base in Task { await state.compare(review, with: base) } }
             )) {
@@ -184,20 +147,5 @@ struct GitScopeMenu: View {
             .labelsHidden()
         }
         .disabled(review.isLoading)
-    }
-
-    /// Checked while the list shows a target; checking it shows that one.
-    private func shows(_ target: GitReview.Target) -> Binding<Bool> {
-        Binding {
-            review?.target == target
-        } set: { isOn in
-            if isOn { state.showReview(target) }
-        }
-    }
-}
-
-private extension GitReview.Target {
-    var commitHash: String? {
-        if case .commit(let hash, _) = subject { hash } else { nil }
     }
 }

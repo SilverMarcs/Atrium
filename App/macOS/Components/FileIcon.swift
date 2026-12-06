@@ -30,8 +30,6 @@ extension URL {
         if !directoryPath.hasSuffix("/") { directoryPath += "/" }
         return filePath.hasPrefix(directoryPath) ? String(filePath.dropFirst(directoryPath.count)) : lastPathComponent
     }
-
-    var isPreviewableImage: Bool { FileTypes.isImage(path) }
 }
 
 extension GitChangeKind {

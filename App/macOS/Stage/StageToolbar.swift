@@ -1,29 +1,40 @@
 import SwiftUI
 
-/// A chat area tab's own toolbar items: a file's or diff's actions, a
-/// page's address, Safari-like, with reload inside it and the page's size
-/// after it, or which simulator shows and how big. Another chat has none:
-/// the + starts a side chat, and the chat's subagent menu stays at the
-/// trailing edge.
+/// A tab's own toolbar items: a file's actions, also for the file the
+/// Files tab shows; a page's address, Safari-like, with reload inside it
+/// and the page's size after it; how big a simulator shows; the Changes
+/// tab's scope and diff controls; or, for the pull request whose page the
+/// Pull Requests tab shows, its diff layout, refresh and link. Another chat
+/// has none.
 struct StageToolbar: ToolbarContent {
     let tab: StageTab
+    /// In the inspector's narrow toolbar: leading rather than centred, a
+    /// narrower address field, and the simulator's zoom in one menu.
+    var isCompact = false
     @Environment(AppModel.self) private var app
+    @AppStorage(DiffLayout.key) private var preferredLayout = DiffLayout.standard
 
     var body: some ToolbarContent {
         if case .editor(let editor) = tab {
-            switch editor.content {
-            case .file(let url): fileItems(url, in: editor)
-            case .diff(let reference): diffItems(reference, in: editor)
-            }
+            fileItems(in: editor)
+        } else if case .files(let files) = tab, let editor = files.shownEditor {
+            fileItems(in: editor)
         } else if case .browser(let browser) = tab {
+            // Back and forward first; expanded, they're the window's leading
+            // navigation item instead, which the inspector's toolbar leaves out.
+            if isCompact {
+                ToolbarItem {
+                    BrowserNavigationButtons(browser: browser)
+                }
+            }
             // Among the chat area's own items, centered between equal
             // spacers: as the principal item, it's centered in the window,
             // and left out when the chat area is narrow. The toolbar gives it
             // its ideal width, so that's what fits a narrow chat area.
-            ToolbarSpacer(.flexible)
+            if !isCompact { ToolbarSpacer(.flexible) }
             ToolbarItem {
                 StageAddressBar(browser: browser)
-                    .frame(idealWidth: 312)
+                    .frame(idealWidth: isCompact ? 150 : 312)
             }
             // The page's size right after the field, in glass of its own.
             ToolbarSpacer(.fixed)
@@ -36,41 +47,105 @@ struct StageToolbar: ToolbarContent {
                 .menuIndicator(.hidden)
                 .help("Page Size")
             }
-            ToolbarSpacer(.flexible)
-        } else if case .simulator(let simulator) = tab {
-            // Which simulator, centered in the title's place as a page's
-            // address is.
-            ToolbarSpacer(.flexible)
-            ToolbarItem {
-                SimulatorToolbarPicker(tab: simulator)
-                    .frame(idealWidth: 312)
-            }
-            ToolbarSpacer(.flexible)
-            // How big it shows, at the trailing edge as a file's Save is.
+            if !isCompact { ToolbarSpacer(.flexible) }
+        } else if case .changes = tab, let state = app.selectedProject?.git {
+            changesItems(state)
+        } else if case .pullRequests(let pullRequests) = tab, let pullRequest = pullRequests.shown {
+            // The page shown's actions are on it, by its state. Folding its
+            // files in glass of its own, after the diff and page controls.
+            let model = pullRequests.model(for: pullRequest)
             ToolbarItemGroup {
-                Button("Zoom Out", systemImage: "minus.magnifyingglass", action: simulator.zoomOut)
-                    .help("Zoom Out")
-                Toggle("Zoom to Fit", systemImage: "arrow.up.left.and.down.right.magnifyingglass", isOn: Binding {
-                    simulator.zoom == .fit
-                } set: { _ in
-                    simulator.zoom(.fit)
-                })
-                .help("Zoom to Fit")
-                Toggle("Actual Size", systemImage: "1.magnifyingglass", isOn: Binding {
-                    simulator.zoom == .scale(1)
-                } set: { _ in
-                    simulator.zoom(.scale(1))
-                })
-                .help("Actual Size")
-                Button("Zoom In", systemImage: "plus.magnifyingglass", action: simulator.zoomIn)
-                    .help("Zoom In")
+                sideBySideToggle
+                Button("Refresh", systemImage: "arrow.clockwise", action: model.refresh)
+                    .help("Refresh")
+                Button("Open on GitHub", systemImage: "arrow.up.right.square") {
+                    pullRequests.host.openOnGitHub([pullRequest], of: pullRequests.taskID)
+                }
+                    .help("Open on GitHub")
+            }
+            ToolbarSpacer(.fixed)
+            ToolbarItem {
+                collapseAllButton(model.diffs)
+            }
+        } else if case .simulator(let simulator) = tab {
+            if isCompact {
+                // The inspector has no title to pick it from, so a picker
+                // takes its place, and the zoom fits in one menu.
+                ToolbarItem {
+                    SimulatorToolbarPicker(tab: simulator)
+                        .frame(idealWidth: 200)
+                }
+                ToolbarItem {
+                    Menu("Zoom", systemImage: "plus.magnifyingglass") { zoomControls(simulator) }
+                        .menuIndicator(.hidden)
+                        .help("Zoom")
+                }
+            } else {
+                // Which one is picked in the title's place; the zoom at the trailing edge.
+                ToolbarSpacer(.flexible)
+                ToolbarItemGroup { zoomControls(simulator) }
             }
         }
     }
 
+    /// What the Changes tab shows, then how its diffs show and reading them again.
     @ToolbarContentBuilder
-    private func fileItems(_ url: URL, in editor: EditorTab) -> some ToolbarContent {
+    private func changesItems(_ state: GitInspectorState) -> some ToolbarContent {
+        ToolbarItem {
+            GitScopeMenu(state: state, showsTitle: !isCompact)
+        }
+        if !isCompact { ToolbarSpacer(.flexible) }
+        ToolbarItemGroup {
+            collapseAllButton(state.diffs)
+            sideBySideToggle
+            Button("Refresh", systemImage: "arrow.clockwise") { Task { await state.refresh() } }
+                .help("Refresh")
+        }
+    }
+
+    /// The app's one choice of diff layout, as Settings has it too.
+    private var sideBySideToggle: some View {
+        Toggle("Side by Side", systemImage: "rectangle.split.2x1", isOn: Binding {
+            preferredLayout == .sideBySide
+        } set: {
+            preferredLayout = $0 ? .sideBySide : .unified
+        })
+        .help("Side by Side, Where There’s Room")
+    }
+
+    /// Folds every file to its header, or unfolds them all.
+    private func collapseAllButton(_ diffs: FileDiffStackModel) -> some View {
+        Button(diffs.foldsAll ? "Expand All" : "Collapse All",
+               systemImage: diffs.foldsAll ? "rectangle.expand.vertical" : "rectangle.compress.vertical") {
+            diffs.setFoldsAll(!diffs.foldsAll)
+        }
+        .help(diffs.foldsAll ? "Expand All Files" : "Collapse All Files")
+    }
+
+    @ViewBuilder
+    private func zoomControls(_ simulator: SimulatorTab) -> some View {
+        Button("Zoom Out", systemImage: "minus.magnifyingglass", action: simulator.zoomOut)
+            .help("Zoom Out")
+        Toggle("Zoom to Fit", systemImage: "arrow.up.left.and.down.right.magnifyingglass", isOn: Binding {
+            simulator.zoom == .fit
+        } set: { _ in
+            simulator.zoom(.fit)
+        })
+        .help("Zoom to Fit")
+        Toggle("Actual Size", systemImage: "1.magnifyingglass", isOn: Binding {
+            simulator.zoom == .scale(1)
+        } set: { _ in
+            simulator.zoom(.scale(1))
+        })
+        .help("Actual Size")
+        Button("Zoom In", systemImage: "plus.magnifyingglass", action: simulator.zoomIn)
+            .help("Zoom In")
+    }
+
+    @ToolbarContentBuilder
+    private func fileItems(in editor: EditorTab) -> some ToolbarContent {
         let project = editor.project
+        let url = editor.fileURL
         // Where the file is, then on its own, saving it.
         ToolbarItemGroup {
             if ["md", "markdown"].contains(url.pathExtension.lowercased()) {
@@ -83,7 +158,7 @@ struct StageToolbar: ToolbarContent {
             }
             Button("Show in File Tree", systemImage: "folder") {
                 project.reveal(url)
-                app.showInspector(.files, in: project)
+                app.openProjectTab(.files, in: project)
             }
             .keyboardShortcut("j", modifiers: [.command, .shift])
             .help("Show in File Tree")
@@ -104,25 +179,6 @@ struct StageToolbar: ToolbarContent {
             }
         }
     }
-
-    @ToolbarContentBuilder
-    private func diffItems(_ reference: GitDiffReference, in editor: EditorTab) -> some ToolbarContent {
-        ToolbarItemGroup {
-            if !reference.fileURL.isPreviewableImage {
-                let layout = editor.shownDiffLayout
-                Toggle("Side by Side", systemImage: "rectangle.split.2x1", isOn: Binding {
-                    layout == .sideBySide
-                } set: {
-                    editor.diffLayout = $0 ? .sideBySide : .unified
-                })
-                .help(layout == .sideBySide ? "Show Unified Diff" : "Show Side by Side")
-            }
-            Button("Open File", systemImage: "arrow.up.forward.square") {
-                editor.openFile(reference.fileURL, scrollToLine: editor.scrollAnchor.currentNewFileLine())
-            }
-            .help("Open File")
-        }
-    }
 }
 
 /// The shown page's address in the toolbar.
@@ -133,5 +189,18 @@ private struct StageAddressBar: View {
     var body: some View {
         let focus = app.chatStage?.addressFocus
         BrowserAddressBar(browser: browser, focusTrigger: focus?.tab == ObjectIdentifier(browser) ? focus?.count ?? 0 : 0)
+    }
+}
+
+extension StageTab {
+    /// Whether the tab puts items of its own in the toolbar.
+    var hasToolbarItems: Bool {
+        switch self {
+        case .editor, .browser, .simulator: true
+        case .files(let files): files.shownEditor != nil
+        case .pullRequests(let pullRequests): pullRequests.shown != nil
+        case .changes: true
+        case .commands, .chat: false
+        }
     }
 }

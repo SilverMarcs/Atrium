@@ -24,7 +24,7 @@ struct FolderPicker: View {
         Toggle(isOn: Binding(get: { scope.selected?.key == folder.key }, set: { _ in scope.selectedFolder = folder.key })) {
             Text(folder.name)
             if let status = folder.status {
-                Text(status.branchName ?? "Detached HEAD")
+                Text(status.shownBranch)
             }
         }
     }

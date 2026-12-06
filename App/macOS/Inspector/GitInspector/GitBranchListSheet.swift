@@ -104,14 +104,14 @@ struct GitBranchListSheet: View {
         }
     }
 
-    /// Lists what a branch changed since it left its base in the Git tab, or
+    /// Shows what a branch changed since it left its base in the Changes tab, or
     /// nothing for the default branch itself. A nil `head` is the
     /// checkout at `root` with its uncommitted changes.
     @ViewBuilder
     private func reviewButton(head: String?, name: String, in root: URL? = nil) -> some View {
         if name != model.listing.mergeTarget {
-            Button("Review Changes", systemImage: "text.magnifyingglass") {
-                state.showReview(GitReview.Target(subject: .branch(head: head), repository: root ?? model.repositoryRootURL))
+            Button("Review", systemImage: "text.magnifyingglass") {
+                state.show(.review(GitReview.Target(subject: .branch(head: head), repository: root ?? model.repositoryRootURL)))
                 dismiss()
             }
         }

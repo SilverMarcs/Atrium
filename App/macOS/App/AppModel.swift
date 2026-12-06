@@ -31,16 +31,15 @@ final class AppModel {
     }
     var showingProjects = false
     var sidebarVisibility: NavigationSplitViewVisibility = .automatic
-    var inspectorByChat: [TaskRef: ChatInspectorState] = [:]
-    var inspectorWithoutChat = ChatInspectorState()
     /// Whether each of this Mac's projects holds an app that runs in a
     /// simulator, by its folders, once looked at: see `SimulatorProjects`.
     var simulatorProjects: [[String]: Bool] = [:]
-    /// What each chat's area holds besides the chat, once it has held anything.
+    /// What each chat shows beside itself, in its inspector or expanded in
+    /// its place, once it has shown anything.
     var stages: [TaskRef: ChatStage] = [:]
-    /// The browser each of this Mac's chats has open, as tabs in its chat area.
+    /// The browser each of this Mac's chats has open, as tabs of the chat.
     let browsers: AgentBrowsers
-    /// The simulators each of this Mac's chats shows, as tabs of its chat area.
+    /// The simulators each of this Mac's chats shows, as tabs of the chat.
     let simulators: AgentSimulators
     /// Bumped to put the cursor in the sidebar's filter field.
     var sidebarSearchFocusRequest = 0
@@ -118,9 +117,6 @@ final class AppModel {
         project.editor.open = { [weak self, weak project] request in
             guard let self, let project else { return }
             open(request, from: project)
-        }
-        project.editor.reload = { [weak self] content in
-            for case .editor(let tab) in self?.stageTabs ?? [] where tab.content == content { tab.reloadDiff() }
         }
         projects[ref] = project
         return project

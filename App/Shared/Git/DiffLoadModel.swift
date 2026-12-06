@@ -1,45 +1,24 @@
 import Foundation
 
-/// Loads one file's diff from the project's host: its text, or the image
+/// Loads one file's diff from the project's host: its hunks, or the image
 /// before and after for an image.
 @Observable
 @MainActor
 final class DiffLoadModel {
     enum Phase {
-        case idle
         case loading
-        case text(presentation: GitDiffPresentation, file: DiffFilePresentation?)
+        /// The file's hunks, nil when it has none.
+        case text(DiffFilePresentation?)
         case image(old: Data?, new: Data?)
         case message(String)
     }
 
-    private(set) var phase: Phase = .idle
-    private var loadTask: Task<Void, Never>?
+    private(set) var phase: Phase = .loading
 
-    /// Bumped by every load, so only the latest one lands.
-    private var generation = 0
-
-    func load(_ reference: GitDiffReference, from source: SourceControl) {
-        loadTask?.cancel()
-        generation += 1
-        let generation = generation
-        phase = .loading
-        loadTask = Task {
-            let phase = await Self.phase(of: reference, from: source)
-            guard !Task.isCancelled, generation == self.generation else { return }
-            self.phase = phase
-        }
-    }
-
-    /// Reloads the diff without dropping `phase` to `.loading`. Use after
-    /// applying a hunk so the editor stays mounted and keeps its scroll position.
-    func reloadInPlace(_ reference: GitDiffReference, from source: SourceControl) async {
-        loadTask?.cancel()
-        generation += 1
-        let generation = generation
-        let phase = await Self.phase(of: reference, from: source)
-        guard generation == self.generation else { return }
-        self.phase = phase
+    /// Reads the diff, keeping the last one in `phase` until the new one
+    /// lands, so a refresh doesn't empty the screen.
+    func load(_ reference: GitDiffReference, from source: SourceControl) async {
+        phase = await Self.phase(of: reference, from: source)
     }
 
     private static func phase(of reference: GitDiffReference, from source: SourceControl) async -> Phase {
@@ -50,11 +29,10 @@ final class DiffLoadModel {
                 }
                 return .image(old: old, new: new)
             }
-            guard case .diff(let hunks, let fullContext) = try await source.git(.diff(reference), in: reference.repositoryRootURL) else {
+            guard case .diff(let hunks) = try await source.git(.diff(reference), in: reference.repositoryRootURL) else {
                 throw HostClientError.unexpectedReply
             }
-            guard !fullContext.isEmpty else { return .text(presentation: GitDiffPresentation(message: "No diff available."), file: nil) }
-            return .text(presentation: GitDiffPresentation(raw: fullContext), file: hunks.isEmpty ? nil : DiffFilePresentation(raw: hunks))
+            return .text(hunks.isEmpty ? nil : DiffFilePresentation(raw: hunks))
         } catch {
             return .message("Failed to load diff: \(error.localizedDescription)")
         }

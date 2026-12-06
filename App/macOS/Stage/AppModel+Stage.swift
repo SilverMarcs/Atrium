@@ -1,14 +1,33 @@
 import AppKit
 
 extension AppModel {
-    /// What the chat on screen's area holds besides the chat, once it has held anything.
+    /// What the chat on screen shows beside itself, once it has shown anything.
     var chatStage: ChatStage? { selectedTask.flatMap { stages[$0.id] } }
 
-    /// The tabs the chat area's strip shows after the chat.
+    /// The chat on screen's tabs, wherever they show.
     var stageTabs: [StageTab] { chatStage?.tabs ?? [] }
 
-    /// The tab shown in the chat's place; nil while the chat shows there.
-    var shownStageTab: StageTab? { chatStage?.selected }
+    /// The tab shown, in the inspector or expanded; nil for the overview.
+    var selectedStageTab: StageTab? { chatStage?.selected }
+
+    /// The tab shown in the chat's place, expanded; nil while the chat shows there.
+    var shownStageTab: StageTab? {
+        guard let stage = chatStage, stage.isExpanded, !stage.showsChat else { return nil }
+        return stage.selected
+    }
+
+    /// The tab the inspector shows; nil for its overview, or while the
+    /// inspector is away, so the tab's toolbar items and page go with it.
+    var inspectorStageTab: StageTab? { showingInspector ? chatStage?.selected : nil }
+
+    /// The tab on screen: expanded in the chat's place, or in the inspector while it shows.
+    var visibleStageTab: StageTab? { shownStageTab ?? inspectorStageTab }
+
+    /// Whether the chat on screen's tabs show in its place, with the inspector away.
+    var isStageExpanded: Bool {
+        get { chatStage?.isExpanded == true }
+        set { chatStage?.setExpanded(newValue) }
+    }
 
     /// Whether the chat on screen can open pages: only chats on this Mac
     /// have a browser, while Settings leaves it on.
@@ -41,22 +60,18 @@ extension AppModel {
         set { chatStage?.cardShowsChat = newValue }
     }
 
-    /// Shows a file or diff in the chat area of the chat it was opened from:
-    /// the one on screen, as long as it's that chat's project's.
+    /// Shows a file in a tab of the chat it was opened from: the one on
+    /// screen, as long as it's that chat's project's.
     func open(_ request: ProjectEditor.Request, from project: Project) {
         guard project === selectedProject, let stage = stageOpening() else { return }
         stage.open(request, in: project)
     }
 
-    /// Shows a tab of the chat area, or the chat with nil.
-    func showStageTab(_ tab: StageTab?) {
-        chatStage?.select(tab)
-    }
-
-    /// What the + can open for the chat on screen.
+    /// What the overview and the + can open for the chat on screen.
     var newTabKinds: [NewTabKind] {
         NewTabKind.allCases.filter { kind in
             switch kind {
+            case .files, .changes, .commands: selectedProject != nil
             case .browser: canBrowse
             case .sideChat: canOpenSideChat
             case .simulator: canOpenSimulator
@@ -66,10 +81,25 @@ extension AppModel {
 
     func openNewTab(_ kind: NewTabKind) {
         switch kind {
+        case .files, .changes, .commands:
+            guard selectedProject != nil else { return }
+            stageOpening()?.openProjectTab(kind)
         case .browser: newBrowserTab()
         case .sideChat: openSideChat()
         case .simulator: newSimulatorTab()
         }
+    }
+
+    /// Shows one of a project's tools in a tab, as long as it's the chat on screen's project.
+    func openProjectTab(_ kind: NewTabKind, in project: Project) {
+        guard project === selectedProject else { return }
+        openNewTab(kind)
+    }
+
+    /// Shows a pull request of the chat on screen, or of one shown with it
+    /// such as its side chat, in the Pull Requests tab.
+    func openPullRequest(_ pullRequest: PullRequest, of item: HostTask) {
+        stageOpening()?.openPullRequest(pullRequest.url, of: item.task.id, on: item.host)
     }
 
     // MARK: - Simulators
@@ -93,7 +123,8 @@ extension AppModel {
     /// Shows the chat's simulator: the tab shown last, or a new one to choose it in.
     func showSimulatorTab() {
         guard canOpenSimulator, let item = selectedTask, let stage = stageOpening() else { return }
-        if case .simulator = stage.selected { return }
+        // The one selected, brought into view.
+        if case .simulator(let tab) = stage.selected { return stage.select(.simulator(tab)) }
         let latest = simulators.shown[item.task.id]?.last
         stage.openSimulator(SimulatorTab(udid: latest, in: item.task.id, of: simulators))
     }
@@ -199,7 +230,7 @@ extension AppModel {
     }
 
     /// The chat on screen's stage, made when it has none.
-    private func stageOpening() -> ChatStage? {
+    func stageOpening() -> ChatStage? {
         guard let chat = selectedTask?.id else { return nil }
         if let stage = stages[chat] { return stage }
         let stage = ChatStage()

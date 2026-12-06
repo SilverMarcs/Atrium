@@ -30,7 +30,7 @@ struct DiffPopoverHeaderView: View {
             Spacer()
 
             LineCounts(added: addedCount, removed: removedCount)
-                .font(.caption.monospacedDigit())
+                .font(.caption)
         }
         .padding(.horizontal, 15)
         .padding(.vertical, 4)

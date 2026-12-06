@@ -52,8 +52,8 @@ final class SourceControl {
         return await perform(.commit(message: message), in: snapshot, success: "Committed successfully")
     }
 
-    func initializeRepository() async {
-        await perform(.initialize, in: scope.filesRoot, success: "Repository initialized")
+    func initializeRepository(in folder: URL) async {
+        await perform(.initialize, in: folder, success: "Repository initialized")
     }
 
     // MARK: - Remote

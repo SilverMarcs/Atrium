@@ -1,9 +1,9 @@
 import SwiftUI
 
-/// Settings' choice of how diff viewers open: unified or side by side.
-/// Each viewer can still switch on its own.
+/// Settings' choice of how diffs show everywhere: unified or side by side,
+/// the same choice diff toolbars switch.
 struct DiffLayoutPicker: View {
-    @AppStorage(DiffLayout.key) private var layout = DiffLayout.unified
+    @AppStorage(DiffLayout.key) private var layout = DiffLayout.standard
 
     var body: some View {
         Picker(selection: $layout) {

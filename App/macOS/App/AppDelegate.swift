@@ -54,7 +54,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
                       let commandID = (userInfo["commandID"] as? String).flatMap(UUID.init(uuidString:)),
                       let project = app.project(WorkspaceRef(hostID: localHost.id, workspaceID: workspaceID)) {
                 if app.selectedProject === project {
-                    app.showInspector(.commands, in: project)
+                    app.openProjectTab(.commands, in: project)
                 } else {
                     project.opensCommandInspectorOnSelection = true
                 }

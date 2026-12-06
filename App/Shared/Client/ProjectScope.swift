@@ -72,7 +72,7 @@ final class ProjectScope {
     /// name when the project has several. Nil while the status hasn't arrived.
     var title: String? {
         guard let selected else { return nil }
-        let branch = selected.status.map(Self.branch)
+        let branch = selected.status?.shownBranch
         guard folders.count > 1 else { return branch }
         return [selected.name, branch].compactMap(\.self).joined(separator: " · ")
     }
@@ -167,18 +167,6 @@ final class ProjectScope {
     func showWorktree(_ worktree: URL?, of repository: URL) {
         worktrees[repository] = worktree?.standardizedFileURL
         selectedFolder = repository
-    }
-
-    /// Makes Files and Search show the folder holding `url` when they don't
-    /// and pickers offer it.
-    func include(_ url: URL) {
-        guard !filesRoot.contains(url) else { return }
-        let (unchanged, changed) = pickableFolders
-        if let folder = (unchanged + changed).first(where: { $0.root.contains(url) }) { selectedFolder = folder.key }
-    }
-
-    private static func branch(of status: GitRepositoryStatus) -> String {
-        status.branchName ?? "Detached HEAD"
     }
 }
 

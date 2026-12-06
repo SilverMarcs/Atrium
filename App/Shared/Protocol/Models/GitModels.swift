@@ -1,7 +1,7 @@
 import Foundation
 
 /// One repository in a project, seen through one of its checkouts.
-nonisolated struct GitRepositoryStatus: Codable, Sendable, Equatable {
+nonisolated struct GitRepositoryStatus: Codable, Sendable, Equatable, Identifiable {
     var repositoryRootURL: URL
     var branchName: String?
     var localBranches: [String]
@@ -12,10 +12,6 @@ nonisolated struct GitRepositoryStatus: Codable, Sendable, Equatable {
     var stagedLines = GitLineCounts()
     /// Lines the unstaged files add and remove, untracked files counted as added.
     var unstagedLines = GitLineCounts()
-    /// Lines the branch's commits add and remove since it left the default
-    /// branch, which Review Changes may not compare with: it takes the branch
-    /// the work most likely left. Nil on the default branch itself or without one.
-    var branchLines: GitLineCounts?
     var unpushedCommits: [GitUnpushedCommit]
     var remoteAheadCount: Int
     var hasTrackingBranch: Bool
@@ -26,6 +22,11 @@ nonisolated struct GitRepositoryStatus: Codable, Sendable, Equatable {
         !stagedFiles.isEmpty || !unstagedFiles.isEmpty
     }
 
+    /// Lines the staged and unstaged files add and remove together.
+    var uncommittedLines: GitLineCounts {
+        GitLineCounts(added: stagedLines.added + unstagedLines.added, removed: stagedLines.removed + unstagedLines.removed)
+    }
+
     /// Stable identity for a repository regardless of which worktree is in view:
     /// the main worktree's root. Keeps repo selection intact across worktree switches.
     var mainRepositoryURL: URL {
@@ -34,6 +35,11 @@ nonisolated struct GitRepositoryStatus: Codable, Sendable, Equatable {
     }
 
     var name: String { mainRepositoryURL.lastPathComponent }
+
+    var id: URL { repositoryRootURL }
+
+    /// The branch it's on, or that it's on none.
+    var shownBranch: String { branchName ?? "Detached HEAD" }
 }
 
 /// Lines added and removed across some files, binary files left out.

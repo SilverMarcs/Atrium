@@ -5,9 +5,6 @@ actor GitRepository {
 
     private let executor = GitExecutor()
     private var lastFetchAttempts: [URL: Date] = [:]
-    /// `GitRepositoryStatus.branchLines` by "merge base..head", so a status
-    /// refresh diffs the branch again only once either moves.
-    private var branchLineCache: [String: GitLineCounts] = [:]
 
     /// The status of each checkout, in the order given, leaving out any Git
     /// can't read, so one broken repository doesn't hide the rest.
@@ -64,7 +61,6 @@ actor GitRepository {
                     }
 
                     let branches = await localBranches
-                    async let branchLines = self.branchLines(at: repositoryRootURL, head: status.headOID, localBranches: branches)
                     var unstagedLines = await trackedLines
                     for file in unstagedFiles where file.kind == .untracked {
                         unstagedLines.added += Self.lineCount(of: file.fileURL) ?? 0
@@ -79,7 +75,6 @@ actor GitRepository {
                         unstagedFiles: unstagedFiles,
                         stagedLines: await stagedLines,
                         unstagedLines: unstagedLines,
-                        branchLines: await branchLines,
                         unpushedCommits: await unpushedCommits,
                         remoteAheadCount: status.behindCount,
                         hasTrackingBranch: status.hasUpstream
@@ -94,23 +89,6 @@ actor GitRepository {
             return snapshots
         }
         return repositoryRootURLs.compactMap { root in snapshots.first { $0.repositoryRootURL == root } }
-    }
-
-    /// What `head` committed since it left the default branch: nil on the
-    /// default branch, with nothing committed since, before the first commit,
-    /// or without a default branch.
-    private func branchLines(at root: URL, head: String?, localBranches: [String]) async -> GitLineCounts? {
-        guard let head,
-              let base = try? await self.defaultCompareBase(at: root, localBranches: localBranches),
-              let mergeBase = try? await self.executor.execute(GitMergeBaseCommand(base: base, tip: head), at: root),
-              !mergeBase.isEmpty, mergeBase != head else { return nil }
-        let key = "\(mergeBase)..\(head)"
-        if let cached = branchLineCache[key] { return cached }
-        guard let files = try? await self.executor.execute(GitComparisonNumstatCommand(mergeBase: mergeBase, head: head), at: root) else { return nil }
-        let counts = GitLineCounts(files.values)
-        if branchLineCache.count > 200 { branchLineCache.removeAll() }
-        branchLineCache[key] = counts
-        return counts
     }
 
     /// The lines of an untracked text file, as Git counts them added: nil for
@@ -151,13 +129,6 @@ actor GitRepository {
             GitApplyPatchCommand(patchFilePath: tempURL.path, reverse: reverse, cached: cached),
             at: repositoryRootURL
         )
-    }
-
-    /// The file's diff with its whole content as context. Untracked files get a
-    /// synthetic all-added diff.
-    func rawFullContextDiff(for reference: GitDiffReference) async throws -> String {
-        guard reference.kind != .untracked else { return try self.untrackedDiff(reference) }
-        return try await self.executor.execute(GitFullContextDiffCommand(reference: reference), at: reference.repositoryRootURL)
     }
 
     /// Both sides of an image file's diff, as stored.
@@ -638,8 +609,6 @@ enum GitStatusCode: Character, Equatable {
 
 struct GitStatusResult: Equatable {
     var branchName: String?
-    /// The commit checked out, or nil before the first one.
-    var headOID: String?
     var upstreamBranch: String?
     var hasUpstream: Bool = false
     var aheadCount: Int = 0
@@ -685,25 +654,6 @@ struct GitDiffCommand: GitCommand {
                 ["show", "-m", "--first-parent", "--format=", "--no-color", "--no-ext-diff", hash, "--", reference.repositoryRelativePath]
             case .comparison(let mergeBase, let head):
                 ["diff", "--no-color", "--no-ext-diff", mergeBase] + (head.map { [$0] } ?? []) + ["--", reference.repositoryRelativePath]
-        }
-    }
-
-    func parse(output: String) throws -> String { output }
-}
-
-struct GitFullContextDiffCommand: GitCommand {
-    let reference: GitDiffReference
-
-    var arguments: [String] {
-        switch reference.stage {
-            case .staged:
-                ["diff", "--no-color", "--no-ext-diff", "-U99999", "--cached", "--", reference.repositoryRelativePath]
-            case .unstaged:
-                ["diff", "--no-color", "--no-ext-diff", "-U99999", "--", reference.repositoryRelativePath]
-            case .commit(let hash):
-                ["show", "-m", "--first-parent", "--format=", "--no-color", "--no-ext-diff", "-U99999", hash, "--", reference.repositoryRelativePath]
-            case .comparison(let mergeBase, let head):
-                ["diff", "--no-color", "--no-ext-diff", "-U99999", mergeBase] + (head.map { [$0] } ?? []) + ["--", reference.repositoryRelativePath]
         }
     }
 
@@ -1256,9 +1206,7 @@ enum GitStatusParser {
     }
 
     private static func parseHeader(_ body: String, into result: inout GitStatusResult) {
-        if let value = stripPrefix(body, "branch.oid ") {
-            result.headOID = value == "(initial)" ? nil : value
-        } else if let value = stripPrefix(body, "branch.head ") {
+        if let value = stripPrefix(body, "branch.head ") {
             result.branchName = value == "(detached)" ? nil : value
         } else if let value = stripPrefix(body, "branch.upstream ") {
             result.upstreamBranch = value

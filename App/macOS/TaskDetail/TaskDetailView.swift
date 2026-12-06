@@ -1,8 +1,8 @@
 import SwiftUI
 
-/// A task's chat, on this Mac or a paired host, with a strip of what else
-/// its area holds: files, diffs and, when it shows there, its browser.
-/// Each shows in the chat's place, with the chat a button in its corner.
+/// A task's chat, on this Mac or a paired host. Its tabs, expanded out of
+/// the inspector, show in its place with a strip of them, the chat a
+/// button in the corner.
 struct TaskDetailView: View {
     let item: HostTask
     @Environment(AppModel.self) private var app
@@ -20,7 +20,6 @@ struct TaskDetailView: View {
     }
 
     var body: some View {
-        let tabs = app.stageTabs
         let shown = app.shownStageTab
         let inCard = app.showsChatOverStage
         let chatHidden = shown != nil && !inCard
@@ -29,7 +28,7 @@ struct TaskDetailView: View {
         let composerOnly = inCard && !showsChat
         ZStack(alignment: .bottomTrailing) {
             if let shown {
-                StageTabView(tab: shown, project: project)
+                StageTabView(tab: shown, item: item, project: project)
                     // Each tab's own view, so one tab's state doesn't carry
                     // into the next; a page left behind goes back to its
                     // hidden window.
@@ -43,7 +42,7 @@ struct TaskDetailView: View {
                 // Kept out of sight while a tab shows in its place.
                 .outOfWindow(chatHidden)
         }
-        .safeAreaBar(edge: .top) { strip(tabs, shown: shown) }
+        .safeAreaBar(edge: .top) { strip(shown: shown) }
         .background { tabShortcuts }
         // Another chat shows its card as it was; a card left open as the
         // chat goes back in place starts shrunk next time.
@@ -79,8 +78,8 @@ struct TaskDetailView: View {
             TaskDetailToolbar(item: item, shown: shown)
         }
         .navigationTitle(shown?.title ?? app.hosts.navigationTitle(for: item))
-        // A page's address takes the title's place, as in Safari, and so
-        // does a simulator's picker.
+        // A page's address takes the title's place, as in Safari, and a
+        // simulator's picker does too.
         .toolbar(removing: shown?.replacesTitle == true ? .title : nil)
         .modifier(ConnectionStatusSubtitle(
             hosts: [item.host],
@@ -89,9 +88,9 @@ struct TaskDetailView: View {
     }
 
     @ViewBuilder
-    private func strip(_ tabs: [StageTab], shown: StageTab?) -> some View {
-        if let stage = app.chatStage, !tabs.isEmpty {
-            StageTabBar(stage: stage, tabs: tabs, shown: shown)
+    private func strip(shown: StageTab?) -> some View {
+        if let stage = app.chatStage, stage.isExpanded {
+            StageTabBar(stage: stage, shown: shown)
         }
     }
 
@@ -113,11 +112,11 @@ struct TaskDetailView: View {
                                     customSize: Bindable(app).chatCardSize,
                                     close: closeCard,
                                     collapse: { withAnimation(ChatOverStageCard.openAnimation) { app.chatCardShowsChat = false } }) {
-            app.showStageTab(nil)
+            app.isStageExpanded = false
         })
     }
 
-    /// ⌃Tab and ⌃⇧Tab go round the strip's tabs, as ⌘⇧] and ⌘⇧[ do from the menu.
+    /// ⌃Tab and ⌃⇧Tab go round the tabs, as ⌘⇧] and ⌘⇧[ do from the menu.
     private var tabShortcuts: some View {
         Group {
             Button("Show Next Tab") { app.chatStage?.cycle(by: 1) }

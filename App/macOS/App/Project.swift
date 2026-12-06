@@ -18,7 +18,6 @@ final class Project: Identifiable {
     var selectedCommand: CommandSelection?
     let editor = ProjectEditor()
     @ObservationIgnored private(set) lazy var fileTree = FileTreeModel(project: self)
-    @ObservationIgnored private(set) lazy var search = SearchInspectorModel(project: self)
     @ObservationIgnored private(set) lazy var git = GitInspectorState(project: self)
 
     init(host: HostClient, workspaceID: UUID) {
@@ -34,8 +33,6 @@ final class Project: Identifiable {
     var gitScope: GitScope { scope.gitScope }
     /// The project folder through its chosen checkout, where commands run.
     var root: URL { scope.root }
-    /// What Files and Search show.
-    var filesRoot: URL { scope.filesRoot }
     /// The project's repositories, once its host has sent their status.
     var repositories: [GitRepositoryStatus]? { scope.repositories }
     var commands: [WireCommand] { host.commands[workspaceID] ?? [] }
@@ -84,7 +81,6 @@ final class Project: Identifiable {
 
     /// Selects a file in the file tree, which the caller then shows.
     func reveal(_ url: URL) {
-        scope.include(url)
         fileTree.reveal(url)
     }
 

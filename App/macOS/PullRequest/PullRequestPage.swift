@@ -1,0 +1,484 @@
+import SwiftUI
+
+/// One of the chat's pull requests, in the Pull Requests tab: its header
+/// with its actions, how its checks, reviews and merge stand, then its
+/// files' diffs or its commits.
+struct PullRequestPage: View {
+    let pullRequest: PullRequest
+    /// What the page reads from GitHub and changes there.
+    @Bindable var model: PullRequestPageModel
+    let project: Project?
+    @State private var segment = Segment.files
+    @State private var confirming: Confirmation?
+    @State private var showsChecks = false
+    /// Whether the files are wide enough for diffs side by side.
+    @State private var fitsSideBySide = false
+    @AppStorage(DiffLayout.key) private var preferredLayout = DiffLayout.standard
+
+    private enum Segment {
+        case files, commits
+    }
+
+    /// A change that waits for the user's go-ahead.
+    private enum Confirmation {
+        case merge(PullRequestMergeMethod)
+        case close
+    }
+
+    /// Reads it again when the chat's badge for it changes, or a refresh is asked for.
+    private struct LoadKey: Hashable {
+        var pullRequest: PullRequest
+        var refreshes: Int
+    }
+
+    private var details: PullRequestDetails? { model.details }
+
+    var body: some View {
+        VStack(spacing: 0) {
+            VStack(alignment: .leading, spacing: 14) {
+                header
+                GroupBox {
+                    statusRows
+                        .padding(.horizontal, 4)
+                        .padding(.vertical, 2)
+                }
+                if let error = model.detailsError, details == nil {
+                    Label(error, systemImage: "exclamationmark.triangle")
+                        .font(.callout)
+                        .foregroundStyle(.secondary)
+                        .lineLimit(3)
+                }
+                Picker("Show", selection: $segment) {
+                    Text("Files").tag(Segment.files)
+                    Text("Commits").tag(Segment.commits)
+                }
+                .pickerStyle(.segmented)
+                .labelsHidden()
+                .fixedSize()
+                .frame(maxWidth: .infinity)
+            }
+            .padding(16)
+            Divider()
+            Group {
+                switch segment {
+                case .files: files
+                case .commits: commits
+                }
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+        }
+        .task(id: LoadKey(pullRequest: pullRequest, refreshes: model.refreshes)) {
+            await model.load(pullRequest, in: project)
+        }
+        .confirmationDialog(confirmationTitle, isPresented: $confirming.isPresent(), presenting: confirming) { confirmation in
+            switch confirmation {
+            case .merge(let method):
+                Button(method.title) { model.start(.merge(method, deleteBranch: model.deletesBranch)) }
+            case .close:
+                Button("Close Pull Request", role: .destructive) { model.start(.close) }
+            }
+            Button("Cancel", role: .cancel) {}
+        } message: { confirmation in
+            Text(confirmationMessage(confirmation))
+        }
+        .alert("Couldn’t Update \(pullRequest.numberText)", isPresented: $model.actionError.isPresent()) {
+            Button("OK") {}
+        } message: {
+            Text(model.actionError ?? "")
+        }
+    }
+
+    // MARK: - Header
+
+    /// Its state and actions, then its number and title, where it merges,
+    /// and how big it is.
+    private var header: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            HStack(spacing: 8) {
+                Label {
+                    Text(pullRequest.stateName)
+                } icon: {
+                    Image(pullRequest.icon)
+                }
+                .font(.subheadline.weight(.semibold))
+                .foregroundStyle(pullRequest.tint)
+                Spacer(minLength: 8)
+                if model.isUpdating {
+                    ProgressView()
+                        .controlSize(.small)
+                }
+                primaryAction
+                    .disabled(model.isUpdating)
+            }
+            .padding(.bottom, 4)
+            Text(pullRequest.numberText + " " + pullRequest.title)
+                .font(.title3.weight(.semibold))
+                .lineLimit(3)
+                .textSelection(.enabled)
+            Group {
+                Text(location)
+                    .lineLimit(2)
+                    .truncationMode(.middle)
+                if let details {
+                    let commits = "\(details.commits.count) \(details.commits.count == 1 ? "commit" : "commits")"
+                    let files = "\(details.changedFiles) \(details.changedFiles == 1 ? "file" : "files")"
+                    Text("\(commits) · \(files) · \(LineCounts.text(added: details.additions, removed: details.deletions))")
+                        .monospacedDigit()
+                }
+            }
+            .font(.subheadline)
+            .foregroundStyle(.secondary)
+        }
+    }
+
+    /// Its repository, and its branch into the one it merges into.
+    private var location: String {
+        let branches = pullRequest.base.map { "\(pullRequest.branch) → \($0)" } ?? pullRequest.branch
+        return "\(pullRequest.repository) · \(branches)"
+    }
+
+    /// What comes next for it: marking a draft ready, merging it while it's
+    /// open, or reopening it once it's closed.
+    @ViewBuilder
+    private var primaryAction: some View {
+        switch pullRequest.state {
+        case .draft:
+            splitButton("Ready for Review") { model.start(.markReady) } menu: { otherActions }
+        case .open:
+            let methods = details?.mergeMethods ?? []
+            let isConflicting = details?.mergeability == .conflicting
+            // Only merging waits on its details and conflicts; the rest
+            // under the arrow stays available.
+            splitButton(methods.first?.title ?? "Merge") {
+                if let method = methods.first, !isConflicting { confirming = .merge(method) }
+            } menu: {
+                ForEach(methods, id: \.self) { method in
+                    Button(method.title) { confirming = .merge(method) }
+                        .disabled(isConflicting)
+                }
+                Toggle("Delete Branch After Merging", isOn: $model.deletesBranch)
+                Divider()
+                otherActions
+            }
+            .help(isConflicting ? "Resolve its conflicts first" : methods.first?.title ?? "Merge")
+        case .closed:
+            splitButton("Reopen") { model.start(.reopen) } menu: { otherActions }
+        case .merged:
+            EmptyView()
+        }
+    }
+
+    /// One button for the next step, its arrow opening the rest, as a split button.
+    private func splitButton<Items: View>(_ title: String, action: @escaping () -> Void,
+                                          @ViewBuilder menu: () -> Items) -> some View {
+        Menu {
+            menu()
+                // Mac menus leave out item icons unless asked for.
+                .labelStyle(.titleAndIcon)
+        } label: {
+            Text(title)
+        } primaryAction: {
+            action()
+        }
+        .menuStyle(.button)
+        .buttonStyle(.borderedProminent)
+        .fixedSize()
+    }
+
+    /// What else can be done with it, under the primary action's arrow.
+    @ViewBuilder
+    private var otherActions: some View {
+        if pullRequest.state == .open {
+            Button("Convert to Draft", systemImage: "pencil") { model.start(.convertToDraft) }
+        }
+        if pullRequest.isOpen {
+            Button("Close Pull Request…", systemImage: "xmark.circle") { confirming = .close }
+        }
+        Button("Copy Link", systemImage: "link") { Pasteboard.copy(pullRequest.url.absoluteString) }
+    }
+
+    // MARK: - Status
+
+    /// Checks, reviews and merging, names and states each in a column
+    /// aligned at its leading edge.
+    private var statusRows: some View {
+        Grid(alignment: .leading, horizontalSpacing: 12, verticalSpacing: 8) {
+            GridRow {
+                Text("Checks")
+                HStack(spacing: 6) {
+                    checksStatus
+                    if let checks = details?.checks, !checks.isEmpty {
+                        Button("Details") { showsChecks = true }
+                            .buttonStyle(.link)
+                            .popover(isPresented: $showsChecks, arrowEdge: .bottom) {
+                                PullRequestChecksList(checks: checks)
+                            }
+                    }
+                }
+            }
+            GridRow {
+                Text("Reviews")
+                reviewStatus
+            }
+            if pullRequest.isOpen {
+                GridRow {
+                    Text("Merge")
+                    mergeStatus
+                }
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    private var checksStatus: StatusLabel {
+        guard let checks = details?.checks else {
+            return switch pullRequest.checks {
+            case .passing: StatusLabel("Passing", checks: .passed)
+            case .failing: StatusLabel("Failing", checks: .failed)
+            case .pending: StatusLabel("Pending", checks: .pending)
+            case nil: StatusLabel("None", checks: .skipped)
+            }
+        }
+        let failed = checks.count { $0.state == .failed }
+        let pending = checks.count { $0.state == .pending }
+        let passed = checks.count { $0.state == .passed }
+        if checks.isEmpty { return StatusLabel("None", checks: .skipped) }
+        if failed == 0, pending == 0 { return StatusLabel("All passed", checks: .passed) }
+        let counts = [(failed, "failing"), (pending, "pending"), (passed, "passed")]
+            .filter { $0.0 > 0 }.map { "\($0.0) \($0.1)" }.joined(separator: ", ")
+        return StatusLabel(counts, checks: failed > 0 ? .failed : .pending)
+    }
+
+    private var reviewStatus: StatusLabel {
+        let reviews = details?.reviews ?? []
+        func by(_ state: PullRequestDetails.Review.State) -> String {
+            let names = reviews.filter { $0.state == state }.map(\.author)
+            return names.isEmpty ? "" : " by " + names.formatted()
+        }
+        return switch pullRequest.review {
+        case .approved: StatusLabel("Approved" + by(.approved), systemImage: "checkmark.circle.fill", tint: .green)
+        case .changesRequested:
+            StatusLabel("Changes requested" + by(.changesRequested), systemImage: "exclamationmark.circle.fill", tint: .red)
+        case .required: StatusLabel("Review required", systemImage: "person.crop.circle.badge.questionmark", tint: .orange)
+        case nil:
+            reviews.isEmpty
+                ? StatusLabel("None", systemImage: "minus.circle", tint: .secondary)
+                : StatusLabel("Commented" + by(.commented), systemImage: "text.bubble", tint: .secondary)
+        }
+    }
+
+    private var mergeStatus: StatusLabel {
+        let base = pullRequest.base ?? "its base"
+        if pullRequest.state == .draft {
+            return StatusLabel("Draft, not ready to merge", systemImage: "pencil.circle", tint: .secondary)
+        }
+        return switch details?.mergeability {
+        case .clean: StatusLabel("Ready to merge", systemImage: "checkmark.circle.fill", tint: .green)
+        case .conflicting: StatusLabel("Conflicts with \(base)", systemImage: "xmark.circle.fill", tint: .red)
+        case .behind: StatusLabel("Behind \(base)", systemImage: "arrow.down.circle.fill", tint: .orange)
+        case .blocked: StatusLabel("Blocked by its requirements", systemImage: "lock.circle.fill", tint: .orange)
+        case .unstable: StatusLabel("Ready, with failing checks", systemImage: "exclamationmark.circle.fill", tint: .orange)
+        case .unknown, nil: StatusLabel("Checking…", systemImage: "circle.dotted", tint: .secondary)
+        }
+    }
+
+    // MARK: - Files and commits
+
+    @ViewBuilder
+    private var files: some View {
+        if let stage = model.stage, let repository = pullRequest.local?.repository, let project {
+            if model.files.isEmpty {
+                ContentUnavailableView("No Changes", systemImage: "doc.richtext")
+            } else {
+                List {
+                    FileDiffSections(
+                        project: project,
+                        files: model.files.map { FileDiffItem($0.file, in: repository, stage: stage, added: $0.added, removed: $0.removed) },
+                        status: nil,
+                        model: model.diffs,
+                        layout: preferredLayout.fitting(sideBySide: fitsSideBySide)
+                    )
+                }
+                .listStyle(.plain)
+                .scrollContentBackground(.hidden)
+                // Just whether it fits, so resizing doesn't redraw every file.
+                .onGeometryChange(for: Bool.self) { $0.size.width >= DiffLayout.sideBySideWidth } action: { fitsSideBySide = $0 }
+            }
+        } else if let error = model.filesError {
+            ContentUnavailableView("Files Unavailable", systemImage: "doc.questionmark", description: Text(error))
+        } else {
+            ProgressView()
+        }
+    }
+
+    @ViewBuilder
+    private var commits: some View {
+        if let commits = details?.commits {
+            if commits.isEmpty {
+                ContentUnavailableView("No Commits", systemImage: "circle.dotted")
+            } else {
+                List(commits) { commit in
+                    PullRequestCommitRow(commit: commit, pullRequest: pullRequest)
+                }
+                .listStyle(.plain)
+                .scrollContentBackground(.hidden)
+            }
+        } else if let error = model.detailsError {
+            ContentUnavailableView("Commits Unavailable", systemImage: "exclamationmark.triangle", description: Text(error))
+        } else {
+            ProgressView()
+        }
+    }
+
+    // MARK: - Confirmation
+
+    private var confirmationTitle: String {
+        switch confirming {
+        case .merge(let method): "\(method.title) \(pullRequest.numberText)?"
+        case .close: "Close \(pullRequest.numberText) without merging?"
+        case nil: ""
+        }
+    }
+
+    private func confirmationMessage(_ confirmation: Confirmation) -> String {
+        let base = pullRequest.base ?? "its base branch"
+        switch confirmation {
+        case .merge(let method):
+            let merge = switch method {
+            case .squash: "Its commits go into \(base) as one commit."
+            case .merge: "Its commits go into \(base) with a merge commit."
+            case .rebase: "Its commits go onto \(base) one by one."
+            }
+            return model.deletesBranch ? "\(merge) Its branch \(pullRequest.branch) is then deleted on GitHub." : merge
+        case .close:
+            return "It can be reopened later."
+        }
+    }
+}
+
+/// How one thing about a pull request stands, with a symbol in its color.
+private struct StatusLabel: View {
+    let title: String
+    let systemImage: String
+    let tint: Color
+
+    init(_ title: String, systemImage: String, tint: Color) {
+        self.title = title
+        self.systemImage = systemImage
+        self.tint = tint
+    }
+
+    /// How checks stand, in the symbol and color of a check in that state.
+    init(_ title: String, checks state: PullRequestDetails.Check.State) {
+        self.init(title, systemImage: state.systemImage, tint: state.tint)
+    }
+
+    var body: some View {
+        Label {
+            Text(title)
+                .lineLimit(2)
+        } icon: {
+            // One width for every symbol, so the texts line up.
+            Image(systemName: systemImage)
+                .foregroundStyle(tint)
+                .frame(width: 18)
+        }
+    }
+}
+
+/// A pull request's checks, failing ones first, each linking to its results.
+private struct PullRequestChecksList: View {
+    let checks: [PullRequestDetails.Check]
+    @Environment(\.openURL) private var openURL
+
+    var body: some View {
+        let order: [PullRequestDetails.Check.State] = [.failed, .pending, .passed, .skipped]
+        let sorted = checks.sorted { order.firstIndex(of: $0.state) ?? 0 < order.firstIndex(of: $1.state) ?? 0 }
+        List(sorted) { check in
+            HStack {
+                Label {
+                    VStack(alignment: .leading, spacing: 1) {
+                        Text(check.name)
+                        if let workflow = check.workflow {
+                            Text(workflow)
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                        }
+                    }
+                } icon: {
+                    Image(systemName: check.state.systemImage)
+                        .foregroundStyle(check.state.tint)
+                }
+                .lineLimit(1)
+                Spacer(minLength: 8)
+                if let url = check.url {
+                    Button("Show Results", systemImage: "arrow.up.right.square") { openURL(url) }
+                        .labelStyle(.iconOnly)
+                        .buttonStyle(.borderless)
+                        .help("Show Results")
+                }
+            }
+        }
+        .frame(width: 380, height: min(CGFloat(checks.count) * 44 + 16, 420))
+    }
+}
+
+/// A commit of a pull request: its subject, then its short hash, author and when.
+private struct PullRequestCommitRow: View {
+    let commit: PullRequestDetails.Commit
+    let pullRequest: PullRequest
+
+    var body: some View {
+        let details = [String(commit.hash.prefix(7)), commit.author, commit.date?.formatted(.relative(presentation: .named))]
+            .compactMap(\.self).filter { !$0.isEmpty }.joined(separator: " · ")
+        VStack(alignment: .leading, spacing: 2) {
+            Text(commit.subject)
+                .lineLimit(2)
+            Text(details)
+                .font(.caption)
+                .foregroundStyle(.secondary)
+                .monospacedDigit()
+        }
+        .padding(.vertical, 2)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .contentShape(.rect)
+        .help(commit.hash)
+        .contextMenu {
+            Button("Copy Commit Hash", systemImage: "doc.on.doc") { Pasteboard.copy(commit.hash) }
+            Button("Open on GitHub", systemImage: "arrow.up.right.square") {
+                NSWorkspace.shared.open(pullRequest.url.appending(path: "commits").appending(path: commit.hash))
+            }
+        }
+    }
+}
+
+extension PullRequestMergeMethod {
+    /// As GitHub names it on a pull request's merge button.
+    var title: String {
+        switch self {
+        case .squash: "Squash and Merge"
+        case .merge: "Create a Merge Commit"
+        case .rebase: "Rebase and Merge"
+        }
+    }
+}
+
+private extension PullRequestDetails.Check.State {
+    var systemImage: String {
+        switch self {
+        case .passed: "checkmark.circle.fill"
+        case .failed: "xmark.circle.fill"
+        case .pending: "clock.fill"
+        case .skipped: "minus.circle"
+        }
+    }
+
+    var tint: Color {
+        switch self {
+        case .passed: .green
+        case .failed: .red
+        case .pending: .orange
+        case .skipped: .secondary
+        }
+    }
+}

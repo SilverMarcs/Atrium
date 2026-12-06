@@ -1,32 +1,41 @@
 import Foundation
 import Observation
 
-/// The Git inspector of one project: its source control, and the inspector's
-/// own alerts and sheets in flight, with the actions behind them.
+/// The Changes tab of one project: its source control, what the tab shows
+/// of every repository, and the alerts and sheets in flight, with the
+/// actions behind them.
 @MainActor
 @Observable
 final class GitInspectorState {
     unowned let project: Project
     let model: SourceControl
-    var selectedFileID: String?
-    var commitMessage = ""
-    var showNewBranchSheet = false
+    /// What the tab shows of every repository.
+    private(set) var scope = ChangesScope.uncommitted
+    /// Each repository's changes under the scope, once they're asked for.
+    private(set) var reviews: [GitReview.Target: GitReview] = [:]
+    /// The diffs the tab shows under the scope, and their folds.
+    let diffs = FileDiffStackModel()
+    /// The status each review was last loaded at, for those compared with
+    /// the working tree; nil for the others.
+    @ObservationIgnored private var loadedAt: [GitReview.Target: GitRepositoryStatus?] = [:]
+    /// Each repository's draft commit message, by checkout.
+    var commitMessages: [URL: String] = [:]
+    /// The repository a new branch is named for while the alert shows.
+    var newBranchRepository: GitRepositoryStatus?
     var newBranchName = ""
-    var unpushedExpanded = true
-    var stagedExpanded = true
-    var unstagedExpanded = true
-    var showRenameCommitAlert = false
+    /// The repository whose latest commit is renamed while the alert shows.
+    var renameCommitRepository: GitRepositoryStatus?
     var renameCommitMessage = ""
-    var showUndoLastCommitAlert = false
-    var showCommitLogSheet = false
+    /// The repository whose latest commit is undone once confirmed.
+    var undoCommitRepository: GitRepositoryStatus?
+    /// The repository whose history the sheet shows.
+    var commitLogRepository: GitRepositoryStatus?
     /// The repository the branch sheet manages while it's shown. Kept as it
     /// was opened, so the sheet stays put while the status reloads under it.
     var branchListSnapshot: GitRepositoryStatus?
-    /// What the tab lists in place of the working changes, if anything.
-    var review: GitReview?
-    /// The branches of a repository, kept to name and switch what a branch
+    /// Each checkout's branches, kept to name and switch what a branch
     /// review of it is compared with.
-    private var branchListing: (repository: URL, listing: GitBranchListing)?
+    private(set) var branchListings: [URL: GitBranchListing] = [:]
     /// The bases branch reviews were switched to, by repository and branch
     /// name. Kept only while the app runs.
     private var chosenBases: [GitReview.Target: String] = [:]
@@ -36,101 +45,60 @@ final class GitInspectorState {
         model = SourceControl(host: project.host, workspaceID: project.workspaceID)
     }
 
-    var currentSnapshot: GitRepositoryStatus? { model.status }
+    /// The repository at a checkout, as its status has it now.
+    func status(at checkout: URL) -> GitRepositoryStatus? {
+        model.repositories?.first { $0.repositoryRootURL == checkout }
+    }
 
-    /// Handles state-only actions. View-specific actions (`.commit`, `.showInFileTree`)
-    /// are no-ops here and must be dispatched by the calling view.
-    func perform(_ action: GitAction) {
-        switch action {
-        case .stage(let files, let snapshot):
-            Task { await model.stage(files, in: snapshot) }
-        case .unstage(let files, let snapshot):
-            Task { await model.unstage(files, in: snapshot) }
-        case .stageAll(let snapshot):
-            Task { await model.stage(snapshot.unstagedFiles, in: snapshot) }
-        case .unstageAll(let snapshot):
-            Task { await model.unstage(snapshot.stagedFiles, in: snapshot) }
-        case .discard(let files, let snapshot):
-            model.prompt = .discard(files, snapshot)
-        case .discardAll(let snapshot):
-            model.prompt = .discard(nil, snapshot)
-        case .push(let snapshot):
-            Task { await model.push(snapshot) }
-        case .commit, .showInFileTree:
-            break
+    // MARK: - Scope
+
+    /// Shows `scope` in the tab, loading each repository's changes and diffs afresh.
+    func show(_ scope: ChangesScope) {
+        guard scope != self.scope else { return }
+        self.scope = scope
+        reviews = [:]
+        loadedAt = [:]
+        diffs.removeDiffs()
+    }
+
+    /// Loads what the scope shows of each repository it shows, unless it's
+    /// loaded already: again for one compared with its working tree once
+    /// its status changes.
+    func loadReviews() async {
+        let shown = (model.repositories ?? []).filter(scope.shows).compactMap { status in
+            scope.target(for: status).map { (status, $0) }
+        }
+        // A checkout switched to another worktree is another target.
+        let targets = Set(shown.map(\.1))
+        if reviews.keys.contains(where: { !targets.contains($0) }) {
+            reviews = reviews.filter { targets.contains($0.key) }
+        }
+        for (status, target) in shown {
+            let basis = target.readsWorkingTree ? status : nil
+            if let loaded = loadedAt[target], loaded == basis { continue }
+            let review = reviews[target] ?? GitReview(target, in: project)
+            reviews[target] = review
+            await review.load()
+            if Task.isCancelled, review.loadError != nil { return }
+            // Kept even when this task is cancelled meanwhile: the review loaded.
+            loadedAt[target] = basis
+            guard !Task.isCancelled else { return }
+            if case .branch = target.subject { await loadBranches(at: target.repository) }
         }
     }
 
-    /// Points a repository at one of its worktrees (or back at the main one).
-    /// Changing the project's checkouts follows a new Git scope, so no refresh.
-    func activateWorktree(_ worktree: GitWorktreeInfo, in snapshot: GitRepositoryStatus) {
-        project.scope.showWorktree(worktree.isMain ? nil : worktree.path, of: snapshot.mainRepositoryURL)
-    }
-
-    func undoLastCommit() {
-        guard let snapshot = currentSnapshot else { return }
-        Task { await model.undoLastCommit(snapshot) }
-    }
-
-    func renameLastCommit() {
-        guard let snapshot = currentSnapshot else { return }
-        let message = renameCommitMessage.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !message.isEmpty else { return }
-        Task {
-            await model.amendCommitMessage(message, in: snapshot)
-            renameCommitMessage = ""
+    /// Fetches every repository, then loads its changes and diffs again.
+    func refresh() async {
+        let repositories = model.repositories ?? []
+        for status in repositories {
+            await model.fetch(status)
         }
-    }
-
-    /// Lists a review's changes in place of the working changes, keeping the
-    /// one already shown. A pull request's checkout is its own, so its review
-    /// starts before the tab shows a repository, or while it shows another,
-    /// and moves the project's pages to it.
-    func showReview(_ target: GitReview.Target) {
-        guard review?.target != target else { return }
-        let review = GitReview(target, in: project, shown: nil)
-        if case .pullRequest = target.subject {
-            showCheckout(of: review)
-        } else if currentSnapshot == nil {
-            return
+        for status in repositories {
+            diffs.reload(status.repositoryRootURL)
         }
-        // A pull request's checkout shows now, or once its status arrives.
-        review.shown = currentSnapshot.map(GitReview.Checkout.init)
-        self.review = review
-    }
-
-    /// Shows a pull request's repository, through the checkout of its branch
-    /// when it has one, so the footer names what the tab lists.
-    private func showCheckout(of review: GitReview) {
-        guard let pullRequest = review.pullRequest,
-              let status = project.scope.repositories?.first(where: { $0.mainRepositoryURL == review.target.repository }) else { return }
-        if !project.scope.isLocked(status),
-           let worktree = status.worktrees.first(where: { !$0.isBare && $0.branch == pullRequest.branch }) {
-            activateWorktree(worktree, in: status)
-        } else {
-            project.scope.selectedFolder = status.mainRepositoryURL
-        }
-    }
-
-    /// Keeps the review with the checkout the tab shows, as the footer or the
-    /// task followed changes it: the checkout's own review moves to the new
-    /// one, and any other ends.
-    func follow() {
-        guard let review, let snapshot = currentSnapshot else { return }
-        let checkout = GitReview.Checkout(snapshot)
-        guard let shown = review.shown else {
-            review.shown = checkout
-            return
-        }
-        guard shown != checkout else { return }
-        if case .branch(nil) = review.target.subject, review.target.repository == shown.repository {
-            self.review = GitReview(
-                GitReview.Target(subject: .branch(head: nil), repository: snapshot.repositoryRootURL),
-                in: project,
-                shown: snapshot
-            )
-        } else {
-            self.review = nil
+        for review in reviews.values {
+            await review.load()
+            await loadBranches(at: review.target.repository, reloading: true)
         }
     }
 
@@ -147,42 +115,69 @@ final class GitInspectorState {
     func base(of target: GitReview.Target) -> String? {
         guard let branch = namedBranch(of: target), case .branch(let name?) = branch.subject else { return nil }
         if let chosen = chosenBases[branch] { return chosen }
-        guard let snapshot = currentSnapshot,
+        guard let status = model.repositories?.first(where: { $0.contains(target.repository) }),
               let pullRequest = project.host.tasks?.tasks.lazy.flatMap(\.pullRequests).first(where: {
-                  $0.branch == name && $0.base != nil && $0.local?.repository == snapshot.mainRepositoryURL
+                  $0.branch == name && $0.base != nil && $0.local?.repository == status.mainRepositoryURL
               }),
               let base = pullRequest.base, let remote = pullRequest.local?.remote else { return nil }
-        return snapshot.localBranches.contains(base) ? base : "\(remote)/\(base)"
+        return status.localBranches.contains(base) ? base : "\(remote)/\(base)"
     }
 
     /// A branch target with the checkout's branch named, so a choice stays
     /// with the branch rather than the checkout; nil when it has no name.
     private func namedBranch(of target: GitReview.Target) -> GitReview.Target? {
         guard case .branch(let head) = target.subject else { return nil }
-        let name = head ?? (target.repository == currentSnapshot?.repositoryRootURL ? currentSnapshot?.branchName : nil)
+        let name = head ?? status(at: target.repository)?.branchName
         return name.map { GitReview.Target(subject: .branch(head: $0), repository: target.repository) }
     }
 
-    /// The shown repository's branches, once listed.
-    var branches: GitBranchListing? {
-        branchListing.flatMap { $0.repository == currentSnapshot?.repositoryRootURL ? $0.listing : nil }
+    /// Lists a checkout's branches, unless they're listed already and not `reloading`.
+    func loadBranches(at checkout: URL, reloading: Bool = false) async {
+        guard reloading || branchListings[checkout] == nil,
+              case .branches(let listing) = try? await project.git(.branches, in: checkout) else { return }
+        branchListings[checkout] = listing
     }
 
-    /// Lists the shown repository's branches, unless they're listed already
-    /// and not `reloading`.
-    func loadBranches(reloading: Bool = false) async {
-        guard let root = currentSnapshot?.repositoryRootURL, reloading || branches == nil,
-              case .branches(let listing) = try? await project.git(.branches, in: root) else { return }
-        branchListing = (root, listing)
+    // MARK: - Repository actions
+
+    /// Commits a repository's staged files, or every change when none are
+    /// staged. Whether it committed.
+    func commit(message: String, in status: GitRepositoryStatus) async -> Bool {
+        var status = status
+        if status.stagedFiles.isEmpty {
+            await model.stage(status.unstagedFiles, in: status)
+            guard let staged = self.status(at: status.repositoryRootURL) else { return false }
+            status = staged
+        }
+        return await model.commit(message: message, in: status)
     }
 
-    func fetch() {
-        guard let snapshot = currentSnapshot else { return }
-        Task { await model.fetch(snapshot) }
+    /// Points a repository at one of its worktrees (or back at the main one).
+    /// Changing the project's checkouts follows a new Git scope, so no refresh.
+    func activateWorktree(_ worktree: GitWorktreeInfo, in snapshot: GitRepositoryStatus) {
+        project.scope.showWorktree(worktree.isMain ? nil : worktree.path, of: snapshot.mainRepositoryURL)
     }
 
-    func createBranch(named name: String) {
-        guard let snapshot = currentSnapshot else { return }
-        Task { await model.createBranch(named: name, in: snapshot) }
+    func undoLastCommit() {
+        guard let repository = undoCommitRepository else { return }
+        let status = status(at: repository.repositoryRootURL) ?? repository
+        Task { await model.undoLastCommit(status) }
+    }
+
+    func renameLastCommit() {
+        guard let repository = renameCommitRepository else { return }
+        let message = renameCommitMessage.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !message.isEmpty else { return }
+        let status = status(at: repository.repositoryRootURL) ?? repository
+        Task {
+            await model.amendCommitMessage(message, in: status)
+            renameCommitMessage = ""
+        }
+    }
+
+    func createBranch() {
+        guard let repository = newBranchRepository else { return }
+        let name = newBranchName
+        Task { await model.createBranch(named: name, in: repository) }
     }
 }

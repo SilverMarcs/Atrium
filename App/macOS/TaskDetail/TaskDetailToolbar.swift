@@ -1,49 +1,34 @@
 import SwiftUI
 
-/// The Mac toolbar of a task's detail view, for the chat or whichever tab of
-/// the chat area shows in its place.
+/// The Mac toolbar of a task's detail view, for the chat or, expanded, the
+/// tab that shows in its place.
 struct TaskDetailToolbar: ToolbarContent {
     let item: HostTask
     let shown: StageTab?
     @Environment(AppModel.self) private var app
 
-    /// What shows decides the items before the chat's own buttons, which
-    /// stay at the trailing edge whatever shows, so they're the same items
-    /// throughout.
+    /// The chat's own buttons come first whatever shows, so they're the same
+    /// items throughout, then what the tab shown adds. Run and Collapse are
+    /// the inspector's, which stay in the toolbar while the inspector is away.
     var body: some ToolbarContent {
-        // On the chat, New Chat or back to the chat a side chat or subagent
-        // works for; on a tab, back and forward through it instead. In the
-        // navigation style the pair stays before the title; a plain control
-        // group lands after it.
-        if let shown {
-            ToolbarItem(placement: .navigation) {
-                ControlGroup {
-                    Button("Back", systemImage: "chevron.left") { shown.goBack() }
-                        .disabled(!shown.canGoBack)
-                        .help("Back")
-                    Button("Forward", systemImage: "chevron.right") { shown.goForward() }
-                        .disabled(!shown.canGoForward)
-                        .help("Forward")
-                }
-                .controlGroupStyle(.navigation)
-            }
-        } else {
-            ToolbarItem(placement: .navigation) {
+        // On the chat, New Chat; on a page, back and forward through its
+        // history; on a simulator, which one, in the title's place.
+        ToolbarItem(placement: .navigation) {
+            if case .browser(let browser)? = shown {
+                BrowserNavigationButtons(browser: browser)
+            } else if case .simulator(let simulator)? = shown {
+                SimulatorToolbarPicker(tab: simulator)
+            } else if shown == nil {
                 TaskLeadingButton(item: item)
             }
         }
-        if let shown {
-            StageToolbar(tab: shown)
-        } else if app.stageTabs.isEmpty, !app.newTabKinds.isEmpty {
-            // Until the strip shows, with its own + after the tabs.
-            ToolbarItem {
-                NewTabButton()
-            }
-        }
-        if hasChatButtons, hasShownItems {
-            ToolbarSpacer(.fixed)
-        }
         chatButtons
+        if let shown {
+            if hasChatButtons, shown.hasToolbarItems {
+                ToolbarSpacer(.fixed)
+            }
+            StageToolbar(tab: shown)
+        }
     }
 
     @ToolbarContentBuilder
@@ -63,15 +48,6 @@ struct TaskDetailToolbar: ToolbarContent {
     private var hasChatButtons: Bool {
         !item.task.pullRequests.isEmpty || item.hasSubagents
     }
-
-    /// Whether what shows puts items of its own before the chat's buttons.
-    private var hasShownItems: Bool {
-        switch shown {
-        case .chat: false
-        case .editor, .browser, .simulator: true
-        case nil: app.stageTabs.isEmpty && !app.newTabKinds.isEmpty
-        }
-    }
 }
 
 /// New Chat.
@@ -88,36 +64,20 @@ private struct TaskLeadingButton: View {
     }
 }
 
-private extension StageTab {
-    var canGoBack: Bool {
-        switch self {
-        case .editor(let tab): tab.canGoBack
-        case .browser(let browser): browser.canGoBack
-        case .chat, .simulator: false
-        }
-    }
+/// Back and forward through a page's history, in the navigation style,
+/// which stays before the title; a plain control group lands after it.
+struct BrowserNavigationButtons: View {
+    let browser: AgentBrowser
 
-    var canGoForward: Bool {
-        switch self {
-        case .editor(let tab): tab.canGoForward
-        case .browser(let browser): browser.canGoForward
-        case .chat, .simulator: false
+    var body: some View {
+        ControlGroup {
+            Button("Back", systemImage: "chevron.left") { Task { try? await browser.goBack() } }
+                .disabled(!browser.canGoBack)
+                .help("Back")
+            Button("Forward", systemImage: "chevron.right") { Task { try? await browser.goForward() } }
+                .disabled(!browser.canGoForward)
+                .help("Forward")
         }
-    }
-
-    func goBack() {
-        switch self {
-        case .editor(let tab): tab.goBack()
-        case .browser(let browser): Task { try? await browser.goBack() }
-        case .chat, .simulator: break
-        }
-    }
-
-    func goForward() {
-        switch self {
-        case .editor(let tab): tab.goForward()
-        case .browser(let browser): Task { try? await browser.goForward() }
-        case .chat, .simulator: break
-        }
+        .controlGroupStyle(.navigation)
     }
 }

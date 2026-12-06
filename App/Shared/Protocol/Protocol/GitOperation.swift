@@ -61,8 +61,8 @@ nonisolated enum GitReply: Codable, Sendable {
     case log([GitLogEntry])
     case branches(GitBranchListing)
     case pull(PullPreservingResult)
-    /// Unified diff text, by hunks and with full context.
-    case diff(hunks: String, fullContext: String)
+    /// Unified diff text, by hunks.
+    case diff(hunks: String)
     case images(old: Data?, new: Data?)
     case gutter(staged: String, unstaged: String)
 }

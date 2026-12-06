@@ -73,13 +73,8 @@ enum GitService {
         case .applyPatch(let patch, let reverse, let cached):
             try await git.applyPatch(patch, reverse: reverse, cached: cached, at: root)
         case .diff(let reference):
-            async let hunks = git.rawDiff(for: reference)
-            async let fullContext = git.rawFullContextDiff(for: reference)
-            let (hunkText, fullText) = try await (hunks, fullContext)
-            guard hunkText.utf8.count + fullText.utf8.count <= HostProtocol.maxDiffBytes else {
-                return .diff(hunks: "", fullContext: "")
-            }
-            return .diff(hunks: hunkText, fullContext: fullText)
+            let hunks = try await git.rawDiff(for: reference)
+            return .diff(hunks: hunks.utf8.count <= HostProtocol.maxDiffBytes ? hunks : "")
         case .imageDiff(let reference):
             let images = await git.imageDiff(for: reference)
             return .images(old: images.old, new: images.new)

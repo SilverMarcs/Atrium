@@ -1,10 +1,11 @@
 import Foundation
 import Observation
 
-/// The files inspector: folders load from the host one level at a time as
+/// The Files tab's tree: every project folder at its top, through the
+/// checkout shown for it. Folders load from the host one level at a time as
 /// they're expanded, and stay current while shown. Searching by name or
-/// showing only changed files shows a tree of just those, built from the
-/// host's matches and Git status.
+/// showing only changed files shows a tree of just those, in every project
+/// folder, built from the host's matches and Git status.
 @MainActor
 @Observable
 final class FileTreeModel {
@@ -13,6 +14,8 @@ final class FileTreeModel {
     var pendingRevealID: String?
     var expandedIDs: Set<String> = []
     var savedExpandedIDs: Set<String>?
+    /// The project folders closed at the top of the tree; the others are open.
+    var collapsedRoots: Set<String> = []
     var searchFocusTrigger = 0
     var renamingID: String?
     var searchText = ""
@@ -20,8 +23,8 @@ final class FileTreeModel {
     private(set) var submittedSearchText = ""
     private(set) var isSearching = false
     private(set) var isTruncated = false
-    /// Paths, relative to the root searched, of files whose names match.
-    private var foundPaths: [String]?
+    /// Paths of files whose names match, in every project folder.
+    private var foundPaths: Set<String>?
 
     @ObservationIgnored private var findTask: Task<Void, Never>?
     @ObservationIgnored private var follows: [String: Task<Void, Never>] = [:]
@@ -33,15 +36,31 @@ final class FileTreeModel {
 
     var hasActiveFilter: Bool { !submittedSearchText.isEmpty || showChangedOnly }
 
-    subscript(isExpanded id: String) -> Bool {
-        get { expandedIDs.contains(id) }
-        set { if newValue { expandedIDs.insert(id) } else { expandedIDs.remove(id) } }
+    /// The project's folders, at the top of the tree.
+    var roots: [ProjectFolder] { project.scope.folders }
+
+    /// Where each project folder's files are: the checkout shown for it.
+    var rootPaths: [String] { roots.map(\.root.filePath) }
+
+    /// Opens or closes a folder's row, a project folder's at the top too.
+    func setExpanded(_ expanded: Bool, _ row: FileTreeRow) {
+        if row.folder != nil {
+            if expanded { collapsedRoots.remove(row.id) } else { collapsedRoots.insert(row.id) }
+        } else if expanded {
+            expandedIDs.insert(row.id)
+        } else {
+            expandedIDs.remove(row.id)
+        }
     }
 
-    /// The root and every expanded folder below it, which the host keeps current.
+    /// Each open project folder and every expanded folder below it, which the host keeps current.
     var shownFolders: Set<String> {
-        let root = project.filesRoot.filePath
-        return Set(expandedIDs.filter { $0.hasPrefix(root + "/") }).union([root])
+        var folders: Set<String> = []
+        for root in rootPaths where !collapsedRoots.contains(root) {
+            folders.insert(root)
+            folders.formUnion(expandedIDs.filter { $0.hasPrefix(root + "/") })
+        }
+        return folders
     }
 
     /// Follows exactly the folders shown, or none once the tree is hidden.
@@ -61,10 +80,11 @@ final class FileTreeModel {
         project.host.directories[.directory(workspaceID: project.workspaceID, path: path)]
     }
 
-    /// The rows the tree shows, depth first, each expanded folder's contents
-    /// right after it. One flat list rather than nested disclosure groups:
-    /// SwiftUI's outline list traps when an expanded subtree changes as a
-    /// folder above it collapses, and folders here change all the time.
+    /// The rows the tree shows, depth first, each project folder and then
+    /// each expanded folder's contents right after it. One flat list rather
+    /// than nested disclosure groups: SwiftUI's outline list traps when an
+    /// expanded subtree changes as a folder above it collapses, and folders
+    /// here change all the time.
     func rows(showsHidden: Bool) -> [FileTreeRow] {
         var rows: [FileTreeRow] = []
         var seen: Set<String> = []
@@ -74,42 +94,55 @@ final class FileTreeModel {
             rows.append(FileTreeRow(entry: entry, depth: depth, isExpanded: isExpanded))
             return isExpanded
         }
-        if let nodes = filteredNodes {
-            func appendNodes(_ nodes: [FileNode], depth: Int) {
-                for node in nodes where append(node.entry, depth: depth) {
-                    appendNodes(node.children ?? [], depth: depth + 1)
+        func appendNodes(_ nodes: [FileNode], depth: Int) {
+            for node in nodes where append(node.entry, depth: depth) {
+                appendNodes(node.children ?? [], depth: depth + 1)
+            }
+        }
+        func appendFolder(_ path: String, depth: Int) {
+            for entry in entries(in: path) ?? [] where showsHidden || !entry.isHidden {
+                if append(entry, depth: depth), entry.path.hasPrefix(path + "/") {
+                    appendFolder(entry.path, depth: depth + 1)
                 }
             }
-            appendNodes(nodes, depth: 0)
-        } else {
-            func appendFolder(_ path: String, depth: Int) {
-                for entry in entries(in: path) ?? [] where showsHidden || !entry.isHidden {
-                    if append(entry, depth: depth), entry.path.hasPrefix(path + "/") {
-                        appendFolder(entry.path, depth: depth + 1)
-                    }
-                }
+        }
+        let filtered = filteredNodes
+        for folder in roots {
+            let root = folder.root.filePath
+            let nodes = filtered?[root]
+            // A filter shows only the project folders with something to show.
+            if filtered != nil, nodes?.isEmpty != false { continue }
+            guard seen.insert(root).inserted else { continue }
+            let isExpanded = !collapsedRoots.contains(root)
+            let entry = FileEntry(name: folder.name, path: root, isDirectory: true)
+            rows.append(FileTreeRow(entry: entry, depth: 0, isExpanded: isExpanded, folder: folder))
+            guard isExpanded else { continue }
+            if let nodes {
+                appendNodes(nodes, depth: 1)
+            } else {
+                appendFolder(root, depth: 1)
             }
-            appendFolder(project.filesRoot.filePath, depth: 0)
         }
         return rows
     }
 
-    /// The tree a filter shows, or nil while browsing folders.
-    var filteredNodes: [FileNode]? {
+    /// The trees a filter shows, by project folder, or nil while browsing folders.
+    var filteredNodes: [String: [FileNode]]? {
         guard hasActiveFilter else { return nil }
-        let root = project.filesRoot.filePath
         var paths: Set<String>?
         if let foundPaths, !submittedSearchText.isEmpty {
-            paths = Set(foundPaths.map { (root as NSString).appendingPathComponent($0) })
+            paths = foundPaths
         }
         if showChangedOnly {
             let changed = Set((project.repositories ?? [])
                 .flatMap { $0.unstagedFiles + $0.stagedFiles }
-                .map { $0.fileURL.standardizedFileURL.filePath }
-                .filter { $0.hasPrefix(root + "/") })
+                .map { $0.fileURL.standardizedFileURL.filePath })
             paths = paths.map { $0.intersection(changed) } ?? changed
         }
-        return FileNode.tree(of: paths ?? [], under: root)
+        let shown = paths ?? []
+        return Dictionary(rootPaths.map { root in
+            (root, FileNode.tree(of: shown.filter { $0.hasPrefix(root + "/") }, under: root))
+        }, uniquingKeysWith: { first, _ in first })
     }
 
     /// A file's change, or for a folder the most important change inside it.
@@ -143,7 +176,7 @@ final class FileTreeModel {
         find()
     }
 
-    /// Finds the submitted name again, below the folder now shown.
+    /// Finds the submitted name again, in every project folder as now shown.
     func find() {
         findTask?.cancel()
         guard !submittedSearchText.isEmpty else {
@@ -152,12 +185,19 @@ final class FileTreeModel {
         }
         isSearching = true
         let query = submittedSearchText
-        let root = project.filesRoot.filePath
+        let roots = rootPaths
         findTask = Task {
             defer { if !Task.isCancelled { isSearching = false } }
-            guard case .found(let paths, let isTruncated) = try? await project.files(.find(root: root, query: query)),
-                  !Task.isCancelled else { return }
-            foundPaths = paths
+            var found: Set<String> = []
+            var isTruncated = false
+            for root in roots {
+                let reply = try? await project.files(.find(root: root, query: query))
+                guard !Task.isCancelled else { return }
+                guard case .found(let paths, let truncated) = reply else { continue }
+                found.formUnion(paths.map { (root as NSString).appendingPathComponent($0) })
+                isTruncated = isTruncated || truncated
+            }
+            foundPaths = found
             self.isTruncated = isTruncated
         }
     }
@@ -171,15 +211,18 @@ final class FileTreeModel {
         isTruncated = false
     }
 
-    /// Expands the folders leading to a file and selects it once its row loads.
+    /// Expands the folders leading to a file and selects it once its row
+    /// loads; nothing for a file in none of the project folders.
     func reveal(_ url: URL) {
-        let root = project.filesRoot.filePath
-        var parent = (url.filePath as NSString).deletingLastPathComponent
-        while parent.hasPrefix(root), parent != root {
+        let path = url.filePath
+        guard let root = rootPaths.filter({ path.hasPrefix($0 + "/") }).max(by: { $0.count < $1.count }) else { return }
+        collapsedRoots.remove(root)
+        var parent = (path as NSString).deletingLastPathComponent
+        while parent.hasPrefix(root + "/") {
             expandedIDs.insert(parent)
             parent = (parent as NSString).deletingLastPathComponent
         }
-        pendingRevealID = url.filePath
+        pendingRevealID = path
     }
 
     // MARK: - Changes, on this Mac's own host only
@@ -187,6 +230,7 @@ final class FileTreeModel {
     func create(in folder: String, isFolder: Bool) async {
         guard case .path(let path) = await perform(.create(inFolder: folder, isFolder: isFolder)) else { return }
         expandedIDs.insert(folder)
+        collapsedRoots.remove(folder)
         selectedID = path
         renamingID = path
     }
@@ -216,11 +260,14 @@ final class FileTreeModel {
     }
 }
 
-/// A row of the tree: a file or folder, how deep it sits, and whether it's open.
+/// A row of the tree: a file or folder, how deep it sits, and whether it's
+/// open. A project folder's row sits at the top, through the checkout shown.
 struct FileTreeRow: Identifiable, Equatable {
     let entry: FileEntry
     let depth: Int
     let isExpanded: Bool
+    /// The project folder, for its row at the top of the tree.
+    var folder: ProjectFolder?
 
     var id: String { entry.id }
 }

@@ -7,11 +7,8 @@ struct FileDiffScreen: View {
     @State private var loader = DiffLoadModel()
     /// The loaded hunks, kept so their highlighting survives redraws.
     @State private var hunks: [FileDiffHunk] = []
-    @AppStorage(DiffLayout.key) private var defaultLayout = DiffLayout.unified
-    /// This screen's layout once switched in its toolbar; nil follows Settings.
-    @State private var chosenLayout: DiffLayout?
-
-    private var layout: DiffLayout { chosenLayout ?? defaultLayout }
+    /// The app's one diff layout, which the toolbar switches as Settings does.
+    @AppStorage(DiffLayout.key) private var layout = DiffLayout.standard
     private let reference: GitDiffReference
 
     init(host: HostClient, workspaceID: UUID, file: GitChangedFile, repository: URL, isStaged: Bool) {
@@ -29,7 +26,7 @@ struct FileDiffScreen: View {
     var body: some View {
         Group {
             switch loader.phase {
-            case .idle, .loading:
+            case .loading:
                 ProgressView()
             case .text:
                 if hunks.isEmpty {
@@ -55,7 +52,7 @@ struct FileDiffScreen: View {
                 ToolbarItem(placement: .primaryAction) {
                     Toggle("Side by Side", systemImage: "rectangle.split.2x1", isOn: Binding(
                         get: { layout == .sideBySide },
-                        set: { chosenLayout = $0 ? .sideBySide : .unified }
+                        set: { layout = $0 ? .sideBySide : .unified }
                     ))
                 }
             }
@@ -70,8 +67,8 @@ struct FileDiffScreen: View {
     }
 
     private func load() async {
-        await loader.reloadInPlace(reference, from: source)
-        guard case .text(_, let presentation) = loader.phase else { return }
+        await loader.load(reference, from: source)
+        guard case .text(let presentation) = loader.phase else { return }
         hunks = (presentation?.hunks ?? []).map { FileDiffHunk($0, fileName: file.name) }
     }
 }

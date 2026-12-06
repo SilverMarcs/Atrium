@@ -20,14 +20,13 @@ struct PullRequestMenu: View {
     }
 }
 
-/// One button for each pull request, opening it on GitHub, with its state,
-/// checks and review beneath its title, and its repository when they're in
-/// several; then on the Mac one reviewing each's changes in the Git tab,
-/// one copying their links, and one opening them all.
+/// One button for each pull request, opening it in a tab on the Mac and on
+/// GitHub on iOS, with its state, checks and review beneath its title, and
+/// its repository when they're in several; then one copying their links,
+/// and on the Mac one opening them on GitHub.
 struct PullRequestButtons: View {
     let item: HostTask
     private var pullRequests: [PullRequest] { item.task.pullRequests }
-    @Environment(\.openURL) private var openURL
     #if os(macOS)
     @Environment(AppModel.self) private var app
     #endif
@@ -37,8 +36,11 @@ struct PullRequestButtons: View {
         let namesRepository = Set(pullRequests.map(\.repository)).count > 1
         ForEach(pullRequests) { pullRequest in
             Button {
-                reportPullRequestOpened()
-                openURL(pullRequest.url)
+                #if os(macOS)
+                app.openPullRequest(pullRequest, of: item)
+                #else
+                item.host.openOnGitHub([pullRequest], of: item.task.id)
+                #endif
             } label: {
                 Label(pullRequest.menuTitle, image: pullRequest.icon)
                 Text(namesRepository ? "\(pullRequest.repositoryName) · \(pullRequest.detail)" : pullRequest.detail)
@@ -48,34 +50,34 @@ struct PullRequestButtons: View {
         .labelStyle(.titleAndIcon)
 
         Divider()
-        #if os(macOS)
-        let reviewable = pullRequests.filter { $0.local != nil }
-        ForEach(reviewable) { pullRequest in
-            Button(reviewable.count > 1 ? "Review \(pullRequest.numberText)" : "Review Changes", systemImage: "text.magnifyingglass") {
-                app.review(pullRequest, of: item)
-            }
-        }
-        .labelStyle(.titleAndIcon)
-        #endif
         Button(pullRequests.count > 1 ? "Copy Links" : "Copy Link", systemImage: "link") {
             Pasteboard.copy(pullRequests.map(\.url.absoluteString).joined(separator: "\n"))
         }
         .labelStyle(.titleAndIcon)
         #if os(macOS)
-        // iOS opens just the first: the app goes to the background as Safari
-        // comes up, and the rest are dropped.
-        if pullRequests.count > 1 {
-            Button("Open All", systemImage: "arrow.up.right") {
-                reportPullRequestOpened()
-                for pullRequest in pullRequests { openURL(pullRequest.url) }
-            }
-            .labelStyle(.titleAndIcon)
+        // Not on iOS, which would open just the first: the app goes to the
+        // background as Safari comes up, and the rest are dropped.
+        Button(pullRequests.count > 1 ? "Open All on GitHub" : "Open on GitHub", systemImage: "arrow.up.right") {
+            item.host.openOnGitHub(pullRequests, of: item.task.id)
         }
+        .labelStyle(.titleAndIcon)
         #endif
     }
+}
 
-    private func reportPullRequestOpened() {
+extension HostClient {
+    /// Opens pull requests of the chat `taskID` on GitHub, telling the host
+    /// so their badges are read again on the way back. With the system
+    /// rather than the view's `openURL`, which a chat sends to its own tab.
+    func openOnGitHub(_ pullRequests: [PullRequest], of taskID: String) {
         // Best effort, since opening GitHub can put Atrium in the background.
-        Task { _ = try? await item.host.request(.openedPullRequest(taskID: item.task.id)) }
+        Task { _ = try? await request(.openedPullRequest(taskID: taskID)) }
+        for pullRequest in pullRequests {
+            #if os(macOS)
+            NSWorkspace.shared.open(pullRequest.url)
+            #else
+            UIApplication.shared.open(pullRequest.url)
+            #endif
+        }
     }
 }

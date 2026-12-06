@@ -18,9 +18,6 @@ struct GitDiffPresentation {
     /// replaces, in UTF-16 units.
     var inlineChanges: [Int: Range<Int>] = [:]
 
-    /// The first line that differs, or stands in for a line that does.
-    var firstChangedLine: Int? { [lineKinds.keys.min(), fillerLines.min()].compactMap { $0 }.min() }
-
     init(raw: String) {
         let parsed = Self.parse(raw)
         self.string = parsed.string

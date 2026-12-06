@@ -27,6 +27,7 @@ nonisolated enum HostReply: Codable, Sendable {
     case mediaRange(data: Data, totalLength: Int64, contentType: String)
     case git(GitReply)
     case files(FileReply)
+    case pullRequest(PullRequestDetails)
     /// The host's MCP reply to a `.mcp` message, empty for a notification.
     case mcp(message: Data)
     /// A reply this client doesn't know, from a newer host.

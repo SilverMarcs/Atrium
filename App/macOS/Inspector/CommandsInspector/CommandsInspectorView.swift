@@ -8,24 +8,16 @@ struct CommandsInspectorView: View {
     let item: HostTask
     @State private var editing: CommandEditing?
 
-    var body: some View {
-        // Below the split, so the console sits above the footer rather than under it.
-        VStack(spacing: 0) {
-            commands
-            InspectorScopeFooter(project: project)
-        }
-        .sheet(item: $editing) { editing in
-            CommandEntrySheet(project: project, command: editing.command)
-        }
-    }
-
     // The list and console split the height evenly. Not VSplitView: it hosts each pane
     // in its own AppKit view, which drops the tab picker's safe area, so the list ran under it.
-    private var commands: some View {
+    var body: some View {
         VStack(spacing: 0) {
             list
             Divider()
             console
+        }
+        .sheet(item: $editing) { editing in
+            CommandEntrySheet(project: project, command: editing.command)
         }
     }
 

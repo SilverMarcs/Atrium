@@ -68,18 +68,19 @@ struct AppCommands: Commands {
             .disabled(!mainWindowActive || !canOpenTerminal)
         }
 
-        // ⌘W closes the chat area's tab shown, and nothing on the chat: the
-        // app has one main window. Other windows, such as Settings, close.
+        // ⌘W closes the tab on screen, and nothing on the overview, the chat
+        // or with the inspector away: the app has one main window. Other
+        // windows, such as Settings, close.
         CommandGroup(replacing: .saveItem) {
             Button(mainWindowActive ? "Close Tab" : "Close Window", systemImage: "xmark") {
                 if mainWindowActive {
-                    if let tab = app.shownStageTab { app.chatStage?.close(tab) }
+                    if let tab = app.visibleStageTab { app.chatStage?.close(tab) }
                 } else {
                     NSApp.keyWindow?.performClose(nil)
                 }
             }
             .keyboardShortcut("w", modifiers: .command)
-            .disabled(mainWindowActive && app.shownStageTab == nil)
+            .disabled(mainWindowActive && app.visibleStageTab == nil)
         }
 
         if mainWindowActive {
@@ -121,15 +122,15 @@ struct AppCommands: Commands {
 
                 Divider()
 
-                // The chat, or back to the chat area's tab shown last.
+                // The tab shown in the chat's place, or back in the inspector.
                 Button {
-                    app.chatStage?.toggleChat()
+                    app.isStageExpanded.toggle()
                 } label: {
-                    Label(app.shownStageTab == nil ? "Show Last Tab" : "Show Chat",
-                          systemImage: app.shownStageTab == nil ? "rectangle.on.rectangle" : "bubble.left")
+                    Label(app.isStageExpanded ? "Collapse Tabs" : "Expand Tabs",
+                          systemImage: app.isStageExpanded ? "arrow.down.right.and.arrow.up.left" : "arrow.up.left.and.arrow.down.right")
                 }
                 .keyboardShortcut("j", modifiers: .command)
-                .disabled(app.stageTabs.isEmpty)
+                .disabled(app.selectedStageTab == nil)
 
                 Button("Show Next Tab", systemImage: "chevron.forward") { app.chatStage?.cycle(by: 1) }
                     .keyboardShortcut("]", modifiers: [.command, .shift])
@@ -161,31 +162,38 @@ struct AppCommands: Commands {
 
             CommandMenu("Inspector") {
                 Button {
-                    app.showInspector(.files)
+                    app.openNewTab(.files)
                 } label: {
-                    Label("Files Navigator", systemImage: "folder")
+                    Label(NewTabKind.files.title, systemImage: NewTabKind.files.systemImage)
                 }
                 .keyboardShortcut("1", modifiers: .command)
 
                 Button {
-                    app.showInspector(.git)
+                    app.openNewTab(.changes)
                 } label: {
-                    Label("Git Navigator", systemImage: "point.topleft.down.curvedto.point.bottomright.up")
+                    Label(NewTabKind.changes.title, systemImage: NewTabKind.changes.systemImage)
                 }
                 .keyboardShortcut("2", modifiers: .command)
 
                 Button {
-                    app.showInspector(.commands)
+                    app.openNewTab(.commands)
                 } label: {
-                    Label("Command Runner", systemImage: "apple.terminal")
+                    Label(NewTabKind.commands.title, systemImage: NewTabKind.commands.systemImage)
                 }
                 .keyboardShortcut("3", modifiers: .command)
+
+                Button {
+                    app.chatStage?.select(nil)
+                    app.showingInspector = true
+                } label: {
+                    Label("Overview", systemImage: "square.grid.2x2")
+                }
+                .keyboardShortcut("0", modifiers: [.command, .option])
 
                 Divider()
 
                 Button {
                     guard let project = app.selectedProject, let command = project.defaultCommand else { return }
-                    app.showingInspector = true
                     if command.isRunning {
                         app.pendingRunReplacement = (project, command)
                     } else {
@@ -209,7 +217,7 @@ struct AppCommands: Commands {
                 Divider()
 
                 Button {
-                    app.showInspector(.files)
+                    app.openNewTab(.files)
                     app.selectedProject?.fileTree.searchFocusTrigger += 1
                 } label: {
                     Label("Go to File", systemImage: "doc.text.magnifyingglass")

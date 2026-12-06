@@ -1,0 +1,161 @@
+import SwiftUI
+
+/// What the inspector can open for a chat, as tiles in sections: the
+/// project's tools, the chat's pull requests, its own tools and its
+/// subagents, each with how it stands. Each opens as a tab.
+struct InspectorOverview: View {
+    let item: HostTask
+    let project: Project?
+    @Environment(AppModel.self) private var app
+
+    var body: some View {
+        let kinds = app.newTabKinds
+        let pullRequests = item.task.pullRequests
+        let subagents = item.subagents
+        let tools = NewTabKind.tools.filter(kinds.contains)
+        ScrollView {
+            VStack(alignment: .leading, spacing: 18) {
+                if project != nil {
+                    section("Project") {
+                        ForEach(NewTabKind.project) { tile($0) }
+                    }
+                }
+                if !pullRequests.isEmpty {
+                    let showsRepository = Set(pullRequests.map(\.repository)).count > 1
+                    section("Pull Requests") {
+                        ForEach(pullRequests) { pullRequest in
+                            OverviewTile(title: "\(pullRequest.numberText) \(pullRequest.title)",
+                                         status: pullRequest.overviewStatus(showingRepository: showsRepository)) {
+                                Image(pullRequest.icon).overviewIcon(pullRequest.tint == .secondary ? .gray : pullRequest.tint)
+                            } action: {
+                                app.openPullRequest(pullRequest, of: item)
+                            }
+                        }
+                    }
+                }
+                if !tools.isEmpty {
+                    section("Tools") {
+                        ForEach(tools) { tile($0) }
+                    }
+                }
+                if !subagents.isEmpty {
+                    section("Subagents") {
+                        ForEach(subagents) { subagent in
+                            OverviewTile(title: subagent.title, status: subagent.status.isWorking ? "Working" : "Done") {
+                                Image(systemName: "rectangle.stack").overviewIcon(.purple)
+                            } action: {
+                                app.selection = TaskRef(hostID: item.host.id, taskID: subagent.id)
+                            }
+                        }
+                    }
+                }
+            }
+            .padding(12)
+        }
+    }
+
+    private func section<Content: View>(_ title: LocalizedStringKey, @ViewBuilder content: () -> Content) -> some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text(title)
+                .font(.subheadline.weight(.medium))
+                .foregroundStyle(.secondary)
+                .padding(.leading, 4)
+            LazyVGrid(columns: [GridItem(.adaptive(minimum: 150), spacing: 8)], spacing: 8, content: content)
+        }
+    }
+
+    private func tile(_ kind: NewTabKind) -> some View {
+        OverviewTile(title: kind.title, status: status(of: kind)) {
+            Image(systemName: kind.systemImage).overviewIcon(kind.tint)
+        } action: {
+            app.openNewTab(kind)
+        }
+    }
+
+    /// How each tool stands, under its name.
+    private func status(of kind: NewTabKind) -> String {
+        switch kind {
+        case .files:
+            let folders = project?.scope.folders ?? []
+            return folders.map(\.name).formatted(.list(type: .and, width: .narrow))
+        case .changes:
+            let repositories = project?.git.model.repositories ?? []
+            // A file partly staged is in both lists.
+            let files = repositories.reduce(0) { $0 + Set(($1.stagedFiles + $1.unstagedFiles).map(\.repositoryRelativePath)).count }
+            guard files > 0 else { return "No changes" }
+            let added = repositories.reduce(0) { $0 + $1.uncommittedLines.added }
+            let removed = repositories.reduce(0) { $0 + $1.uncommittedLines.removed }
+            return "\(files) \(files == 1 ? "file" : "files") · +\(added) −\(removed)"
+        case .commands:
+            let running = item.runningCount
+            if running > 0 { return "\(running) running" }
+            let commands = project?.commands.count ?? 0
+            return commands == 0 ? "No commands" : "\(commands) \(commands == 1 ? "command" : "commands")"
+        case .browser:
+            let pages = app.browsers.tabs(for: item.task.id)?.tabs ?? []
+            return pages.isEmpty ? "New page" : pages.count == 1 ? pages[0].tabTitle : "\(pages.count) pages"
+        case .simulator:
+            let shown = app.simulators.shown[item.task.id]?.count ?? 0
+            return shown == 0 ? "Choose a device" : "\(shown) open"
+        case .sideChat:
+            return item.sideChat?.title ?? "Ask on the side"
+        }
+    }
+}
+
+/// A tile of the overview: an icon beside a name and how it stands, the
+/// whole tile one button.
+private struct OverviewTile<Icon: View>: View {
+    let title: String
+    let status: String
+    @ViewBuilder let icon: Icon
+    let action: () -> Void
+    @State private var isHovered = false
+
+    var body: some View {
+        Button(action: action) {
+            HStack(spacing: 10) {
+                icon
+                VStack(alignment: .leading, spacing: 1) {
+                    Text(title)
+                        .fontWeight(.medium)
+                        .lineLimit(1)
+                    Text(status)
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                        .lineLimit(1)
+                }
+                Spacer(minLength: 0)
+            }
+            .padding(10)
+            .background(isHovered ? AnyShapeStyle(.fill.tertiary) : AnyShapeStyle(.fill.quaternary), in: .rect(cornerRadius: 12))
+            .contentShape(.rect(cornerRadius: 12))
+        }
+        .buttonStyle(.plain)
+        .onHover { isHovered = $0 }
+        .help(title)
+    }
+}
+
+private extension Image {
+    /// A white symbol on a rounded colour square, as System Settings shows its panes.
+    func overviewIcon(_ color: Color) -> some View {
+        resizable()
+            .scaledToFit()
+            .symbolVariant(.fill)
+            .foregroundStyle(.white)
+            .padding(6)
+            .frame(width: 28, height: 28)
+            .background(color.gradient, in: .rect(cornerRadius: 7))
+    }
+}
+
+private extension PullRequest {
+    /// Its state and checks, and its repository when the chat has several.
+    func overviewStatus(showingRepository: Bool) -> String {
+        var parts = [stateName]
+        if isOpen, checks == .failing { parts.append("Checks failing") }
+        if showingRepository, let name = repository.split(separator: "/").last { parts.insert(String(name), at: 0) }
+        return parts.joined(separator: " · ")
+    }
+}

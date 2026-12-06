@@ -154,7 +154,9 @@ extension AgentBrowser {
 
     /// Its tab in a row of capsules.
     var capsuleTab: CapsuleTab<ObjectIdentifier> {
-        CapsuleTab(id: ObjectIdentifier(self), title: tabTitle, help: url?.absoluteString ?? "New Tab",
+        CapsuleTab(id: ObjectIdentifier(self), title: tabTitle,
+                   icon: favicon.map { Image(nsImage: $0) } ?? Image(systemName: "globe"),
+                   help: url?.absoluteString ?? "New Tab",
                    status: isAgentUsing ? .agentUsing : isLoading ? .loading : .none)
     }
 }

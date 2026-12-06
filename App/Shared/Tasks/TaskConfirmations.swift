@@ -8,7 +8,7 @@ struct TaskConfirmations: ViewModifier {
 
     func body(content: Content) -> some View {
         content
-            .alert("Rename Chat", isPresented: isPresenting($renaming), presenting: renaming) { item in
+            .alert("Rename Chat", isPresented: $renaming.isPresent(), presenting: renaming) { item in
                 TextField("Name", text: $title)
                 Button("Rename") { item.host.send(.task(id: item.task.id, action: .rename(title: title))) }
                     .disabled(title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
@@ -38,10 +38,6 @@ struct TaskConfirmations: ViewModifier {
 
     private var isDeleting: Binding<Bool> {
         Binding(get: { !deleting.isEmpty }, set: { if !$0 { deleting = [] } })
-    }
-
-    private func isPresenting(_ item: Binding<HostTask?>) -> Binding<Bool> {
-        Binding(get: { item.wrappedValue != nil }, set: { if !$0 { item.wrappedValue = nil } })
     }
 }
 

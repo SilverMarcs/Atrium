@@ -1,14 +1,19 @@
 import SwiftUI
 
-/// A project's files on its host, folders loading as they're expanded.
+/// A project's files on its host, each of its folders at the top, folders
+/// loading as they're expanded. The file selected shows beside the tree, or
+/// in its place while the Files tab is narrow; a double click opens it in a
+/// tab of its own.
 struct FileTreeView: View {
     let project: Project
+    let tab: FilesTab
     @AppStorage("showHiddenFiles") private var showHiddenFiles = false
     @State private var pendingTrash: FileEntry?
     @State private var revealScrollTask: Task<Void, Never>?
 
     private var model: FileTreeModel { project.fileTree }
-    private var rootPath: String { project.filesRoot.filePath }
+    /// Where a new file goes from the tree's own menu: the primary project folder.
+    private var rootPath: String { project.root.filePath }
 
     var body: some View {
         @Bindable var model = model
@@ -63,11 +68,15 @@ struct FileTreeView: View {
                 .padding(.horizontal, 10)
                 .padding(.top, 9)
             }
-            .safeAreaBar(edge: .bottom) {
-                InspectorScopeFooter(project: project)
-            }
             .onChange(of: model.shownFolders, initial: true) { _, folders in
                 model.follow(folders)
+            }
+            // The tree's selection is the file shown beside it, and while
+            // they take turns none, so a click on any file shows it.
+            .onAppear {
+                guard model.pendingRevealID == nil else { return }
+                let shown = tab.listDetail.isNarrow ? nil : tab.editor?.fileURL.filePath
+                if model.selectedID != shown { model.selectedID = shown }
             }
             .onDisappear {
                 revealScrollTask?.cancel()
@@ -79,7 +88,7 @@ struct FileTreeView: View {
             }
             // A file the tree couldn't show when revealed isn't jumped to later.
             .onChange(of: showHiddenFiles) { model.pendingRevealID = nil }
-            .onChange(of: rootPath) {
+            .onChange(of: model.rootPaths) {
                 if !model.submittedSearchText.isEmpty { model.find() }
             }
             .onChange(of: model.searchText) {
@@ -95,16 +104,15 @@ struct FileTreeView: View {
                 }
             }
             .onChange(of: model.filteredNodes) { _, nodes in
-                if let nodes { expandAll(nodes) }
+                guard let nodes else { return }
+                model.collapsedRoots.subtract(nodes.keys)
+                expandAll(nodes.values.flatMap(\.self))
             }
-            .onChange(of: InspectorSelection(model, model.selectedID)) { old, new in
-                guard old.owner == new.owner, let id = new.selection, !isFolder(id) else { return }
-                if model.pendingRevealID == id {
-                    model.pendingRevealID = nil
-                    return
-                }
-                // A click is for a look; a double click keeps the file open.
-                project.editor.openFile(URL(filePath: id), preview: true)
+            .onChange(of: model.selectedID) { _, id in
+                guard let id, !isFolder(id) else { return }
+                let isRevealed = model.pendingRevealID == id
+                if isRevealed { model.pendingRevealID = nil }
+                show(id, isRevealed: isRevealed)
             }
             .alert("Move to Trash?", isPresented: Binding(get: { pendingTrash != nil }, set: { if !$0 { pendingTrash = nil } }), presenting: pendingTrash) { entry in
                 Button("Move to Trash", role: .confirm) { Task { await model.trash(entry.path) } }
@@ -130,17 +138,26 @@ struct FileTreeView: View {
             proxy.scrollTo(id, anchor: .center)
             if model.selectedID == id {
                 model.pendingRevealID = nil
+                show(id, isRevealed: true)
             } else {
                 model.selectedID = id
             }
         }
     }
 
+    /// Shows a file selected in the tree beside it, or in its place while
+    /// they take turns, except one revealed, which keeps the tree in view.
+    private func show(_ id: String, isRevealed: Bool) {
+        let url = URL(filePath: id)
+        if tab.editor?.fileURL != url { tab.show(url, in: project) }
+        if !isRevealed { tab.listDetail.showsDetail = true }
+    }
+
     /// Opens or closes the selected folder from the keyboard, as an outline does.
     private func setSelectedFolder(expanded: Bool, in rows: [FileTreeRow]) -> KeyPress.Result {
         guard let id = model.selectedID, let row = rows.first(where: { $0.id == id }) else { return .ignored }
         if row.entry.isDirectory, row.isExpanded != expanded {
-            withAnimation { model[isExpanded: id] = expanded }
+            withAnimation { model.setExpanded(expanded, row) }
             return .handled
         }
         if !expanded, row.depth > 0 {
@@ -212,7 +229,7 @@ private struct FileTreeRowView: View {
     var body: some View {
         if row.entry.isDirectory {
             Button {
-                withAnimation { project.fileTree[isExpanded: row.id].toggle() }
+                withAnimation { project.fileTree.setExpanded(!row.isExpanded, row) }
             } label: {
                 content
             }
@@ -227,15 +244,19 @@ private struct FileTreeRowView: View {
         HStack(spacing: 4) {
             DisclosureChevron(isExpanded: row.isExpanded)
                 .opacity(row.entry.isDirectory ? 1 : 0)
-            FileRow(entry: row.entry, project: project)
+            FileRow(entry: row.entry, folder: row.folder, project: project)
         }
         .padding(.leading, CGFloat(row.depth) * indent)
         .fillsInspectorRow()
     }
 }
 
+/// A file or folder's name, with its change; a project folder's with the
+/// branch it shows.
 private struct FileRow: View {
     let entry: FileEntry
+    /// The project folder, for its row at the top of the tree.
+    let folder: ProjectFolder?
     let project: Project
     @Environment(\.fileTreeAction) private var perform
     @State private var editingName = ""
@@ -254,9 +275,16 @@ private struct FileRow: View {
                         .onExitCommand { perform(.commitRename(entry, entry.name)) }
                         .lineLimit(1)
                 } else {
-                    Text(entry.name)
-                        .lineLimit(1)
-                        .truncationMode(.middle)
+                    HStack(spacing: 6) {
+                        Text(entry.name)
+                            .truncationMode(.middle)
+                        if let status = folder?.status {
+                            Text(status.shownBranch)
+                                .foregroundStyle(.secondary)
+                                .truncationMode(.middle)
+                        }
+                    }
+                    .lineLimit(1)
                 }
             } icon: {
                 Image(nsImage: FileIcon.image(for: entry.url, isDirectory: entry.isDirectory))
@@ -275,7 +303,7 @@ private struct FileRow: View {
         .opacity(entry.isHidden ? 0.5 : 1)
         .frame(maxWidth: .infinity, alignment: .leading)
         .contentShape(.rect)
-        .contextMenu { FileTreeContextMenu(entry: entry, isLocal: project.isLocal) }
+        .contextMenu { FileTreeContextMenu(entry: entry, isRoot: folder != nil, isLocal: project.isLocal) }
         .task(id: isRenaming) {
             guard isRenaming else { return }
             editingName = entry.name
@@ -285,8 +313,11 @@ private struct FileRow: View {
     }
 }
 
+/// A file's or folder's actions. A project folder stays as it is: it's
+/// never renamed, duplicated or trashed from here.
 private struct FileTreeContextMenu: View {
     let entry: FileEntry
+    let isRoot: Bool
     let isLocal: Bool
     @Environment(\.fileTreeAction) private var perform
 
@@ -294,7 +325,7 @@ private struct FileTreeContextMenu: View {
 
     var body: some View {
         if !entry.isDirectory {
-            Button("Open File", systemImage: "doc") { perform(.open(entry)) }
+            Button("Open in Tab", systemImage: "plus.square.on.square") { perform(.open(entry)) }
             if isLocal {
                 Button("Open in Default App", systemImage: "macwindow") { perform(.openInDefaultApp(entry)) }
             }
@@ -303,10 +334,12 @@ private struct FileTreeContextMenu: View {
         if isLocal {
             Button("Reveal in Finder", systemImage: "folder") { perform(.revealInFinder(entry)) }
             Divider()
-            Button("Rename", systemImage: "pencil") { perform(.rename(entry)) }
-            Button("Duplicate", systemImage: "doc.on.doc") { perform(.duplicate(entry)) }
-            Button("Move to Trash", systemImage: "trash", role: .destructive) { perform(.trash(entry)) }
-            Divider()
+            if !isRoot {
+                Button("Rename", systemImage: "pencil") { perform(.rename(entry)) }
+                Button("Duplicate", systemImage: "doc.on.doc") { perform(.duplicate(entry)) }
+                Button("Move to Trash", systemImage: "trash", role: .destructive) { perform(.trash(entry)) }
+                Divider()
+            }
             Button("New File", systemImage: "doc.badge.plus") { perform(.create(in: folder, isFolder: false)) }
             Button("New Folder", systemImage: "folder.badge.plus") { perform(.create(in: folder, isFolder: true)) }
         }

@@ -30,7 +30,6 @@ struct FileEditorPanel: View {
                         fileExtension: fileURL.pathExtension.lowercased(),
                         isEditable: project.isLocal,
                         gutterDiff: gutterDiff,
-                        highlightRequest: tab.highlightRequest,
                         scrollToLine: tab.pendingScrollLine,
                         scrollAnchor: tab.scrollAnchor,
                         hunkTarget: HunkTarget(project: project, repository: project.checkout(containing: fileURL)),
@@ -72,10 +71,6 @@ struct FileEditorPanel: View {
         }
         .task(id: GutterID(url: file.loadedURL, repositories: project.repositories)) {
             await loadGutter()
-        }
-        // An edited preview is kept.
-        .onChange(of: tab.isDirty) { _, dirty in
-            if dirty { tab.pin() }
         }
     }
 

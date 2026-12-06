@@ -43,7 +43,10 @@ struct ContentView: View {
             isSearchFocused = true
         }
         .inspector(isPresented: $app.showingInspector) {
-            InspectorView(item: app.selectedTask, project: app.selectedProject)
+            // Shown only for a chat: see `showingInspector`.
+            if let task = app.selectedTask {
+                InspectorView(item: task, project: app.selectedProject)
+            }
         }
         // Each chat opens with its own inspector at once. Sliding it in or out
         // there would lay out the chat that's opening again on every frame.
@@ -60,7 +63,7 @@ struct ContentView: View {
         .onChange(of: app.selectedProject?.id, initial: true) {
             guard let project = app.selectedProject, project.opensCommandInspectorOnSelection else { return }
             project.opensCommandInspectorOnSelection = false
-            app.showInspector(.commands, in: project)
+            app.openProjectTab(.commands, in: project)
         }
         .onChange(of: app.selectedTask?.id, initial: true) { _, ref in
             app.hosts.setVisibleTask(ref)
@@ -75,9 +78,10 @@ struct ContentView: View {
             app.selection = ref
             app.hosts.pendingTask = nil
             #if DEBUG
-            // Development builds can show an inspector tab at launch: files, git, search or commands.
-            if let tab = ProcessInfo.processInfo.environment["ATRIUM_DEBUG_TAB"].flatMap(InspectorTab.init(debugName:)) {
-                app.showInspector(tab)
+            // Development builds can open a tab at launch, such as files, changes or commands.
+            if let name = ProcessInfo.processInfo.environment["ATRIUM_DEBUG_TAB"],
+               let kind = NewTabKind.allCases.first(where: { "\($0)".lowercased() == name.lowercased() }) {
+                app.openNewTab(kind)
             }
             #endif
         }

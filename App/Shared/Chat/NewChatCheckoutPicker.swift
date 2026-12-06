@@ -21,7 +21,7 @@ struct NewChatCheckoutPicker: View {
                         .tag(TaskStartCheckout.worktree)
                     Label {
                         Text(TaskStartCheckout.current.title)
-                        Text(repository.branchName ?? "Detached HEAD")
+                        Text(repository.shownBranch)
                     } icon: {
                         Image(systemName: TaskStartCheckout.current.symbolName)
                     }

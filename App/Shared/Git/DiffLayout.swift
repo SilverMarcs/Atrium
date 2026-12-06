@@ -6,8 +6,16 @@ enum DiffLayout: String, CaseIterable, Identifiable {
     case unified
     case sideBySide
 
-    /// The layout diff viewers open with, set in Settings.
+    /// The app's one diff layout, set in Settings and by each diff's toggle.
     static let key = "diffLayout"
+
+    /// The layout until Settings picks one: side by side on the Mac, where
+    /// diffs show wide enough for it, unified on iPhone and iPad.
+    #if os(macOS)
+    static let standard = DiffLayout.sideBySide
+    #else
+    static let standard = DiffLayout.unified
+    #endif
 
     var id: Self { self }
 

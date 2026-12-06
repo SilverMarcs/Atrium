@@ -24,7 +24,7 @@ private struct ProjectScopeTitle: ViewModifier {
         let folders = source.scope.folders
         let selected = source.repositories == nil ? nil : source.scope.selected
         let titled = content
-            .navigationTitle(title ?? status.map { $0.branchName ?? "Detached HEAD" } ?? selected?.name ?? placeholder)
+            .navigationTitle(title ?? status?.shownBranch ?? selected?.name ?? placeholder)
             .navigationSubtitle(title == nil && status != nil && folders.count > 1 ? selected?.name ?? "" : "")
             .toolbarTitleDisplayMode(.inline)
             .task(id: source.scope.gitScope) {

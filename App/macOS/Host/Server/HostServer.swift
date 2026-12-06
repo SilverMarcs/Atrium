@@ -110,6 +110,7 @@ final class HostServer {
     @ObservationIgnored private let queue: PromptQueue
     @ObservationIgnored private let tasks: TaskService
     @ObservationIgnored private let media: MediaService
+    @ObservationIgnored private let pullRequestService: PullRequestService
     @ObservationIgnored private var isLoadingInitialTasks = true
     @ObservationIgnored private let secrets: SecretRequests
     /// What Settings → Integrations turns on, which stays with this Mac's host.
@@ -162,6 +163,7 @@ final class HostServer {
         tasks = TaskService(integrations: integrations, sessions: sessions, workspaces: workspaces, queue: queue, orchestrator: orchestrator)
         media = MediaService(integrations: integrations)
         let pullRequests = PullRequestTracker(file: bridge.storage.appending(path: "pull-requests.json"))
+        pullRequestService = PullRequestService(tracker: pullRequests)
         let pullRequestWatcher = PullRequestWatcher(
             orchestrator: orchestrator, tracker: pullRequests, file: bridge.storage.appending(path: "pull-request-watches.json"))
         let taskWorkspaces = TaskWorkspaces(file: bridge.storage.appending(path: "task-workspaces.json"))
@@ -478,6 +480,8 @@ final class HostServer {
         case .openedPullRequest(let taskID):
             tasksFeed.refreshPullRequests(taskID: taskID)
             return .done
+        case .pullRequest(let url, let action):
+            return await pullRequestService.perform(action, on: url)
         case .task(_, .openTerminal) where !connection.isLocal:
             return .hostOnly
         case .task(let id, .settle) where connection.caller == id:

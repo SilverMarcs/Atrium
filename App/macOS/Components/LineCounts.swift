@@ -1,12 +1,15 @@
 import SwiftUI
 
-/// "+12 −4", leaving out a side with nothing.
+/// "+12 −4", leaving out a side with nothing, on one line at its full width.
 struct LineCounts: View {
     let added: Int
     let removed: Int
 
     var body: some View {
         Self.text(added: added, removed: removed)
+            .monospacedDigit()
+            .lineLimit(1)
+            .fixedSize()
     }
 
     /// The counts as one text, which a menu's title keeps the colors of.

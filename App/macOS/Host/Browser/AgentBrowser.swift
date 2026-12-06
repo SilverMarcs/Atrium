@@ -116,6 +116,9 @@ final class AgentBrowser: Identifiable {
     private(set) var url: URL?
     private(set) var title = ""
     private(set) var isLoading = false
+    /// The site's icon, read once a page loads; nil until then, or for a site with none.
+    private(set) var favicon: NSImage?
+    @ObservationIgnored private var faviconLoad: Task<Void, Never>?
     private(set) var canGoBack = false
     private(set) var canGoForward = false
     /// The size pages lay out at; nil fills wherever the page shows.
@@ -215,13 +218,44 @@ final class AgentBrowser: Identifiable {
         scripts.add(handler, contentWorld: .page, name: BrowserScripts.consoleHandler)
         scripts.add(handler, contentWorld: .page, name: BrowserScripts.networkHandler)
         observations = [
-            webView.observe(\.url) { [weak self] view, _ in MainActor.assumeIsolated { self?.url = view.url } },
+            webView.observe(\.url) { [weak self] view, _ in
+                MainActor.assumeIsolated {
+                    guard let self else { return }
+                    // Another site's icon is its own.
+                    if view.url?.host() != self.url?.host() {
+                        self.faviconLoad?.cancel()
+                        self.favicon = nil
+                    }
+                    self.url = view.url
+                }
+            },
             webView.observe(\.title) { [weak self] view, _ in MainActor.assumeIsolated { self?.title = view.title ?? "" } },
-            webView.observe(\.isLoading) { [weak self] view, _ in MainActor.assumeIsolated { self?.isLoading = view.isLoading } },
+            webView.observe(\.isLoading) { [weak self] view, _ in
+                MainActor.assumeIsolated {
+                    self?.isLoading = view.isLoading
+                    if !view.isLoading { self?.loadFavicon() }
+                }
+            },
             webView.observe(\.canGoBack) { [weak self] view, _ in MainActor.assumeIsolated { self?.canGoBack = view.canGoBack } },
             webView.observe(\.canGoForward) { [weak self] view, _ in MainActor.assumeIsolated { self?.canGoForward = view.canGoForward } },
         ]
         park()
+    }
+
+    /// Reads the loaded page's icon: the one it links, else the site's
+    /// /favicon.ico. Web pages only.
+    private func loadFavicon() {
+        // One read a site: another page on it keeps its icon.
+        guard favicon == nil, let page = url, page.scheme == "https" || page.scheme == "http" else { return }
+        faviconLoad?.cancel()
+        faviconLoad = Task { [weak self] in
+            let linked = try? await self?.webView.evaluateJavaScript(
+                "document.querySelector('link[rel~=\"icon\"]')?.href ?? ''", in: nil, contentWorld: Self.world) as? String
+            guard let icon = linked.flatMap(URL.init(string:)) ?? URL(string: "/favicon.ico", relativeTo: page),
+                  let (data, _) = try? await URLSession.shared.data(from: icon),
+                  !Task.isCancelled, let image = NSImage(data: data) else { return }
+            self?.favicon = image
+        }
     }
 
     /// A view shows the page, its tab in the chat area, rather than the
