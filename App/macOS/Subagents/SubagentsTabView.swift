@@ -10,7 +10,7 @@ struct SubagentsTabView: View {
     var body: some View {
         if tab.subagents.isEmpty {
             ContentUnavailableView(
-                "No Subagents", systemImage: SubagentMenu.systemImage,
+                "No Subagents", systemImage: Subagents.systemImage,
                 description: Text("This chat's agent hasn't run any."))
         } else if !tab.showsList, let subagent = tab.shown {
             ChatTabView(item: subagent, project: project)
@@ -21,7 +21,7 @@ struct SubagentsTabView: View {
                 if let subagent = tab.shown {
                     ChatTabView(item: subagent, project: project)
                 } else {
-                    ContentUnavailableView("No Subagent Selected", systemImage: SubagentMenu.systemImage)
+                    ContentUnavailableView("No Subagent Selected", systemImage: Subagents.systemImage)
                 }
             }
         }

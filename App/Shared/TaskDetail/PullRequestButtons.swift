@@ -1,25 +1,5 @@
 import SwiftUI
 
-/// The pull requests linked to a task, in the Mac toolbar, with a tooltip for
-/// the most pressing one.
-struct PullRequestMenu: View {
-    let item: HostTask
-    private var pullRequests: [PullRequest] { item.task.pullRequests }
-
-    var body: some View {
-        if let lead = pullRequests.mostPressing {
-            Menu("Pull Requests", image: lead.icon) {
-                PullRequestButtons(item: item)
-            }
-            .foregroundStyle(lead.tint)
-            #if os(macOS)
-            .menuIndicator(.hidden)
-            .help("\(lead.numberText): \(lead.detail)")
-            #endif
-        }
-    }
-}
-
 /// One button for each pull request, opening it in a tab on the Mac and on
 /// GitHub on iOS; then one copying their links, and on the Mac one opening
 /// them on GitHub.

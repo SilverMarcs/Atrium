@@ -158,7 +158,7 @@ extension StageTab {
         case .subagents(let tab):
             // Spinning while any of them works, as a chat's tab does.
             let isWorking = (tab.parent?.workingSubagents ?? 0) > 0
-            return CapsuleTab(id: id, title: "Subagents", icon: Image(systemName: SubagentMenu.systemImage), help: "Subagents",
+            return CapsuleTab(id: id, title: "Subagents", icon: Image(systemName: Subagents.systemImage), help: "Subagents",
                               status: isWorking ? .loading : .none)
         case .sideChat(let chat):
             let isWorking = chat.item?.task.status.isWorking == true

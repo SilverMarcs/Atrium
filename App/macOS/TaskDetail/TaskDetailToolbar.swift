@@ -5,10 +5,9 @@ import SwiftUI
 struct TaskDetailToolbar: ToolbarContent {
     let item: HostTask
     let shown: StageTab?
-    @Environment(AppModel.self) private var app
 
-    /// The chat's own buttons come first whatever shows, so they're the same
-    /// items throughout, then what the tab shown adds. Run and Collapse are
+    /// The chat's activity menu comes first whatever shows, so it's the same
+    /// item throughout, then what the tab shown adds. Run and Collapse are
     /// the inspector's, which stay in the toolbar while the inspector is away.
     var body: some ToolbarContent {
         // On the chat, New Chat; on a page, back and forward through its
@@ -22,31 +21,17 @@ struct TaskDetailToolbar: ToolbarContent {
                 TaskLeadingButton(item: item)
             }
         }
-        chatButtons
+        if item.hasActivity {
+            ToolbarItem {
+                TaskActivityMenu(item: item)
+            }
+        }
         if let shown {
-            if hasChatButtons, shown.hasToolbarItems {
+            if item.hasActivity, shown.hasToolbarItems {
                 ToolbarSpacer(.fixed)
             }
             StageToolbar(tab: shown)
         }
-    }
-
-    @ToolbarContentBuilder
-    private var chatButtons: some ToolbarContent {
-        if !item.task.pullRequests.isEmpty {
-            ToolbarItem {
-                PullRequestMenu(item: item)
-            }
-        }
-        if item.hasSubagents {
-            ToolbarItem {
-                SubagentMenu(item: item) { app.selection = $0 }
-            }
-        }
-    }
-
-    private var hasChatButtons: Bool {
-        !item.task.pullRequests.isEmpty || item.hasSubagents
     }
 }
 

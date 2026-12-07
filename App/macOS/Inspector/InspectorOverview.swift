@@ -42,7 +42,7 @@ struct InspectorOverview: View {
                     section("Subagents") {
                         ForEach(subagents) { subagent in
                             OverviewTile(title: subagent.title, status: Text(subagent.status.isWorking ? "Working" : "Done")) {
-                                Image(systemName: SubagentMenu.systemImage).overviewIcon(.purple)
+                                Image(systemName: Subagents.systemImage).overviewIcon(.purple)
                             } action: {
                                 app.selection = TaskRef(hostID: item.host.id, taskID: subagent.id)
                             }

@@ -1,25 +1,21 @@
 import SwiftUI
 
+/// Subagents' symbol, wherever they show.
+enum Subagents {
+    static let systemImage = "rectangle.stack"
+}
+
 /// Every subagent a task's agent ran, finished or not, as menu items, in
-/// `HostTask.subagents` order with a divider before the finished ones. They
-/// aren't listed, so this is where they're opened.
+/// `HostTask.subagents` order, working first, each icon showing its status.
+/// They aren't listed, so this is where they're opened.
 struct SubagentButtons: View {
     let item: HostTask
     let open: (TaskRef) -> Void
 
     var body: some View {
-        let subagents = item.subagents
-        let working = subagents.filter(\.status.isWorking)
-        let finished = subagents.filter { !$0.status.isWorking }
-        Group {
-            ForEach(working) { button(for: $0) }
-            if !working.isEmpty, !finished.isEmpty {
-                Divider()
-            }
-            ForEach(finished) { button(for: $0) }
-        }
-        // Mac menus leave out icons unless asked.
-        .labelStyle(.titleAndIcon)
+        ForEach(item.subagents) { button(for: $0) }
+            // Mac menus leave out icons unless asked.
+            .labelStyle(.titleAndIcon)
     }
 
     private func button(for subagent: WireTask) -> some View {
