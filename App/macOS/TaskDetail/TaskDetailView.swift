@@ -91,7 +91,7 @@ struct TaskDetailView: View {
     @ViewBuilder
     private func strip(shown: StageTab?) -> some View {
         if let stage = app.chatStage, stage.isExpanded {
-            StageTabBar(stage: stage, shown: shown)
+            StageTabBar(stage: stage, shown: shown, isInInspector: false)
         }
     }
 

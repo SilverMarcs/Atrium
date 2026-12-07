@@ -35,6 +35,9 @@ struct CapsuleTabBar<ID: Hashable, NewTab: View>: View {
     let close: (ID) -> Void
     /// Moves a tab to another place in the row.
     let move: (ID, Int) -> Void
+    /// A dimmer selected tab in light mode, for a gray background such as
+    /// the inspector's, where plain white glares.
+    var isSubdued = false
     @ViewBuilder let newTab: NewTab
     @Environment(\.colorScheme) private var colorScheme
     @State private var hovered: ID?
@@ -250,7 +253,8 @@ struct CapsuleTabBar<ID: Hashable, NewTab: View>: View {
 
     private func background(isSelected: Bool, isHovered: Bool) -> AnyShapeStyle {
         if isSelected {
-            return colorScheme == .dark ? AnyShapeStyle(.quaternary) : AnyShapeStyle(.background)
+            if colorScheme == .dark { return AnyShapeStyle(.quaternary) }
+            return isSubdued ? AnyShapeStyle(.background.opacity(0.6)) : AnyShapeStyle(.background)
         }
         return isHovered ? AnyShapeStyle(.quinary) : AnyShapeStyle(.clear)
     }

@@ -6,21 +6,26 @@ import SwiftUI
 struct StageTabBar: View {
     let stage: ChatStage
     let shown: StageTab?
+    /// Shown in the inspector rather than in the chat's place; decided by
+    /// where it's drawn, as the inspector's strip stays a moment while it
+    /// slides away on expanding.
+    let isInInspector: Bool
 
     var body: some View {
-        let pinned = stage.isExpanded
-            ? CapsuleTab(id: pinnedID, title: "Chat", icon: Image(systemName: "bubble.left"), help: "Chat", isPinned: true)
-            : CapsuleTab(id: pinnedID, title: "Overview", icon: Image(systemName: "square.grid.2x2"), help: "Overview",
+        let pinned = isInInspector
+            ? CapsuleTab(id: pinnedID, title: "Overview", icon: Image(systemName: "square.grid.2x2"), help: "Overview",
                          isPinned: true, isIconOnly: true)
+            : CapsuleTab(id: pinnedID, title: "Chat", icon: Image(systemName: "bubble.left"), help: "Chat", isPinned: true)
         CapsuleTabBar(
             tabs: [pinned] + stage.tabs.map(\.capsuleTab),
             selected: shown?.id ?? pinnedID,
             select: { id in
-                if id == pinnedID, stage.isExpanded { stage.showChat() } else { stage.select(tab(id)) }
+                if id == pinnedID, !isInInspector { stage.showChat() } else { stage.select(tab(id)) }
             },
             close: { id in if let tab = tab(id) { stage.close(tab) } },
             // The strip's index counts the pinned tab, which the stage's tabs don't.
-            move: { id, index in if let tab = tab(id) { stage.move(tab, to: index - 1) } }
+            move: { id, index in if let tab = tab(id) { stage.move(tab, to: index - 1) } },
+            isSubdued: isInInspector
         ) {
             NewTabButton()
         }

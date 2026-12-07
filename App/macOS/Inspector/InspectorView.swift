@@ -51,7 +51,7 @@ struct InspectorView: View {
             }
             .safeAreaBar(edge: .top) {
                 if let stage = app.chatStage, !stage.tabs.isEmpty {
-                    StageTabBar(stage: stage, shown: shown)
+                    StageTabBar(stage: stage, shown: shown, isInInspector: true)
                 }
             }
             // One width for every tab, which can be dragged wide.
