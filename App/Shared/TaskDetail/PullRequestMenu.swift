@@ -21,9 +21,8 @@ struct PullRequestMenu: View {
 }
 
 /// One button for each pull request, opening it in a tab on the Mac and on
-/// GitHub on iOS, with its state, checks and review beneath its title, and
-/// its repository when they're in several; then one copying their links,
-/// and on the Mac one opening them on GitHub.
+/// GitHub on iOS; then one copying their links, and on the Mac one opening
+/// them on GitHub.
 struct PullRequestButtons: View {
     let item: HostTask
     private var pullRequests: [PullRequest] { item.task.pullRequests }
@@ -32,8 +31,6 @@ struct PullRequestButtons: View {
     #endif
 
     var body: some View {
-        // Numbers repeat across repositories, so a task with pull requests in several names each one's.
-        let namesRepository = Set(pullRequests.map(\.repository)).count > 1
         ForEach(pullRequests) { pullRequest in
             Button {
                 #if os(macOS)
@@ -42,8 +39,7 @@ struct PullRequestButtons: View {
                 item.host.openOnGitHub([pullRequest], of: item.task.id)
                 #endif
             } label: {
-                Label(pullRequest.menuTitle, image: pullRequest.icon)
-                Text(namesRepository ? "\(pullRequest.repositoryName) · \(pullRequest.detail)" : pullRequest.detail)
+                PullRequestMenuLabel(pullRequest: pullRequest, in: pullRequests)
             }
         }
         // Mac menus leave out item icons unless asked for.
@@ -62,6 +58,27 @@ struct PullRequestButtons: View {
         }
         .labelStyle(.titleAndIcon)
         #endif
+    }
+}
+
+/// A pull request's menu item: its number and title, with its state, checks
+/// and review beneath, and its repository when a task has pull requests in
+/// several, since numbers repeat across them.
+struct PullRequestMenuLabel: View {
+    let pullRequest: PullRequest
+    let namesRepository: Bool
+
+    init(pullRequest: PullRequest, in pullRequests: [PullRequest]) {
+        self.pullRequest = pullRequest
+        namesRepository = Set(pullRequests.map(\.repository)).count > 1
+    }
+
+    var body: some View {
+        MenuItemLabel(
+            text: "\(pullRequest.numberText) \(pullRequest.title)",
+            detail: namesRepository ? "\(pullRequest.repositoryName) · \(pullRequest.detail)" : pullRequest.detail,
+            icon: Image(pullRequest.icon)
+        )
     }
 }
 

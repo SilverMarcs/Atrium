@@ -26,10 +26,13 @@ struct SubagentButtons: View {
         Button {
             open(TaskRef(hostID: item.host.id, taskID: subagent.id))
         } label: {
-            Label(subagent.title, systemImage: subagent.status.systemImage)
             // The icon shows its status, so the line under it names who ran it.
-            Text([subagent.provider.name, subagent.modelSelection.modelName(using: item.host.models(for: subagent.provider))]
-                .compactMap(\.self).joined(separator: " · "))
+            MenuItemLabel(
+                text: subagent.title,
+                detail: [subagent.provider.name, subagent.modelSelection.modelName(using: item.host.models(for: subagent.provider))]
+                    .compactMap(\.self).joined(separator: " · "),
+                icon: Image(systemName: subagent.status.systemImage)
+            )
         }
     }
 }

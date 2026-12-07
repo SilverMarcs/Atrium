@@ -84,7 +84,7 @@ struct NewTabButton: View {
                             Button {
                                 app.openPullRequest(pullRequest, of: item)
                             } label: {
-                                Label { Text(pullRequest.menuTitle) } icon: { Image(pullRequest.icon) }
+                                PullRequestMenuLabel(pullRequest: pullRequest, in: item.task.pullRequests)
                             }
                         }
                     }

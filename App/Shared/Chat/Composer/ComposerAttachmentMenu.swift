@@ -1,6 +1,3 @@
-#if os(macOS)
-import AppKit
-#endif
 import SwiftUI
 
 /// Attaches images to the prompt, beside the composer, and brings back
@@ -57,9 +54,9 @@ struct ComposerAttachmentMenu<MenuLabel: View>: View {
                 Button {
                     composer.restore(draft, from: item)
                 } label: {
-                    let lines = menuLines(for: draft)
-                    Label(lines.title, systemImage: draft.hasText ? "text.alignleft" : "photo")
-                    if let subtitle = lines.subtitle { Text(subtitle) }
+                    // Its text, then its images.
+                    MenuItemLabel(text: draft.title, detail: draft.imageSummary,
+                                  icon: Image(systemName: draft.hasText ? "text.alignleft" : "photo"))
                 }
             }
             Divider()
@@ -73,50 +70,4 @@ struct ComposerAttachmentMenu<MenuLabel: View>: View {
 
     /// The newest drafts the menu lists; Show All opens the rest in the sheet.
     private static var menuDraftLimit: Int { 5 }
-
-    /// A draft's menu item: its text, then its images. Mac menu items are
-    /// one line, ignoring line breaks in titles, so a long draft is wrapped
-    /// to a narrow width with its second line as the subtitle, ending in "…"
-    /// when more follows.
-    private func menuLines(for draft: ScratchpadDraft) -> (title: String, subtitle: String?) {
-        #if os(macOS)
-        guard draft.hasText else { return (draft.title, draft.imageSummary) }
-        let lines = Self.wrapForMenu(draft.title, maxWidth: 240, maxLines: 2)
-        return (lines.first ?? draft.title, lines.count > 1 ? lines[1] : draft.imageSummary)
-        #else
-        (draft.title, draft.imageSummary)
-        #endif
-    }
-
-    #if os(macOS)
-    private static func wrapForMenu(_ text: String, maxWidth: CGFloat, maxLines: Int) -> [String] {
-        let normalized = text.split(whereSeparator: \.isWhitespace).joined(separator: " ")
-        guard !normalized.isEmpty else { return [] }
-        // Two lines at 240pt hold far fewer than 500 characters; bounding
-        // avoids laying out giant pasted drafts on the main actor.
-        let sample = String(normalized.prefix(500))
-        let storage = NSTextStorage(string: sample, attributes: [.font: NSFont.menuFont(ofSize: 0)])
-        let container = NSTextContainer(size: NSSize(width: maxWidth, height: .greatestFiniteMagnitude))
-        container.lineFragmentPadding = 0
-        container.maximumNumberOfLines = maxLines
-        container.lineBreakMode = .byTruncatingTail
-        let layout = NSLayoutManager()
-        layout.addTextContainer(container)
-        storage.addLayoutManager(layout)
-        layout.ensureLayout(for: container)
-
-        let source = sample as NSString
-        var lines: [String] = []
-        layout.enumerateLineFragments(forGlyphRange: layout.glyphRange(for: container)) { _, _, _, glyphRange, _ in
-            let truncated = layout.truncatedGlyphRange(inLineFragmentForGlyphAt: glyphRange.location)
-            let visible = truncated.location == NSNotFound
-                ? glyphRange
-                : NSRange(location: glyphRange.location, length: truncated.location - glyphRange.location)
-            let chars = layout.characterRange(forGlyphRange: visible, actualGlyphRange: nil)
-            let line = source.substring(with: chars).trimmingCharacters(in: .whitespaces)
-            lines.append(truncated.location == NSNotFound ? line : line + "…")
-        }
-        return lines
-    }
-    #endif
 }
