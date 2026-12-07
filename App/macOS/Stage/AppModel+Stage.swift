@@ -23,6 +23,20 @@ extension AppModel {
     /// The tab on screen: expanded in the chat's place, or in the inspector while it shows.
     var visibleStageTab: StageTab? { shownStageTab ?? inspectorStageTab }
 
+    /// Whether the inspector shows its overview.
+    var showsStageOverview: Bool { showingInspector && selectedStageTab == nil }
+
+    /// Shows the inspector's overview, or leaves it for the last tab shown,
+    /// putting the inspector away when none is still open.
+    func toggleStageOverview() {
+        if showsStageOverview {
+            if chatStage?.showLastTab() != true { showingInspector = false }
+        } else {
+            chatStage?.select(nil)
+            showingInspector = true
+        }
+    }
+
     /// Whether the chat on screen's tabs show in its place, with the inspector away.
     var isStageExpanded: Bool {
         get { chatStage?.isExpanded == true }

@@ -183,12 +183,11 @@ struct AppCommands: Commands {
                 .keyboardShortcut("3", modifiers: .command)
 
                 Button {
-                    app.chatStage?.select(nil)
-                    app.showingInspector = true
+                    app.toggleStageOverview()
                 } label: {
-                    Label("Overview", systemImage: "square.grid.2x2")
+                    Label(app.showsStageOverview ? "Hide Overview" : "Show Overview", systemImage: "square.grid.2x2")
                 }
-                .keyboardShortcut("0", modifiers: [.command, .option])
+                .keyboardShortcut("`", modifiers: .command)
 
                 Divider()
 

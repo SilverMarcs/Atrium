@@ -204,6 +204,13 @@ final class ChatStage {
         show(tab)
     }
 
+    /// Leaves the overview for the tab shown before it; false when none is still open.
+    func showLastTab() -> Bool {
+        guard selected == nil, let tab = recent.lazy.compactMap({ $0 }).first else { return false }
+        select(tab)
+        return true
+    }
+
     /// Shows the tabs in the chat's place, with the inspector put away, or
     /// back in the inspector. Only a tab shown expands.
     func setExpanded(_ expanded: Bool) {
