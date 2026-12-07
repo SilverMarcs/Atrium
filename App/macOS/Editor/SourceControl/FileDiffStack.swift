@@ -37,10 +37,10 @@ extension DiffLayout {
     static let sideBySideWidth: CGFloat = 720
 }
 
-/// Files' sections for a lazy stack: each file's disclosure row, as the
-/// file tree's, which folds it and has its actions in its context menu,
-/// over its diff, read as the diff first shows. Generated files and big
-/// diffs stay folded behind a button.
+/// Files' sections for a list: each file's disclosure row, as the file
+/// tree's, which folds it and has its actions in its context menu, pinned
+/// to the top while its diff, read as the diff first shows, scrolls under
+/// it. Generated files and big diffs stay folded behind a button.
 struct FileDiffSections: View {
     let project: Project
     let files: [FileDiffItem]
@@ -49,26 +49,18 @@ struct FileDiffSections: View {
     let status: GitRepositoryStatus?
     let model: FileDiffStackModel
     let layout: DiffLayout
-    /// Whether each file is a list section, its row pinned to the top while
-    /// its diff scrolls under it; not where the files are already in one.
-    var pinsHeaders = false
 
     var body: some View {
         ForEach(files) { item in
-            if pinsHeaders {
-                Section {
-                    diff(of: item)
-                } header: {
-                    header(of: item)
-                }
-            } else {
-                header(of: item)
+            Section {
                 diff(of: item)
+            } header: {
+                header(of: item)
             }
         }
     }
 
-    /// As a row would show it, also where a section header's style applies.
+    /// Styled as a row, over a section header's own style.
     private func header(of item: FileDiffItem) -> some View {
         FileDiffHeader(project: project, item: item, status: status, model: model)
             .font(.body)

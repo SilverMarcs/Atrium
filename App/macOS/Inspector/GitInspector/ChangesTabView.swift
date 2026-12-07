@@ -58,7 +58,9 @@ struct ChangesTabView: View {
 
     private var review: some View {
         let layout = preferredLayout.fitting(sideBySide: fitsSideBySide)
-        // A section for each repository, its line the section's header.
+        // Every line a section header, so each takes over from the one
+        // pinned above it: a list pins one level of headers, so a
+        // repository's line heads an empty section over its files' sections.
         return List {
             ForEach(state.listedFolders) { folder in
                 if let status = folder.status {
@@ -150,8 +152,8 @@ struct ChangesTabView: View {
     }
 }
 
-/// A repository in the Changes tab: a list section under its line, with a
-/// row for each of its files under the scope.
+/// A repository in the Changes tab: its line, heading an empty section,
+/// then a section for each of its files under the scope.
 private struct RepositoryChanges: View {
     let state: GitInspectorState
     let status: GitRepositoryStatus
@@ -164,11 +166,12 @@ private struct RepositoryChanges: View {
         let target = state.scope.target(for: status)
         let review = target.flatMap { state.reviews[$0] }
         Section {
-            if !diffs.isCollapsed(repository: root) {
-                files(review: review, isReviewed: target != nil)
-            }
+            EmptyView()
         } header: {
             header(review: review, isReviewed: target != nil)
+        }
+        if !diffs.isCollapsed(repository: root) {
+            files(review: review, isReviewed: target != nil)
         }
     }
 
@@ -231,13 +234,18 @@ private struct RepositoryChanges: View {
         }
     }
 
+    /// A header, so it takes over from the file pinned above it.
     private func caption(_ title: String) -> some View {
-        Text(title)
-            .font(.caption)
-            .foregroundStyle(.secondary)
-            .padding(.horizontal, 12)
-            .padding(.vertical, 4)
-            .stackRow()
+        Section {
+            EmptyView()
+        } header: {
+            Text(title)
+                .font(.caption)
+                .foregroundStyle(.secondary)
+                .padding(.horizontal, 12)
+                .padding(.vertical, 4)
+                .stackRow()
+        }
     }
 }
 
