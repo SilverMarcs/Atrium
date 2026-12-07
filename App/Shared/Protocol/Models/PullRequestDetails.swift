@@ -38,6 +38,22 @@ nonisolated struct PullRequestDetails: Codable, Sendable, Equatable {
         var id: String { hash }
     }
 
+    /// Something someone said on it: a comment on the conversation, a review,
+    /// or a comment on one of its lines.
+    nonisolated struct Comment: Codable, Sendable, Hashable, Identifiable {
+        var id: String
+        var author: String
+        /// Markdown; empty for a review that only approves or asks for changes.
+        var body: String
+        var date: Date?
+        /// Set for a review.
+        var review: Review.State?
+        /// The file and line a comment on a line is on.
+        var path: String?
+        var line: Int?
+        var url: URL?
+    }
+
     /// Whether GitHub would merge it now.
     nonisolated enum Mergeability: String, Codable, Sendable {
         case clean
@@ -61,6 +77,8 @@ nonisolated struct PullRequestDetails: Codable, Sendable, Equatable {
     var mergeability: Mergeability
     /// Oldest first.
     var commits: [Commit]
+    /// Oldest first.
+    var comments: [Comment]
     /// The ways its repository lets it merge, the one the user last used first.
     var mergeMethods: [PullRequestMergeMethod]
     /// Whether its repository deletes a branch once its pull request merges.

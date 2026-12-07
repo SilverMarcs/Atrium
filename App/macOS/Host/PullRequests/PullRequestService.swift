@@ -33,11 +33,19 @@ struct PullRequestService {
             timeout: .seconds(30))
         async let repositoryOutput = IntegrationProcess.run(
             "gh", arguments: ["repo", "view", repository, "--json", GitHubRepositorySettings.fields], timeout: .seconds(30))
+        // `gh pr view` leaves out comments on lines, so they come from the REST API, each page an array.
+        async let lineCommentsOutput = IntegrationProcess.run(
+            "gh", arguments: ["api", "repos/\(repository)/pulls/\(number)/comments?per_page=100", "--paginate", "--slurp"],
+            timeout: .seconds(30))
         let pullRequestData = try await pullRequestOutput
         let settings = try GitHubPullRequest.decoder.decode(GitHubRepositorySettings.self, from: try await repositoryOutput)
+        // Without them the rest of the page still shows.
+        let lineComments = (try? await lineCommentsOutput).flatMap {
+            try? GitHubPullRequest.decoder.decode([[GitHubLineComment]].self, from: $0)
+        } ?? []
         let read = try GitHubPullRequest.decoder.decode(GitHubPullRequestDetails.self, from: pullRequestData)
         tracker.update([read.badge])
-        return read.details(settings: settings)
+        return read.details(settings: settings, lineComments: lineComments.flatMap(\.self))
     }
 }
 
@@ -59,7 +67,7 @@ private extension PullRequestAction {
 private nonisolated struct GitHubPullRequestDetails: Decodable {
     /// The badge's fields, which the tracker takes, and the tab's.
     static let fields = GitHubPullRequest.fields
-        + ",additions,deletions,changedFiles,latestReviews,mergeable,mergeStateStatus,commits"
+        + ",additions,deletions,changedFiles,latestReviews,mergeable,mergeStateStatus,commits,comments,reviews"
 
     struct User: Decodable {
         var login: String?
@@ -79,8 +87,20 @@ private nonisolated struct GitHubPullRequestDetails: Decodable {
     }
 
     struct Review: Decodable {
+        var id: String
         var author: User?
+        var body: String
         var state: String
+        var submittedAt: Date?
+    }
+
+    /// A comment on the conversation.
+    struct Comment: Decodable {
+        var id: String
+        var author: User?
+        var body: String
+        var createdAt: Date?
+        var url: String?
     }
 
     struct Commit: Decodable {
@@ -103,10 +123,14 @@ private nonisolated struct GitHubPullRequestDetails: Decodable {
     var deletions: Int
     var changedFiles: Int
     var statusCheckRollup: [Check]?
+    /// Each reviewer's last review.
     var latestReviews: [Review]?
     var mergeable: String
     var mergeStateStatus: String
     var commits: [Commit]
+    var comments: [Comment]?
+    /// Every review submitted.
+    var reviews: [Review]?
 
     /// What the tracker reads for a badge. `gh pr view` lists commits where
     /// the tracker's GraphQL reads the last one's checks, so it's built here.
@@ -118,7 +142,7 @@ private nonisolated struct GitHubPullRequestDetails: Decodable {
             closedAt: closedAt)
     }
 
-    func details(settings: GitHubRepositorySettings) -> PullRequestDetails {
+    func details(settings: GitHubRepositorySettings, lineComments: [GitHubLineComment]) -> PullRequestDetails {
         PullRequestDetails(
             additions: additions,
             deletions: deletions,
@@ -132,8 +156,31 @@ private nonisolated struct GitHubPullRequestDetails: Decodable {
                     hash: $0.oid, subject: $0.messageHeadline,
                     author: author?.login.flatMap { $0.isEmpty ? nil : $0 } ?? author?.name ?? "", date: $0.committedDate)
             },
+            comments: allComments(lineComments: lineComments),
             mergeMethods: settings.mergeMethods,
             deletesBranchOnMerge: settings.deleteBranchOnMerge)
+    }
+
+    /// Conversation comments, reviews and comments on lines, oldest first.
+    /// A review that only holds comments on lines is left out: they show on their own.
+    private func allComments(lineComments: [GitHubLineComment]) -> [PullRequestDetails.Comment] {
+        let conversation = (comments ?? []).map {
+            PullRequestDetails.Comment(
+                id: $0.id, author: $0.author?.login ?? "", body: $0.body, date: $0.createdAt,
+                url: $0.url.flatMap(URL.init(string:)))
+        }
+        let reviews = (reviews ?? []).compactMap { review -> PullRequestDetails.Comment? in
+            guard let state = review.reviewState, state != .commented || !review.body.isEmpty else { return nil }
+            return PullRequestDetails.Comment(
+                id: review.id, author: review.author?.login ?? "", body: review.body, date: review.submittedAt,
+                review: state)
+        }
+        let lines = lineComments.map {
+            PullRequestDetails.Comment(
+                id: String($0.id), author: $0.user?.login ?? "", body: $0.body, date: $0.createdAt,
+                path: $0.path, line: $0.line ?? $0.originalLine, url: $0.htmlUrl.flatMap(URL.init(string:)))
+        }
+        return (conversation + reviews + lines).sorted { ($0.date ?? .distantPast) < ($1.date ?? .distantPast) }
     }
 
     private var mergeability: PullRequestDetails.Mergeability {
@@ -169,15 +216,40 @@ private nonisolated extension GitHubPullRequestDetails.Check {
 
 private nonisolated extension GitHubPullRequestDetails.Review {
     /// Nil for a review that's only pending or was dismissed.
-    var review: PullRequestDetails.Review? {
-        let state: PullRequestDetails.Review.State? = switch self.state {
+    var reviewState: PullRequestDetails.Review.State? {
+        switch state {
         case "APPROVED": .approved
         case "CHANGES_REQUESTED": .changesRequested
         case "COMMENTED": .commented
         default: nil
         }
-        guard let state, let login = author?.login else { return nil }
-        return PullRequestDetails.Review(author: login, state: state)
+    }
+
+    var review: PullRequestDetails.Review? {
+        guard let reviewState, let login = author?.login else { return nil }
+        return PullRequestDetails.Review(author: login, state: reviewState)
+    }
+}
+
+/// A comment on one of a pull request's lines, as GitHub's REST API describes it.
+private nonisolated struct GitHubLineComment: Decodable {
+    struct User: Decodable { var login: String }
+
+    var id: Int
+    var user: User?
+    var body: String
+    var path: String?
+    /// Nil once the line is gone from the latest diff.
+    var line: Int?
+    var originalLine: Int?
+    var createdAt: Date?
+    var htmlUrl: String?
+
+    enum CodingKeys: String, CodingKey {
+        case id, user, body, path, line
+        case originalLine = "original_line"
+        case createdAt = "created_at"
+        case htmlUrl = "html_url"
     }
 }
 

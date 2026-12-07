@@ -1,8 +1,9 @@
+import SwiftMarkdownView
 import SwiftUI
 
 /// One of the chat's pull requests, in the Pull Requests tab: its header
 /// with its actions, how its checks, reviews and merge stand, then its
-/// files' diffs or its commits.
+/// files' diffs, its commits or its comments.
 struct PullRequestPage: View {
     let pullRequest: PullRequest
     /// What the page reads from GitHub and changes there.
@@ -16,7 +17,7 @@ struct PullRequestPage: View {
     @AppStorage(DiffLayout.key) private var preferredLayout = DiffLayout.standard
 
     private enum Segment {
-        case files, commits
+        case files, commits, comments
     }
 
     /// A change that waits for the user's go-ahead.
@@ -51,6 +52,7 @@ struct PullRequestPage: View {
                 Picker("Show", selection: $segment) {
                     Text("Files").tag(Segment.files)
                     Text("Commits").tag(Segment.commits)
+                    Text("Comments").tag(Segment.comments)
                 }
                 .pickerStyle(.segmented)
                 .labelsHidden()
@@ -63,6 +65,7 @@ struct PullRequestPage: View {
                 switch segment {
                 case .files: files
                 case .commits: commits
+                case .comments: comments
                 }
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -256,14 +259,13 @@ struct PullRequestPage: View {
             return names.isEmpty ? "" : " by " + names.formatted()
         }
         return switch pullRequest.review {
-        case .approved: StatusLabel("Approved" + by(.approved), systemImage: "checkmark.circle.fill", tint: .green)
-        case .changesRequested:
-            StatusLabel("Changes requested" + by(.changesRequested), systemImage: "exclamationmark.circle.fill", tint: .red)
+        case .approved: StatusLabel("Approved" + by(.approved), review: .approved)
+        case .changesRequested: StatusLabel("Changes requested" + by(.changesRequested), review: .changesRequested)
         case .required: StatusLabel("Review required", systemImage: "person.crop.circle.badge.questionmark", tint: .orange)
         case nil:
             reviews.isEmpty
                 ? StatusLabel("None", systemImage: "minus.circle", tint: .secondary)
-                : StatusLabel("Commented" + by(.commented), systemImage: "text.bubble", tint: .secondary)
+                : StatusLabel("Commented" + by(.commented), review: .commented)
         }
     }
 
@@ -330,6 +332,29 @@ struct PullRequestPage: View {
         }
     }
 
+    @ViewBuilder
+    private var comments: some View {
+        if let comments = details?.comments {
+            if comments.isEmpty {
+                ContentUnavailableView("No Comments", systemImage: "text.bubble")
+            } else {
+                // Markdown bodies size themselves, which a lazy stack lets them do.
+                ScrollView {
+                    LazyVStack(alignment: .leading, spacing: 0) {
+                        ForEach(comments) { comment in
+                            PullRequestCommentRow(comment: comment, pullRequest: pullRequest)
+                            Divider()
+                        }
+                    }
+                }
+            }
+        } else if let error = model.detailsError {
+            ContentUnavailableView("Comments Unavailable", systemImage: "exclamationmark.triangle", description: Text(error))
+        } else {
+            ProgressView()
+        }
+    }
+
     // MARK: - Confirmation
 
     private var confirmationTitle: String {
@@ -370,6 +395,11 @@ private struct StatusLabel: View {
 
     /// How checks stand, in the symbol and color of a check in that state.
     init(_ title: String, checks state: PullRequestDetails.Check.State) {
+        self.init(title, systemImage: state.systemImage, tint: state.tint)
+    }
+
+    /// How reviews stand, in the symbol and color of a review in that state.
+    init(_ title: String, review state: PullRequestDetails.Review.State) {
         self.init(title, systemImage: state.systemImage, tint: state.tint)
     }
 
@@ -448,6 +478,78 @@ private struct PullRequestCommitRow: View {
             Button("Open on GitHub", systemImage: "arrow.up.right.square") {
                 NSWorkspace.shared.open(pullRequest.url.appending(path: "commits").appending(path: commit.hash))
             }
+        }
+    }
+}
+
+/// Something said on a pull request: who and when, what a review decided or
+/// which line a comment is on, then what they wrote.
+private struct PullRequestCommentRow: View {
+    let comment: PullRequestDetails.Comment
+    let pullRequest: PullRequest
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            HStack(spacing: 6) {
+                Text(comment.author)
+                    .fontWeight(.semibold)
+                if let review = comment.review {
+                    Label(review.title, systemImage: review.systemImage)
+                        .foregroundStyle(review.tint)
+                }
+                if let date = comment.date {
+                    Text(date, format: .relative(presentation: .named))
+                        .foregroundStyle(.secondary)
+                }
+            }
+            .font(.subheadline)
+            .lineLimit(1)
+            if let path = comment.path {
+                Label(comment.line.map { "\(path):\($0)" } ?? path, systemImage: "doc.text")
+                    .font(.caption.monospaced())
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
+                    .truncationMode(.head)
+            }
+            if !comment.body.isEmpty {
+                SwiftMarkdownView(comment.body)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+            }
+        }
+        .padding(.horizontal, 16)
+        .padding(.vertical, 10)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .contentShape(.rect)
+        .contextMenu {
+            let url = comment.url ?? pullRequest.url
+            Button("Copy Link", systemImage: "link") { Pasteboard.copy(url.absoluteString) }
+            Button("Open on GitHub", systemImage: "arrow.up.right.square") { NSWorkspace.shared.open(url) }
+        }
+    }
+}
+
+private extension PullRequestDetails.Review.State {
+    var title: String {
+        switch self {
+        case .approved: "approved"
+        case .changesRequested: "requested changes"
+        case .commented: "reviewed"
+        }
+    }
+
+    var systemImage: String {
+        switch self {
+        case .approved: "checkmark.circle.fill"
+        case .changesRequested: "exclamationmark.circle.fill"
+        case .commented: "text.bubble"
+        }
+    }
+
+    var tint: Color {
+        switch self {
+        case .approved: .green
+        case .changesRequested: .red
+        case .commented: .secondary
         }
     }
 }
