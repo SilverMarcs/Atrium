@@ -19,7 +19,7 @@ enum NewTabKind: CaseIterable, Identifiable {
         switch self {
         case .files: "Files"
         case .changes: "Changes"
-        case .commands: "Command Runner"
+        case .commands: "Commands"
         case .browser: "Browser"
         case .simulator: "Simulator"
         case .sideChat: "Side Chat"

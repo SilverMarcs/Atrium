@@ -21,7 +21,7 @@ struct ShortcutsSettingsView: View {
             Section("Inspector") {
                 LabeledContent("Files Navigator", value: "⌘ 1")
                 LabeledContent("Git Navigator", value: "⌘ 2")
-                LabeledContent("Command Runner", value: "⌘ 3")
+                LabeledContent("Commands", value: "⌘ 3")
             }
 
             Section("Commands") {
