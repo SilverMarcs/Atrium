@@ -49,15 +49,38 @@ struct FileDiffSections: View {
     let status: GitRepositoryStatus?
     let model: FileDiffStackModel
     let layout: DiffLayout
+    /// Whether each file is a list section, its row pinned to the top while
+    /// its diff scrolls under it; not where the files are already in one.
+    var pinsHeaders = false
 
     var body: some View {
         ForEach(files) { item in
-            FileDiffHeader(project: project, item: item, status: status, model: model)
-                .stackRow()
-            if !model.isCollapsed(item.reference) {
-                FileDiffBody(project: project, item: item, model: model, layout: layout)
-                    .stackRow()
+            if pinsHeaders {
+                Section {
+                    diff(of: item)
+                } header: {
+                    header(of: item)
+                }
+            } else {
+                header(of: item)
+                diff(of: item)
             }
+        }
+    }
+
+    /// As a row would show it, also where a section header's style applies.
+    private func header(of item: FileDiffItem) -> some View {
+        FileDiffHeader(project: project, item: item, status: status, model: model)
+            .font(.body)
+            .foregroundStyle(.primary)
+            .stackRow()
+    }
+
+    @ViewBuilder
+    private func diff(of item: FileDiffItem) -> some View {
+        if !model.isCollapsed(item.reference) {
+            FileDiffBody(project: project, item: item, model: model, layout: layout)
+                .stackRow()
         }
     }
 }

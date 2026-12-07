@@ -298,7 +298,8 @@ struct PullRequestPage: View {
                         files: model.files.map { FileDiffItem($0.file, in: repository, stage: stage, added: $0.added, removed: $0.removed) },
                         status: nil,
                         model: model.diffs,
-                        layout: preferredLayout.fitting(sideBySide: fitsSideBySide)
+                        layout: preferredLayout.fitting(sideBySide: fitsSideBySide),
+                        pinsHeaders: true
                     )
                 }
                 .listStyle(.plain)
