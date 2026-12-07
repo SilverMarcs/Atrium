@@ -6,6 +6,28 @@
         <description>Diffs updates</description>
         <language>en</language>
         <item>
+            <title>Version 1.3.102</title>
+            <pubDate>Mon, 07 Dec 2026 08:57:36 +0000</pubDate>
+            <sparkle:version>167</sparkle:version>
+            <sparkle:shortVersionString>1.3.102</sparkle:shortVersionString>
+            <sparkle:minimumSystemVersion>26.0</sparkle:minimumSystemVersion>
+            <description><![CDATA[<ul>
+<li>Pin each file&#x27;s header above its diff on a pull request&#x27;s Files tab</li>
+<li>Let a tab&#x27;s lists and editors scroll past the chat&#x27;s button or composer</li>
+<li>Resize or hide the list beside an expanded tab&#x27;s detail</li>
+<li>Put a chat&#x27;s pull requests, subagents, side chat and commands in one toolbar menu</li>
+<li>Open the chat card up from its composer, which stays put</li>
+<li>Pinch to zoom in the browser</li>
+<li>Show subagents as one list tab, like pull requests</li>
+<li>Rename Command Runner to Commands</li>
+</ul>]]></description>
+            <enclosure
+                url="https://github.com/SilverMarcs/Atrium/releases/download/v1.3.102/Diffs.dmg"
+                length="14074764"
+                type="application/x-apple-diskimage"
+                sparkle:edSignature="gFaKt9z7eCUG0CgxBxA0i5jH77nrYG9RF+NJHsYvumXuAfluzNXIp7CiMb99VxF/1uDUvnEAVE6y997/xIFyBQ==" />
+        </item>
+        <item>
             <title>Version 1.3.101</title>
             <pubDate>Mon, 07 Dec 2026 03:23:28 +0000</pubDate>
             <sparkle:version>166</sparkle:version>
@@ -1373,6 +1395,6 @@
     </channel>
 </rss>
 <!-- sparkle-signatures:
-edSignature: LSDHT8s/izA2svteWSA3gTeZY0hwLdjZEsGb05EERzAj3gOo8GPfBE+28w5lXLwN0NjicM+zNdhIUitfnhqGBg==
-length: 77799
+edSignature: k/LJ+hKmmQ6wpd7likVLUI/1Q8Lq8Fal+o1M4te4AGqcOeQuQ4Gxx31j8U6fRAJdiKcUfiefV7ewE6LH7pbDBQ==
+length: 79092
 -->
