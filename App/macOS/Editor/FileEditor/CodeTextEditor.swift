@@ -58,6 +58,7 @@ struct CodeTextEditor: NSViewRepresentable {
     private let scrollAnchor: EditorScrollAnchor?
     @Environment(\.editorFontSize) private var fontSize
     @Environment(\.editorTopInset) private var topInset
+    @Environment(\.editorBottomInset) private var bottomInset
     @Environment(\.colorScheme) private var colorScheme
     @AppStorage("editorWrapLines") private var wrapLines: Bool = true
 
@@ -205,9 +206,10 @@ struct CodeTextEditor: NSViewRepresentable {
         let textWidth = bounds.width - minimapWidth
         coordinator.scrollView?.frame = scrollViewFrame
         // The text starts below the bars it scrolls under; the minimap stays below them.
-        let insets = NSEdgeInsets(top: topInset, left: 0, bottom: 0, right: minimapWidth)
+        let insets = NSEdgeInsets(top: topInset, left: 0, bottom: bottomInset, right: minimapWidth)
         if let scrollView = coordinator.scrollView,
-           scrollView.contentInsets.top != insets.top || scrollView.contentInsets.right != insets.right {
+           scrollView.contentInsets.top != insets.top || scrollView.contentInsets.bottom != insets.bottom
+            || scrollView.contentInsets.right != insets.right {
             let wasAtTop = scrollView.contentView.bounds.minY <= -scrollView.contentInsets.top
             scrollView.contentInsets = insets
             if wasAtTop { textView.scrollToTop() }
@@ -734,27 +736,30 @@ struct CodeTextEditor: NSViewRepresentable {
 extension View {
     /// Lays an editor out under the toolbar and the chat area's tab strip,
     /// as the chat's timeline is: its text starts below them and scrolls up
-    /// under them.
-    func underBars() -> some View {
-        modifier(UnderBars())
+    /// under them. Likewise at the bottom, under the chat's button or
+    /// composer over an expanded tab: its text scrolls on past them.
+    func underBars(_ edges: Edge.Set = [.top, .bottom]) -> some View {
+        modifier(UnderBars(edges: edges))
     }
 }
 
-/// How far the bars reach over an editor laid out under them: from where it
-/// starts to where the safe area does, which a geometry reader that ignores
-/// the safe area reports as none.
+/// How far the bars reach over an editor laid out under them: from its
+/// edges to the safe area's, which a geometry reader that ignores the safe
+/// area reports as none.
 private struct UnderBars: ViewModifier {
-    @State private var top: CGFloat = 0
-    @State private var barsEnd: CGFloat = 0
+    let edges: Edge.Set
+    @State private var frame: CGRect = .zero
+    @State private var safeFrame: CGRect = .zero
 
     func body(content: Content) -> some View {
         ZStack {
             Color.clear
-                .onGeometryChange(for: CGFloat.self) { $0.frame(in: .global).minY } action: { barsEnd = $0 }
+                .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { safeFrame = $0 }
             content
-                .environment(\.editorTopInset, max(barsEnd - top, 0))
-                .onGeometryChange(for: CGFloat.self) { $0.frame(in: .global).minY } action: { top = $0 }
-                .ignoresSafeArea(.container, edges: .top)
+                .environment(\.editorTopInset, max(safeFrame.minY - frame.minY, 0))
+                .environment(\.editorBottomInset, max(frame.maxY - safeFrame.maxY, 0))
+                .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { frame = $0 }
+                .ignoresSafeArea(.container, edges: edges)
         }
     }
 }

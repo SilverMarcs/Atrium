@@ -33,6 +33,10 @@ struct CommandOutputTextView: NSViewRepresentable {
     }
 
     func updateNSView(_ scrollView: NSScrollView, context: Context) {
+        let bottom = context.environment.editorBottomInset
+        if scrollView.additionalSafeAreaInsets.bottom != bottom {
+            scrollView.additionalSafeAreaInsets.bottom = bottom
+        }
         context.coordinator.openLink = openLink
         context.coordinator.show(output, font: .monospacedSystemFont(ofSize: fontSize, weight: .light))
     }

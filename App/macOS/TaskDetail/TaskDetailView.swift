@@ -30,6 +30,11 @@ struct TaskDetailView: View {
             if let shown {
                 StageTabView(tab: shown, item: item, project: project)
                     .environment(\.isStageExpanded, true)
+                    // Room to scroll the end out from under the chat's
+                    // button or composer in the corner, which float over
+                    // what scrolls rather than fading it.
+                    .safeAreaPadding(.bottom, ChatOverStageCard.scrollBottomInset(over: shown))
+                    .scrollEdgeEffectHidden(true, for: .bottom)
                     // Each tab's own view, so one tab's state doesn't carry
                     // into the next; a page left behind goes back to its
                     // hidden window.

@@ -11,6 +11,17 @@ struct ChatOverStageCard: ViewModifier {
     /// About a chat's composer at rest, with the space below it.
     private static let composerHeight: CGFloat = 52
 
+    /// Extra room below what scrolls in a tab, so its end scrolls out from
+    /// under the button or a resting composer. None in a side chat, whose
+    /// own composer already leaves it, or over a page or simulator, which
+    /// would only shrink.
+    static func scrollBottomInset(over tab: StageTab?) -> CGFloat {
+        switch tab {
+        case .files?, .changes?, .commands?, .pullRequests?, .subagents?, .editor?: composerHeight + 8
+        case .sideChat?, .browser?, .simulator?, nil: 0
+        }
+    }
+
     /// How far the button and card sit from the bottom: above a side chat's
     /// composer, whose send button they'd cover otherwise.
     static func bottomMargin(over tab: StageTab?) -> CGFloat {
