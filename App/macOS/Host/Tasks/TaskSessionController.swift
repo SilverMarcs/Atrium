@@ -29,7 +29,12 @@ final class TaskSessionController {
         defer { isOpening = false }
         do {
             try validateDirectory(workspace.directory)
-            let inNewWorktree = checkout == .worktree && GitCheckout(rootedAt: workspace.url)?.linkedWorktreeURL == nil
+            let inNewWorktree = if checkout == .worktree,
+                                   let repository = GitCheckout(rootedAt: workspace.url) {
+                repository.linkedWorktreeURL == nil
+            } else {
+                false
+            }
             var thread = try await integrations.createThread(
                 provider: provider, directory: workspace.directory, settings: settings, inNewWorktree: inNewWorktree
             )
