@@ -112,9 +112,11 @@ private struct OverviewTile<Icon: View>: View {
     let status: Text
     @ViewBuilder let icon: Icon
     let action: () -> Void
-    @State private var isHovered = false
+    @Environment(\.colorScheme) private var colorScheme
 
     var body: some View {
+        // Semantic fills can flash black while the inspector regains focus.
+        let background = (colorScheme == .dark ? Color.white : Color.black).opacity(0.06)
         Button(action: action) {
             HStack(spacing: 10) {
                 icon
@@ -130,11 +132,10 @@ private struct OverviewTile<Icon: View>: View {
                 Spacer(minLength: 0)
             }
             .padding(10)
-            .background(isHovered ? AnyShapeStyle(.fill.tertiary) : AnyShapeStyle(.fill.quaternary), in: .rect(cornerRadius: 12))
+            .background(background, in: .rect(cornerRadius: 12))
             .contentShape(.rect(cornerRadius: 12))
         }
         .buttonStyle(.plain)
-        .onHover { isHovered = $0 }
         .help(title)
     }
 }
