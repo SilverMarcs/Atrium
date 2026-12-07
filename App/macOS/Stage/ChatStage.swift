@@ -66,18 +66,15 @@ final class ChatTab {
     }
 }
 
-/// The project's file tree, with the file picked in it beside it. Too
-/// narrow for both, the tree and the file take turns.
+/// The project's file tree, with the file picked in it beside it while
+/// expanded. In the inspector, the tree and the file take turns.
 @MainActor
 @Observable
 final class FilesTab {
     /// The file picked, in an editor of the tab's own; nil until one is.
     private(set) var editor: EditorTab?
-    /// Whether the tree and the file show side by side or take turns.
-    var listDetail = ListDetailState()
-
-    /// The editor while its file is on screen.
-    var shownEditor: EditorTab? { listDetail.isDetailOnScreen ? editor : nil }
+    /// In the inspector, whether the file shows in the tree's place.
+    var showsDetail = false
 
     /// Shows a file beside the tree, once any unsaved changes to the one
     /// shown are saved or dropped.
@@ -94,13 +91,19 @@ final class FilesTab {
 @MainActor
 final class ChangesTab {}
 
-/// The project's commands and the chat's background shells.
+/// The project's commands and the chat's background shells, with the
+/// output of the one picked beside them while expanded. In the inspector,
+/// the list and the output take turns.
 @MainActor
-final class CommandsTab {}
+@Observable
+final class CommandsTab {
+    /// In the inspector, whether the output shows in the list's place.
+    var showsDetail = false
+}
 
 /// The chat's pull requests as a list, with the page of the one picked in
-/// it beside it. Too narrow for both, the list and the page take turns; a
-/// chat with just one shows its page alone.
+/// it beside it while expanded. In the inspector, the list and the page
+/// take turns; a chat with just one shows its page alone.
 @MainActor
 @Observable
 final class PullRequestsTab {
@@ -111,8 +114,9 @@ final class PullRequestsTab {
     private(set) var taskID: String
     /// The pull request picked, by its link; nil until one is.
     private(set) var selection: URL?
-    /// Whether the list and the page show side by side or take turns.
-    var listDetail = ListDetailState()
+    /// In the inspector, whether the page shows in the list's place; it
+    /// opens on a page rather than the list.
+    var showsDetail = true
 
     /// Each pull request's page, made the first time it shows and kept, so
     /// what it read is still there on the way back to it.
@@ -129,21 +133,17 @@ final class PullRequestsTab {
     /// Whether the list shows: not for a chat with only one pull request.
     var showsList: Bool { pullRequests.count > 1 }
 
-    /// The pull request whose page is on screen: the only one; else, while
-    /// the page shows in the list's place, the one picked; side by side,
-    /// the one picked, or the first while it isn't there.
+    /// The pull request whose page the tab shows: the one picked, or the
+    /// first while none is.
     var shown: PullRequest? {
         let all = pullRequests
-        if all.count == 1 { return all[0] }
-        let picked = all.first { $0.url == selection }
-        if listDetail.isNarrow { return listDetail.showsDetail ? picked : nil }
-        return picked ?? all.first
+        return all.first { $0.url == selection } ?? all.first
     }
 
     /// Shows a pull request's page, beside the list or in its place.
     func show(_ url: URL) {
         selection = url
-        listDetail.showsDetail = true
+        showsDetail = true
     }
 
     /// Lists the pull requests of the chat `taskID`, showing the page of
@@ -286,7 +286,7 @@ final class ChatStage {
             // Its file with unsaved changes is shown to ask about them first.
             if let editor = files.editor, editor.isDirty {
                 select(tab)
-                files.listDetail.showsDetail = true
+                files.showsDetail = true
                 editor.onClose = { [weak self, weak files] in
                     if let self, let files { remove(.files(files)) }
                 }

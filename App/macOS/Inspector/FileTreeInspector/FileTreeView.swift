@@ -1,13 +1,14 @@
 import SwiftUI
 
 /// A project's files on its host, each of its folders at the top, folders
-/// loading as they're expanded. The file selected shows beside the tree, or
-/// in its place while the Files tab is narrow; a double click opens it in a
-/// tab of its own.
+/// loading as they're expanded. The file selected shows beside the tree
+/// while expanded, or in its place in the inspector; a double click opens it
+/// in a tab of its own.
 struct FileTreeView: View {
     let project: Project
     let tab: FilesTab
     @AppStorage("showHiddenFiles") private var showHiddenFiles = false
+    @Environment(\.isStageExpanded) private var isExpanded
     @State private var pendingTrash: FileEntry?
     @State private var revealScrollTask: Task<Void, Never>?
 
@@ -68,14 +69,17 @@ struct FileTreeView: View {
                 .padding(.horizontal, 10)
                 .padding(.top, 3)
             }
-            .onChange(of: model.shownFolders, initial: true) { _, folders in
+            .onChange(of: model.shownFolders) { _, folders in
                 model.follow(folders)
             }
             // The tree's selection is the file shown beside it, and while
-            // they take turns none, so a click on any file shows it.
+            // they take turns none, so a click on any file shows it. It
+            // follows its folders again on the way back from a file pushed
+            // over it, which kept it alive but out of view.
             .onAppear {
+                model.follow(model.shownFolders)
                 guard model.pendingRevealID == nil else { return }
-                let shown = tab.listDetail.isNarrow ? nil : tab.editor?.fileURL.filePath
+                let shown = isExpanded ? tab.editor?.fileURL.filePath : nil
                 if model.selectedID != shown { model.selectedID = shown }
             }
             .onDisappear {
@@ -150,7 +154,7 @@ struct FileTreeView: View {
     private func show(_ id: String, isRevealed: Bool) {
         let url = URL(filePath: id)
         if tab.editor?.fileURL != url { tab.show(url, in: project) }
-        if !isRevealed { tab.listDetail.showsDetail = true }
+        if !isRevealed { tab.showsDetail = true }
     }
 
     /// Opens or closes the selected folder from the keyboard, as an outline does.

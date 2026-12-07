@@ -29,6 +29,7 @@ struct TaskDetailView: View {
         ZStack(alignment: .bottomTrailing) {
             if let shown {
                 StageTabView(tab: shown, item: item, project: project)
+                    .environment(\.isStageExpanded, true)
                     // Each tab's own view, so one tab's state doesn't carry
                     // into the next; a page left behind goes back to its
                     // hidden window.

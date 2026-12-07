@@ -53,12 +53,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
             } else if let workspaceID = (userInfo["workspaceID"] as? String).flatMap(UUID.init(uuidString:)),
                       let commandID = (userInfo["commandID"] as? String).flatMap(UUID.init(uuidString:)),
                       let project = app.project(WorkspaceRef(hostID: localHost.id, workspaceID: workspaceID)) {
+                project.selectedCommand = .command(commandID)
                 if app.selectedProject === project {
-                    app.openProjectTab(.commands, in: project)
+                    app.showCommandOutput(in: project)
                 } else {
                     project.opensCommandInspectorOnSelection = true
                 }
-                project.selectedCommand = .command(commandID)
             }
         }
         clearBadge()

@@ -110,6 +110,15 @@ extension AppModel {
         openNewTab(kind)
     }
 
+    /// Shows the Commands tab with the selected command's output, in the
+    /// list's place in the inspector.
+    func showCommandOutput(in project: Project) {
+        openProjectTab(.commands, in: project)
+        if case .commands(let tab) = selectedStageTab, project.selectedCommand != nil {
+            tab.showsDetail = true
+        }
+    }
+
     /// Shows a pull request of the chat on screen, or of one shown with it
     /// such as its side chat, in the Pull Requests tab.
     func openPullRequest(_ pullRequest: PullRequest, of item: HostTask) {

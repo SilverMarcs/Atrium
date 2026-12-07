@@ -15,9 +15,18 @@ struct StageToolbar: ToolbarContent {
     @AppStorage(DiffLayout.key) private var preferredLayout = DiffLayout.standard
 
     var body: some ToolbarContent {
+        // In the inspector, the way back from a tab's detail to its list, first.
+        if isCompact, let back = tab.backToList {
+            ToolbarItem {
+                Button(back.title, systemImage: "chevron.left", action: back.action)
+                    .help("Back to \(back.title)")
+            }
+            // In glass of its own, as a window's back button is.
+            ToolbarSpacer(.fixed)
+        }
         if case .editor(let editor) = tab {
             fileItems(in: editor)
-        } else if case .files(let files) = tab, let editor = files.shownEditor {
+        } else if case .files(let files) = tab, let editor = files.editor, showsDetail(files.showsDetail) {
             fileItems(in: editor)
         } else if case .browser(let browser) = tab {
             // Back and forward first; expanded, they're the window's leading
@@ -50,7 +59,8 @@ struct StageToolbar: ToolbarContent {
             if !isCompact { ToolbarSpacer(.flexible) }
         } else if case .changes = tab, let state = app.selectedProject?.git {
             changesItems(state)
-        } else if case .pullRequests(let pullRequests) = tab, let pullRequest = pullRequests.shown {
+        } else if case .pullRequests(let pullRequests) = tab, let pullRequest = pullRequests.shown,
+                  !pullRequests.showsList || showsDetail(pullRequests.showsDetail) {
             // The page shown's actions are on it, by its state. Folding its
             // files in glass of its own, after the diff and page controls.
             let model = pullRequests.model(for: pullRequest)
@@ -101,6 +111,12 @@ struct StageToolbar: ToolbarContent {
             Button("Refresh", systemImage: "arrow.clockwise") { Task { await state.refresh() } }
                 .help("Refresh")
         }
+    }
+
+    /// Whether a tab's detail is on screen: always beside its list while
+    /// expanded; in the inspector, while it's in the list's place.
+    private func showsDetail(_ inListsPlace: Bool) -> Bool {
+        !isCompact || inListsPlace
     }
 
     /// The app's one choice of diff layout, as Settings has it too.
@@ -197,10 +213,26 @@ extension StageTab {
     var hasToolbarItems: Bool {
         switch self {
         case .editor, .browser, .simulator: true
-        case .files(let files): files.shownEditor != nil
+        case .files(let files): files.editor != nil
         case .pullRequests(let pullRequests): pullRequests.shown != nil
         case .changes: true
         case .commands, .chat: false
+        }
+    }
+
+    /// In the inspector, while the tab's detail shows in its list's place:
+    /// the list's name and the way back to it.
+    var backToList: (title: String, action: () -> Void)? {
+        switch self {
+        case .files(let files) where files.showsDetail:
+            ("Files", { files.showsDetail = false })
+        case .commands(let commands) where commands.showsDetail:
+            ("Commands", { commands.showsDetail = false })
+        // A chat with just one pull request has no list to go back to.
+        case .pullRequests(let pullRequests) where pullRequests.showsList && pullRequests.showsDetail:
+            ("Pull Requests", { pullRequests.showsDetail = false })
+        default:
+            nil
         }
     }
 }

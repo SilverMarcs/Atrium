@@ -279,8 +279,8 @@ struct SessionChatView: View {
       // A "! " draft's command shows running in the project's terminal.
       .onChange(of: composer.terminalRun) { _, run in
         guard let run, let project, project.workspaceID == run.workspaceID else { return }
-        if app.selectedTask?.id == item.id { app.openProjectTab(.commands, in: project) }
         project.selectedCommand = .command(run.commandID)
+        if app.selectedTask?.id == item.id { app.showCommandOutput(in: project) }
       }
       .onChange(of: chatFontSize, initial: true) { flights.fontSize = chatFontSize }
       // Nor does a sent prompt fly anywhere with only the composer showing.

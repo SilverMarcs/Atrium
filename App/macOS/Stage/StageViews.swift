@@ -47,8 +47,8 @@ struct StageTabView: View {
                 if let project { FilesTabView(tab: files, project: project) }
             case .changes:
                 if let project { ChangesTabView(state: project.git) }
-            case .commands:
-                if let project { CommandsInspectorView(project: project, item: item) }
+            case .commands(let commands):
+                if let project { CommandsInspectorView(project: project, item: item, tab: commands) }
             case .pullRequests(let pullRequests):
                 PullRequestsTabView(tab: pullRequests, project: project)
             case .editor(let editor):
@@ -114,7 +114,7 @@ extension StageTab {
     var subtitle: String {
         switch self {
         case .files(let files):
-            return files.shownEditor.map { StageTab.editor($0).subtitle } ?? ""
+            return files.editor.map { StageTab.editor($0).subtitle } ?? ""
         case .changes, .commands:
             return ""
         case .pullRequests(let tab):

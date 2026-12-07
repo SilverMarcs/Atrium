@@ -12,6 +12,9 @@ extension EnvironmentValues {
     /// How far the toolbar and the chat area's tab strip reach over an
     /// editor laid out under them.
     @Entry var editorTopInset: CGFloat = 0
+    /// Whether a chat's tab shows expanded in the chat's place rather than
+    /// in the inspector.
+    @Entry var isStageExpanded = false
 }
 
 extension FocusedValues {

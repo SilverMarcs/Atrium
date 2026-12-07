@@ -1,19 +1,20 @@
 import SwiftUI
 
 /// A project's saved commands, which run on its host, with the selected one's
-/// output and input below the list.
+/// output and input beside the list while expanded. In the inspector they
+/// take turns, the output first once one is selected.
 struct CommandsInspectorView: View {
     @Bindable var project: Project
     /// The chat shown: only its own background shells are listed.
     let item: HostTask
+    @Bindable var tab: CommandsTab
     @State private var editing: CommandEditing?
+    @Environment(\.isStageExpanded) private var isExpanded
 
-    // The list and console split the height evenly. Not VSplitView: it hosts each pane
-    // in its own AppKit view, which drops the tab picker's safe area, so the list ran under it.
     var body: some View {
-        VStack(spacing: 0) {
+        ListDetailLayout(showsDetail: $tab.showsDetail, listWidth: 220) {
             list
-            Divider()
+        } detail: {
             console
         }
         .sheet(item: $editing) { editing in
@@ -21,8 +22,16 @@ struct CommandsInspectorView: View {
         }
     }
 
+    /// Side by side, the list selects the command whose output shows beside
+    /// it; taking turns, none, so a click on any shows its output.
     private var list: some View {
-        List(selection: $project.selectedCommand) {
+        List(selection: Binding {
+            isExpanded ? project.selectedCommand : nil
+        } set: { selection in
+            guard let selection else { return }
+            project.selectedCommand = selection
+            tab.showsDetail = true
+        }) {
             ForEach(project.commands) { command in
                 CommandEntryRow(command: command, project: project) { editing = .edit(command) }
                     .tag(Project.CommandSelection.command(command.id))
@@ -79,7 +88,7 @@ struct CommandsInspectorView: View {
                 BackgroundSessionOutputView(session: session, project: project)
                     .id(session.id)
             } else {
-                Color.clear
+                ContentUnavailableView("No Command Selected", systemImage: "terminal")
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)

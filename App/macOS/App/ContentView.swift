@@ -63,7 +63,7 @@ struct ContentView: View {
         .onChange(of: app.selectedProject?.id, initial: true) {
             guard let project = app.selectedProject, project.opensCommandInspectorOnSelection else { return }
             project.opensCommandInspectorOnSelection = false
-            app.openProjectTab(.commands, in: project)
+            app.showCommandOutput(in: project)
         }
         .onChange(of: app.selectedTask?.id, initial: true) { _, ref in
             app.hosts.setVisibleTask(ref)

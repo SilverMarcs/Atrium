@@ -1,8 +1,8 @@
 import SwiftUI
 
 /// The Pull Requests tab: the chat's pull requests as a list, with the page
-/// of the one picked in it beside it, or the two taking turns when too
-/// narrow for both. A chat with just one shows its page alone.
+/// of the one picked in it beside it while expanded, or the two taking turns
+/// in the inspector, a page first. A chat with just one shows its page alone.
 struct PullRequestsTabView: View {
     @Bindable var tab: PullRequestsTab
     let project: Project?
@@ -15,7 +15,7 @@ struct PullRequestsTabView: View {
         } else if !tab.showsList, let pullRequest = tab.shown {
             page(pullRequest)
         } else {
-            ListDetailLayout(state: $tab.listDetail, backTitle: "Pull Requests", listWidth: 200) {
+            ListDetailLayout(showsDetail: $tab.showsDetail, listWidth: 200) {
                 PullRequestList(tab: tab)
             } detail: {
                 if let pullRequest = tab.shown {
@@ -39,13 +39,14 @@ struct PullRequestsTabView: View {
 /// selected. While they take turns none is, so a click on any shows it.
 private struct PullRequestList: View {
     let tab: PullRequestsTab
+    @Environment(\.isStageExpanded) private var isExpanded
 
     var body: some View {
         let pullRequests = tab.pullRequests
         // Numbers repeat across repositories, so each names its own when they're in several.
         let showsRepository = Set(pullRequests.map(\.repository)).count > 1
         List(selection: Binding {
-            tab.listDetail.isNarrow ? nil : tab.shown?.url
+            isExpanded ? tab.shown?.url : nil
         } set: { url in
             if let url { tab.show(url) }
         }) {
