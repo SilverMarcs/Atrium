@@ -9,7 +9,7 @@ struct GitScopeMenu: View {
     var showsTitle = true
 
     private var scope: ChangesScope { state.scope }
-    private var repositories: [GitRepositoryStatus] { state.model.repositories ?? [] }
+    private var repositories: [GitRepositoryStatus] { state.listedRepositories }
 
     var body: some View {
         Menu {

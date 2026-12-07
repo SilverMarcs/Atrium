@@ -1,8 +1,8 @@
 import SwiftUI
 import UniformTypeIdentifiers
 
-/// The Changes tab: one scrolling review of every repository of the
-/// project, each under a line with its branch and actions, its changed
+/// The Changes tab: one scrolling review of the project's repositories (the
+/// task's when it touched some), each under a line with its branch and actions, its changed
 /// files' diffs stacked below, as the scope menu at the top picks.
 struct ChangesTabView: View {
     @Bindable var state: GitInspectorState
@@ -60,7 +60,7 @@ struct ChangesTabView: View {
         let layout = preferredLayout.fitting(sideBySide: fitsSideBySide)
         // A section for each repository, its line the section's header.
         return List {
-            ForEach(project.scope.folders) { folder in
+            ForEach(state.listedFolders) { folder in
                 if let status = folder.status {
                     if state.scope.shows(status) {
                         RepositoryChanges(state: state, status: status, diffs: diffs, layout: layout)
@@ -90,11 +90,11 @@ struct ChangesTabView: View {
         .onGeometryChange(for: Bool.self) { $0.size.width >= DiffLayout.sideBySideWidth } action: { fitsSideBySide = $0 }
         // Here rather than on each repository's line, which the stack drops
         // once it scrolls away.
-        .task(id: ReviewTrigger(scope: state.scope, repositories: state.model.repositories)) {
+        .task(id: ReviewTrigger(scope: state.scope, repositories: state.listedRepositories)) {
             await state.loadReviews()
         }
-        .task(id: state.model.repositories?.map(\.branchName)) {
-            for status in state.model.repositories ?? [] where status.branchName != nil {
+        .task(id: state.listedRepositories.map(\.branchName)) {
+            for status in state.listedRepositories where status.branchName != nil {
                 await state.model.fetchIfStale(status)
             }
         }
@@ -146,7 +146,7 @@ struct ChangesTabView: View {
     /// changes, and as the repositories do.
     private struct ReviewTrigger: Equatable {
         let scope: ChangesScope
-        let repositories: [GitRepositoryStatus]?
+        let repositories: [GitRepositoryStatus]
     }
 }
 

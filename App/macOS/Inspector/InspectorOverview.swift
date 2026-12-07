@@ -79,7 +79,7 @@ struct InspectorOverview: View {
             let folders = project?.scope.folders ?? []
             return folders.map(\.name).formatted(.list(type: .and, width: .narrow))
         case .changes:
-            let repositories = project?.git.model.repositories ?? []
+            let repositories = project?.git.listedRepositories ?? []
             // A file partly staged is in both lists.
             let files = repositories.reduce(0) { $0 + Set(($1.stagedFiles + $1.unstagedFiles).map(\.repositoryRelativePath)).count }
             guard files > 0 else { return "No changes" }

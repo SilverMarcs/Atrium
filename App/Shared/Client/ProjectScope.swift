@@ -89,6 +89,16 @@ final class ProjectScope {
         return (folders.filter { !changed.contains($0) }, changed)
     }
 
+    /// The folders the followed task's changes are in: the repositories it
+    /// works in or changed files in, in the project's order. Every folder
+    /// for a task that hasn't touched one, or when none is followed.
+    var taskFolders: [ProjectFolder] {
+        let folders = folders
+        let repositories = Set(changedRepositoryURLs + [worktreeRepository].compactMap(\.self))
+        let touched = folders.filter { repositories.contains($0.key) }
+        return touched.isEmpty ? folders : touched
+    }
+
     /// How many folders pickers offer.
     var pickableFolderCount: Int {
         let (unchanged, changed) = pickableFolders

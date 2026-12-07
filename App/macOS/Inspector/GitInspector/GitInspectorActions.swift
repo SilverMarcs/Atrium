@@ -45,6 +45,16 @@ final class GitInspectorState {
         model = SourceControl(host: project.host, workspaceID: project.workspaceID)
     }
 
+    /// The folders the tab lists: those the chat's task touched, or all of
+    /// them when it touched none. All of them while the scope is one
+    /// repository's, which may be one the task didn't touch.
+    var listedFolders: [ProjectFolder] {
+        scope.repository == nil ? project.scope.taskFolders : project.scope.folders
+    }
+
+    /// The repositories among the folders listed.
+    var listedRepositories: [GitRepositoryStatus] { listedFolders.compactMap(\.status) }
+
     /// The repository at a checkout, as its status has it now.
     func status(at checkout: URL) -> GitRepositoryStatus? {
         model.repositories?.first { $0.repositoryRootURL == checkout }
@@ -65,7 +75,7 @@ final class GitInspectorState {
     /// loaded already: again for one compared with its working tree once
     /// its status changes.
     func loadReviews() async {
-        let shown = (model.repositories ?? []).filter(scope.shows).compactMap { status in
+        let shown = listedRepositories.filter(scope.shows).compactMap { status in
             scope.target(for: status).map { (status, $0) }
         }
         // A checkout switched to another worktree is another target.
@@ -87,9 +97,9 @@ final class GitInspectorState {
         }
     }
 
-    /// Fetches every repository, then loads its changes and diffs again.
+    /// Fetches every repository listed, then loads its changes and diffs again.
     func refresh() async {
-        let repositories = model.repositories ?? []
+        let repositories = listedRepositories
         for status in repositories {
             await model.fetch(status)
         }
