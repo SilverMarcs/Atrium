@@ -17,10 +17,15 @@ private struct OutOfWindow: ViewModifier {
     @State private var isAway = false
 
     func body(content: Content) -> some View {
-        content
+        let isMoved = isHidden && (delay == .zero || isAway)
+        return content
+            .offset(x: isMoved ? 100_000 : 0)
+            // Moved at once, never slid in from far away, while the fade
+            // outside it still animates. Anything else changing inside the
+            // content in that same update doesn't animate either.
+            .transaction(value: isMoved) { $0.animation = nil }
             .opacity(isHidden ? 0 : 1)
             .allowsHitTesting(!isHidden)
-            .offset(x: isHidden && (delay == .zero || isAway) ? 100_000 : 0)
             .accessibilityHidden(isHidden)
             .task(id: isHidden) {
                 guard isHidden, delay > .zero else { return isAway = false }

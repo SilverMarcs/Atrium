@@ -4,7 +4,8 @@ import SwiftUI
 /// was, while it shows over what's on the stage there; leaves it as it is
 /// otherwise. The card grows out of the button and shrinks back into it.
 /// It shows the whole chat, its top and leading edges dragging to resize
-/// it, or only the composer at its bottom, over the stage.
+/// it, or only the composer at its bottom, over the stage. The whole chat
+/// opens up from that composer, which stays where it is.
 struct ChatOverStageCard: ViewModifier {
     static let margin: CGFloat = 16
     /// About a chat's composer at rest, with the space below it.
@@ -23,6 +24,8 @@ struct ChatOverStageCard: ViewModifier {
     static let openAnimation = Animation.smooth(duration: 0.28)
     static let closeAnimation = Animation.smooth(duration: 0.35)
     private static let cornerRadius: CGFloat = 18
+    /// Where the folded composer's circle sits inside the card's corner.
+    private static let circle = ComposerBarLayout.collapsedCircleInsets
     /// The card's share of the chat area, kept between a size the chat
     /// reads well at and one that leaves the browser in view; never past
     /// the area's own edges.
@@ -38,6 +41,8 @@ struct ChatOverStageCard: ViewModifier {
 
     /// The chat area the card sits in.
     @State private var area: CGSize = .zero
+    /// The composer at the card's bottom, which the whole chat opens up from.
+    @State private var composerHeight = CardComposerHeight()
     /// The card's size as a drag of its edges started, and the size it was
     /// dragged to before, which a drag down to the composer leaves as it was.
     @State private var resizeStart: (size: CGSize, saved: CGSize?)?
@@ -65,7 +70,9 @@ struct ChatOverStageCard: ViewModifier {
         let isShrunk = isCard && !isExpanded
         let showsCard = isCard && showsChat
         let size = cardSize
+        let shape = CardShape(isCard: isCard, cornerRadius: Self.cornerRadius, topInset: topInset(cardHeight: size.height))
         return content
+            .environment(composerHeight)
             // A long prompt shows less of itself in the card, which it
             // would otherwise fill.
             .transformEnvironment(\.promptPreviewLength) { if isCard { $0 = Self.promptPreviewLength } }
@@ -77,10 +84,10 @@ struct ChatOverStageCard: ViewModifier {
             // centered away from the button.
             .frame(maxWidth: isCard ? (showsChat ? size.width : min(size.width, SessionChatLayout.maximumWidth)) : .infinity,
                    maxHeight: isCard ? size.height : .infinity)
-            .clipShape(CardShape(isCard: isCard, cornerRadius: Self.cornerRadius))
+            .clipShape(shape)
             .background {
                 if isCard {
-                    RoundedRectangle(cornerRadius: Self.cornerRadius, style: .continuous)
+                    shape
                         .fill(Color(nsColor: .windowBackgroundColor))
                         .stroke(.separator)
                         .shadow(color: .black.opacity(0.2), radius: 16, y: 6)
@@ -107,17 +114,19 @@ struct ChatOverStageCard: ViewModifier {
                 if isCard && !showsChat {
                     ChatOverStageButton.symbol
                         .frame(width: ChatOverStageButton.size, height: ChatOverStageButton.size)
-                        .padding(ComposerBarLayout.collapsedCircleInsets)
+                        .padding(Self.circle)
                         .opacity(isShrunk ? 1 : 0)
                         .allowsHitTesting(false)
                 }
             }
-            // The whole chat shrinks to the button's size at the corner they
-            // share. Scaling only draws it smaller, so the timeline doesn't
-            // lay out again.
+            // The whole chat shrinks to the button's size and place, inside
+            // its corner by as much as the folded composer's circle. Scaling
+            // only draws it smaller, so the timeline doesn't lay out again.
             .scaleEffect(x: isShrunk && showsChat ? ChatOverStageButton.size / size.width : 1,
                          y: isShrunk && showsChat ? ChatOverStageButton.size / size.height : 1,
                          anchor: .bottomTrailing)
+            .offset(x: isShrunk && showsChat ? -Self.circle.trailing : 0,
+                    y: isShrunk && showsChat ? -Self.circle.bottom : 0)
             .opacity(isShrunk && showsChat ? 0 : 1)
             .allowsHitTesting(!isShrunk)
             .padding(isCard ? insets : EdgeInsets())
@@ -126,16 +135,20 @@ struct ChatOverStageCard: ViewModifier {
             .onExitCommand(perform: isCard ? close : nil)
     }
 
-    /// The card's distance from the area's edges. The composer on its own
-    /// reaches past them by its own margins, so its field and Send circle
-    /// line up with the button they grow out of.
+    /// The card's distance from the area's edges. Its composer's own
+    /// margins put the field and Send circle in line with the button they
+    /// grow out of, alone or with the whole chat above them.
     private var insets: EdgeInsets {
-        guard showsChat else {
-            let circle = ComposerBarLayout.collapsedCircleInsets
-            return EdgeInsets(top: Self.margin, leading: Self.margin - circle.trailing,
-                              bottom: bottomMargin - circle.bottom, trailing: Self.margin - circle.trailing)
-        }
-        return EdgeInsets(top: Self.margin, leading: Self.margin, bottom: bottomMargin, trailing: Self.margin)
+        EdgeInsets(top: Self.margin, leading: Self.margin - Self.circle.trailing,
+                   bottom: bottomMargin - Self.circle.bottom, trailing: Self.margin - Self.circle.trailing)
+    }
+
+    /// How far down the card's top edge sits: just above the composer and
+    /// its grabber while that shows on its own, so the whole chat opens up
+    /// from it and folds back down into it.
+    private func topInset(cardHeight: CGFloat) -> CGFloat {
+        guard isCard, !showsChat, composerHeight.height > 0 else { return 0 }
+        return max(cardHeight - composerHeight.height - ChatCardGrabber.reach, 0)
     }
 
     /// The smallest size until the area is measured, so a card opened with
@@ -147,14 +160,14 @@ struct ChatOverStageCard: ViewModifier {
         func side(_ length: CGFloat, _ fraction: CGFloat, _ range: ClosedRange<CGFloat>, inset: CGFloat) -> CGFloat {
             max(min(range.upperBound, length - inset, max(range.lowerBound, length * fraction)), 1)
         }
-        return CGSize(width: side(area.width, Self.widthFraction, Self.widthRange, inset: 2 * Self.margin),
-                      height: side(area.height, Self.heightFraction, Self.heightRange, inset: Self.margin + bottomMargin))
+        return CGSize(width: side(area.width, Self.widthFraction, Self.widthRange, inset: insets.leading + insets.trailing),
+                      height: side(area.height, Self.heightFraction, Self.heightRange, inset: insets.top + insets.bottom))
     }
 
     /// No smaller than the card reads at, and no bigger than the area.
     private func fitted(_ size: CGSize) -> CGSize {
-        let largest = CGSize(width: max(area.width - 2 * Self.margin, 1),
-                             height: max(area.height - Self.margin - bottomMargin, 1))
+        let largest = CGSize(width: max(area.width - insets.leading - insets.trailing, 1),
+                             height: max(area.height - insets.top - insets.bottom, 1))
         return CGSize(width: min(max(size.width, Self.minimumSize.width), largest.width),
                       height: min(max(size.height, Self.minimumSize.height), largest.height))
     }
@@ -220,16 +233,23 @@ struct ChatOverStageCard: ViewModifier {
         .controlSize(.large)
     }
 
-    /// The card's rounded rectangle; no edge at all in the chat's place, where
-    /// the timeline scrolls on under the toolbar.
+    /// The card's rounded rectangle, its top edge `topInset` down; no edge
+    /// at all in the chat's place, where the timeline scrolls on under the
+    /// toolbar.
     private struct CardShape: Shape {
         let isCard: Bool
         let cornerRadius: CGFloat
+        var topInset: CGFloat
+
+        var animatableData: CGFloat {
+            get { topInset }
+            set { topInset = newValue }
+        }
 
         func path(in rect: CGRect) -> Path {
-            isCard
-                ? Path(roundedRect: rect, cornerRadius: cornerRadius, style: .continuous)
-                : Path(rect.insetBy(dx: -100_000, dy: -100_000))
+            guard isCard else { return Path(rect.insetBy(dx: -100_000, dy: -100_000)) }
+            let card = rect.divided(atDistance: topInset, from: .minYEdge).remainder
+            return Path(roundedRect: card, cornerRadius: cornerRadius, style: .continuous)
         }
     }
 }
@@ -239,10 +259,19 @@ extension EnvironmentValues {
     @Entry var showsComposerOnly = false
 }
 
+/// How tall the chat's composer stands at the bottom of the card over the
+/// stage, as the chat measures it.
+@Observable
+final class CardComposerHeight {
+    var height: CGFloat = 0
+}
+
 /// The handle above the composer while it shows on its own: a click or a
 /// drag up shows the whole chat.
 struct ChatCardGrabber: View {
     static let height: CGFloat = 16
+    /// How far above the composer's top edge it reaches, just clear of the field.
+    static let reach = height + 2
     let showChat: () -> Void
 
     var body: some View {

@@ -21,6 +21,8 @@ struct SessionChatView: View {
   @Environment(\.promptPreviewLength) private var promptPreviewLength
   /// Only the composer shows, in the card over the chat area's stage.
   @Environment(\.showsComposerOnly) private var composerOnly
+  /// The card over the stage, which opens up from the composer.
+  @Environment(CardComposerHeight.self) private var cardComposer: CardComposerHeight?
 
   private static let topID = "top"
   private static let bottomID = "bottom"
@@ -201,12 +203,13 @@ struct SessionChatView: View {
                 withAnimation(ChatOverStageCard.openAnimation) { app.chatCardShowsChat = true }
               }
               // Just above the field.
-              .offset(y: -ChatCardGrabber.height - 2)
+              .offset(y: -ChatCardGrabber.reach)
               .hiddenWhileComposerCollapsed()
             }
           }
           .frame(maxWidth: SessionChatLayout.maximumWidth)
           .frame(maxWidth: .infinity)
+          .onGeometryChange(for: CGFloat.self, of: \.size.height) { cardComposer?.height = $0 }
         }
       }
       // Another task, or a transcript arriving for the first time, opens at
