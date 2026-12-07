@@ -37,6 +37,10 @@ final class AppModel {
     /// What each chat shows beside itself, in its inspector or expanded in
     /// its place, once it has shown anything.
     var stages: [TaskRef: ChatStage] = [:]
+    /// The width a tab's list beside its detail was dragged to, and whether
+    /// it's hidden: one for every list in every chat, kept while the app runs.
+    var listColumnWidth: CGFloat?
+    var isListColumnHidden = false
     /// The browser each of this Mac's chats has open, as tabs of the chat.
     let browsers: AgentBrowsers
     /// The simulators each of this Mac's chats shows, as tabs of the chat.

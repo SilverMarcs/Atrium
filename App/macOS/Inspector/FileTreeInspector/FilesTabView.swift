@@ -5,6 +5,7 @@ import SwiftUI
 struct FilesTabView: View {
     @Bindable var tab: FilesTab
     let project: Project
+    @Environment(AppModel.self) private var app
 
     var body: some View {
         ListDetailLayout(showsDetail: $tab.showsDetail, listWidth: 160) {
@@ -18,8 +19,13 @@ struct FilesTabView: View {
         }
         // A file revealed, or looked for, needs the tree in view.
         .onChange(of: project.fileTree.pendingRevealID, initial: true) { _, id in
-            if id != nil { tab.showsDetail = false }
+            if id != nil { showTree() }
         }
-        .onChange(of: project.fileTree.searchFocusTrigger) { tab.showsDetail = false }
+        .onChange(of: project.fileTree.searchFocusTrigger) { showTree() }
+    }
+
+    private func showTree() {
+        tab.showsDetail = false
+        app.isListColumnHidden = false
     }
 }

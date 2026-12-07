@@ -301,9 +301,10 @@ struct ChatCardGrabber: View {
 struct ChatOverStageButton: View {
     /// As tall as the composer's field at rest, which folds into its circle.
     static let size = ComposerBarLayout.restingRowHeight
+    static let symbolFont = Font.system(size: 15, weight: .medium)
     static var symbol: some View {
         Image(systemName: "bubble.left.fill")
-            .font(.system(size: 15, weight: .medium))
+            .font(symbolFont)
     }
 
     let item: HostTask
@@ -318,9 +319,7 @@ struct ChatOverStageButton: View {
         Button(action: open) {
             Self.symbol
                 .symbolEffect(.pulse, isActive: isWorking)
-                .frame(width: Self.size, height: Self.size)
-                .contentShape(.circle)
-                .glassEffect(.regular.interactive(), in: .circle)
+                .stageCornerCircle()
         }
         .buttonStyle(.plain)
         .help("Show Chat")
@@ -340,5 +339,15 @@ struct ChatOverStageButton: View {
         .scaleEffect(isCardExpanded && !isComposerShown ? 2.5 : 1, anchor: .bottomTrailing)
         .opacity(isCardExpanded || isComposerShown ? 0 : 1)
         .allowsHitTesting(!isCardExpanded && !isComposerShown)
+    }
+}
+
+extension View {
+    /// A glass circle as big as the chat's button in the stage's corner, as
+    /// the list's button in the opposite corner is too.
+    func stageCornerCircle() -> some View {
+        frame(width: ChatOverStageButton.size, height: ChatOverStageButton.size)
+            .contentShape(.circle)
+            .glassEffect(.regular.interactive(), in: .circle)
     }
 }
