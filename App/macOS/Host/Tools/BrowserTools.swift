@@ -358,6 +358,7 @@ struct BrowserTools {
     private func acting<T>(_ browser: AgentBrowser, _ call: ToolCall, _ work: () async throws -> T) async throws -> T {
         browser.agentDialogs = (call.string("dialog") != "dismiss", call.arguments["prompt_text"] as? String)
         defer { browser.agentDialogs = nil }
+        browser.unpinch()
         return try await work()
     }
 

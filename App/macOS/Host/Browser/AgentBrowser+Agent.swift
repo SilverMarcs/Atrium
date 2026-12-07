@@ -8,10 +8,18 @@ import WebKit
 extension AgentBrowser {
     private static let maximumOutline = 20_000
 
+    /// Undoes the user's pinch zoom before the agent measures or acts:
+    /// WebKit draws it without moving the view, so the page's boxes and
+    /// what's on screen wouldn't match the view points input goes to.
+    func unpinch() {
+        if webView.magnification != 1 { webView.magnification = 1 }
+    }
+
     // MARK: - Reading
 
     /// The page's state, then its outline: the whole page, or only what's on screen.
     func snapshot(viewportOnly: Bool) async throws -> String {
+        unpinch()
         let result: [String: Any]?
         do {
             result = try await webView.callAsyncJavaScript(
@@ -107,6 +115,7 @@ extension AgentBrowser {
     /// pixel per CSS pixel and at most 4000 pixels long.
     func screenshot(_ area: ScreenshotArea) async throws -> Data {
         if webView.window == nil { park() }
+        unpinch()
         let zoom = webView.pageZoom
         let configuration = WKSnapshotConfiguration()
         var restoreScroll: (Double, Double)?

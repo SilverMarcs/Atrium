@@ -192,6 +192,8 @@ final class AgentBrowser: Identifiable {
         scripts.addUserScript(WKUserScript(source: BrowserScripts.changes, injectionTime: .atDocumentStart, forMainFrameOnly: true, in: Self.world))
         webView = WKWebView(frame: CGRect(origin: .zero, size: Self.parkedSize), configuration: configuration)
         webView.allowsBackForwardNavigationGestures = true
+        // Trackpad pinch zooms in and out, as in Safari.
+        webView.allowsMagnification = true
         webView.isInspectable = true
         // Without this, WebKit treats a page no one can see as a background tab:
         // timers slow to about once a second and animation frames stop, so the
@@ -544,6 +546,7 @@ private final class BrowserPopup {
 
     init(configuration: WKWebViewConfiguration, size: CGSize, delegate: BrowserDelegate) {
         webView = WKWebView(frame: CGRect(origin: .zero, size: size), configuration: configuration)
+        webView.allowsMagnification = true
         webView.uiDelegate = delegate
         window = NSWindow(contentRect: CGRect(origin: .zero, size: size), styleMask: [.titled, .closable, .resizable], backing: .buffered, defer: false)
         window.isReleasedWhenClosed = false
