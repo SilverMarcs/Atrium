@@ -24,10 +24,7 @@ struct NewChatPicker: View {
             }
             NewChatHostPicker(hosts: hosts, host: host)
             NewChatProjectPicker(hosts: hosts, host: host, draft: draft)
-            #if os(iOS)
-            // The Mac's is in the composer's row.
             NewChatCheckoutPicker(host: host, draft: draft)
-            #endif
             NewChatAgentPicker(host: host, draft: draft)
         }
         .buttonStyle(.plain)

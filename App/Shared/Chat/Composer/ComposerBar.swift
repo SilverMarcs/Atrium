@@ -288,17 +288,6 @@ struct ComposerBar<Accessory: View>: View {
                                 .animation(nil, value: areMenusVisible)
                                 .composerBarPart(.permissions)
                         }
-                        #if os(macOS)
-                        if let draft = item.host.newChatDraft(item.task.id) {
-                            NewChatCheckoutPicker(host: item.host, draft: draft, isComposerRow: true)
-                                .composerRowMenuStyle()
-                                .opacity(areMenusVisible ? 1 : 0)
-                                .allowsHitTesting(areMenusVisible)
-                                .accessibilityHidden(!areMenusVisible)
-                                .animation(nil, value: areMenusVisible)
-                                .composerBarPart(.checkout)
-                        }
-                        #endif
                     }
 
                     if dictationSettings.isEnabled {
