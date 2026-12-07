@@ -27,8 +27,8 @@ final class EditorTextView: NSTextView {
     var gutterDiffReloadHandler: (() async -> Void)?
     var saveHandler: (() -> Void)?
 
-    var editorFontSize: CGFloat = 12
-    var lineNumberFontSize: CGFloat = 11
+    var editorFontSize: CGFloat = EditorFontSize.default
+    var lineNumberFontSize: CGFloat = EditorFontSize.default - 1
 
     /// Digits in the longest line number shown, at least two. The gutter is
     /// as wide as they need, so 100+ and 1000+ line files keep the same

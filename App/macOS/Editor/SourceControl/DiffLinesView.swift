@@ -155,7 +155,7 @@ final class DiffLinesView: NSTextView {
     /// Space below each line that keeps it level with the other column's.
     private var padding: [CGFloat] = []
     private var gutterWidth: CGFloat = 0
-    private var numberFont = NSFont.monospacedDigitSystemFont(ofSize: 11, weight: .regular)
+    private var numberFont = NSFont.monospacedDigitSystemFont(ofSize: EditorFontSize.default - 1, weight: .regular)
 
     init() {
         let storage = NSTextStorage()

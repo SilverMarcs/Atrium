@@ -21,13 +21,6 @@ enum SyntaxHighlighter {
         return h
     }()
 
-    struct Theme {
-        var foreground = NSColor.labelColor
-        var font = NSFont.monospacedSystemFont(ofSize: 12, weight: .regular)
-    }
-
-    static let defaultTheme = Theme()
-
     /// Resolved from the running app's effective appearance. Views that know
     /// their own appearance (SwiftUI `colorScheme`, NSView `effectiveAppearance`)
     /// should pass `isDark` explicitly rather than relying on this fallback.
@@ -40,23 +33,22 @@ enum SyntaxHighlighter {
     nonisolated static func highlight(
         _ source: String,
         fileExtension: String,
-        fontSize: CGFloat = 12,
-        isDark: Bool = isSystemDark,
-        theme: Theme = defaultTheme
+        fontSize: CGFloat,
+        isDark: Bool = isSystemDark
     ) -> NSAttributedString {
-        let font = fontSize == 12 ? theme.font : NSFont.monospacedSystemFont(ofSize: fontSize, weight: .regular)
+        let font = NSFont.monospacedSystemFont(ofSize: fontSize, weight: .regular)
 
         // Skip Highlightr when we don't know the language. Auto-detect scores
         // every grammar against the source — O(grammars × length) and brutal
         // on large files like project.pbxproj. Plain text is the right call.
         guard let language = languageName(for: fileExtension) else {
-            return plain(source, font: font, theme: theme)
+            return plain(source, font: font)
         }
 
         let highlighter = isDark ? darkHighlighter : lightHighlighter
         guard let highlighter,
               let highlighted = highlighter.highlight(source, as: language, fastRender: true) else {
-            return plain(source, font: font, theme: theme)
+            return plain(source, font: font)
         }
 
         let result = NSMutableAttributedString(attributedString: highlighted)
@@ -82,17 +74,15 @@ enum SyntaxHighlighter {
     /// async highlight pass runs in the background.
     nonisolated static func plain(
         _ source: String,
-        fontSize: CGFloat = 12,
-        theme: Theme = defaultTheme
+        fontSize: CGFloat
     ) -> NSAttributedString {
-        let font = fontSize == 12 ? theme.font : NSFont.monospacedSystemFont(ofSize: fontSize, weight: .regular)
-        return plain(source, font: font, theme: theme)
+        plain(source, font: NSFont.monospacedSystemFont(ofSize: fontSize, weight: .regular))
     }
 
-    private nonisolated static func plain(_ source: String, font: NSFont, theme: Theme) -> NSAttributedString {
+    private nonisolated static func plain(_ source: String, font: NSFont) -> NSAttributedString {
         NSAttributedString(string: source, attributes: [
             .font: font,
-            .foregroundColor: theme.foreground,
+            .foregroundColor: NSColor.labelColor,
         ])
     }
 

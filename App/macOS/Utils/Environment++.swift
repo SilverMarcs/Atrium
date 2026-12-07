@@ -1,8 +1,8 @@
 import SwiftUI
 
-/// The editor and diffs follow the chat's font size, one point smaller.
+/// The editor and diffs follow the chat's font size, two points smaller.
 enum EditorFontSize {
-    static func matching(chat size: Double) -> CGFloat { CGFloat(size - 1) }
+    static func matching(chat size: Double) -> CGFloat { CGFloat(size - 2) }
     static let `default` = matching(chat: ChatFontSize.default)
 }
 
