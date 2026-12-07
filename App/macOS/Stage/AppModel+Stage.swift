@@ -201,20 +201,23 @@ extension AppModel {
     /// none, as the agent's own side chat does: a fork that sees the chat so far.
     func openSideChat() {
         guard canOpenSideChat, let item = selectedTask, let stage = stageOpening() else { return }
-        let source = ChatTab.Source.sideChat(of: item.task.id)
+        let parentID = item.task.id
         if item.sideChat != nil {
-            stage.openChat(source, on: item.host)
+            stage.openSideChat(of: parentID, on: item.host)
         } else {
-            item.host.startSideChat(about: item.task.id) { _ in stage.openChat(source, on: item.host) }
+            item.host.startSideChat(about: parentID) { _ in stage.openSideChat(of: parentID, on: item.host) }
         }
     }
 
-    /// Shows a subagent or side chat in a tab of the chat on screen, the one
-    /// it works for: they never show on their own.
+    /// Shows a side chat in its tab, or a subagent in the Subagents tab, of
+    /// the chat on screen, the one it works for: they never show on their own.
     func showInTab(_ child: HostTask) {
         guard let parent = child.parent, let stage = stageOpening() else { return }
-        let source: ChatTab.Source = child.task.isSideChat ? .sideChat(of: parent.id) : .subagent(child.task.id)
-        stage.openChat(source, on: child.host)
+        if child.task.isSideChat {
+            stage.openSideChat(of: parent.id, on: child.host)
+        } else {
+            stage.openSubagent(child.task.id, of: parent.id, on: child.host)
+        }
     }
 
     /// Opens a web page, or an HTML file on this Mac, in a new tab of the

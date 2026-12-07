@@ -57,7 +57,7 @@ extension StageTab {
         case .files: .files
         case .changes: .changes
         case .commands: .commands
-        case .pullRequests, .editor, .browser, .chat, .simulator: nil
+        case .pullRequests, .subagents, .editor, .browser, .sideChat, .simulator: nil
         }
     }
 }

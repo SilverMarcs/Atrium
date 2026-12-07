@@ -1,8 +1,8 @@
 import SwiftUI
 
-/// Every subagent a task's agent ran, finished or not, as menu items: those
-/// still working first, then the rest, each newest first. They aren't listed,
-/// so this is where they're opened.
+/// Every subagent a task's agent ran, finished or not, as menu items, in
+/// `HostTask.subagents` order with a divider before the finished ones. They
+/// aren't listed, so this is where they're opened.
 struct SubagentButtons: View {
     let item: HostTask
     let open: (TaskRef) -> Void
@@ -29,8 +29,7 @@ struct SubagentButtons: View {
             // The icon shows its status, so the line under it names who ran it.
             MenuItemLabel(
                 text: subagent.title,
-                detail: [subagent.provider.name, subagent.modelSelection.modelName(using: item.host.models(for: subagent.provider))]
-                    .compactMap(\.self).joined(separator: " · "),
+                detail: HostTask(host: item.host, task: subagent).subagentDetail,
                 icon: Image(systemName: subagent.status.systemImage)
             )
         }
@@ -38,8 +37,18 @@ struct SubagentButtons: View {
 }
 
 extension HostTask {
-    /// The subagents this task's agent ran, newest first.
-    var subagents: [WireTask] { host.tasks?.children(of: task.id) ?? [] }
+    /// The subagents this task's agent ran: those still working first, then
+    /// the rest, each newest first.
+    var subagents: [WireTask] {
+        let all = host.tasks?.children(of: task.id) ?? []
+        return all.filter(\.status.isWorking) + all.filter { !$0.status.isWorking }
+    }
+
+    /// Who ran a subagent: its provider and model.
+    var subagentDetail: String {
+        [task.provider.name, task.modelSelection.modelName(using: host.models(for: task.provider))]
+            .compactMap(\.self).joined(separator: " · ")
+    }
 
     /// Whether this task's agent ran any subagents.
     var hasSubagents: Bool { !subagents.isEmpty }

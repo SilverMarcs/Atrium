@@ -3,16 +3,17 @@ import Observation
 
 /// A tab of what a chat shows beside itself, in its inspector or, expanded,
 /// in the chat's place: the project's files, changes or commands, the
-/// chat's pull requests, a file, a page of the chat's browser, another chat
-/// (its side chat or a subagent), or one of the chat's simulators.
+/// chat's pull requests or subagents, a file, a page of the chat's browser,
+/// its side chat, or one of the chat's simulators.
 enum StageTab: Identifiable, Equatable {
     case files(FilesTab)
     case changes(ChangesTab)
     case commands(CommandsTab)
     case pullRequests(PullRequestsTab)
+    case subagents(SubagentsTab)
     case editor(EditorTab)
     case browser(AgentBrowser)
-    case chat(ChatTab)
+    case sideChat(SideChatTab)
     case simulator(SimulatorTab)
 
     var id: ObjectIdentifier {
@@ -21,9 +22,10 @@ enum StageTab: Identifiable, Equatable {
         case .changes(let tab): ObjectIdentifier(tab)
         case .commands(let tab): ObjectIdentifier(tab)
         case .pullRequests(let tab): ObjectIdentifier(tab)
+        case .subagents(let tab): ObjectIdentifier(tab)
         case .editor(let tab): ObjectIdentifier(tab)
         case .browser(let browser): ObjectIdentifier(browser)
-        case .chat(let tab): ObjectIdentifier(tab)
+        case .sideChat(let tab): ObjectIdentifier(tab)
         case .simulator(let tab): ObjectIdentifier(tab)
         }
     }
@@ -31,38 +33,22 @@ enum StageTab: Identifiable, Equatable {
     static func == (lhs: Self, rhs: Self) -> Bool { lhs.id == rhs.id }
 }
 
-/// Another chat in a tab of the chat it belongs to, as the same chat view.
+/// A chat's side chat in a tab of the chat, as the same chat view: whichever
+/// side chat the chat has now, so starting a new one shows in the same tab.
 @MainActor
-final class ChatTab {
-    /// Which chat the tab shows.
-    enum Source: Equatable {
-        /// Whichever side chat the chat, by task ID, has now, so starting a
-        /// new one shows in the same tab.
-        case sideChat(of: String)
-        /// One of the chat's subagents, by task ID.
-        case subagent(String)
-    }
-
+final class SideChatTab {
     let host: HostClient
-    let source: Source
+    /// The chat the side chat asks about, by task ID.
+    let parentID: String
 
-    init(host: HostClient, source: Source) {
+    init(host: HostClient, parentID: String) {
         self.host = host
-        self.source = source
+        self.parentID = parentID
     }
 
-    /// The chat, once its host lists it.
+    /// The side chat, once its host lists it.
     var item: HostTask? {
-        let task = switch source {
-        case .sideChat(let parentID): host.tasks?.sideChat(of: parentID)
-        case .subagent(let id): host.task(id)
-        }
-        return task.map { HostTask(host: host, task: $0) }
-    }
-
-    /// A subagent answers only to its own agent, so it has no composer.
-    var hasComposer: Bool {
-        if case .sideChat = source { true } else { false }
+        host.tasks?.sideChat(of: parentID).map { HostTask(host: host, task: $0) }
     }
 }
 
@@ -159,6 +145,50 @@ final class PullRequestsTab {
         let model = PullRequestPageModel(host: host, url: pullRequest.url)
         models[pullRequest.url] = model
         return model
+    }
+}
+
+/// The chat's subagents as a list, with the chat of the one picked in it
+/// beside it while expanded. In the inspector, the list and the chat take
+/// turns; a chat with just one subagent shows its chat alone.
+@MainActor
+@Observable
+final class SubagentsTab {
+    /// The chat's host, which its subagents are on too.
+    let host: HostClient
+    /// Whose subagents it lists.
+    let parentID: String
+    /// The subagent picked, by task ID; nil until one is.
+    private(set) var selection: String?
+    /// In the inspector, whether the chat shows in the list's place; it
+    /// opens on a chat rather than the list.
+    var showsDetail = true
+
+    init(host: HostClient, parentID: String) {
+        self.host = host
+        self.parentID = parentID
+    }
+
+    /// The chat whose subagents it lists, once its host lists it.
+    var parent: HostTask? { host.task(parentID).map { HostTask(host: host, task: $0) } }
+
+    /// The subagents as the chat has them now.
+    var subagents: [WireTask] { parent?.subagents ?? [] }
+
+    /// Whether the list shows: not for a chat with only one subagent.
+    var showsList: Bool { subagents.count > 1 }
+
+    /// The subagent whose chat the tab shows: the one picked, or the first
+    /// while none is.
+    var shown: HostTask? {
+        let all = subagents
+        return (all.first { $0.id == selection } ?? all.first).map { HostTask(host: host, task: $0) }
+    }
+
+    /// Shows a subagent's chat, beside the list or in its place.
+    func show(_ id: String) {
+        selection = id
+        showsDetail = true
     }
 }
 
@@ -294,9 +324,9 @@ final class ChatStage {
             } else {
                 remove(tab)
             }
-        case .changes, .commands, .pullRequests:
+        case .changes, .commands, .pullRequests, .subagents:
             remove(tab)
-        case .chat:
+        case .sideChat:
             // The chat itself stays, for the next time it's opened.
             remove(tab)
         case .simulator(let simulator):
@@ -317,12 +347,21 @@ final class ChatStage {
         select(.simulator(tab))
     }
 
-    /// Shows another chat: the tab that already has it, or a new one after the tab shown.
-    func openChat(_ source: ChatTab.Source, on host: HostClient) {
-        let existing = tabs.first { if case .chat(let tab) = $0 { tab.source == source } else { false } }
-        let tab = existing ?? .chat(ChatTab(host: host, source: source))
+    /// Shows a chat's side chat: the tab that already has it, or a new one after the tab shown.
+    func openSideChat(of parentID: String, on host: HostClient) {
+        let existing = tabs.first { if case .sideChat(let tab) = $0 { tab.parentID == parentID } else { false } }
+        let tab = existing ?? .sideChat(SideChatTab(host: host, parentID: parentID))
         if existing == nil { insert(tab) }
         select(tab)
+    }
+
+    /// Shows a subagent in the Subagents tab, or in a new one after the tab shown.
+    func openSubagent(_ id: String, of parentID: String, on host: HostClient) {
+        let existing = tabs.lazy.compactMap { if case .subagents(let tab) = $0 { tab } else { nil } }.first
+        let tab = existing ?? SubagentsTab(host: host, parentID: parentID)
+        if existing == nil { insert(.subagents(tab)) }
+        tab.show(id)
+        select(.subagents(tab))
     }
 
     /// Moves a tab to another place in the strip, such as where it's dragged.

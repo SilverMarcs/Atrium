@@ -25,7 +25,7 @@ struct InspectorOverview: View {
                     section("Pull Requests") {
                         ForEach(pullRequests) { pullRequest in
                             OverviewTile(title: "\(pullRequest.numberText) \(pullRequest.title)",
-                                         status: pullRequest.overviewStatus(showingRepository: showsRepository)) {
+                                         status: Text(pullRequest.overviewStatus(showingRepository: showsRepository))) {
                                 Image(pullRequest.icon).overviewIcon(pullRequest.tint == .secondary ? .gray : pullRequest.tint)
                             } action: {
                                 app.openPullRequest(pullRequest, of: item)
@@ -41,8 +41,8 @@ struct InspectorOverview: View {
                 if !subagents.isEmpty {
                     section("Subagents") {
                         ForEach(subagents) { subagent in
-                            OverviewTile(title: subagent.title, status: subagent.status.isWorking ? "Working" : "Done") {
-                                Image(systemName: "rectangle.stack").overviewIcon(.purple)
+                            OverviewTile(title: subagent.title, status: Text(subagent.status.isWorking ? "Working" : "Done")) {
+                                Image(systemName: SubagentMenu.systemImage).overviewIcon(.purple)
                             } action: {
                                 app.selection = TaskRef(hostID: item.host.id, taskID: subagent.id)
                             }
@@ -73,32 +73,33 @@ struct InspectorOverview: View {
     }
 
     /// How each tool stands, under its name.
-    private func status(of kind: NewTabKind) -> String {
+    private func status(of kind: NewTabKind) -> Text {
         switch kind {
         case .files:
             let folders = project?.scope.folders ?? []
-            return folders.map(\.name).formatted(.list(type: .and, width: .narrow))
+            return Text(folders.map(\.name).formatted(.list(type: .and, width: .narrow)))
         case .changes:
             let repositories = project?.git.listedRepositories ?? []
             // A file partly staged is in both lists.
             let files = repositories.reduce(0) { $0 + Set(($1.stagedFiles + $1.unstagedFiles).map(\.repositoryRelativePath)).count }
-            guard files > 0 else { return "No changes" }
+            guard files > 0 else { return Text("No changes") }
             let added = repositories.reduce(0) { $0 + $1.uncommittedLines.added }
             let removed = repositories.reduce(0) { $0 + $1.uncommittedLines.removed }
-            return "\(files) \(files == 1 ? "file" : "files") · +\(added) −\(removed)"
+            // The counts in green and red, as the Changes tab shows them.
+            return Text("\(files) \(files == 1 ? "file" : "files") · \(LineCounts.text(added: added, removed: removed))")
         case .commands:
             let running = item.runningCount
-            if running > 0 { return "\(running) running" }
+            if running > 0 { return Text("\(running) running") }
             let commands = project?.commands.count ?? 0
-            return commands == 0 ? "No commands" : "\(commands) \(commands == 1 ? "command" : "commands")"
+            return Text(commands == 0 ? "No commands" : "\(commands) \(commands == 1 ? "command" : "commands")")
         case .browser:
             let pages = app.browsers.tabs(for: item.task.id)?.tabs ?? []
-            return pages.isEmpty ? "New page" : pages.count == 1 ? pages[0].tabTitle : "\(pages.count) pages"
+            return Text(pages.isEmpty ? "New page" : pages.count == 1 ? pages[0].tabTitle : "\(pages.count) pages")
         case .simulator:
             let shown = app.simulators.shown[item.task.id]?.count ?? 0
-            return shown == 0 ? "Choose a device" : "\(shown) open"
+            return Text(shown == 0 ? "Choose a device" : "\(shown) open")
         case .sideChat:
-            return item.sideChat?.title ?? "Ask on the side"
+            return Text(item.sideChat?.title ?? "Ask on the side")
         }
     }
 }
@@ -107,7 +108,8 @@ struct InspectorOverview: View {
 /// whole tile one button.
 private struct OverviewTile<Icon: View>: View {
     let title: String
-    let status: String
+    /// Secondary, apart from any colors of its own, such as line counts'.
+    let status: Text
     @ViewBuilder let icon: Icon
     let action: () -> Void
     @State private var isHovered = false
@@ -120,7 +122,7 @@ private struct OverviewTile<Icon: View>: View {
                     Text(title)
                         .fontWeight(.medium)
                         .lineLimit(1)
-                    Text(status)
+                    status
                         .font(.caption)
                         .foregroundStyle(.secondary)
                         .lineLimit(1)

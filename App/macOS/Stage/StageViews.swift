@@ -56,6 +56,8 @@ struct StageTabView: View {
                 if let project { CommandsInspectorView(project: project, item: item, tab: commands) }
             case .pullRequests(let pullRequests):
                 PullRequestsTabView(tab: pullRequests, project: project)
+            case .subagents(let subagents):
+                SubagentsTabView(tab: subagents, project: project)
             case .editor(let editor):
                 EditorTabView(tab: editor)
             case .browser(let browser):
@@ -63,7 +65,7 @@ struct StageTabView: View {
                 if browser.url != nil || browser.isLoading {
                     BrowserWebView(browser: browser)
                 }
-            case .chat(let chat):
+            case .sideChat(let chat):
                 if let item = chat.item {
                     ChatTabView(item: item, project: project)
                 } else {
@@ -99,7 +101,7 @@ extension StageTab {
     var replacesTitle: Bool {
         switch self {
         case .browser, .simulator: true
-        case .files, .changes, .commands, .pullRequests, .editor, .chat: false
+        case .files, .changes, .commands, .pullRequests, .subagents, .editor, .sideChat: false
         }
     }
 
@@ -108,9 +110,10 @@ extension StageTab {
         switch self {
         case .files, .changes, .commands: projectKind?.title ?? ""
         case .pullRequests(let tab): tab.shown.map { "\($0.numberText) \($0.title)" } ?? "Pull Requests"
+        case .subagents(let tab): tab.shown?.task.title ?? "Subagents"
         case .editor(let editor): editor.fileURL.lastPathComponent
         case .browser(let browser): browser.tabTitle
-        case .chat(let chat): chat.item?.task.title ?? chat.source.title
+        case .sideChat(let chat): chat.item?.task.title ?? NewTabKind.sideChat.title
         case .simulator(let simulator): simulator.device?.name ?? NewTabKind.simulator.title
         }
     }
@@ -131,8 +134,10 @@ extension StageTab {
             return editor.project.isLocal ? path : "\(path) · Read Only"
         case .browser(let browser):
             return browser.url?.host() ?? ""
-        case .chat(let chat):
-            return chat.source.title
+        case .subagents(let tab):
+            return tab.shown.map(\.subagentDetail) ?? ""
+        case .sideChat:
+            return NewTabKind.sideChat.title
         case .simulator(let simulator):
             return simulator.device?.runtime ?? ""
         }
@@ -150,33 +155,20 @@ extension StageTab {
                               status: editor.isDirty ? .unsaved : .none)
         case .browser(let browser):
             return browser.capsuleTab
-        case .chat(let chat):
+        case .subagents(let tab):
+            // Spinning while any of them works, as a chat's tab does.
+            let isWorking = (tab.parent?.workingSubagents ?? 0) > 0
+            return CapsuleTab(id: id, title: "Subagents", icon: Image(systemName: SubagentMenu.systemImage), help: "Subagents",
+                              status: isWorking ? .loading : .none)
+        case .sideChat(let chat):
             let isWorking = chat.item?.task.status.isWorking == true
-            return CapsuleTab(id: id, title: title, icon: Image(systemName: chat.source.systemImage),
-                              help: chat.source.title, status: isWorking ? .loading : .none)
+            return CapsuleTab(id: id, title: title, icon: Image(systemName: NewTabKind.sideChat.systemImage),
+                              help: NewTabKind.sideChat.title, status: isWorking ? .loading : .none)
         case .simulator(let simulator):
             let device = simulator.device
             return CapsuleTab(id: id, title: title, icon: Image(systemName: device?.symbol ?? NewTabKind.simulator.systemImage),
                               help: device.map { "\($0.name) · \($0.runtime)" } ?? title,
                               status: simulator.isAgentUsing ? .agentUsing : .none)
-        }
-    }
-}
-
-private extension ChatTab.Source {
-    /// What kind of chat it is, until its own title is known and after.
-    var title: String {
-        switch self {
-        case .sideChat: "Side Chat"
-        case .subagent: "Subagent"
-        }
-    }
-
-    /// As the + and the toolbar's menus show each.
-    var systemImage: String {
-        switch self {
-        case .sideChat: NewTabKind.sideChat.systemImage
-        case .subagent: "rectangle.stack"
         }
     }
 }
@@ -212,9 +204,10 @@ struct EditorTabView: View {
     }
 }
 
-/// A side chat or subagent in its tab: the same chat view as any chat's,
-/// read as it's shown, with the cursor in its composer when it has one.
-private struct ChatTabView: View {
+/// A side chat in its tab, or a subagent in the Subagents tab: the same
+/// chat view as any chat's, read as it's shown, with the cursor in its
+/// composer when it has one.
+struct ChatTabView: View {
     let item: HostTask
     let project: Project?
     @Environment(AppModel.self) private var app

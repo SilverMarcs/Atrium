@@ -54,7 +54,7 @@ struct TaskMoreMenu: View {
                     Menu {
                         SubagentButtons(item: item, open: openSubagent)
                     } label: {
-                        Label("Subagents", systemImage: "rectangle.stack")
+                        Label("Subagents", systemImage: SubagentMenu.systemImage)
                         Text(subagentSummary(count: subagentCount))
                     }
                 }

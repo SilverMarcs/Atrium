@@ -4,8 +4,8 @@ import SwiftUI
 /// Files tab shows; a page's address, Safari-like, with reload inside it
 /// and the page's size after it; how big a simulator shows; the Changes
 /// tab's scope and diff controls; or, for the pull request whose page the
-/// Pull Requests tab shows, its diff layout, refresh and link. Another chat
-/// has none.
+/// Pull Requests tab shows, its diff layout, refresh and link. A side chat
+/// or subagent has none.
 struct StageToolbar: ToolbarContent {
     let tab: StageTab
     /// In the inspector's narrow toolbar: leading rather than centred, a
@@ -216,7 +216,7 @@ extension StageTab {
         case .files(let files): files.editor != nil
         case .pullRequests(let pullRequests): pullRequests.shown != nil
         case .changes: true
-        case .commands, .chat: false
+        case .commands, .subagents, .sideChat: false
         }
     }
 
@@ -231,6 +231,9 @@ extension StageTab {
         // A chat with just one pull request has no list to go back to.
         case .pullRequests(let pullRequests) where pullRequests.showsList && pullRequests.showsDetail:
             ("Pull Requests", { pullRequests.showsDetail = false })
+        // Nor a chat with just one subagent.
+        case .subagents(let subagents) where subagents.showsList && subagents.showsDetail:
+            ("Subagents", { subagents.showsDetail = false })
         default:
             nil
         }

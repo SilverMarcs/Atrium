@@ -10,11 +10,11 @@ struct ChatOverStageCard: ViewModifier {
     /// About a chat's composer at rest, with the space below it.
     private static let composerHeight: CGFloat = 52
 
-    /// How far the button and card sit from the bottom: above a chat tab's
+    /// How far the button and card sit from the bottom: above a side chat's
     /// composer, whose send button they'd cover otherwise.
     static func bottomMargin(over tab: StageTab?) -> CGFloat {
         switch tab {
-        case .chat(let chat)? where chat.hasComposer: margin + composerHeight
+        case .sideChat?: margin + composerHeight
         default: margin
         }
     }
