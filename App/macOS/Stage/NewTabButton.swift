@@ -76,7 +76,10 @@ struct NewTabButton: View {
                     ForEach(NewTabKind.project) { button(for: $0, enabled: available.contains($0)) }
                 }
                 Section {
-                    ForEach(NewTabKind.tools) { button(for: $0, enabled: available.contains($0)) }
+                    ForEach(NewTabKind.tools) { kind in
+                        if kind == .sideChat { Divider() }
+                        button(for: kind, enabled: available.contains(kind))
+                    }
                 }
                 if let item = app.selectedTask, !item.task.pullRequests.isEmpty {
                     Section("Pull Requests") {

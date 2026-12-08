@@ -187,7 +187,7 @@ struct AppCommands: Commands {
                 } label: {
                     Label(app.showsStageOverview ? "Hide Overview" : "Show Overview", systemImage: "square.grid.2x2")
                 }
-                .keyboardShortcut("`", modifiers: .command)
+                .keyboardShortcut("\\", modifiers: .command)
 
                 Divider()
 
