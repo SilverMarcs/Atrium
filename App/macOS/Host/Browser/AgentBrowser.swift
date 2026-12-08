@@ -125,30 +125,97 @@ final class AgentBrowser: Identifiable {
     private(set) var viewport: Viewport?
     /// Pages fill wherever they show, rather than a device's box.
     var fillsView: Bool { viewport?.fills ?? true }
-    /// The agent has used the browser in its current turn, for the address bar to show.
+    /// The agent has used the browser in its current turn, for the address
+    /// bar to show. Meanwhile the user's clicks and keys ask first, and the
+    /// page keeps the size it had, wherever and however big it shows.
     private(set) var isAgentUsing = false
+    /// The user took the page from the agent during its turn: its browser
+    /// tools refuse until the turn ends.
+    @ObservationIgnored private(set) var userTookControl = false
+    /// The size pages keep, in CSS pixels, while the agent uses one that fills its view.
+    @ObservationIgnored private var heldSize: CGSize?
     /// When the agent last used the browser or anyone last saw it, for
     /// `AgentBrowsers` to close it once idle.
     @ObservationIgnored var lastUsed = ContinuousClock.now
     /// Clears `isAgentUsing` shortly after the agent's turn ends.
     @ObservationIgnored private var turnEnd: Task<Void, Never>?
+    /// The agent's turn is under way, as it is whenever it uses the browser.
+    @ObservationIgnored private var agentWorking = true
+    /// Catches the user's clicks and keys while the agent uses the page.
+    @ObservationIgnored private var inputMonitor: Any?
+
+    /// The user's input asks before it reaches the page: the agent is using
+    /// it, and not only marked as such while its turn winds down.
+    var asksBeforeUserInput: Bool { isAgentUsing && agentWorking }
 
     /// The agent used the browser: it stays marked for the rest of its turn.
     func noteAgentUse() {
         turnEnd?.cancel()
-        isAgentUsing = true
+        agentWorking = true
+        setAgentUsing(true)
     }
 
     /// The agent started or stopped working. Once it stops, the mark goes
-    /// after `grace`, unless it starts again first.
+    /// after `grace`, unless it starts again first, and the user's control ends.
     func agentWorkingChanged(_ isWorking: Bool, grace: Duration) {
         turnEnd?.cancel()
-        guard !isWorking, isAgentUsing else { return }
+        agentWorking = isWorking
+        guard !isWorking else { return }
+        userTookControl = false
+        guard isAgentUsing else { return }
         turnEnd = Task { [weak self] in
             guard (try? await Task.sleep(for: grace)) != nil, let self else { return }
-            isAgentUsing = false
+            setAgentUsing(false)
             lastUsed = .now
         }
+    }
+
+    /// The user takes the page from the agent for the rest of its turn, if
+    /// it's still under way.
+    func takeControl() {
+        turnEnd?.cancel()
+        userTookControl = agentWorking
+        setAgentUsing(false)
+        lastUsed = .now
+    }
+
+    private func setAgentUsing(_ using: Bool) {
+        guard using != isAgentUsing else { return }
+        isAgentUsing = using
+        // A swipe would take the agent's page back a page.
+        webView.allowsBackForwardNavigationGestures = !using
+        watchUserInput(using)
+        holdSize()
+    }
+
+    /// While the agent uses the page, it keeps the size it lays out at now;
+    /// otherwise it follows where it shows again.
+    private func holdSize() {
+        heldSize = nil
+        relayOut()
+        if isAgentUsing, fillsView, cssSize.width > 0, cssSize.height > 0 { heldSize = cssSize }
+    }
+
+    /// The agent's own input goes straight to the web view, so only the
+    /// user's passes the app's event queue, where the view showing the page
+    /// can ask before it goes on.
+    private func watchUserInput(_ watches: Bool) {
+        if watches, inputMonitor == nil {
+            inputMonitor = NSEvent.addLocalMonitorForEvents(matching: [.leftMouseDown, .rightMouseDown, .otherMouseDown, .keyDown]) {
+                [weak self] event in
+                guard let self, asksBeforeUserInput, let host = webView.superview as? BrowserHostView,
+                      host.asksToTakeControl(before: event) else { return event }
+                return nil
+            }
+        } else if !watches, let inputMonitor {
+            NSEvent.removeMonitor(inputMonitor)
+            self.inputMonitor = nil
+        }
+    }
+
+    /// Lays the page out again where it is.
+    private func relayOut() {
+        if webView.window === parking { park() } else if let host = webView.superview { layOut(in: host.bounds) }
     }
 
     @ObservationIgnored private(set) var console: [ConsoleEntry] = []
@@ -270,6 +337,7 @@ final class AgentBrowser: Identifiable {
     /// Closes the page and any popups it opened.
     func close() {
         turnEnd?.cancel()
+        watchUserInput(false)
         for popup in popups { popup.window.close() }
         popups = []
         webView.stopLoading()
@@ -297,21 +365,29 @@ final class AgentBrowser: Identifiable {
     /// Puts the page in its hidden window when no view shows it.
     func park() {
         guard let host = parking.contentView as? BrowserHostView else { return }
-        let size = seenSize ?? viewport?.size ?? Self.parkedSize
+        let size = heldSize ?? seenSize ?? viewport?.size ?? Self.parkedSize
         parking.setContentSize(size)
         host.show(self)
     }
 
     /// Lays the page out in a view showing it: filling it (zoomed out to a
-    /// computer's least width when narrower), or at the viewport's size,
-    /// zoomed out to fit when the view is smaller.
+    /// computer's least width when narrower), or at the viewport's size or
+    /// the size held for the agent, zoomed out to fit when the view is smaller.
     func layOut(in bounds: CGRect) {
         let scale: Double
-        if let viewport, !viewport.fills {
-            // A margin around the box on screen; the hidden window is the box's own size.
-            let area = webView.window === parking ? bounds : bounds.insetBy(dx: 12, dy: 12)
-            scale = min(1, area.width / viewport.width, area.height / viewport.height)
-            let size = CGSize(width: (viewport.width * scale).rounded(), height: (viewport.height * scale).rounded())
+        let box: (size: CGSize, margin: Double)? = if let viewport, !viewport.fills {
+            (viewport.size, 12)
+        } else {
+            heldSize.map { ($0, 0) }
+        }
+        if let box {
+            // A margin around a device's box on screen; the hidden window is the box's own size.
+            let area = webView.window === parking ? bounds : bounds.insetBy(dx: box.margin, dy: box.margin)
+            // Not yet sized: no zoom to work out.
+            guard area.width > 0, area.height > 0 else { return }
+            scale = min(1, area.width / box.size.width, area.height / box.size.height)
+            // Unrounded, so the page lays out at exactly the box's CSS size.
+            let size = CGSize(width: box.size.width * scale, height: box.size.height * scale)
             webView.frame = CGRect(x: (area.midX - size.width / 2).rounded(), y: (area.midY - size.height / 2).rounded(),
                                    width: size.width, height: size.height)
         } else {
@@ -319,7 +395,7 @@ final class AgentBrowser: Identifiable {
             scale = bounds.width > 0 && least > bounds.width ? bounds.width / least : 1
             webView.frame = bounds
         }
-        if abs(webView.pageZoom - scale) > 0.001 { webView.pageZoom = scale }
+        if abs(webView.pageZoom - scale) > 0.000_01 { webView.pageZoom = scale }
     }
 
     /// Lays pages out at a device's or another size, or fills the view with nil.
@@ -329,8 +405,8 @@ final class AgentBrowser: Identifiable {
         let agentChanged = userAgent != self.viewport?.device?.userAgent
         if viewport != self.viewport { seenSize = nil }
         self.viewport = viewport
-        // Laid out now, so the size the agent reads back is the new one.
-        if webView.window === parking { park() } else if let host = webView.superview { layOut(in: host.bounds) }
+        // Laid out now, so the size the agent reads back is the new one, then held at it.
+        holdSize()
         if agentChanged {
             webView.customUserAgent = userAgent
             if webView.url != nil { try? await reload() }

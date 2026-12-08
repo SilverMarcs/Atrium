@@ -7,6 +7,8 @@ import WebKit
 /// it with real clicks and keys, waiting for it, and taking pictures of it.
 extension AgentBrowser {
     private static let maximumOutline = 20_000
+    /// What the agent's browser tools say once the user takes the page.
+    static let userTookControlReply = "The user took control of your chat's browser, so leave it alone for the rest of this turn. If you still need it, say what for and end your turn."
 
     /// Undoes the user's pinch zoom before the agent measures or acts:
     /// WebKit draws it without moving the view, so the page's boxes and
@@ -256,6 +258,7 @@ extension AgentBrowser {
                (try? await webView.callAsyncJavaScript(BrowserScripts.check, arguments: arguments, in: nil, contentWorld: Self.world) as? Bool) == true {
                 return
             }
+            if userTookControl { throw ToolServer.Failure(Self.userTookControlReply) }
             guard ContinuousClock.now < deadline else { throw ToolServer.Failure("Timed out after \(Int(seconds)) s waiting.\n\n" + status()) }
             try? await Task.sleep(for: .milliseconds(150))
         }

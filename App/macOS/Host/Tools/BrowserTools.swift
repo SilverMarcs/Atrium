@@ -144,8 +144,7 @@ struct BrowserTools {
     private func open(_ call: ToolCall) async throws -> Reply {
         let caller = try caller(of: call)
         guard let url = AgentBrowser.url(from: try call.required("url")) else { throw Failure("Give an http, https or file address.") }
-        let browser = browsers.agentBrowserOpening(for: caller)
-        browsers.noteAgentUse(by: caller)
+        let browser = try usable(browsers.agentBrowserOpening(for: caller), by: caller)
         if let device = try device(call) { await browser.setViewport(device.viewport()) }
         try await acting(browser, call) {
             try await browser.open(url)
@@ -402,6 +401,12 @@ struct BrowserTools {
         guard let browser = browsers.agentBrowser(for: caller) else {
             throw Failure("Your chat has no page open; open one with browser_open.")
         }
+        return try usable(browser, by: caller)
+    }
+
+    /// The agent's tab, marked as in its use, unless the user took it this turn.
+    private func usable(_ browser: AgentBrowser, by caller: String) throws -> AgentBrowser {
+        if browser.userTookControl { throw Failure(AgentBrowser.userTookControlReply) }
         browsers.noteAgentUse(by: caller)
         return browser
     }
