@@ -19,7 +19,7 @@ struct TaskActivityMenu: View {
                 }
                 if item.hasSubagents {
                     Section("Subagents") {
-                        SubagentButtons(item: item) { app.selection = $0 }
+                        SubagentMenuButtons(item: item) { app.selection = $0 }
                     }
                 }
                 if let sideChat = item.sideChat {
@@ -46,6 +46,26 @@ struct TaskActivityMenu: View {
         .badge(item.workingSubagents + item.runningCount)
         .menuIndicator(.hidden)
         .help("Activity")
+    }
+}
+
+/// The subagents still working, then the finished ones in a menu of their
+/// own, so the menu stays short however many the agent ran.
+private struct SubagentMenuButtons: View {
+    let item: HostTask
+    let open: (TaskRef) -> Void
+
+    var body: some View {
+        let all = item.subagents
+        let finished = all.filter { !$0.status.isWorking }
+        SubagentButtons(item: item, subagents: all.filter(\.status.isWorking), open: open)
+        if !finished.isEmpty {
+            Menu {
+                SubagentButtons(item: item, subagents: finished, open: open)
+            } label: {
+                Label("Finished (\(finished.count))", systemImage: Subagents.systemImage)
+            }
+        }
     }
 }
 

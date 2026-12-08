@@ -5,15 +5,22 @@ enum Subagents {
     static let systemImage = "rectangle.stack"
 }
 
-/// Every subagent a task's agent ran, finished or not, as menu items, in
-/// `HostTask.subagents` order, working first, each icon showing its status.
-/// They aren't listed, so this is where they're opened.
+/// Subagents a task's agent ran as menu items, each icon showing its
+/// status: by default every one, finished or not, in `HostTask.subagents`
+/// order, working first. They aren't listed, so this is where they're opened.
 struct SubagentButtons: View {
     let item: HostTask
+    let subagents: [WireTask]
     let open: (TaskRef) -> Void
 
+    init(item: HostTask, subagents: [WireTask]? = nil, open: @escaping (TaskRef) -> Void) {
+        self.item = item
+        self.subagents = subagents ?? item.subagents
+        self.open = open
+    }
+
     var body: some View {
-        ForEach(item.subagents) { button(for: $0) }
+        ForEach(subagents) { button(for: $0) }
             // Mac menus leave out icons unless asked.
             .labelStyle(.titleAndIcon)
     }
