@@ -24,11 +24,17 @@ final class RenderedDiff {
                        fontSize: CGFloat, isDark: Bool) async -> RenderedDiff {
         let sides = layout == .sideBySide ? presentation.sideBySide() : nil
         let presentations = sides.map { [$0.old, $0.new] } ?? [presentation]
+        // Decided once, so both columns of a minified file made readable look alike.
+        let highlights = presentation.string.utf16
+            .split(separator: 0x0A, omittingEmptySubsequences: false)
+            .allSatisfy { $0.count <= longestHighlightedLine }
         var columns: [DiffColumnText] = []
         for presentation in presentations {
-            let highlighted = await SyntaxHighlighter.highlightAsync(
-                presentation.string, fileExtension: fileExtension, fontSize: fontSize, isDark: isDark
-            )
+            let highlighted = highlights
+                ? await SyntaxHighlighter.highlightAsync(
+                    presentation.string, fileExtension: fileExtension, fontSize: fontSize, isDark: isDark
+                )
+                : SyntaxHighlighter.plain(presentation.string, fontSize: fontSize)
             let text = NSMutableAttributedString(attributedString: highlighted)
             let string = text.string as NSString
             var lineStarts = [0]
@@ -40,6 +46,12 @@ final class RenderedDiff {
         }
         return RenderedDiff(columns: columns, fontSize: fontSize)
     }
+
+    /// A line longer than this, in UTF-16 units, leaves the diff unhighlighted:
+    /// TextKit lays out one line's many color runs in time that grows with the
+    /// square of its length, on the main thread, so a minified file's line froze
+    /// the app (a 400 KB line took 6 s, 1 MB took 48 s; plain, under 1.5 s).
+    private static let longestHighlightedLine = 5_000
 
     /// Tints the part of each changed line that differs from the line it replaced.
     private static func markInlineChanges(of presentation: GitDiffPresentation, in text: NSMutableAttributedString,

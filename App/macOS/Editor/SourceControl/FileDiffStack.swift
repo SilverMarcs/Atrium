@@ -263,12 +263,17 @@ final class FileDiffStackModel {
 
     /// Diffs longer than this stay folded until asked for.
     static let largeLineCount = 400
+    /// Diffs bigger than this, in bytes, stay folded too, though they change
+    /// few lines: a minified file's one line takes seconds to lay out.
+    static let largeByteCount = 256 * 1024
 
     private struct Entry {
         /// What the phase was made for; nil while the first load runs.
         var request: Request?
         var phase: Phase
         var counts: GitLineCounts?
+        /// How many bytes the diff's text is, once it's read.
+        var byteCount: Int?
     }
 
     private enum Raw {
@@ -326,11 +331,21 @@ final class FileDiffStackModel {
     func foldReason(of item: FileDiffItem) -> String? {
         guard !revealed.contains(item.reference) else { return nil }
         if Self.isGenerated(item.reference.repositoryRelativePath) { return "Generated file" }
-        guard let added = item.added ?? counts(of: item.reference)?.added,
-              let removed = item.removed ?? counts(of: item.reference)?.removed,
-              added + removed > Self.largeLineCount
-        else { return nil }
-        return "Large diff · \(added + removed) changed lines"
+        // The diff's own counts once read, as `load` folds by them.
+        let changedLines = counts(of: item.reference).map { $0.added + $0.removed }
+            ?? item.added.flatMap { added in item.removed.map { added + $0 } }
+        return Self.largeReason(changedLines: changedLines, bytes: entries[item.reference]?.byteCount)
+    }
+
+    /// Why a diff this big stays folded; nil when it's small enough to draw.
+    private static func largeReason(changedLines: Int?, bytes: Int?) -> String? {
+        if let changedLines, changedLines > largeLineCount {
+            return "Large diff · \(changedLines) changed lines"
+        }
+        if let bytes, bytes > largeByteCount {
+            return "Large diff · \(bytes.formatted(.byteCount(style: .file)))"
+        }
+        return nil
     }
 
     func request(for reference: GitDiffReference, style: Style) -> Request {
@@ -382,6 +397,7 @@ final class FileDiffStackModel {
         }
 
         var counts: GitLineCounts?
+        var byteCount: Int?
         let phase: Phase
         switch raw {
         case .failed(let message):
@@ -393,9 +409,11 @@ final class FileDiffStackModel {
             let kinds = presentation.lineKinds.values
             let lines = GitLineCounts(added: kinds.count { $0 == .added }, removed: kinds.count { $0 == .removed })
             counts = lines
-            if lines.added + lines.removed > Self.largeLineCount, !revealed.contains(reference) {
-                // Folded now its counts are known; drawn once it's revealed.
-                entries[reference] = Entry(phase: .loading, counts: lines)
+            byteCount = hunks.utf8.count
+            if Self.largeReason(changedLines: lines.added + lines.removed, bytes: byteCount) != nil,
+               !revealed.contains(reference) {
+                // Folded now its size is known; drawn once it's revealed.
+                entries[reference] = Entry(phase: .loading, counts: lines, byteCount: byteCount)
                 return
             }
             if presentation.lineKinds.isEmpty {
@@ -411,7 +429,8 @@ final class FileDiffStackModel {
             }
         }
         guard !Task.isCancelled else { return }
-        entries[reference] = Entry(request: request, phase: phase, counts: counts ?? entries[reference]?.counts)
+        entries[reference] = Entry(request: request, phase: phase, counts: counts ?? entries[reference]?.counts,
+                                   byteCount: byteCount ?? entries[reference]?.byteCount)
     }
 
     private func generation(of reference: GitDiffReference) -> Int {
