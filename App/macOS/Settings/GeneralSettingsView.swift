@@ -3,7 +3,7 @@ import SwiftUI
 
 struct GeneralSettingsView: View {
     @Environment(AppModel.self) private var app
-    @AppStorage("editorWrapLines") private var editorWrapLines = true
+    @AppStorage(EditorWrapLines.key) private var editorWrapLines = EditorWrapLines.default
     @AppStorage(ChatFontSize.key) private var chatFontSize = ChatFontSize.default
 
     var body: some View {

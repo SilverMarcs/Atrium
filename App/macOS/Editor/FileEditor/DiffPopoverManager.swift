@@ -44,7 +44,7 @@ enum DiffPopoverPresenter {
 
         guard !popoverLines.isEmpty else { return }
 
-        let wrapLines = UserDefaults.standard.object(forKey: "editorWrapLines") as? Bool ?? true
+        let wrapLines = UserDefaults.standard.object(forKey: EditorWrapLines.key) as? Bool ?? EditorWrapLines.default
         let popoverWidth: CGFloat = 560
         let maxPopoverHeight: CGFloat = 250
         let headerHeight: CGFloat = 32

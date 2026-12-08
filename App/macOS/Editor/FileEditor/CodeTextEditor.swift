@@ -59,7 +59,7 @@ struct CodeTextEditor: NSViewRepresentable {
     @Environment(\.editorFontSize) private var fontSize
     @Environment(\.editorTopInset) private var topInset
     @Environment(\.colorScheme) private var colorScheme
-    @AppStorage("editorWrapLines") private var wrapLines: Bool = true
+    @AppStorage(EditorWrapLines.key) private var wrapLines = EditorWrapLines.default
 
     private var isDark: Bool { colorScheme == .dark }
     private var minimapWidth: CGFloat { EditorTextViewConstants.minimapWidth }

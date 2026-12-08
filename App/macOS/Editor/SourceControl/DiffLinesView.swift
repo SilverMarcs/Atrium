@@ -65,17 +65,19 @@ final class RenderedDiff {
     }
 }
 
-/// A diff's lines, read-only and wrapping, as tall as they are at the width
-/// SwiftUI offers: one column, or two kept level row for row.
+/// A diff's lines, read-only, as tall as they are at the width SwiftUI
+/// offers: one column, or two kept level row for row. Long lines wrap, or
+/// scroll sideways when Settings turns wrapping off.
 struct DiffLinesText: NSViewRepresentable {
     let diff: RenderedDiff
+    @AppStorage(EditorWrapLines.key) private var wrapsLines = EditorWrapLines.default
 
     func makeNSView(context: Context) -> DiffLinesContainer {
         DiffLinesContainer()
     }
 
     func updateNSView(_ view: DiffLinesContainer, context: Context) {
-        view.show(diff)
+        view.show(diff, wrapsLines: wrapsLines)
     }
 
     func sizeThatFits(_ proposal: ProposedViewSize, nsView: DiffLinesContainer, context: Context) -> CGSize? {
@@ -87,9 +89,9 @@ struct DiffLinesText: NSViewRepresentable {
 /// Holds a diff's columns side by side, each row as tall as its taller side,
 /// so the old and new lines of a row start level.
 final class DiffLinesContainer: NSView {
-    private var columns: [DiffLinesView] = []
+    private var columns: [DiffColumnView] = []
     private let divider = NSBox()
-    private var shown: RenderedDiff?
+    private var shown: (diff: RenderedDiff, wrapsLines: Bool)?
     /// The width last laid out and the height it took.
     private var laidOut: (width: CGFloat, height: CGFloat)?
 
@@ -103,11 +105,12 @@ final class DiffLinesContainer: NSView {
 
     required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
 
-    func show(_ diff: RenderedDiff) {
-        guard diff !== shown else { return }
-        shown = diff
+    func show(_ diff: RenderedDiff, wrapsLines: Bool) {
+        guard shown?.diff !== diff || shown?.wrapsLines != wrapsLines else { return }
+        let isNewDiff = shown?.diff !== diff
+        shown = (diff, wrapsLines)
         while columns.count < diff.columns.count {
-            let column = DiffLinesView()
+            let column = DiffColumnView()
             addSubview(column)
             columns.append(column)
         }
@@ -115,7 +118,8 @@ final class DiffLinesContainer: NSView {
             columns.removeLast().removeFromSuperview()
         }
         for (view, column) in zip(columns, diff.columns) {
-            view.show(column, fontSize: diff.fontSize)
+            if isNewDiff { view.show(column, fontSize: diff.fontSize) }
+            view.wrapsLines = wrapsLines
         }
         divider.isHidden = columns.count < 2
         laidOut = nil
@@ -155,10 +159,140 @@ final class DiffLinesContainer: NSView {
     }
 }
 
-/// One column of a diff: read-only text with each line's number in a
-/// gutter, changed lines tinted, and a rule where lines of the file are
-/// skipped between hunks.
+/// One column of a diff: its line numbers in a gutter that stays put, beside
+/// its text, which scrolls sideways when its lines don't wrap.
+final class DiffColumnView: NSView {
+    private let gutter = DiffGutterView()
+    private let scrollView = DiffScrollView()
+    private let text = DiffLinesView()
+    /// Whether long lines wrap; when they don't, the text scrolls sideways
+    /// from its start.
+    var wrapsLines = true {
+        didSet {
+            guard wrapsLines != oldValue else { return }
+            scrollView.scrollsSideways = !wrapsLines
+            scrollView.contentView.scroll(to: .zero)
+            needsLayout = true
+        }
+    }
+
+    override var isFlipped: Bool { true }
+
+    init() {
+        super.init(frame: .zero)
+        gutter.text = text
+        scrollView.documentView = text
+        addSubview(scrollView)
+        addSubview(gutter)
+    }
+
+    required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
+
+    func show(_ column: DiffColumnText, fontSize: CGFloat) {
+        text.show(column, fontSize: fontSize)
+        gutter.needsDisplay = true
+        needsLayout = true
+    }
+
+    /// Lays the text out beside the gutter, `width` wide in all; how tall
+    /// the column is, with room for a scroll bar that takes space.
+    func layOut(width: CGFloat) -> CGFloat {
+        let textWidth = max(width - text.gutterWidth, 0)
+        let height = text.layOut(width: textWidth, wraps: wrapsLines)
+        gutter.needsDisplay = true
+        let takesScroller = text.contentWidth > textWidth && NSScroller.preferredScrollerStyle == .legacy
+        return height + (takesScroller ? NSScroller.scrollerWidth(for: .regular, scrollerStyle: .legacy) : 0)
+    }
+
+    func lineHeights() -> [CGFloat] {
+        text.lineHeights()
+    }
+
+    func setPadding(_ padding: [CGFloat]?) {
+        text.setPadding(padding)
+        gutter.needsDisplay = true
+    }
+
+    override func layout() {
+        super.layout()
+        let gutterWidth = text.gutterWidth
+        gutter.frame = NSRect(x: 0, y: 0, width: gutterWidth, height: bounds.height)
+        scrollView.frame = NSRect(x: gutterWidth, y: 0, width: max(bounds.width - gutterWidth, 0), height: bounds.height)
+        let visible = scrollView.contentSize
+        text.frame.size = NSSize(width: max(text.contentWidth, visible.width), height: visible.height)
+    }
+}
+
+/// A column's line numbers, staying put as its text scrolls sideways.
+final class DiffGutterView: NSView {
+    weak var text: DiffLinesView?
+
+    override var isFlipped: Bool { true }
+
+    override func draw(_ dirtyRect: NSRect) {
+        text?.drawRows(in: dirtyRect, width: bounds.width, numbers: true)
+    }
+}
+
+/// Scrolls a column's text sideways only, passing up-and-down scrolling to
+/// the list it sits in. A gesture keeps the direction it starts in.
+final class DiffScrollView: NSScrollView {
+    var scrollsSideways = false {
+        didSet {
+            hasHorizontalScroller = scrollsSideways
+            horizontalScrollElasticity = scrollsSideways ? .automatic : .none
+        }
+    }
+    /// Whether the gesture under way scrolls sideways; nil until it moves.
+    private var sideways: Bool?
+
+    init() {
+        super.init(frame: .zero)
+        contentView = DiffClipView()
+        drawsBackground = false
+        hasVerticalScroller = false
+        autohidesScrollers = true
+        verticalScrollElasticity = .none
+        horizontalScrollElasticity = .none
+    }
+
+    required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
+
+    override func scrollWheel(with event: NSEvent) {
+        if event.phase == .began || event.phase == .mayBegin { sideways = nil }
+        let isGesture = !event.phase.isEmpty || !event.momentumPhase.isEmpty
+        let moves = event.scrollingDeltaX != 0 || event.scrollingDeltaY != 0
+        if (sideways == nil || !isGesture) && moves {
+            sideways = abs(event.scrollingDeltaX) > abs(event.scrollingDeltaY)
+        }
+        // Events that don't move, such as a gesture's start and end, go to
+        // both, so neither is left mid-gesture.
+        if scrollsSideways && (sideways == true || !moves) {
+            super.scrollWheel(with: event)
+        }
+        if !scrollsSideways || sideways != true || !moves {
+            nextResponder?.scrollWheel(with: event)
+        }
+    }
+}
+
+/// Scrolls the list a column sits in, as well as the column, while a
+/// selection is dragged past its edge: the column can't scroll up or down.
+final class DiffClipView: NSClipView {
+    override func autoscroll(with event: NSEvent) -> Bool {
+        let scrolled = super.autoscroll(with: event)
+        let list = enclosingScrollView?.enclosingScrollView?.contentView.autoscroll(with: event) ?? false
+        return scrolled || list
+    }
+}
+
+/// A column's text, read-only, with changed lines tinted and a rule where
+/// lines of the file are skipped between hunks. It draws its gutter's line
+/// numbers too, so both use the same layout.
 final class DiffLinesView: NSTextView {
+    private(set) var gutterWidth: CGFloat = 0
+    /// How wide the text is as laid out, for scrolling sideways.
+    private(set) var contentWidth: CGFloat = 0
     private var presentation = GitDiffPresentation(message: "")
     /// Where each line starts in the text, in UTF-16 units.
     private var lineStarts = [0]
@@ -166,7 +300,6 @@ final class DiffLinesView: NSTextView {
     private var gapLines: Set<Int> = []
     /// Space below each line that keeps it level with the other column's.
     private var padding: [CGFloat] = []
-    private var gutterWidth: CGFloat = 0
     private var numberFont = NSFont.monospacedDigitSystemFont(ofSize: EditorFontSize.default - 1, weight: .regular)
 
     init() {
@@ -188,10 +321,6 @@ final class DiffLinesView: NSTextView {
 
     required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
 
-    override var textContainerOrigin: NSPoint {
-        NSPoint(x: gutterWidth, y: textContainerInset.height)
-    }
-
     func show(_ column: DiffColumnText, fontSize: CGFloat) {
         presentation = column.presentation
         textStorage?.setAttributedString(column.text)
@@ -205,15 +334,26 @@ final class DiffLinesView: NSTextView {
         needsDisplay = true
     }
 
-    /// Lays the text out to fit `width`; how tall it is.
-    func layOut(width: CGFloat) -> CGFloat {
+    /// Lays the text out `width` wide, wrapping or not; how tall it is.
+    func layOut(width: CGFloat, wraps: Bool) -> CGFloat {
         guard let layoutManager, let textContainer else { return 0 }
-        let textWidth = max(width - gutterWidth - 4, 40)
+        let textWidth = wraps ? max(width - 4, 40) : CGFloat.greatestFiniteMagnitude
         if textContainer.size.width != textWidth {
             textContainer.size = NSSize(width: textWidth, height: CGFloat.greatestFiniteMagnitude)
         }
         layoutManager.ensureLayout(for: textContainer)
-        return ceil(layoutManager.usedRect(for: textContainer).height + textContainerInset.height * 2)
+        let used = layoutManager.usedRect(for: textContainer)
+        if wraps {
+            contentWidth = width
+        } else {
+            // The whole rect spans the container, which is as wide as it goes.
+            var widest: CGFloat = 0
+            layoutManager.enumerateLineFragments(forGlyphRange: layoutManager.glyphRange(for: textContainer)) { _, usedRect, _, _, _ in
+                widest = max(widest, usedRect.maxX)
+            }
+            contentWidth = ceil(widest) + 12
+        }
+        return ceil(used.height + textContainerInset.height * 2)
     }
 
     /// How tall each line is as laid out, padding included.
@@ -248,14 +388,23 @@ final class DiffLinesView: NSTextView {
 
     override func drawBackground(in rect: NSRect) {
         super.drawBackground(in: rect)
+        drawRows(in: rect, width: bounds.width, numbers: false)
+    }
+
+    /// Tints the changed and filler lines crossing `rect`, `width` wide, rules
+    /// the gaps between hunks, and with `numbers` numbers the lines
+    /// right-aligned to `width`, in the current view, which shares this
+    /// view's vertical position.
+    func drawRows(in rect: NSRect, width: CGFloat, numbers: Bool) {
         guard let layoutManager, let textContainer, let textStorage else { return }
         let origin = textContainerOrigin
-        let glyphs = layoutManager.glyphRange(forBoundingRect: rect.offsetBy(dx: -origin.x, dy: -origin.y), in: textContainer)
+        let band = NSRect(x: 0, y: rect.minY - origin.y, width: 1, height: rect.height)
+        let glyphs = layoutManager.glyphRange(forBoundingRect: band, in: textContainer)
         let characters = layoutManager.characterRange(forGlyphRange: glyphs, actualGlyphRange: nil)
         let numberAttributes: [NSAttributedString.Key: Any] = [.font: numberFont, .foregroundColor: NSColor.secondaryLabelColor]
         var line = self.line(at: characters.location)
         while line < lineStarts.count, lineStarts[line] <= NSMaxRange(characters) {
-            guard let (frame, firstHeight) = frame(ofLine: line, length: textStorage.length) else { break }
+            guard let (frame, firstHeight) = frame(ofLine: line, length: textStorage.length, width: width) else { break }
             let number = line + 1
             if presentation.fillerLines.contains(number) {
                 NSColor.labelColor.withAlphaComponent(0.04).setFill()
@@ -269,10 +418,10 @@ final class DiffLinesView: NSTextView {
                 NSRect(x: 0, y: frame.minY, width: frame.width, height: 1).fill()
             }
             // An added file's old side counts from 0, which isn't a line.
-            if let lineNumber = presentation.lineNumbers[number].flatMap({ $0.new ?? $0.old }), lineNumber > 0 {
+            if numbers, let lineNumber = presentation.lineNumbers[number].flatMap({ $0.new ?? $0.old }), lineNumber > 0 {
                 let text = "\(lineNumber)" as NSString
                 let size = text.size(withAttributes: numberAttributes)
-                text.draw(at: NSPoint(x: gutterWidth - 8 - size.width, y: frame.minY + (firstHeight - size.height) / 2),
+                text.draw(at: NSPoint(x: width - 8 - size.width, y: frame.minY + (firstHeight - size.height) / 2),
                           withAttributes: numberAttributes)
             }
             line += 1
@@ -297,8 +446,8 @@ final class DiffLinesView: NSTextView {
         return NSRange(location: lineStarts[line], length: end - lineStarts[line])
     }
 
-    /// A line's rows across the view's width, and how tall its first row is.
-    private func frame(ofLine line: Int, length: Int) -> (NSRect, CGFloat)? {
+    /// A line's rows, `width` wide, and how tall its first row is.
+    private func frame(ofLine line: Int, length: Int, width: CGFloat) -> (NSRect, CGFloat)? {
         guard let layoutManager else { return nil }
         let top: NSRect
         let bottom: NSRect
@@ -314,7 +463,7 @@ final class DiffLinesView: NSTextView {
             bottom = layoutManager.lineFragmentRect(forGlyphAt: NSMaxRange(glyphs) - 1, effectiveRange: nil)
             firstHeight = layoutManager.lineFragmentUsedRect(forGlyphAt: glyphs.location, effectiveRange: nil).height
         }
-        let frame = NSRect(x: 0, y: top.minY + textContainerOrigin.y, width: bounds.width, height: bottom.maxY - top.minY)
+        let frame = NSRect(x: 0, y: top.minY + textContainerOrigin.y, width: width, height: bottom.maxY - top.minY)
         return (frame, firstHeight)
     }
 

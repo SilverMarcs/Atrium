@@ -6,6 +6,12 @@ enum EditorFontSize {
     static let `default` = matching(chat: ChatFontSize.default)
 }
 
+/// Whether the editor and diffs wrap long lines, set in Settings.
+enum EditorWrapLines {
+    static let key = "editorWrapLines"
+    static let `default` = true
+}
+
 extension EnvironmentValues {
     @Entry var editorFontSize: CGFloat = EditorFontSize.default
     @Entry var fileTreeAction: (FileTreeAction) -> Void = { _ in }
