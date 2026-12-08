@@ -46,7 +46,7 @@ struct GitCommitLogSheet: View {
     }
 
     private func openDiffs(for entry: GitLogEntry) {
-        state.show(.review(GitReview.Target(subject: .commit(hash: entry.hash, message: entry.subject), repository: repository.repositoryRootURL)))
+        state.show(.commit(entry.hash, message: entry.subject, in: repository.repositoryRootURL))
         dismiss()
     }
 

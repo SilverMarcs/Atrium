@@ -14,13 +14,19 @@ nonisolated struct GitRepositoryStatus: Codable, Sendable, Equatable, Identifiab
     var unstagedLines = GitLineCounts()
     var unpushedCommits: [GitUnpushedCommit]
     var remoteAheadCount: Int
-    var hasTrackingBranch: Bool
+    /// The remote branch the branch tracks, e.g. "origin/main".
+    var upstreamBranch: String?
     /// The project folder this repository is, spelled as the project lists it.
     var projectFolder: String?
 
     var isDirty: Bool {
         !stagedFiles.isEmpty || !unstagedFiles.isEmpty
     }
+
+    var hasTrackingBranch: Bool { upstreamBranch != nil }
+
+    /// Whether there's nothing to push or pull.
+    var isSynced: Bool { unpushedCommits.isEmpty && remoteAheadCount == 0 }
 
     /// Lines the staged and unstaged files add and remove together.
     var uncommittedLines: GitLineCounts {

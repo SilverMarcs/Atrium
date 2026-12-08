@@ -13,6 +13,11 @@ enum ChangesScope: Hashable {
     /// One repository's branch against its base, or one of its commits.
     case review(GitReview.Target)
 
+    /// One of a repository's commits.
+    static func commit(_ hash: String, message: String, in repository: URL) -> ChangesScope {
+        .review(GitReview.Target(subject: .commit(hash: hash, message: message), repository: repository))
+    }
+
     /// The one repository shown, or nil for all of them.
     var repository: URL? {
         if case .review(let target) = self { target.repository } else { nil }

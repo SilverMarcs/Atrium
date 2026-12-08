@@ -178,7 +178,11 @@ private struct RepositoryChanges: View {
     @ViewBuilder
     private func files(review: GitReview?, isReviewed: Bool) -> some View {
         if !isReviewed {
-            uncommittedFiles
+            if !status.isDirty && !status.unpushedCommits.isEmpty {
+                unpushedCommits
+            } else {
+                uncommittedFiles
+            }
         } else if let review {
             if let loadError = review.loadError {
                 Text(loadError)
@@ -207,7 +211,8 @@ private struct RepositoryChanges: View {
             hasChanges = review?.stage == nil || !(review?.files.isEmpty ?? true)
         } else {
             lines = status.uncommittedLines
-            hasChanges = status.isDirty
+            // Unpushed commits stand in for changes when there are none.
+            hasChanges = status.isDirty || !status.unpushedCommits.isEmpty
         }
         return RepositoryChangesHeader(
             state: state,
@@ -234,18 +239,81 @@ private struct RepositoryChanges: View {
         }
     }
 
+    /// The unpushed commits, in place of the uncommitted changes while
+    /// there are none: each opening its own changes, or all reviewed together.
+    @ViewBuilder
+    private var unpushedCommits: some View {
+        let commits = status.unpushedCommits
+        // The rest are in the repository's history.
+        let limit = 20
+        Section {
+            ForEach(commits.prefix(limit)) { commit in
+                CommitRow(commit: commit) { state.show(.commit(commit.hash, message: commit.message, in: root)) }
+            }
+            if commits.count > limit {
+                Button("\(commits.count - limit) More…") { state.commitLogRepository = status }
+                    .buttonStyle(.link)
+                    .font(.callout)
+                    .padding(.horizontal, 12)
+                    .padding(.vertical, 4)
+                    .stackRow()
+            }
+        } header: {
+            captionLabel(status.hasTrackingBranch ? "Unpushed Commits" : "Commits Not on a Remote") {
+                Button("Review") { state.reviewUnpushed(status) }
+                    .controlSize(.small)
+                    .help("Show these commits’ changes together")
+            }
+        }
+    }
+
     /// A header, so it takes over from the file pinned above it.
     private func caption(_ title: String) -> some View {
         Section {
             EmptyView()
         } header: {
+            captionLabel(title) { EmptyView() }
+        }
+    }
+
+    private func captionLabel(_ title: String, @ViewBuilder trailing: () -> some View) -> some View {
+        HStack(spacing: 8) {
             Text(title)
                 .font(.caption)
                 .foregroundStyle(.secondary)
-                .padding(.horizontal, 12)
-                .padding(.vertical, 4)
-                .stackRow()
+                .lineLimit(1)
+            Spacer(minLength: 4)
+            trailing()
         }
+        .padding(.horizontal, 12)
+        .padding(.vertical, 4)
+        .stackRow()
+    }
+}
+
+/// An unpushed commit, showing its changes on click.
+private struct CommitRow: View {
+    let commit: GitUnpushedCommit
+    let open: () -> Void
+
+    var body: some View {
+        Button(action: open) {
+            HStack(spacing: 8) {
+                Text(commit.hash.prefix(7))
+                    .monospaced()
+                    .foregroundStyle(.secondary)
+                Text(commit.message)
+                    .lineLimit(1)
+                Spacer(minLength: 0)
+            }
+            .font(.callout)
+            .padding(.horizontal, 12)
+            .padding(.vertical, 5)
+            .contentShape(.rect)
+        }
+        .buttonStyle(.plain)
+        .help(commit.message)
+        .stackRow()
     }
 }
 

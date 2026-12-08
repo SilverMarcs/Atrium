@@ -39,6 +39,9 @@ final class GitInspectorState {
     /// The bases branch reviews were switched to, by repository and branch
     /// name. Kept only while the app runs.
     private var chosenBases: [GitReview.Target: String] = [:]
+    /// The branch whose unpushed commits the scope shows, compared with the
+    /// remote branch it tracks until the scope changes or another base is chosen.
+    private var unpushedReview: GitReview.Target?
 
     init(project: Project) {
         self.project = project
@@ -66,6 +69,7 @@ final class GitInspectorState {
     func show(_ scope: ChangesScope) {
         guard scope != self.scope else { return }
         self.scope = scope
+        unpushedReview = nil
         reviews = [:]
         loadedAt = [:]
         diffs.removeDiffs()
@@ -115,17 +119,31 @@ final class GitInspectorState {
     /// Compares a branch review with `base`, and keeps comparing that branch
     /// with it while the app runs.
     func compare(_ review: GitReview, with base: String) async {
-        if let branch = namedBranch(of: review.target) { chosenBases[branch] = base }
+        if let branch = namedBranch(of: review.target) {
+            chosenBases[branch] = base
+            if branch == unpushedReview { unpushedReview = nil }
+        }
         await review.load()
     }
 
-    /// A branch's base as last chosen, else that of this repository's pull
-    /// request it's the head of; nil leaves the host to tell the branch it
-    /// most likely left.
+    /// Shows the commits a repository hasn't pushed together: its branch
+    /// against the remote branch it tracks, or against its base when it
+    /// tracks none.
+    func reviewUnpushed(_ status: GitRepositoryStatus) {
+        show(.branches)
+        unpushedReview = namedBranch(of: GitReview.Target(subject: .branch(head: nil), repository: status.repositoryRootURL))
+    }
+
+    /// A branch's base: the remote branch it tracks while its unpushed
+    /// commits are reviewed, else as last chosen, else that of this
+    /// repository's pull request it's the head of; nil leaves the host to
+    /// tell the branch it most likely left.
     func base(of target: GitReview.Target) -> String? {
         guard let branch = namedBranch(of: target), case .branch(let name?) = branch.subject else { return nil }
+        let status = model.repositories?.first(where: { $0.contains(target.repository) })
+        if branch == unpushedReview, let upstream = status?.upstreamBranch { return upstream }
         if let chosen = chosenBases[branch] { return chosen }
-        guard let status = model.repositories?.first(where: { $0.contains(target.repository) }),
+        guard let status,
               let pullRequest = project.host.tasks?.tasks.lazy.flatMap(\.pullRequests).first(where: {
                   $0.branch == name && $0.base != nil && $0.local?.repository == status.mainRepositoryURL
               }),

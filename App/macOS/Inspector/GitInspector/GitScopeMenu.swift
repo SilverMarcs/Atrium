@@ -67,9 +67,7 @@ struct GitScopeMenu: View {
     /// Each repository's unpushed commits, and the commit shown when it isn't one.
     private var commits: [ChangesScope] {
         var commits = repositories.flatMap { status in
-            status.unpushedCommits.map {
-                ChangesScope.review(GitReview.Target(subject: .commit(hash: $0.hash, message: $0.message), repository: status.repositoryRootURL))
-            }
+            status.unpushedCommits.map { ChangesScope.commit($0.hash, message: $0.message, in: status.repositoryRootURL) }
         }
         if case .review(let target) = scope, case .commit = target.subject, !commits.contains(scope) {
             commits.append(scope)

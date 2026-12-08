@@ -77,7 +77,7 @@ actor GitRepository {
                         unstagedLines: unstagedLines,
                         unpushedCommits: await unpushedCommits,
                         remoteAheadCount: status.behindCount,
-                        hasTrackingBranch: status.hasUpstream
+                        upstreamBranch: status.hasUpstream ? status.upstreamBranch : nil
                     )
                 }
             }
@@ -525,9 +525,12 @@ actor GitRepository {
             ) else { return [] }
             commitEntries = entries
         } else {
-            guard let entries = try? await self.executor.execute(
-                GitLocalOnlyCommitListCommand(branchName: branchName), at: repositoryRootURL
-            ) else { return [] }
+            // Without a remote there's nowhere to push, and every commit would count.
+            guard let remoteBranches = try? await self.executor.execute(GitRemoteBranchesRawCommand(), at: repositoryRootURL),
+                  !remoteBranches.isEmpty,
+                  let entries = try? await self.executor.execute(
+                      GitLocalOnlyCommitListCommand(branchName: branchName), at: repositoryRootURL
+                  ) else { return [] }
             commitEntries = entries
         }
         return commitEntries.map { GitUnpushedCommit(hash: $0.hash, message: $0.message) }

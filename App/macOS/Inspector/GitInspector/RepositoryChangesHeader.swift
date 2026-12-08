@@ -2,7 +2,8 @@ import SwiftUI
 
 /// A repository's line in the Changes tab, over its files: a chevron
 /// hiding them, its name, its branch, which switches it, what the files
-/// shown add and remove, and its actions. Dimmed when there's nothing to show.
+/// shown add and remove, the commits it's ahead and behind, and its actions.
+/// Dimmed when there's nothing to show.
 struct RepositoryChangesHeader: View {
     let state: GitInspectorState
     let status: GitRepositoryStatus
@@ -40,13 +41,15 @@ struct RepositoryChangesHeader: View {
             } else if let lines, !lines.isEmpty {
                 LineCounts(added: lines.added, removed: lines.removed)
                     .font(.callout)
-            } else if !hasChanges {
+            } else if !hasChanges && status.isSynced {
+                // The sync counts say enough on their own.
                 Text("No Changes")
                     .font(.callout)
                     .foregroundStyle(.tertiary)
                     .lineLimit(1)
                     .fixedSize()
             }
+            SyncCountsButton(model: state.model, status: status)
             if status.isDirty {
                 Button("Commit…") { showsCommit = true }
                     .controlSize(.small)
@@ -75,6 +78,45 @@ struct RepositoryChangesHeader: View {
         .foregroundStyle(.secondary)
         .disabled(isLocked)
         .help(isLocked ? "This chat’s worktree keeps its branch" : "Switch Branch")
+    }
+}
+
+/// The commits a repository has to push and pull, as `↑2 ↓1`, pushing on
+/// click, or pulling when there's nothing to push. Hidden when in step.
+private struct SyncCountsButton: View {
+    let model: SourceControl
+    let status: GitRepositoryStatus
+
+    var body: some View {
+        let ahead = status.unpushedCommits.count
+        let behind = status.remoteAheadCount
+        if !status.isSynced {
+            Button {
+                Task { if ahead > 0 { await model.push(status) } else { await model.pull(status) } }
+            } label: {
+                HStack(spacing: 6) {
+                    if ahead > 0 { Text("\(Image(systemName: "arrow.up"))\(ahead)") }
+                    if behind > 0 { Text("\(Image(systemName: "arrow.down"))\(behind)") }
+                }
+                .font(.callout)
+                .monospacedDigit()
+                .lineLimit(1)
+                .fixedSize()
+            }
+            .buttonStyle(.borderless)
+            .foregroundStyle(.secondary)
+            .help(ahead > 0 ? status.pushTitle : status.pullTitle)
+        }
+    }
+}
+
+private extension GitRepositoryStatus {
+    var pushTitle: String { Self.title("Push", unpushedCommits.count) }
+    var pullTitle: String { Self.title("Pull", remoteAheadCount) }
+
+    /// "Push 2 Commits", or just "Push" when there's none.
+    private static func title(_ action: String, _ count: Int) -> String {
+        count > 0 ? "\(action) \(count) \(count == 1 ? "Commit" : "Commits")" : action
     }
 }
 
@@ -150,16 +192,14 @@ private struct GitRepositoryMenu: View {
         }
 
         Divider()
-        let unpushed = status.unpushedCommits.count
-        Button(unpushed > 0 ? "Push \(unpushed) \(unpushed == 1 ? "Commit" : "Commits")" : "Push", systemImage: "arrow.up") {
+        Button(status.pushTitle, systemImage: "arrow.up") {
             Task { await model.push(status) }
         }
-        .disabled(status.branchName == nil || (unpushed == 0 && status.hasTrackingBranch))
-        let behind = status.remoteAheadCount
-        Button(behind > 0 ? "Pull \(behind) \(behind == 1 ? "Commit" : "Commits")" : "Pull", systemImage: "arrow.down") {
+        .disabled(status.branchName == nil || (status.unpushedCommits.isEmpty && status.hasTrackingBranch))
+        Button(status.pullTitle, systemImage: "arrow.down") {
             Task { await model.pull(status) }
         }
-        .disabled(behind == 0)
+        .disabled(status.remoteAheadCount == 0)
         Button("Fetch", systemImage: "arrow.clockwise") {
             Task { await model.fetch(status) }
         }
