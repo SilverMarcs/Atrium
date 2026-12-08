@@ -6,6 +6,29 @@
         <description>Diffs updates</description>
         <language>en</language>
         <item>
+            <title>Version 1.3.103</title>
+            <pubDate>Tue, 08 Dec 2026 02:31:07 +0000</pubDate>
+            <sparkle:version>168</sparkle:version>
+            <sparkle:shortVersionString>1.3.103</sparkle:shortVersionString>
+            <sparkle:minimumSystemVersion>26.0</sparkle:minimumSystemVersion>
+            <description><![CDATA[<ul>
+<li>Stop long diff lines from freezing the Files and Changes tabs</li>
+<li>Keep finished subagents in their own submenu in the Activity menu</li>
+<li>Show a pull request&#x27;s overview and description in its own tab</li>
+<li>Put commands in the Activity menu and the Commands tab&#x27;s actions in the toolbar</li>
+<li>Refine inspector tab menu and overview shortcut</li>
+<li>Pin each file&#x27;s header above its diff in the Changes tab</li>
+<li>Keep inspector tile backgrounds steady on focus</li>
+<li>Start chats in plain project folders without Git</li>
+<li>Show a new chat&#x27;s checkout picker above the Mac composer, as on iOS</li>
+</ul>]]></description>
+            <enclosure
+                url="https://github.com/SilverMarcs/Atrium/releases/download/v1.3.103/Diffs.dmg"
+                length="14090463"
+                type="application/x-apple-diskimage"
+                sparkle:edSignature="y8g0ALnIVxT19bNGVs7SE9p5Viezju+JFtL4WGP54y1Z6eAng2ovkj0YXqda2y8WP6ZLMUilzLNro4BpJLWaBQ==" />
+        </item>
+        <item>
             <title>Version 1.3.102</title>
             <pubDate>Mon, 07 Dec 2026 08:57:36 +0000</pubDate>
             <sparkle:version>167</sparkle:version>
@@ -1395,6 +1418,6 @@
     </channel>
 </rss>
 <!-- sparkle-signatures:
-edSignature: k/LJ+hKmmQ6wpd7likVLUI/1Q8Lq8Fal+o1M4te4AGqcOeQuQ4Gxx31j8U6fRAJdiKcUfiefV7ewE6LH7pbDBQ==
-length: 79092
+edSignature: dmo67wrhk94DsNCtNDWA1hr9tOGkK3j3xpC8ZV3MmxiRFPiNo91VLbVakMUCGSMcezoL8+f0nRV/JglitPUvCA==
+length: 80475
 -->
