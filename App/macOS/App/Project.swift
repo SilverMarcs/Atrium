@@ -37,6 +37,9 @@ final class Project: Identifiable {
     var repositories: [GitRepositoryStatus]? { scope.repositories }
     var commands: [WireCommand] { host.commands[workspaceID] ?? [] }
     var defaultCommand: WireCommand? { commands.first(where: \.isDefault) }
+    /// Whether the project has commands, counting ones its host hasn't sent
+    /// yet, so what shows for them doesn't flash in once they load.
+    var mayHaveCommands: Bool { host.commands[workspaceID].map { !$0.isEmpty } ?? true }
     /// Only a project on this Mac's own host can be edited.
     var isLocal: Bool { host.isLocal }
 

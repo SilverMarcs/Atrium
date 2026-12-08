@@ -32,7 +32,7 @@ struct TaskActivityMenu: View {
                         }
                     }
                 }
-                if let project {
+                if let project, !project.commands.isEmpty {
                     Section("Commands") {
                         CommandMenuButtons(project: project, runningCount: item.runningCount) {
                             app.openNewTab(.commands)
@@ -107,11 +107,10 @@ private struct CommandMenuButtons: View {
 }
 
 extension HostTask {
-    /// Whether the Activity menu has anything to show for the chat: in a
-    /// project, always, as its commands are the project's, even before the
-    /// chat's first prompt. Only on whether there's a project, so the item
-    /// isn't added and removed, flashing the toolbar, as commands load.
-    var hasActivity: Bool {
-        task.workspaceID != nil || !task.pullRequests.isEmpty || hasSubagents || sideChat != nil
+    /// Whether the Activity menu has anything to show for the chat. A
+    /// project's commands count even before the chat's first prompt, and
+    /// before they load, so the item isn't added as they arrive.
+    func hasActivity(in project: Project?) -> Bool {
+        project?.mayHaveCommands == true || !task.pullRequests.isEmpty || hasSubagents || sideChat != nil
     }
 }

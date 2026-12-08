@@ -22,7 +22,7 @@ struct TaskDetailToolbar: ToolbarContent {
                 TaskLeadingButton(item: item)
             }
         }
-        let hasActivity = item.hasActivity
+        let hasActivity = item.hasActivity(in: project)
         if hasActivity {
             ToolbarItem {
                 TaskActivityMenu(item: item, project: project)
