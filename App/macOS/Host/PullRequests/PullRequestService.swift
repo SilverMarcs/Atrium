@@ -67,7 +67,7 @@ private extension PullRequestAction {
 private nonisolated struct GitHubPullRequestDetails: Decodable {
     /// The badge's fields, which the tracker takes, and the tab's.
     static let fields = GitHubPullRequest.fields
-        + ",additions,deletions,changedFiles,latestReviews,mergeable,mergeStateStatus,commits,comments,reviews"
+        + ",body,additions,deletions,changedFiles,latestReviews,mergeable,mergeStateStatus,commits,comments,reviews"
 
     struct User: Decodable {
         var login: String?
@@ -119,6 +119,7 @@ private nonisolated struct GitHubPullRequestDetails: Decodable {
     var baseRefName: String
     var reviewDecision: String?
     var closedAt: Date?
+    var body: String?
     var additions: Int
     var deletions: Int
     var changedFiles: Int
@@ -144,6 +145,8 @@ private nonisolated struct GitHubPullRequestDetails: Decodable {
 
     func details(settings: GitHubRepositorySettings, lineComments: [GitHubLineComment]) -> PullRequestDetails {
         PullRequestDetails(
+            // Trimmed, so a body of blank lines counts as none.
+            body: body?.trimmingCharacters(in: .whitespacesAndNewlines) ?? "",
             additions: additions,
             deletions: deletions,
             changedFiles: changedFiles,

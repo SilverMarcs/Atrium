@@ -2,23 +2,17 @@ import SwiftMarkdownView
 import SwiftUI
 
 /// One of the chat's pull requests, in the Pull Requests tab: its header
-/// with its actions, how its checks, reviews and merge stand, then its
-/// files' diffs, its commits or its comments.
+/// with its actions, then its overview (how it stands and its description),
+/// its files' diffs, its commits or its comments.
 struct PullRequestPage: View {
     let pullRequest: PullRequest
     /// What the page reads from GitHub and changes there.
     @Bindable var model: PullRequestPageModel
     let project: Project?
-    @State private var segment = Segment.files
     @State private var confirming: Confirmation?
-    @State private var showsChecks = false
     /// Whether the files are wide enough for diffs side by side.
     @State private var fitsSideBySide = false
     @AppStorage(DiffLayout.key) private var preferredLayout = DiffLayout.standard
-
-    private enum Segment {
-        case files, commits, comments
-    }
 
     /// A change that waits for the user's go-ahead.
     private enum Confirmation {
@@ -36,23 +30,13 @@ struct PullRequestPage: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            VStack(alignment: .leading, spacing: 14) {
+            VStack(alignment: .leading, spacing: 12) {
                 header
-                GroupBox {
-                    statusRows
-                        .padding(.horizontal, 4)
-                        .padding(.vertical, 2)
-                }
-                if let error = model.detailsError, details == nil {
-                    Label(error, systemImage: "exclamationmark.triangle")
-                        .font(.callout)
-                        .foregroundStyle(.secondary)
-                        .lineLimit(3)
-                }
-                Picker("Show", selection: $segment) {
-                    Text("Files").tag(Segment.files)
-                    Text("Commits").tag(Segment.commits)
-                    Text("Comments").tag(Segment.comments)
+                Picker("Show", selection: $model.segment) {
+                    Text("Overview").tag(PullRequestPageModel.Segment.overview)
+                    Text("Files").tag(PullRequestPageModel.Segment.files)
+                    Text("Commits").tag(PullRequestPageModel.Segment.commits)
+                    Text("Comments").tag(PullRequestPageModel.Segment.comments)
                 }
                 .pickerStyle(.segmented)
                 .labelsHidden()
@@ -62,7 +46,8 @@ struct PullRequestPage: View {
             .padding(16)
             Divider()
             Group {
-                switch segment {
+                switch model.segment {
+                case .overview: overview
                 case .files: files
                 case .commits: commits
                 case .comments: comments
@@ -93,8 +78,7 @@ struct PullRequestPage: View {
 
     // MARK: - Header
 
-    /// Its state and actions, then its number and title, where it merges,
-    /// and how big it is.
+    /// Its state and actions, then its number and title.
     private var header: some View {
         VStack(alignment: .leading, spacing: 4) {
             HStack(spacing: 8) {
@@ -118,26 +102,7 @@ struct PullRequestPage: View {
                 .font(.title3.weight(.semibold))
                 .lineLimit(3)
                 .textSelection(.enabled)
-            Group {
-                Text(location)
-                    .lineLimit(2)
-                    .truncationMode(.middle)
-                if let details {
-                    let commits = "\(details.commits.count) \(details.commits.count == 1 ? "commit" : "commits")"
-                    let files = "\(details.changedFiles) \(details.changedFiles == 1 ? "file" : "files")"
-                    Text("\(commits) · \(files) · \(LineCounts.text(added: details.additions, removed: details.deletions))")
-                        .monospacedDigit()
-                }
-            }
-            .font(.subheadline)
-            .foregroundStyle(.secondary)
         }
-    }
-
-    /// Its repository, and its branch into the one it merges into.
-    private var location: String {
-        let branches = pullRequest.base.map { "\(pullRequest.branch) → \($0)" } ?? pullRequest.branch
-        return "\(pullRequest.repository) · \(branches)"
     }
 
     /// What comes next for it: marking a draft ready, merging it while it's
@@ -200,37 +165,69 @@ struct PullRequestPage: View {
         Button("Copy Link", systemImage: "link") { Pasteboard.copy(pullRequest.url.absoluteString) }
     }
 
-    // MARK: - Status
+    // MARK: - Overview
 
-    /// Checks, reviews and merging, names and states each in a column
-    /// aligned at its leading edge.
-    private var statusRows: some View {
-        Grid(alignment: .leading, horizontalSpacing: 12, verticalSpacing: 8) {
-            GridRow {
-                Text("Checks")
-                HStack(spacing: 6) {
-                    checksStatus
-                    if let checks = details?.checks, !checks.isEmpty {
-                        Button("Details") { showsChecks = true }
-                            .buttonStyle(.link)
-                            .popover(isPresented: $showsChecks, arrowEdge: .bottom) {
-                                PullRequestChecksList(checks: checks)
-                            }
+    /// How it stands, what its author wrote about it, then its checks one by one.
+    private var overview: some View {
+        Form {
+            Section {
+                LabeledContent("Repository") {
+                    Text(pullRequest.repository)
+                        .textSelection(.enabled)
+                }
+                LabeledContent("Branch") {
+                    Text(pullRequest.base.map { "\(pullRequest.branch) → \($0)" } ?? pullRequest.branch)
+                        .textSelection(.enabled)
+                }
+                if let details {
+                    LabeledContent("Changes") {
+                        let commits = "\(details.commits.count) \(details.commits.count == 1 ? "commit" : "commits")"
+                        let files = "\(details.changedFiles) \(details.changedFiles == 1 ? "file" : "files")"
+                        Text("\(commits) · \(files) · \(LineCounts.text(added: details.additions, removed: details.deletions))")
+                            .monospacedDigit()
                     }
                 }
             }
-            GridRow {
-                Text("Reviews")
-                reviewStatus
+            Section {
+                LabeledContent("Checks") { checksStatus }
+                LabeledContent("Reviews") { reviewStatus }
+                if pullRequest.isOpen {
+                    LabeledContent("Merge") { mergeStatus }
+                }
             }
-            if pullRequest.isOpen {
-                GridRow {
-                    Text("Merge")
-                    mergeStatus
+            Section("Description") {
+                description
+                    .frame(maxWidth: .infinity, alignment: .leading)
+            }
+            if let checks = details?.checks, !checks.isEmpty {
+                Section("Checks") {
+                    ForEach(checks.sorted { $0.state.order < $1.state.order }, content: PullRequestCheckRow.init)
                 }
             }
         }
-        .frame(maxWidth: .infinity, alignment: .leading)
+        .formStyle(.grouped)
+        .scrollContentBackground(.hidden)
+    }
+
+    /// What its author wrote about it, once it's read.
+    @ViewBuilder
+    private var description: some View {
+        if let details {
+            if details.body.isEmpty {
+                Text("No description provided.")
+                    .foregroundStyle(.secondary)
+            } else {
+                SwiftMarkdownView(details.body)
+            }
+        } else if let error = model.detailsError {
+            Label(error, systemImage: "exclamationmark.triangle")
+                .foregroundStyle(.secondary)
+                .lineLimit(3)
+        } else {
+            ProgressView()
+                .controlSize(.small)
+                .frame(maxWidth: .infinity)
+        }
     }
 
     private var checksStatus: StatusLabel {
@@ -408,48 +405,41 @@ private struct StatusLabel: View {
             Text(title)
                 .lineLimit(2)
         } icon: {
-            // One width for every symbol, so the texts line up.
             Image(systemName: systemImage)
                 .foregroundStyle(tint)
-                .frame(width: 18)
         }
     }
 }
 
-/// A pull request's checks, failing ones first, each linking to its results.
-private struct PullRequestChecksList: View {
-    let checks: [PullRequestDetails.Check]
+/// One of a pull request's checks, linking to its results.
+private struct PullRequestCheckRow: View {
+    let check: PullRequestDetails.Check
     @Environment(\.openURL) private var openURL
 
     var body: some View {
-        let order: [PullRequestDetails.Check.State] = [.failed, .pending, .passed, .skipped]
-        let sorted = checks.sorted { order.firstIndex(of: $0.state) ?? 0 < order.firstIndex(of: $1.state) ?? 0 }
-        List(sorted) { check in
-            HStack {
-                Label {
-                    VStack(alignment: .leading, spacing: 1) {
-                        Text(check.name)
-                        if let workflow = check.workflow {
-                            Text(workflow)
-                                .font(.caption)
-                                .foregroundStyle(.secondary)
-                        }
+        HStack {
+            Label {
+                VStack(alignment: .leading, spacing: 1) {
+                    Text(check.name)
+                    if let workflow = check.workflow {
+                        Text(workflow)
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
                     }
-                } icon: {
-                    Image(systemName: check.state.systemImage)
-                        .foregroundStyle(check.state.tint)
                 }
-                .lineLimit(1)
-                Spacer(minLength: 8)
-                if let url = check.url {
-                    Button("Show Results", systemImage: "arrow.up.right.square") { openURL(url) }
-                        .labelStyle(.iconOnly)
-                        .buttonStyle(.borderless)
-                        .help("Show Results")
-                }
+            } icon: {
+                Image(systemName: check.state.systemImage)
+                    .foregroundStyle(check.state.tint)
+            }
+            .lineLimit(1)
+            Spacer(minLength: 8)
+            if let url = check.url {
+                Button("Show Results", systemImage: "arrow.up.right.square") { openURL(url) }
+                    .labelStyle(.iconOnly)
+                    .buttonStyle(.borderless)
+                    .help("Show Results")
             }
         }
-        .frame(width: 380, height: min(CGFloat(checks.count) * 44 + 16, 420))
     }
 }
 
@@ -566,6 +556,16 @@ extension PullRequestMergeMethod {
 }
 
 private extension PullRequestDetails.Check.State {
+    /// Where its checks come in a list: failing first, skipped last.
+    var order: Int {
+        switch self {
+        case .failed: 0
+        case .pending: 1
+        case .passed: 2
+        case .skipped: 3
+        }
+    }
+
     var systemImage: String {
         switch self {
         case .passed: "checkmark.circle.fill"

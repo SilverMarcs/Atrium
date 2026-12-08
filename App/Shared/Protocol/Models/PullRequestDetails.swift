@@ -69,6 +69,8 @@ nonisolated struct PullRequestDetails: Codable, Sendable, Equatable {
         case unknown
     }
 
+    /// What its author wrote about it, in Markdown; empty when they wrote nothing.
+    var body: String
     var additions: Int
     var deletions: Int
     var changedFiles: Int

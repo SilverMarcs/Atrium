@@ -6,8 +6,15 @@ import Observation
 @MainActor
 @Observable
 final class PullRequestPageModel {
+    /// What its page shows under its header.
+    enum Segment {
+        case overview, files, commits, comments
+    }
+
     let host: HostClient
     let url: URL
+    /// Kept here, so it stays as the user left it while the page comes and goes.
+    var segment = Segment.overview
 
     private(set) var details: PullRequestDetails?
     private(set) var detailsError: String?
