@@ -85,6 +85,10 @@ final class ChangesTab {}
 final class CommandsTab {
     /// In the inspector, whether the output shows in the list's place.
     var showsDetail = false
+    /// The command sheet the toolbar or a row opened, if any.
+    var editing: CommandEditing?
+    /// The terminal just opened, whose input takes the keyboard as it shows.
+    var focusesInput: UUID?
 }
 
 /// The chat's pull requests as a list, with the page of the one picked in

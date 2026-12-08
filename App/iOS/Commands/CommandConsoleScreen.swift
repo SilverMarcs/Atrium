@@ -33,7 +33,7 @@ struct CommandConsoleScreen: View {
                     ToolbarItem(placement: .primaryAction) {
                         Button("Clear Output", systemImage: "clear") { console.perform(.clear) }
                     }
-                    if command.isRunning || command.canRun {
+                    if command.canToggle {
                         ToolbarItem(placement: .primaryAction) {
                             Button(command.isRunning ? "Stop" : "Run", systemImage: command.isRunning ? "stop.fill" : "play.fill") {
                                 console.host.toggle(command, in: console.workspaceID)

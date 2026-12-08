@@ -22,16 +22,8 @@ struct InspectorView: View {
                 ToolbarSpacer(.flexible)
 
                 // The inspector's items stay in the toolbar while it's away,
-                // so Run sits beside Expand and the inspector's button whether
-                // the tabs show here or in the chat's place.
-                if let project {
-                    // Present for every project: conditionally inserting/removing
-                    // it (or forcing recreation with .id) makes NSToolbar remove+add
-                    // the item on project switches, flashing the whole toolbar.
-                    ToolbarItem(placement: .primaryAction) {
-                        RunCommandMenu(project: project)
-                    }
-                }
+                // so Expand sits beside the inspector's button whether the
+                // tabs show here or in the chat's place.
                 // This one button expands the tab shown and collapses it back.
                 ToolbarItem(placement: .primaryAction) {
                     let expanded = app.isStageExpanded
@@ -67,45 +59,5 @@ struct InspectorView: View {
         } else {
             InspectorOverview(item: item, project: project)
         }
-    }
-}
-
-/// Runs the project's default command, or picks another from its menu.
-// Structurally constant control (always a Menu): swapping the root view
-// type (Button <-> Menu) inside the ToolbarItem makes NSToolbar recreate
-// the item, flashing the whole toolbar on workspace switches.
-private struct RunCommandMenu: View {
-    let project: Project
-
-    var body: some View {
-        let runnable = project.commands.filter(\.canRun)
-        let defaultCommand = project.defaultCommand
-
-        Menu {
-            Picker("Default Command", selection: Binding(
-                get: { defaultCommand?.id ?? runnable.first?.id },
-                set: { newID in
-                    if let command = project.commands.first(where: { $0.id == newID }) {
-                        project.send(.setDefault, to: command)
-                    }
-                }
-            )) {
-                ForEach(runnable) { cmd in
-                    Label(cmd.title, systemImage: "play.fill").tag(Optional(cmd.id))
-                        .labelStyle(.titleOnly)
-                }
-            }
-            .labelsHidden()
-            .pickerStyle(.inline)
-        } label: {
-            Image(systemName: (defaultCommand?.isRunning ?? false) ? "stop.fill" : "play.fill")
-                .contentTransition(.symbolEffect(.replace))
-        } primaryAction: {
-            if let defaultCommand {
-                project.toggle(defaultCommand)
-            }
-        }
-        .menuIndicator(runnable.count > 1 ? .visible : .hidden)
-        .disabled(defaultCommand == nil)
     }
 }

@@ -10,7 +10,6 @@ struct BackgroundSessionOutputView: View {
 
     var body: some View {
         CommandOutputTextView(output: output) { project.openLink($0, from: session.directory, browse: app.browse(in: app.selectedTask)) }
-            .underBars(.bottom)
             .overlay {
                 if output?.lines.isEmpty == true {
                     Text("No Output")

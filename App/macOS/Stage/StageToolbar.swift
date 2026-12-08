@@ -4,7 +4,8 @@ import SwiftUI
 /// Files tab shows; a page's address, Safari-like, with reload inside it
 /// and the page's size after it; how big a simulator shows; the Changes
 /// tab's scope and diff controls; or, for the pull request whose page the
-/// Pull Requests tab shows, its diff layout, refresh and link. A side chat
+/// Pull Requests tab shows, its diff layout, refresh and link; adding a
+/// command, and what the output the Commands tab shows can do. A side chat
 /// or subagent has none.
 struct StageToolbar: ToolbarContent {
     let tab: StageTab
@@ -59,6 +60,8 @@ struct StageToolbar: ToolbarContent {
             if !isCompact { ToolbarSpacer(.flexible) }
         } else if case .changes = tab, let state = app.selectedProject?.git {
             changesItems(state)
+        } else if case .commands(let commands) = tab, let project = app.selectedProject {
+            commandsItems(commands, in: project)
         } else if case .pullRequests(let pullRequests) = tab, let pullRequest = pullRequests.shown,
                   !pullRequests.showsList || showsDetail(pullRequests.showsDetail) {
             // The page shown's actions are on it, by its state. Folding its
@@ -110,6 +113,72 @@ struct StageToolbar: ToolbarContent {
             sideBySideToggle
             Button("Refresh", systemImage: "arrow.clockwise") { Task { await state.refresh() } }
                 .help("Refresh")
+        }
+    }
+
+    /// A terminal to type in, or a saved command, while the list shows;
+    /// then, for the output shown, running or stopping its command, and on
+    /// their own, keys to press in it and clearing it; or stopping an
+    /// agent's shell.
+    @ToolbarContentBuilder
+    private func commandsItems(_ commands: CommandsTab, in project: Project) -> some ToolbarContent {
+        if !isCompact || !commands.showsDetail {
+            ToolbarItem {
+                Menu("New Terminal", systemImage: "plus") {
+                    Button("New Terminal", systemImage: "apple.terminal") { openTerminal(commands, in: project) }
+                    Button("New Command…", systemImage: "square.and.pencil") { commands.editing = .new }
+                } primaryAction: {
+                    openTerminal(commands, in: project)
+                }
+                .help("New Terminal")
+            }
+        }
+        if !isCompact { ToolbarSpacer(.flexible) }
+        if showsDetail(commands.showsDetail) {
+            if case .command(let id)? = project.selectedCommand,
+               let command = project.commands.first(where: { $0.id == id }) {
+                let console = project.console(for: command)
+                // A terminal has nothing of its own to run, only what's typed in it.
+                if command.canToggle {
+                    ToolbarItem {
+                        Button(command.isRunning ? "Stop" : "Run", systemImage: command.isRunning ? "stop.fill" : "play.fill") {
+                            project.toggle(command)
+                        }
+                        .contentTransition(.symbolEffect(.replace))
+                        .help(command.isRunning ? "Stop, and again to force it" : "Run")
+                    }
+                    ToolbarSpacer(.fixed)
+                }
+                ToolbarItemGroup {
+                    CommandKeysMenu { console.perform(.key($0)) }
+                        .menuIndicator(.hidden)
+                        .disabled(!command.isRunning)
+                    Button("Clear", systemImage: "delete.left") { console.perform(.clear) }
+                        .help("Clear the Output")
+                }
+            } else if case .background(let id)? = project.selectedCommand,
+                      let session = app.selectedTask?.task.backgroundSessions.first(where: { $0.id == id }),
+                      session.canStop, let host = app.selectedTask?.host {
+                ToolbarItem {
+                    Button("Stop", systemImage: "stop.fill") { host.stop(session) }
+                        .help("Stop")
+                }
+            }
+        }
+    }
+
+    /// Shows a terminal that isn't running anything, a new one if each is,
+    /// with its input ready to type a command in.
+    private func openTerminal(_ commands: CommandsTab, in project: Project) {
+        Task {
+            do {
+                let id = try await project.host.idleTerminal(in: project.workspaceID)
+                project.selectedCommand = .command(id)
+                commands.focusesInput = id
+                app.showCommandOutput(in: project)
+            } catch {
+                project.host.actionError = error.localizedDescription
+            }
         }
     }
 
@@ -215,8 +284,8 @@ extension StageTab {
         case .editor, .browser, .simulator: true
         case .files(let files): files.editor != nil
         case .pullRequests(let pullRequests): pullRequests.shown != nil
-        case .changes: true
-        case .commands, .subagents, .sideChat: false
+        case .changes, .commands: true
+        case .subagents, .sideChat: false
         }
     }
 

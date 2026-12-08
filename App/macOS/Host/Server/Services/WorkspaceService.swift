@@ -80,6 +80,8 @@ struct WorkspaceService {
             let terminal = workspace.idleTerminal()
             terminal.run(in: directory, script: script)
             return .command(id: terminal.id)
+        case .idleTerminal:
+            return .command(id: workspace.idleTerminal().id)
         case .setFolders(let paths):
             guard isLocal else { return .hostOnly }
             guard let folders = Self.folders(paths) else { return .failed(message: "That folder no longer exists.") }

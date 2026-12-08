@@ -5,10 +5,11 @@ import SwiftUI
 struct TaskDetailToolbar: ToolbarContent {
     let item: HostTask
     let shown: StageTab?
+    let project: Project?
 
     /// The chat's activity menu comes first whatever shows, so it's the same
-    /// item throughout, then what the tab shown adds. Run and Collapse are
-    /// the inspector's, which stay in the toolbar while the inspector is away.
+    /// item throughout, then what the tab shown adds. Collapse is the
+    /// inspector's, which stays in the toolbar while the inspector is away.
     var body: some ToolbarContent {
         // On the chat, New Chat; on a page, back and forward through its
         // history; on a simulator, which one, in the title's place.
@@ -21,13 +22,14 @@ struct TaskDetailToolbar: ToolbarContent {
                 TaskLeadingButton(item: item)
             }
         }
-        if item.hasActivity {
+        let hasActivity = item.hasActivity
+        if hasActivity {
             ToolbarItem {
-                TaskActivityMenu(item: item)
+                TaskActivityMenu(item: item, project: project)
             }
         }
         if let shown {
-            if item.hasActivity, shown.hasToolbarItems {
+            if hasActivity, shown.hasToolbarItems {
                 ToolbarSpacer(.fixed)
             }
             StageToolbar(tab: shown)

@@ -2,13 +2,13 @@ import SwiftUI
 
 /// A project's saved commands, which run on its host, with the selected one's
 /// output and input beside the list while expanded. In the inspector they
-/// take turns, the output first once one is selected.
+/// take turns, the output first once one is selected. Adding one, and what
+/// the output shown can do, are in the toolbar.
 struct CommandsInspectorView: View {
     @Bindable var project: Project
     /// The chat shown: only its own background shells are listed.
     let item: HostTask
     @Bindable var tab: CommandsTab
-    @State private var editing: CommandEditing?
     @Environment(\.isStageExpanded) private var isExpanded
 
     var body: some View {
@@ -17,7 +17,7 @@ struct CommandsInspectorView: View {
         } detail: {
             console
         }
-        .sheet(item: $editing) { editing in
+        .sheet(item: $tab.editing) { editing in
             CommandEntrySheet(project: project, command: editing.command)
         }
     }
@@ -33,7 +33,7 @@ struct CommandsInspectorView: View {
             tab.showsDetail = true
         }) {
             ForEach(project.commands) { command in
-                CommandEntryRow(command: command, project: project) { editing = .edit(command) }
+                CommandEntryRow(command: command, project: project) { tab.editing = .edit(command) }
                     .tag(Project.CommandSelection.command(command.id))
                     .listRowSeparator(.hidden)
             }
@@ -43,13 +43,11 @@ struct CommandsInspectorView: View {
                 project.send(.move(toIndex: destination > index ? destination - 1 : destination), to: command)
             }
             if !item.task.backgroundSessions.isEmpty {
-                // A plain row rather than a Section header: a section header sits 2pt
-                // right of the "Commands" bar and draws a divider under itself. The
-                // -2 lines its text up with "Commands".
+                // A plain row rather than a Section header, which draws a
+                // divider under itself.
                 Text("Background")
                     .font(.subheadline)
                     .foregroundStyle(.secondary)
-                    .padding(.leading, -2)
                     .padding(.top, project.commands.isEmpty ? 0 : 10)
                     .accessibilityAddTraits(.isHeader)
                     .listRowSeparator(.hidden)
@@ -61,19 +59,11 @@ struct CommandsInspectorView: View {
             }
         }
         .scrollContentBackground(.hidden)
-        .safeAreaBar(edge: .top) {
-            HStack {
-                Text("Commands")
-                    .font(.subheadline)
-                    .foregroundStyle(.secondary)
-                Spacer()
-                Button("New Command", systemImage: "plus") { editing = .new }
-                    .labelStyle(.iconOnly)
-                    .buttonStyle(.borderless)
+        .overlay {
+            if project.commands.isEmpty && item.task.backgroundSessions.isEmpty {
+                ContentUnavailableView("No Commands", systemImage: "terminal",
+                                       description: Text("Add one with + in the toolbar."))
             }
-            .padding(.horizontal, 14)
-            .padding(.vertical, 6)
-            .padding(.top, 7)
         }
     }
 
@@ -81,7 +71,7 @@ struct CommandsInspectorView: View {
         Group {
             if case .command(let id) = project.selectedCommand,
                let command = project.commands.first(where: { $0.id == id }) {
-                CommandConsoleView(command: command, console: project.console(for: command), project: project)
+                CommandConsoleView(command: command, console: project.console(for: command), project: project, tab: tab)
                     .id(command.id)
             } else if case .background(let id) = project.selectedCommand,
                       let session = item.task.backgroundSessions.first(where: { $0.id == id }) {

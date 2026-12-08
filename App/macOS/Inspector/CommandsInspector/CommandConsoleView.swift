@@ -5,78 +5,56 @@ struct CommandConsoleView: View {
     let command: WireCommand
     let console: CommandConsole
     let project: Project
+    let tab: CommandsTab
     @Environment(AppModel.self) private var app
     private let fontSize = CommandOutputTextView.fontSize
 
     var body: some View {
         VStack(spacing: 0) {
-            CommandConsoleHeader(command: command, console: console, project: project)
+            CommandConsoleHeader(command: command)
             CommandOutputTextView(output: console.output, fontSize: fontSize) {
                 project.openLink($0, from: command.directory, browse: app.browse(in: app.selectedTask))
             }
             Divider()
-            CommandInputBar(command: command, console: console, fontSize: fontSize)
+            CommandInputBar(command: command, console: console, tab: tab, fontSize: fontSize)
         }
         .task(id: command.id) { await project.host.follow(console.topic) }
     }
 }
 
+/// Which command this is and how its latest run is going; what it can do
+/// is in the toolbar.
 private struct CommandConsoleHeader: View {
     let command: WireCommand
-    let console: CommandConsole
-    let project: Project
-
-    private let buttonSize: CGFloat = 26
 
     var body: some View {
-        HStack {
-            VStack(alignment: .leading, spacing: 1) {
-                Text(command.title)
-                    .font(.subheadline)
-                    .foregroundStyle(.secondary)
+        VStack(alignment: .leading, spacing: 1) {
+            Text(command.title)
+                .font(.subheadline)
+                .foregroundStyle(.secondary)
+                .lineLimit(1)
+            if let status = command.status {
+                Text(status)
+                    .font(.caption)
+                    .foregroundStyle(.tertiary)
                     .lineLimit(1)
-                if let subtitle {
-                    Text(subtitle)
-                        .font(.caption)
-                        .foregroundStyle(.tertiary)
-                        .lineLimit(1)
-                        .truncationMode(.head)
-                }
+                    .truncationMode(.head)
             }
-            Spacer()
-            HStack(spacing: 6) {
-                Button("Clear", systemImage: "delete.left") { console.perform(.clear) }
-                    .help("Clear the output")
-                    .frame(width: buttonSize, height: buttonSize)
-                    .background(.secondary.opacity(0.15), in: .circle)
-                if command.isRunning || command.canRun {
-                    Button(command.isRunning ? "Stop" : "Run", systemImage: command.isRunning ? "stop.fill" : "play.fill") {
-                        project.toggle(command)
-                    }
-                    .contentTransition(.symbolEffect(.replace))
-                    .help(command.isRunning ? "Stop, and again to force it" : "Run")
-                    .frame(width: buttonSize, height: buttonSize)
-                    .background(.secondary.opacity(0.15), in: .circle)
-                }
-            }
-            .labelStyle(.iconOnly)
-            .font(.caption2)
-            .buttonStyle(.borderless)
         }
+        .frame(maxWidth: .infinity, alignment: .leading)
         .padding(.horizontal, 10)
         .padding(.vertical, 5)
     }
-
-    /// How the latest run is going, as iOS shows it.
-    private var subtitle: String? { command.status }
 }
 
 /// Types a reply into the running command, or runs a one-off script while it's
 /// stopped. Arrow keys recall earlier scripts, or go to the program while it
-/// runs and nothing is typed; Control-C and Control-D always go to it.
+/// runs and nothing is typed; Control-C and Control-D always go to it, and
+/// the toolbar's Keys menu has the rest.
 private struct CommandInputBar: View {
     let command: WireCommand
     @Bindable var console: CommandConsole
+    let tab: CommandsTab
     let fontSize: Double
     @FocusState private var isFocused: Bool
 
@@ -105,13 +83,12 @@ private struct CommandInputBar: View {
                     .onKeyPress(phases: .down, action: handle)
             }
             .font(.system(size: fontSize, weight: .light, design: .monospaced))
-            if command.isRunning {
-                CommandKeysMenu { console.perform(.key($0)) }
-                    .labelStyle(.iconOnly)
-                    .menuIndicator(.hidden)
-                    .buttonStyle(.borderless)
-                    .fixedSize()
-            }
+        }
+        // A terminal just opened takes the keyboard, to type a command in.
+        .onChange(of: tab.focusesInput == command.id, initial: true) { _, focuses in
+            guard focuses else { return }
+            isFocused = true
+            tab.focusesInput = nil
         }
         .padding(.horizontal, 10)
         .padding(.vertical, 7)

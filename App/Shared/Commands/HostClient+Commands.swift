@@ -18,6 +18,15 @@ extension HostClient {
         return id
     }
 
+    /// One of the project's terminals that isn't running anything, or a new one.
+    /// - Returns: The terminal's command ID.
+    func idleTerminal(in workspaceID: UUID) async throws -> UUID {
+        guard case .command(let id) = try await request(.workspace(id: workspaceID, action: .idleTerminal)) else {
+            throw HostClientError.unexpectedReply
+        }
+        return id
+    }
+
     /// Stops a running command, or runs one that isn't.
     func toggle(_ command: WireCommand, in workspaceID: UUID) {
         if command.isRunning {

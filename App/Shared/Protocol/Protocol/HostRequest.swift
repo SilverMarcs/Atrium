@@ -170,6 +170,9 @@ nonisolated enum WorkspaceAction: Codable, Sendable {
     /// with no script of its own that isn't running, or a new one. Replies
     /// `.command` with the terminal's ID.
     case runInTerminal(directory: String, script: String)
+    /// One of the project's terminals to type into: one that isn't running,
+    /// or a new one. Replies `.command` with its ID.
+    case idleTerminal
     /// Replaces the project's folders, the first becoming its primary one.
     /// Only the host itself may.
     case setFolders([String])

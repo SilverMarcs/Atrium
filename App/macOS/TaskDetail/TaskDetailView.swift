@@ -30,11 +30,6 @@ struct TaskDetailView: View {
             if let shown {
                 StageTabView(tab: shown, item: item, project: project)
                     .environment(\.isStageExpanded, true)
-                    // Room to scroll the end out from under the chat's
-                    // button or composer in the corner, which float over
-                    // what scrolls rather than fading it.
-                    .safeAreaPadding(.bottom, ChatOverStageCard.scrollBottomInset(over: shown))
-                    .scrollEdgeEffectHidden(true, for: .bottom)
                     // Each tab's own view, so one tab's state doesn't carry
                     // into the next; a page left behind goes back to its
                     // hidden window.
@@ -81,7 +76,7 @@ struct TaskDetailView: View {
             readRef = item.id
         }
         .toolbar {
-            TaskDetailToolbar(item: item, shown: shown)
+            TaskDetailToolbar(item: item, shown: shown, project: project)
         }
         .navigationTitle(shown?.title ?? app.hosts.navigationTitle(for: item))
         // A page's address takes the title's place, as in Safari, and a

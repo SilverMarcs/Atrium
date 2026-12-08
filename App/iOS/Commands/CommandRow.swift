@@ -12,7 +12,7 @@ struct CommandRow: View {
             .foregroundStyle(command.isRunning ? .red : .accentColor)
             .contentTransition(.symbolEffect(.replace))
             .buttonStyle(.borderless)
-            .disabled(!command.canRun && !command.isRunning)
+            .disabled(!command.canToggle)
         } label: {
             Label {
                 HStack(spacing: 6) {

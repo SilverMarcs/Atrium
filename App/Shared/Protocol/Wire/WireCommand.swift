@@ -26,6 +26,8 @@ nonisolated struct WireCommand: Codable, Sendable, Hashable, Identifiable {
     }
 
     var canRun: Bool { !(script?.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ?? true) }
+    /// Whether Run or Stop applies: it's running, or has a script to run.
+    var canToggle: Bool { isRunning || canRun }
 }
 
 /// A key a client can press in a running command, beyond typing a reply.

@@ -30,7 +30,7 @@ struct CommandEntryRow: View {
                 }
             }
             Spacer()
-            if command.isRunning || command.canRun {
+            if command.canToggle {
                 Button(command.isRunning ? "Stop" : "Run", systemImage: command.isRunning ? "stop.fill" : "play.fill") {
                     project.toggle(command)
                 }
