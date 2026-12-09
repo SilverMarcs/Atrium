@@ -23,6 +23,11 @@ final class AgentSimulators {
     private(set) var shown: [String: [String]] = [:]
     /// Simulators the chat's agent has used in its current turn.
     private(set) var agentUsing: Set<Use> = []
+    /// Simulators the user took from the chat's agent during its turn: its
+    /// simulator tools refuse them until the turn ends.
+    @ObservationIgnored private var userTook: Set<Use> = []
+    /// Chats whose agent's turn is under way, as it is whenever it uses a simulator.
+    @ObservationIgnored private var working: Set<String> = []
     /// The simulator in each chat that tools naming none act on: the one last shown.
     @ObservationIgnored private var current: [String: String] = [:]
     @ObservationIgnored private var sessions: [String: SimulatorSession] = [:]
@@ -47,11 +52,10 @@ final class AgentSimulators {
     /// Shows a simulator in a chat, in a tab of its own, and makes it the one
     /// its agent acts on.
     @discardableResult
-    func show(_ udid: String, in taskID: String, byAgent: Bool = false) -> SimulatorSession? {
+    func show(_ udid: String, in taskID: String) -> SimulatorSession? {
         guard let session = session(udid: udid) else { return nil }
         if shown[taskID]?.contains(udid) != true { shown[taskID, default: []].append(udid) }
         current[taskID] = udid
-        if byAgent { noteAgentUse(of: udid, by: taskID) }
         return session
     }
 
@@ -75,9 +79,11 @@ final class AgentSimulators {
     /// Takes every simulator out of a chat, as it goes away.
     func close(_ taskID: String) {
         stopRecordings(by: taskID)
+        working.remove(taskID)
         guard shown.removeValue(forKey: taskID) != nil else { return }
         current[taskID] = nil
         agentUsing = agentUsing.filter { $0.taskID != taskID }
+        userTook = userTook.filter { $0.taskID != taskID }
         releaseUnused()
     }
 
@@ -120,19 +126,45 @@ final class AgentSimulators {
 
     // MARK: - Agent use
 
-    /// The chat's agent used one of its simulators: it stays marked for the
-    /// rest of its turn.
-    func noteAgentUse(of udid: String, by taskID: String) {
-        guard shown[taskID]?.contains(udid) == true else { return }
+    /// What the agent's simulator tools say once the user takes the simulator.
+    static let userTookControlReply = "The user took control of this simulator, so leave it alone for the rest of this turn. If you still need it, say what for and end your turn."
+
+    /// The chat's agent uses a simulator: it stays marked for the rest of its
+    /// turn, and meanwhile the user's touches and keys on it ask first.
+    /// Refuses one the user took from it this turn.
+    func noteAgentUse(of udid: String, by taskID: String) throws {
+        let use = Use(taskID: taskID, udid: udid)
+        if userTook.contains(use) { throw ToolServer.Failure(Self.userTookControlReply) }
         turnEnds[taskID]?.cancel()
-        agentUsing.insert(Use(taskID: taskID, udid: udid))
+        working.insert(taskID)
+        agentUsing.insert(use)
     }
 
-    /// A chat's agent started or stopped working, which ends its marks.
+    /// The user's input asks before it reaches the simulator: the agent is
+    /// using it, and not only marked as such while its turn winds down.
+    func asksBeforeUserInput(_ use: Use) -> Bool {
+        agentUsing.contains(use) && working.contains(use.taskID)
+    }
+
+    /// The user takes the simulator from the chat's agent for the rest of its
+    /// turn, if it's still under way.
+    func takeControl(_ use: Use) {
+        if working.contains(use.taskID) { userTook.insert(use) }
+        agentUsing.remove(use)
+    }
+
+    /// A chat's agent started or stopped working, which ends its marks and
+    /// the user's control.
     func observe(_ thread: AgentThread) {
         let taskID = thread.id
         turnEnds[taskID]?.cancel()
-        guard !thread.status.isWorking, agentUsing.contains(where: { $0.taskID == taskID }) else { return }
+        guard !thread.status.isWorking else {
+            working.insert(taskID)
+            return
+        }
+        working.remove(taskID)
+        userTook = userTook.filter { $0.taskID != taskID }
+        guard agentUsing.contains(where: { $0.taskID == taskID }) else { return }
         turnEnds[taskID] = Task { [weak self] in
             guard (try? await Task.sleep(for: AgentBrowsers.turnEndGrace)) != nil, let self else { return }
             agentUsing = agentUsing.filter { $0.taskID != taskID }

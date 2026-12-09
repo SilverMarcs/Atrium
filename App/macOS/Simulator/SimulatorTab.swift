@@ -64,7 +64,21 @@ final class SimulatorTab {
 
     /// Whether the chat's agent has used it in its current turn.
     var isAgentUsing: Bool {
-        udid.map { simulators?.agentUsing.contains(AgentSimulators.Use(taskID: taskID, udid: $0)) == true } ?? false
+        use.map { simulators?.agentUsing.contains($0) == true } ?? false
+    }
+
+    /// Whether the user's touches and keys ask first, while the agent uses it.
+    var asksBeforeUserInput: Bool {
+        use.map { simulators?.asksBeforeUserInput($0) == true } ?? false
+    }
+
+    /// The user takes it from the chat's agent for the rest of its turn.
+    func takeControl() {
+        if let use { simulators?.takeControl(use) }
+    }
+
+    private var use: AgentSimulators.Use? {
+        udid.map { AgentSimulators.Use(taskID: taskID, udid: $0) }
     }
 }
 

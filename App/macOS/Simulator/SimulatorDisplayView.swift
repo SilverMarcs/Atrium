@@ -10,6 +10,9 @@ import QuartzCore
 /// - once clicked, keys go to the simulator: ⌘V pastes the Mac's clipboard,
 ///   ⇧⌘H goes home and ⌘← ⌘→ turn the device.
 ///
+/// While the chat's agent uses the simulator, the user's touches and keys
+/// ask whether they take control first, and go nowhere.
+///
 /// The screen is the simulator's own framebuffer as the screen layer's
 /// contents, redrawn whenever the simulator draws.
 final class SimulatorDisplayView: NSView {
@@ -23,6 +26,9 @@ final class SimulatorDisplayView: NSView {
             session?.input.prepare()
         }
     }
+
+    /// The tab it shows in, which says whether the agent is using it.
+    weak var tab: SimulatorTab?
 
     var showsBezel = true {
         didSet {
@@ -268,6 +274,21 @@ final class SimulatorDisplayView: NSView {
         }
     }
 
+    // MARK: - Asking before the user takes the simulator
+
+    /// For a touch or key while the agent uses the simulator: asks whether
+    /// the user takes control, and reports that the input mustn't go on.
+    private func asksFirst() -> Bool {
+        guard let tab, tab.asksBeforeUserInput, let window else { return false }
+        // Input already queued behind the question goes nowhere too.
+        if window.attachedSheet == nil {
+            // Keys held now would come up in the sheet, so stay down in the simulator.
+            releaseInput()
+            window.askToTakeControl(of: "simulator") { [weak tab] in tab?.takeControl() }
+        }
+        return true
+    }
+
     // MARK: - Mouse
 
     override func mouseDown(with event: NSEvent) {
@@ -275,6 +296,7 @@ final class SimulatorDisplayView: NSView {
         guard let session, isBooted else { return }
         let point = devicePoint(event)
         if showsBezel, let index = buttonLayers.firstIndex(where: { $0.button.frame.contains(point) }) {
+            guard !asksFirst() else { return }
             let entry = buttonLayers[index]
             if let down = entry.button.imageDown {
                 entry.layer.contents = down.layerContents(forContentsScale: (window?.backingScaleFactor ?? 2) * 2)
@@ -283,7 +305,7 @@ final class SimulatorDisplayView: NSView {
             gesture = .button(index)
             return
         }
-        guard screenRect.contains(point) else { return }
+        guard screenRect.contains(point), !asksFirst() else { return }
         let fraction = screenFraction(point)
         let pinch = event.modifierFlags.contains(.option)
         session.input.touch(.began, at: fraction, second: pinch ? mirrored(fraction) : nil, edge: pinch ? .none : edge(at: fraction))
@@ -332,6 +354,7 @@ final class SimulatorDisplayView: NSView {
                 return super.scrollWheel(with: event)
             }
             endScroll()
+            guard !asksFirst() else { return }
             let fraction = screenFraction(start)
             scrollFinger = fraction
             session.input.touch(.began, at: fraction)
@@ -376,6 +399,7 @@ final class SimulatorDisplayView: NSView {
         case .began:
             let point = devicePoint(event)
             guard screenRect.contains(point) else { return super.magnify(with: event) }
+            guard !asksFirst() else { return }
             pinch = (screenFraction(point), 0.08)
             if let pinch { session.input.touch(.began, at: finger(pinch, -1), second: finger(pinch, 1)) }
         case .changed:
@@ -399,14 +423,14 @@ final class SimulatorDisplayView: NSView {
     override func keyDown(with event: NSEvent) {
         guard let session, isBooted else { return super.keyDown(with: event) }
         // iOS repeats a held key itself.
-        guard !event.isARepeat, let usage = SimulatorKeys.usage(forMacKey: event.keyCode) else { return }
+        guard !event.isARepeat, let usage = SimulatorKeys.usage(forMacKey: event.keyCode), !asksFirst() else { return }
         heldKeys.insert(usage)
         session.input.key(usage, down: true)
     }
 
     override func keyUp(with event: NSEvent) {
-        guard let session, let usage = SimulatorKeys.usage(forMacKey: event.keyCode) else { return }
-        heldKeys.remove(usage)
+        // Only keys it pressed: one asked about never went down.
+        guard let session, let usage = SimulatorKeys.usage(forMacKey: event.keyCode), heldKeys.remove(usage) != nil else { return }
         session.input.key(usage, down: false)
     }
 
@@ -435,6 +459,8 @@ final class SimulatorDisplayView: NSView {
               event.type == .keyDown, event.modifierFlags.contains(.command) else { return super.performKeyEquivalent(with: event) }
         let key = event.charactersIgnoringModifiers?.lowercased() ?? ""
         let shift = event.modifierFlags.contains(.shift)
+        // Home and turning, like the buttons below the device, don't ask
+        // first; keys typed into the screen do.
         switch (key, event.keyCode) {
         case ("h", _) where shift:
             session.input.press(.home)
@@ -446,6 +472,7 @@ final class SimulatorDisplayView: NSView {
             session.rotate(clockwise: true)
             return true
         case ("v", _):
+            guard !asksFirst() else { return true }
             // ⌘ is already down in the simulator; the V goes once its clipboard has the text.
             Task {
                 await session.pasteMacClipboard()
@@ -454,6 +481,7 @@ final class SimulatorDisplayView: NSView {
             }
             return true
         case ("a", _), ("c", _), ("x", _), ("z", _), ("f", _), ("b", _), ("i", _), ("u", _), (_, 0x24), (_, 0x33), (_, 0x7D), (_, 0x7E):
+            guard !asksFirst() else { return true }
             if let usage = SimulatorKeys.usage(forMacKey: event.keyCode) {
                 session.input.key(usage, down: true)
                 session.input.key(usage, down: false)

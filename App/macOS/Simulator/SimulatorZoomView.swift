@@ -33,6 +33,7 @@ struct SimulatorZoomView: NSViewRepresentable {
 
     func updateNSView(_ view: SimulatorScrollView, context: Context) {
         let display = view.display
+        display.tab = tab
         display.session = session
         display.showsBezel = showsBezel
         display.showsInnerScreen = showsInnerScreen

@@ -123,7 +123,8 @@ struct SimulatorTools {
         try requireXcode()
         let caller = try call.requiredCaller()
         let udid = try call.required("udid").uppercased()
-        guard let session = simulators.show(udid, in: caller, byAgent: true) else {
+        try simulators.noteAgentUse(of: udid, by: caller)
+        guard let session = simulators.show(udid, in: caller) else {
             throw Failure("No simulator has UDID \(udid); simulator_list lists them.")
         }
         if session.device.state == .shutdown {
@@ -153,6 +154,8 @@ struct SimulatorTools {
             // Refs from the snapshot before the batch serve every step; checks catch any that moved.
             for (index, step) in steps.enumerated() {
                 do {
+                    // The user may take the simulator between steps.
+                    if let caller = call.caller { try simulators.noteAgentUse(of: session.udid, by: caller) }
                     let note = try await perform(ToolCall(arguments: step, credential: call.credential, caller: call.caller), on: session)
                     if let note { notes.append("Step \(index + 1): \(note)") }
                 } catch {
@@ -323,16 +326,16 @@ struct SimulatorTools {
         let session: SimulatorSession
         if let udid = call.string("udid")?.uppercased() {
             guard let found = simulators.session(udid: udid) else { throw Failure("No simulator has UDID \(udid); simulator_list lists them.") }
+            if let caller = call.caller { try simulators.noteAgentUse(of: udid, by: caller) }
             if found.lastAgentUse == .distantPast { found.prepareReading() }
             found.lastAgentUse = .now
-            if let caller = call.caller { simulators.noteAgentUse(of: udid, by: caller) }
             session = found
         } else {
             let caller = try call.requiredCaller()
             guard let found = simulators.session(for: caller) else {
                 throw Failure("Your chat shows no simulator; open one with simulator_open.")
             }
-            simulators.noteAgentUse(of: found.udid, by: caller)
+            try simulators.noteAgentUse(of: found.udid, by: caller)
             session = found
         }
         guard session.isBooted else { throw Failure("\(session.device.name) is shut down; boot it with simulator_open.") }

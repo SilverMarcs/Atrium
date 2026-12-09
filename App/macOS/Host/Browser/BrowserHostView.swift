@@ -78,20 +78,7 @@ final class BrowserHostView: NSView {
                   let hit = content.hitTest(content.superview?.convert(event.locationInWindow, from: nil) ?? event.locationInWindow),
                   hit.isDescendant(of: browser.webView) else { return false }
         }
-        askToTakeControl()
+        window.askToTakeControl(of: "page") { [weak browser] in browser?.takeControl() }
         return true
-    }
-
-    private func askToTakeControl() {
-        guard let browser, let window else { return }
-        let alert = NSAlert()
-        alert.messageText = "The agent is using this page"
-        alert.informativeText = "Take control to use it yourself. The agent is told and leaves the browser alone for the rest of its turn."
-        alert.addButton(withTitle: "Take Control")
-        alert.addButton(withTitle: "Cancel")
-        alert.beginSheetModal(for: window) { [weak browser] response in
-            guard response == .alertFirstButtonReturn else { return }
-            browser?.takeControl()
-        }
     }
 }
