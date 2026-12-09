@@ -6,6 +6,23 @@
         <description>Diffs updates</description>
         <language>en</language>
         <item>
+            <title>Version 1.3.105</title>
+            <pubDate>Wed, 09 Dec 2026 00:40:22 +0000</pubDate>
+            <sparkle:version>170</sparkle:version>
+            <sparkle:shortVersionString>1.3.105</sparkle:shortVersionString>
+            <sparkle:minimumSystemVersion>26.0</sparkle:minimumSystemVersion>
+            <description><![CDATA[<ul>
+<li>Ask before the user takes the browser from a working agent, and hold the page&#x27;s size for it</li>
+<li>Let the composer&#x27;s glass shadow fade out over the stage</li>
+<li>Hide the Commands section in the Activity menu when the project has none</li>
+</ul>]]></description>
+            <enclosure
+                url="https://github.com/SilverMarcs/Atrium/releases/download/v1.3.105/Diffs.dmg"
+                length="14013350"
+                type="application/x-apple-diskimage"
+                sparkle:edSignature="c/2mKb0BhXylrcEeoFx3WzJzNSMzW+pc6oh08oW0KpomeNa/UMq+SdmvopXQ1NVpIHtyGygd0Nqijg8ojEnTAw==" />
+        </item>
+        <item>
             <title>Version 1.3.104</title>
             <pubDate>Tue, 08 Dec 2026 03:09:01 +0000</pubDate>
             <sparkle:version>169</sparkle:version>
@@ -1434,6 +1451,6 @@
     </channel>
 </rss>
 <!-- sparkle-signatures:
-edSignature: +uTYIg+W+XclqIyolKB1fx/p70Qwv43NqynXngrGtKPR8qKVkb2r8WCTdbEwvhmtMWy3HKz+LYYTZKmMxUz5BQ==
-length: 81330
+edSignature: hIMaqsbVis4tuurhjTUapdnzUecW5RT+9fXYqlOHuaEZyJLD50J3+5nXQJS0wJryYzvy1UjmJNa96NfO9qh5DA==
+length: 82330
 -->
