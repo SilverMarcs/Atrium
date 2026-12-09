@@ -237,18 +237,44 @@ extension AppModel {
     /// turns the chat's browser off. Nil for a chat that can't show one: one
     /// on another host, or with no project.
     func browse(in item: HostTask?) -> ((URL) -> Void)? {
-        guard let item, item.host.isLocal, item.task.workspaceID != nil else { return nil }
+        guard let chat = item.flatMap(browsingChat) else { return nil }
         return { [weak self] url in
             guard let self else { return }
-            guard canBrowse(in: item) else {
-                NSWorkspace.shared.open(url)
-                return
-            }
-            // A tab of its own, so a page the agent is on stays put.
-            let browser = browsers.newTab(for: item.task.id)
-            if selectedTask?.id == item.id { show(browser) }
-            Task { try? await browser.open(url) }
+            if openInNewTab(url, of: chat) == nil { NSWorkspace.shared.open(url) }
         }
+    }
+
+    /// Whether a page an agent showed in `item` can open in its chat's browser.
+    func canOpenPages(from item: HostTask) -> Bool {
+        browsingChat(for: item).map(canBrowse(in:)) == true
+    }
+
+    /// Shows a page an agent showed, saved as a file, in a new tab of its
+    /// chat's browser, expanded in the chat's place; false while the chat
+    /// has no browser.
+    func openPage(_ file: URL, from item: HostTask) -> Bool {
+        guard let chat = browsingChat(for: item), openInNewTab(file, of: chat) != nil else { return false }
+        if selectedTask?.id == chat.id { isStageExpanded = true }
+        return true
+    }
+
+    /// The chat whose browser `item`'s links and pages open in: its own, or
+    /// for a side chat or subagent, the chat it works for, whose tabs show
+    /// it. Nil for a chat that can't have one: one on another host, or with no project.
+    private func browsingChat(for item: HostTask) -> HostTask? {
+        let chat = item.parent.map { HostTask(host: item.host, task: $0) } ?? item
+        return chat.host.isLocal && chat.task.workspaceID != nil ? chat : nil
+    }
+
+    /// Opens a page in a new tab of the chat's browser, shown while the chat
+    /// is on screen; nil while Settings turns the browser off.
+    private func openInNewTab(_ url: URL, of chat: HostTask) -> AgentBrowser? {
+        guard canBrowse(in: chat) else { return nil }
+        // A tab of its own, so a page the agent is on stays put.
+        let browser = browsers.newTab(for: chat.task.id)
+        if selectedTask?.id == chat.id { show(browser) }
+        Task { try? await browser.open(url) }
+        return browser
     }
 
     /// Follows the chat's browser tabs as they open and close, such as the

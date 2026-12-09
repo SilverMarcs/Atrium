@@ -323,6 +323,7 @@ struct SessionChatView: View {
     // One action for the chat's lifetime: a new one on every update would
     // update every reply's Markdown view.
     .environment(\.openURL, links.action)
+    .environment(\.chatLinks, links)
     .markdownActions { [links] target in
       guard case .link(let link) = target, let url = URL(string: link) else { return [] }
       return links.menuActions(for: url)
@@ -509,6 +510,19 @@ final class ChatLinkOpener {
       NSWorkspace.shared.open(url)
     })
     return actions
+  }
+
+  /// Whether the agent's pages can open on their own in the chat's browser.
+  var canOpenPages: Bool {
+    guard let app, let item else { return false }
+    return app.canOpenPages(from: item)
+  }
+
+  /// Shows a page the agent showed, saved as a file, in the chat's browser,
+  /// in the chat's place; false while the chat has no browser.
+  func openPage(_ file: URL) -> Bool {
+    guard let app, let item else { return false }
+    return app.openPage(file, from: item)
   }
 
   /// Shows the chat's pull request `url` goes to in a tab; nil for any other link.

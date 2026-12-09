@@ -21,6 +21,8 @@ extension EnvironmentValues {
     /// Whether a chat's tab shows expanded in the chat's place rather than
     /// in the inspector.
     @Entry var isStageExpanded = false
+    /// Opens what a chat's replies link to, and the pages its agent shows on their own.
+    @Entry var chatLinks: ChatLinkOpener?
 }
 
 extension FocusedValues {

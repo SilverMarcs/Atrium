@@ -69,10 +69,14 @@ final class ChatPageModel {
     }
 
     /// A page without a doctype would lay out in quirks mode, which the
-    /// styles Atrium gives it aren't written for.
-    private static func standardsMode(_ html: String) -> String {
-        let start = html.trimmingPrefix(while: \.isWhitespace).prefix(9)
-        return start.lowercased() == "<!doctype" ? html : "<!doctype html>\n" + html
+    /// styles Atrium gives it aren't written for. `head` goes right after
+    /// the doctype, before anything of the page's own.
+    nonisolated static func standardsMode(_ html: String, head: String = "") -> String {
+        var content = html.trimmingPrefix(while: \.isWhitespace)
+        if content.prefix(9).lowercased() == "<!doctype", let end = content.firstIndex(of: ">") {
+            content = content[content.index(after: end)...]
+        }
+        return "<!doctype html>\n" + head + content
     }
 
     #if os(macOS)
@@ -81,6 +85,22 @@ final class ChatPageModel {
         guard let text = try? await webPage.callJavaScript("return window.getSelection().toString()") as? String,
               !text.isEmpty else { return }
         Pasteboard.copy(text)
+    }
+    #endif
+
+    #if os(macOS)
+    /// The page saved where a browser can open it on its own, in place of
+    /// the copy saved last time.
+    func saveForBrowser() async throws -> URL {
+        guard let html else { throw CocoaError(.fileReadNoSuchFile) }
+        let data = await ChatPageExport.standalone(html, title: page.title, media: files?.media)
+        let folder = URL.temporaryDirectory.appending(path: "Pages", directoryHint: .isDirectory)
+            .appending(path: page.key?.addingPercentEncoding(withAllowedCharacters: .alphanumerics) ?? "page",
+                       directoryHint: .isDirectory)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        let file = folder.appending(path: ChatPageExport(data: data, format: .html, title: page.title).filename)
+        try data.write(to: file, options: .atomic)
+        return file
     }
     #endif
 

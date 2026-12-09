@@ -46,6 +46,23 @@ struct ChatPageExport: Transferable {
         return Data(MediaSource.replacingHTMLImages(in: html) { inlined[$0] }.utf8)
     }
 
+    #if os(macOS)
+    /// The page to open on its own, such as in the chat's browser: as `html`
+    /// writes it, looking as it does in the chat. Only symbols its HTML
+    /// names draw, not those its own script adds.
+    static func standalone(_ html: String, title: String, media: ChatMedia?) async -> Data {
+        let page = String(decoding: await self.html(html, media: media), as: UTF8.self)
+        var symbols: [String: Data] = [:]
+        for match in page.matches(of: /data-symbol\s*=\s*\\?["']?([\w.-]+)/) {
+            let name = String(match.1)
+            if symbols[name] == nil { symbols[name] = ChatPageSymbols.png(named: name) }
+        }
+        // Its head goes first, before the page's own styles, which win over it.
+        let head = await ChatPageScripts.standaloneHead(title: title, symbols: symbols)
+        return Data(ChatPageModel.standardsMode(page, head: head).utf8)
+    }
+    #endif
+
     /// A picture of the whole page. Inline, a page draws on the chat's
     /// background, so the picture gets the theme's own background behind it.
     @MainActor

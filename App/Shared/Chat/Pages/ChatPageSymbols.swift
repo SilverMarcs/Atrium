@@ -31,7 +31,8 @@ nonisolated struct ChatPageSymbols: URLSchemeHandler {
         }
     }
 
-    private static func png(named name: String) -> Data? {
+    /// The symbol drawn opaque on clear; nil for a name SF Symbols doesn't have.
+    static func png(named name: String) -> Data? {
         #if os(macOS)
         let configuration = NSImage.SymbolConfiguration(pointSize: pointSize, weight: .regular)
         guard let symbol = NSImage(systemSymbolName: name, accessibilityDescription: nil)?

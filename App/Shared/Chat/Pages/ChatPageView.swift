@@ -3,8 +3,8 @@ import WebKit
 
 /// A page an agent showed, inline in its reply at the reply's width and as
 /// tall as the page. It never scrolls itself; the chat scrolls past it. On
-/// Mac its context menu copies, opens it full screen or downloads it; on
-/// iPhone and iPad an Expand button opens it on its own. While the agent is
+/// Mac its context menu copies, opens it in the chat's browser or downloads
+/// it; on iPhone and iPad an Expand button opens it on its own. While the agent is
 /// still writing it, a placeholder stands in.
 struct ChatPageView: View {
     let page: TranscriptPage
@@ -25,6 +25,7 @@ private struct ChatPageInline: View {
     @State private var model: ChatPageModel?
     @State private var isExpanded = false
     #if os(macOS)
+    @Environment(\.chatLinks) private var links
     @State private var downloadError: String?
     #endif
 
@@ -41,7 +42,7 @@ private struct ChatPageInline: View {
                     .webViewContentBackground(.hidden)
                     // A drag that starts on the page scrolls the chat rather than bouncing the page.
                     .scrollBounceBehavior(.basedOnSize)
-                    .chatPageMenu(model, expand: { isExpanded = true }, download: download)
+                    .chatPageMenu(model, expand: expand, download: download)
                     #if os(macOS)
                     // A web view keeps the wheel even with nothing to scroll; the chat should get it.
                     .overlay { ScrollWheelPassthrough() }
@@ -92,6 +93,21 @@ private struct ChatPageInline: View {
             self.model = model
             await model.load(page)
         }
+    }
+
+    /// Opens the page on its own: on Mac in a tab of the chat's browser, in
+    /// the chat's place, while the chat has one; otherwise in a sheet.
+    private func expand() {
+        #if os(macOS)
+        if let links, links.canOpenPages, let model {
+            Task {
+                let file = try? await model.saveForBrowser()
+                if file.map(links.openPage) != true { isExpanded = true }
+            }
+            return
+        }
+        #endif
+        isExpanded = true
     }
 
     #if os(macOS)

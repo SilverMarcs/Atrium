@@ -55,13 +55,17 @@ enum ChatPageScripts {
         box-shadow:0 2px 8px rgb(0 0 0/.18)}
         """
 
-    /// Tabs switch their panels, `data-tooltip` shows on hover or tap and
-    /// `data-symbol` draws its SF Symbol, so pages need no script of their own.
-    private static let behaviors = """
+    /// `data-symbol` draws its SF Symbol, asked for in Atrium's own scheme.
+    private static let symbolBehavior = """
         function symbols(){document.querySelectorAll("[data-symbol]").forEach(function(el){
         el.style.setProperty("--atrium-symbol",'url("atrium-symbol:'+encodeURIComponent(el.dataset.symbol)+'")');});}
         document.addEventListener("DOMContentLoaded",symbols);
         new MutationObserver(symbols).observe(document.documentElement,{childList:true,subtree:true,attributes:true,attributeFilter:["data-symbol"]});
+        """
+
+    /// Tabs switch their panels and `data-tooltip` shows on hover or tap, so
+    /// pages need no script of their own.
+    private static let behaviors = """
         document.addEventListener("click",function(e){
         var tab=e.target.closest&&e.target.closest("[role=tab]"),list=tab&&tab.closest("[role=tablist]");if(!list)return;
         list.querySelectorAll("[role=tab]").forEach(function(t){var on=t===tab,p=document.getElementById(t.getAttribute("aria-controls"));
@@ -80,8 +84,28 @@ enum ChatPageScripts {
         (function(){\
         var v=document.createElement("meta");v.name="viewport";v.content="width=device-width,initial-scale=1";\
         var s=document.createElement("style");s.textContent=\(String(reflecting: variables + components));\
-        document.documentElement.append(v,s);\(behaviors)})();
+        document.documentElement.append(v,s);\(symbolBehavior)\(behaviors)})();
         """
+
+    #if os(macOS)
+    /// What a page saved to open on its own, as in a browser, starts with in
+    /// place of the scripts above: the theme on its own background, the
+    /// behaviors, and each SF Symbol it names drawn in, since a browser has
+    /// no scheme to ask for them.
+    static func standaloneHead(title: String, symbols: [String: Data]) -> String {
+        let title = title.replacing("&", with: "&amp;").replacing("<", with: "&lt;").replacing(">", with: "&gt;")
+        let symbolStyles = symbols.map { name, png in
+            "[data-symbol=\"\(name)\"]{--atrium-symbol:url(\"data:image/png;base64,\(png.base64EncodedString())\")}"
+        }.joined()
+        return """
+            <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">\
+            <title>\(title)</title>\
+            <style>\(variables)\(components)html{background:var(--background)!important}\(symbolStyles)</style>\
+            <script>(function(){\(behaviors)})();</script>
+
+            """
+    }
+    #endif
 
     /// Name of the message a page shown at its own height posts its height in.
     static let heightMessage = "atriumHeight"
