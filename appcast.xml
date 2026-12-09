@@ -6,6 +6,21 @@
         <description>Diffs updates</description>
         <language>en</language>
         <item>
+            <title>Version 1.3.107</title>
+            <pubDate>Wed, 09 Dec 2026 05:54:28 +0000</pubDate>
+            <sparkle:version>172</sparkle:version>
+            <sparkle:shortVersionString>1.3.107</sparkle:shortVersionString>
+            <sparkle:minimumSystemVersion>26.0</sparkle:minimumSystemVersion>
+            <description><![CDATA[<ul>
+<li>Let the chat&#x27;s corner button and card be dragged to either bottom corner</li>
+</ul>]]></description>
+            <enclosure
+                url="https://github.com/SilverMarcs/Atrium/releases/download/v1.3.107/Diffs.dmg"
+                length="14158439"
+                type="application/x-apple-diskimage"
+                sparkle:edSignature="cKnZj2PyGR+TU2PGmJjJRCYLv8to5J1cECfaqKnLyMHUOeYwGdGRls8GEXY3ZP3f0m383ocZkEGGpVCyi6eaAg==" />
+        </item>
+        <item>
             <title>Version 1.3.106</title>
             <pubDate>Wed, 09 Dec 2026 03:43:09 +0000</pubDate>
             <sparkle:version>171</sparkle:version>
@@ -1467,6 +1482,6 @@
     </channel>
 </rss>
 <!-- sparkle-signatures:
-edSignature: sS2B5NMKZb9YRJx9yuRHIOLd9aWFofO3HjQcLXATEqvcqk9cVfIduLvc1DY5D9PbulhNlDIr0pFOPEdi4APKCA==
-length: 83236
+edSignature: YrrAaNTBUOAtpQd+gfKoc3J9kq6D5IRglqfRcFXB8O+Q1lN9SpG9rtnygiPLDInN2d++h04fWco0f87oPxdTDQ==
+length: 84065
 -->
