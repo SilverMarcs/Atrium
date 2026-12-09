@@ -23,6 +23,11 @@ nonisolated struct GitRepositoryStatus: Codable, Sendable, Equatable, Identifiab
         !stagedFiles.isEmpty || !unstagedFiles.isEmpty
     }
 
+    /// Files changed, staged or not; a file partly staged counts once.
+    var changedFileCount: Int {
+        Set((stagedFiles + unstagedFiles).map(\.repositoryRelativePath)).count
+    }
+
     var hasTrackingBranch: Bool { upstreamBranch != nil }
 
     /// Whether there's nothing to push or pull.

@@ -80,8 +80,7 @@ struct InspectorOverview: View {
             return Text(folders.map(\.name).formatted(.list(type: .and, width: .narrow)))
         case .changes:
             let repositories = project?.git.listedRepositories ?? []
-            // A file partly staged is in both lists.
-            let files = repositories.reduce(0) { $0 + Set(($1.stagedFiles + $1.unstagedFiles).map(\.repositoryRelativePath)).count }
+            let files = repositories.reduce(0) { $0 + $1.changedFileCount }
             guard files > 0 else { return Text("No changes") }
             let added = repositories.reduce(0) { $0 + $1.uncommittedLines.added }
             let removed = repositories.reduce(0) { $0 + $1.uncommittedLines.removed }

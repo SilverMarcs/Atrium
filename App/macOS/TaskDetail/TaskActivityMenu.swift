@@ -1,9 +1,10 @@
 import SwiftUI
 
 /// What the chat has going on beside it, in one toolbar menu: its pull
-/// requests, subagents, side chat and its project's commands, each opening
-/// in its inspector tab. Only what the chat has shows, each in its own
-/// section; badged with how many subagents and commands are still running.
+/// requests, its project's uncommitted and unpushed changes, its subagents,
+/// side chat and its project's commands, each opening in its inspector tab.
+/// Only what the chat has shows, each in its own section; badged with how
+/// many subagents and commands are still running.
 struct TaskActivityMenu: View {
     let item: HostTask
     let project: Project?
@@ -15,6 +16,18 @@ struct TaskActivityMenu: View {
                 if !item.task.pullRequests.isEmpty {
                     Section("Pull Requests") {
                         PullRequestButtons(item: item)
+                    }
+                }
+                if let repositories = project?.git.unsettledRepositories, !repositories.isEmpty {
+                    Section("Changes") {
+                        ForEach(repositories) { status in
+                            Button {
+                                app.openNewTab(.changes)
+                            } label: {
+                                MenuItemLabel(text: status.name, detail: status.menuDetail,
+                                              icon: Image(systemName: NewTabKind.changes.systemImage))
+                            }
+                        }
                     }
                 }
                 if item.hasSubagents {
@@ -106,11 +119,35 @@ private struct CommandMenuButtons: View {
     }
 }
 
+private extension GitRepositoryStatus {
+    /// Under its name in the menu, a line each: "+12 −3 · 2 to push · 1 to
+    /// pull", then its branch, which may be long. Plain, as a menu item's
+    /// subtitle drops when its title has colors.
+    var menuDetail: String {
+        let counts = [
+            isDirty ? LineCounts.string(added: uncommittedLines.added, removed: uncommittedLines.removed) : nil,
+            unpushedCommits.isEmpty ? nil : "\(unpushedCommits.count) to push",
+            remoteAheadCount > 0 ? "\(remoteAheadCount) to pull" : nil,
+        ].compactMap(\.self)
+        return "\(counts.joined(separator: " · "))\n\(shownBranch)"
+    }
+}
+
+extension GitInspectorState {
+    /// The repositories the Changes tab lists that have something to
+    /// commit, push or pull.
+    var unsettledRepositories: [GitRepositoryStatus] {
+        listedRepositories.filter { $0.isDirty || !$0.isSynced }
+    }
+}
+
 extension HostTask {
     /// Whether the Activity menu has anything to show for the chat. A
     /// project's commands count even before the chat's first prompt, and
-    /// before they load, so the item isn't added as they arrive.
+    /// before they load, so the item isn't added as they arrive. Changes
+    /// count while there are any, so the item comes and goes with them.
     func hasActivity(in project: Project?) -> Bool {
-        project?.mayHaveCommands == true || !task.pullRequests.isEmpty || hasSubagents || sideChat != nil
+        project?.mayHaveCommands == true || project?.git.unsettledRepositories.isEmpty == false
+            || !task.pullRequests.isEmpty || hasSubagents || sideChat != nil
     }
 }
