@@ -11,22 +11,19 @@ nonisolated enum CodexTranscript {
         var pendingQuestions: [AgentQuestion] = []
         for turn in turns {
             guard let turnID = turn["id"] as? String else { continue }
-            let items = turn["items"] as? [[String: Any]] ?? []
-            let hasTurnAnswer = turn["status"] as? String == "completed"
-                && items.contains {
-                    $0["type"] as? String == "agentMessage" && $0["phase"] as? String == "final_answer"
-                        && !($0["text"] as? String ?? "").isEmpty
-                }
+            // An answer item can finish before its turn does, or the turn can
+            // fail after it, so only a completed turn has a final answer.
+            let isCompleted = turn["status"] as? String == "completed"
             var segment = 0
             var isStarted = false
             var blocks: [TranscriptBlock] = []
             func flushAssistant() {
                 guard !blocks.isEmpty else { return }
-                messages.append(TranscriptMessage(id: "\(turnID).\(segment)", role: .assistant, blocks: blocks, hasTurnAnswer: hasTurnAnswer))
+                messages.append(TranscriptMessage(id: "\(turnID).\(segment)", role: .assistant, blocks: blocks))
                 blocks = []
                 segment += 1
             }
-            for item in items {
+            for item in turn["items"] as? [[String: Any]] ?? [] {
                 guard let id = item["id"] as? String else { continue }
                 if item["type"] as? String == "userMessage" {
                     flushAssistant()
@@ -64,6 +61,7 @@ nonisolated enum CodexTranscript {
                     if let question = CodexAsyncQuestion(item: item) { pendingQuestions += question.questions }
                     if let text = item["text"] as? String, !text.isEmpty {
                         let phase = (item["phase"] as? String).flatMap(TranscriptBlock.Phase.init(rawValue:))
+                            .map { $0 == .finalAnswer && !isCompleted ? .partialAnswer : $0 }
                         blocks.append(.text(text, id: id, phase: phase))
                     }
                 } else if let image = generatedImage(in: item) {

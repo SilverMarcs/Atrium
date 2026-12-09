@@ -73,6 +73,7 @@ struct SessionChatView: View {
             SessionChatMessageRow(
               message: row.message,
               isStreaming: turns.liveIDs.contains(row.id),
+              progressIDs: turns.progressIDs(in: row.message),
               isRewindable: row.pendingPrompt == nil && row.message.editTarget != nil,
               pendingPrompt: row.pendingPrompt,
               queuedPrompt: row.queuedPrompt,
@@ -112,7 +113,7 @@ struct SessionChatView: View {
         }
         .id(stackID)
         .coordinateSpace(.named(TurnFill.coordinateSpace))
-        .modifier(ReplyPrefetch(rows: rows, liveIDs: turns.liveIDs))
+        .modifier(ReplyPrefetch(rows: rows, turns: turns))
         .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { flights.rowWidth = $0 }
         // Only across: the rows' frame in the window moves with every scrolled frame.
         .onGeometryChange(for: CGFloat.self) { $0.frame(in: .global).maxX } action: { flights.rowsMaxX = $0 }

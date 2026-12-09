@@ -71,7 +71,7 @@ struct TaskChatView: View {
                             .accessibilityHidden(true)
                         ForEach(sections.historyMessages.enumerated(), id: \.element.id) { index, message in
                             TranscriptMessageRow(
-                                message: message, isStreaming: turns.liveIDs.contains(message.id),
+                                message: message, isStreaming: turns.liveIDs.contains(message.id), progressIDs: turns.progressIDs(in: message),
                                 edit: message.editTarget != nil
                                     ? PromptAction(isEnabled: { editEnabled && composer.canBeginEditing(message.id) }, perform: { composer.beginEditing(message, in: item) }) : nil,
                                 fork: message.editTarget != nil
@@ -101,7 +101,7 @@ struct TaskChatView: View {
                             VStack(alignment: .leading, spacing: 0) {
                                 ForEach(sections.turnMessages.enumerated(), id: \.element.id) { index, message in
                                     TranscriptMessageRow(
-                                        message: message, isStreaming: turns.liveIDs.contains(message.id),
+                                        message: message, isStreaming: turns.liveIDs.contains(message.id), progressIDs: turns.progressIDs(in: message),
                                         edit: message.editTarget != nil
                                             ? PromptAction(isEnabled: { editEnabled && composer.canBeginEditing(message.id) }, perform: { composer.beginEditing(message, in: item) }) : nil,
                                         fork: message.editTarget != nil

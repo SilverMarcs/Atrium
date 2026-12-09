@@ -1,7 +1,7 @@
 import SwiftUI
 
 /// The work behind a reply: how many tool calls it took. It only counts
-/// them until an agent reports back or commentary folds; then it opens every
+/// them until an agent reports back or progress notes fold; then it opens every
 /// step in order, updating while the agent still works. One view for both,
 /// so its capsule grows into the button.
 struct AssistantStepsButton: View {

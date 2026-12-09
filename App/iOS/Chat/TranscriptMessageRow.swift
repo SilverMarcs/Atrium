@@ -4,6 +4,8 @@ import SwiftUI
 struct TranscriptMessageRow: View {
     let message: TranscriptMessage
     let isStreaming: Bool
+    /// A finished reply's progress notes, which sit in its steps.
+    let progressIDs: Set<String>
     var edit: PromptAction?
     var fork: PromptAction?
     /// Forks the chat through a finished reply.
@@ -23,7 +25,7 @@ struct TranscriptMessageRow: View {
                 sendFlight: { [id = message.id] in $0.flight(forConfirmed: id) }
             )
         case .assistant:
-            AssistantMessageView(blocks: message.blocks, isStreaming: isStreaming, hasTurnAnswer: message.hasTurnAnswer, fork: forkReply)
+            AssistantMessageView(blocks: message.blocks, isStreaming: isStreaming, progressIDs: progressIDs, fork: forkReply)
         }
     }
 }

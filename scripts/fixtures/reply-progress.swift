@@ -30,9 +30,28 @@ struct MessagePhaseTests {
         ["id": "turn", "status": status, "items": items]
     }
 
+    /// A reply of a turn with no other replies, as the timeline shows it.
     static func reply(_ message: TranscriptMessage, streaming: Bool = false) -> AssistantReply {
-        AssistantReply(blocks: message.blocks, isStreaming: streaming, hasTurnAnswer: message.hasTurnAnswer)
+        let turns = ConversationTurns(messages: [message], pendingPrompts: [], status: streaming ? .processing : .idle)
+        return AssistantReply(blocks: message.blocks, progressIDs: turns.progressIDs(in: message))
     }
+
+    /// Each reply's visible text, as the timeline shows a conversation.
+    static func texts(_ messages: [TranscriptMessage], status: AgentThreadStatus = .idle) -> [String?] {
+        let turns = ConversationTurns(messages: messages, pendingPrompts: [], status: status)
+        return turns.messages.filter { $0.role == .assistant }
+            .map { AssistantReply(blocks: $0.blocks, progressIDs: turns.progressIDs(in: $0)).text }
+    }
+
+    static func userPrompt(_ id: String, isSteer: Bool = false) -> TranscriptMessage {
+        TranscriptMessage(id: id, role: .user, blocks: [.text("Do it", id: id)], isSteer: isSteer)
+    }
+
+    static func agent(_ id: String, _ blocks: [TranscriptBlock], isWake: Bool = false) -> TranscriptMessage {
+        TranscriptMessage(id: id, role: .assistant, blocks: blocks, isWake: isWake)
+    }
+
+    static func tools(_ id: String) -> TranscriptBlock { .tools(count: 1, latest: nil, id: id) }
 
     @MainActor
     static func main() throws {
@@ -70,11 +89,12 @@ struct MessagePhaseTests {
         ])])
         let segments = steered.filter { $0.role == .assistant }
         check(segments.count == 2, "A steer must retain the existing message boundaries")
-        check(reply(segments[0]).text == nil && reply(segments[0]).steps.first?.text == "First progress", "Progress before a steer must also fold")
-        check(reply(segments[1]).text == "Done", "Answer after a steer must stay visible")
+        check(texts(steered) == [nil, "Done"], "Progress before a steer folds, and the answer after it stays")
 
         let legacy = CodexTranscript.messages(fromTurns: [turn([prompt, item("old", "Old progress"), item("old-answer", "Old answer")])]).last!
-        check(reply(legacy).text == "Old progress\n\nOld answer", "Unclassified history must stay readable")
+        check(reply(legacy).text == "Old progress\n\nOld answer", "Unclassified history without tool calls must stay readable")
+        let legacyWork = CodexTranscript.messages(fromTurns: [turn([prompt, item("old", "Old progress"), work, item("old-answer", "Old answer")])])
+        check(texts(legacyWork) == ["Old answer"], "Unclassified Codex history folds as other providers do")
         let future = CodexTranscript.messages(fromTurns: [turn([item("future", "Future content", "new_phase"), item("answer", "Done", "final_answer")])]).last!
         check(reply(future).text == "Future content\n\nDone", "Unknown provider phases must stay visible")
 
@@ -87,7 +107,7 @@ struct MessagePhaseTests {
 
         let pageBlocks = ChatPages.blocks(inReply: "Checking\n```atrium-page title=\"Chart\"\n<p>Chart</p>\n```", id: "page-note", phase: .commentary)
         check(pageBlocks.first?.page?.title == "Chart" && pageBlocks.last?.phase == .commentary, "Page extraction must preserve the remaining text's phase")
-        let pageReply = AssistantReply(blocks: pageBlocks + [.text("Done", id: "done", phase: .finalAnswer)])
+        let pageReply = reply(TranscriptMessage(id: "page", role: .assistant, blocks: pageBlocks + [.text("Done", id: "done", phase: .finalAnswer)]))
         check(pageReply.pages.count == 1 && pageReply.text == "Done", "Pages stay visible when their surrounding progress folds")
 
         let encoder = JSONEncoder()
@@ -96,7 +116,7 @@ struct MessagePhaseTests {
         check(restored == messages && reply(restored.last!).text == finished.text, "Persistence and wire round trips must retain phases and completion")
         let oldJSON = Data(#"{"id":"old","role":"assistant","blocks":[{"text":{"text":"Legacy answer","id":"legacy"}}],"isSteer":false,"isWake":false}"#.utf8)
         let oldMessage = try decoder.decode(TranscriptMessage.self, from: oldJSON)
-        check(oldMessage.hasTurnAnswer == nil && reply(oldMessage).text == "Legacy answer", "Old saved transcripts must still decode")
+        check(reply(oldMessage).text == "Legacy answer", "Old saved transcripts must still decode")
         // Older clients must ignore the new fields while retaining every note.
         let legacyBlock = try decoder.decode(LegacyBlock.self, from: encoder.encode(message.blocks[0]))
         check(legacyBlock == .text("Checking stderr.", id: "note"), "New text blocks must remain decodable by older clients")
@@ -122,17 +142,43 @@ struct MessagePhaseTests {
             let turns = ConversationTurns(messages: messages, pendingPrompts: [], status: status)
             check(turns.liveIDs.contains(message.id), "Progress must remain unfolded while working or awaiting input")
         }
-        let foldedReports = [
-            TranscriptMessage(id: "report", role: .user, blocks: [], isSteer: true, relay: TranscriptRelay(kind: .results, senders: [.init(name: "Reviewer")])),
-            segments[0]
-        ].foldingReports()
-        check(foldedReports.last?.hasTurnAnswer == true, "Folding agent reports must retain completion for pre-steer commentary")
-        let wake = TranscriptMessage(id: "wake", role: .assistant, blocks: [.text("Resuming", id: "wake-note", phase: .commentary)], hasTurnAnswer: false, isWake: true)
+        let wake = TranscriptMessage(id: "wake", role: .assistant, blocks: [.text("Resuming", id: "wake-note", phase: .commentary)], isWake: true)
         let resumed = ConversationTurns(messages: messages + [wake], pendingPrompts: [], status: .processing)
-        check(resumed.messages.last?.hasTurnAnswer == false && resumed.liveIDs.contains(message.id), "A wake must replace the previous turn's completion and keep the joined reply live")
-        check(reply(resumed.messages.last!, streaming: true).text?.hasSuffix("Resuming") == true, "Wake commentary must unfold with the rest of the live reply")
+        check(resumed.liveIDs.contains(message.id), "A wake must keep the joined reply live")
+        check(texts(messages + [wake], status: .processing) == [finished.text! + "\n\nResuming"],
+              "A wake leaves the turn before it folded and shows its own progress")
 
-        print("Codex message phase regressions passed")
+        // Providers that don't label their notes: Claude and Antigravity.
+        let note = TranscriptBlock.text("Checking the build.", id: "note")
+        let answer = TranscriptBlock.text("Build passes.", id: "answer")
+        let plain = [userPrompt("p"), agent("a", [note, tools("t"), answer])]
+        check(texts(plain) == ["Build passes."], "A finished turn keeps its notes in the steps")
+        check(texts(plain, status: .processing) == ["Checking the build.\n\nBuild passes."], "A running turn shows every note")
+        check(texts(plain, status: .waiting) == ["Checking the build.\n\nBuild passes."], "A turn waiting for input shows every note")
+        check(texts([userPrompt("p"), agent("a", [note, tools("t")])]) == ["Checking the build."], "A turn stopped before an answer shows every note")
+        check(texts([userPrompt("p"), agent("a", [note, tools("t"), .report(.init(name: "Reviewer"), id: "r")])]) == ["Checking the build."],
+              "A turn ending on a report has no answer")
+
+        let report = TranscriptBlock.text("Fixed the crash.\n\n- **Cause:** a nil window\n- **Fix:** guard it", id: "report")
+        let long = TranscriptBlock.text(String(repeating: "A finding worth keeping. ", count: 14), id: "long")
+        let media = TranscriptBlock.text("![shot](/tmp/shot.png)", id: "image")
+        check(texts([userPrompt("p"), agent("a", [report, long, media, tools("t"), answer])])
+                == [[report, long, media, answer].compactMap(\.text).joined(separator: "\n\n")],
+              "Reports, long notes and media written before a final check stay in view")
+        check(texts([userPrompt("p"), agent("a", [.text("1. First step", id: "n"), tools("t"), answer])]).first??.hasPrefix("1.") == true,
+              "A numbered list reads as an answer")
+
+        let steeredPlain = [userPrompt("p"), agent("a", [note, tools("t")]), userPrompt("s", isSteer: true),
+                            agent("b", [.text("Also checking docs.", id: "n2"), tools("t2"), answer])]
+        check(texts(steeredPlain) == [nil, "Build passes."], "A steered turn folds notes on both sides of the steer")
+
+        let wakeBlocks: [TranscriptBlock] = [.report(.init(name: "Reviewer"), id: "wake-report"), .text("Applying the review.", id: "w1"), tools("t3")]
+        check(texts(plain + [agent("w", wakeBlocks, isWake: true)], status: .processing) == ["Build passes.\n\nApplying the review."],
+              "A running wake leaves the turn before it folded")
+        check(texts(plain + [agent("w", wakeBlocks + [.text("Applied.", id: "w2")], isWake: true)]) == ["Build passes.\n\nApplied."],
+              "A finished wake folds its own notes")
+
+        print("Reply progress regressions passed")
     }
 }
 

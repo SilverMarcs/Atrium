@@ -1,24 +1,22 @@
 import Foundation
 
-/// Shows all text while the agent works. Once it finishes with an answer,
-/// progress moves behind the steps chip; partial and final answers stay visible.
-/// Unclassified text and pages keep their existing presentation.
+/// Splits a reply into the notes the timeline shows and the steps behind its
+/// chip. Its progress notes, which `ConversationTurns` picks once its turn
+/// has finished, sit in the steps; every other note stays in the timeline.
+/// Pages stay above the text.
 struct AssistantReply {
-    /// Tool calls, reports and folded commentary, in order.
+    /// Tool calls, reports and progress notes, in order.
     let steps: [TranscriptBlock]
     /// The visible text as one document, also used by Copy.
     let text: String?
     /// Every page the agent showed, in order.
     let pages: [TranscriptBlock]
 
-    init(blocks: [TranscriptBlock], isStreaming: Bool = false, hasTurnAnswer: Bool? = nil) {
-        // An answer item can finish before the turn does. With no final
-        // answer (for example, an interrupted turn), keep progress visible.
-        let foldsCommentary = !isStreaming && (hasTurnAnswer ?? blocks.contains { $0.phase == .finalAnswer })
+    init(blocks: [TranscriptBlock], progressIDs: Set<String>) {
         var steps: [TranscriptBlock] = []
         var texts: [String] = []
         for block in blocks {
-            if let text = block.text, !foldsCommentary || block.phase != .commentary {
+            if let text = block.text, !progressIDs.contains(block.id) {
                 texts.append(text)
                 continue
             }

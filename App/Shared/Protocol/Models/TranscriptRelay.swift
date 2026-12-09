@@ -63,9 +63,6 @@ nonisolated extension [TranscriptMessage] {
             // Replies the reports split continue as one.
             if message.role == .assistant, !message.isWake, folded.last?.role == .assistant {
                 folded[folded.count - 1].blocks += message.blocks
-                if let hasTurnAnswer = message.hasTurnAnswer {
-                    folded[folded.count - 1].hasTurnAnswer = hasTurnAnswer
-                }
             } else {
                 folded.append(message)
             }
