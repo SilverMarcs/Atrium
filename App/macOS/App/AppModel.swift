@@ -41,6 +41,9 @@ final class AppModel {
     /// it's hidden: one for every list in every chat, kept while the app runs.
     var listColumnWidth: CGFloat?
     var isListColumnHidden = false
+    /// The bottom corner of the chat area the chat's button and card sit in,
+    /// dragged across to either side: one for every chat, kept while the app runs.
+    var chatCorner: HorizontalEdge = .trailing
     /// The browser each of this Mac's chats has open, as tabs of the chat.
     let browsers: AgentBrowsers
     /// The simulators each of this Mac's chats shows, as tabs of the chat.

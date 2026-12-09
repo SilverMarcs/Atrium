@@ -13,6 +13,9 @@ struct TaskDetailView: View {
     /// being laid out as a card, so the card grows from the button and
     /// shrinks back into it.
     @State private var isCardExpanded = false
+    /// The chat area, which the card sizes itself from and a dragged
+    /// button or card settles in either bottom corner of.
+    @State private var area: CGSize = .zero
 
     private var task: WireTask { item.task }
     private var project: Project? {
@@ -26,7 +29,7 @@ struct TaskDetailView: View {
         // A subagent has no composer to show on its own.
         let showsChat = app.chatCardShowsChat || task.isSubagent
         let composerOnly = inCard && !showsChat
-        ZStack(alignment: .bottomTrailing) {
+        ZStack(alignment: app.chatCorner.bottomCorner) {
             if let shown {
                 StageTabView(tab: shown, item: item, project: project)
                     .environment(\.isStageExpanded, true)
@@ -35,7 +38,8 @@ struct TaskDetailView: View {
                     // hidden window.
                     .id(shown.id)
                 // Under the card, which grows over it.
-                ChatOverStageButton(item: item, isCardExpanded: inCard && isCardExpanded, isComposerShown: composerOnly, open: openCard)
+                ChatOverStageButton(item: item, isCardExpanded: inCard && isCardExpanded, isComposerShown: composerOnly,
+                                    corner: Bindable(app).chatCorner, areaWidth: area.width, open: openCard)
                     .padding([.top, .horizontal], ChatOverStageCard.margin)
                     .padding(.bottom, ChatOverStageCard.bottomMargin(over: shown))
             }
@@ -43,6 +47,8 @@ struct TaskDetailView: View {
                 // Kept out of sight while a tab shows in its place.
                 .outOfWindow(chatHidden)
         }
+        .coordinateSpace(ChatCorner.space)
+        .onGeometryChange(for: CGSize.self, of: \.size) { area = $0 }
         .safeAreaBar(edge: .top) { strip(shown: shown) }
         .background { tabShortcuts }
         // Another chat shows its card as it was; a card left open as the
@@ -108,8 +114,9 @@ struct TaskDetailView: View {
                 .id(app.hosts.screenID(for: item.id))
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .modifier(ChatOverStageCard(isCard: inCard, isExpanded: isCardExpanded, showsChat: showsChat,
+        .modifier(ChatOverStageCard(area: area, isCard: inCard, isExpanded: isCardExpanded, showsChat: showsChat,
                                     bottomMargin: ChatOverStageCard.bottomMargin(over: app.shownStageTab),
+                                    corner: Bindable(app).chatCorner,
                                     customSize: Bindable(app).chatCardSize,
                                     close: closeCard,
                                     collapse: { withAnimation(ChatOverStageCard.openAnimation) { app.chatCardShowsChat = false } }) {

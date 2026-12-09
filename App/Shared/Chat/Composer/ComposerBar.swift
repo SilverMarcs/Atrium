@@ -18,7 +18,8 @@ struct ComposerBar<Accessory: View>: View {
     @Environment(TaskComposer.self) private var composer
     @Environment(DictationSettings.self) private var dictationSettings
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @Environment(\.isComposerCollapsed) private var isCollapsed
+    @Environment(\.composerCollapsedEdge) private var collapsedEdge
+    private var isCollapsed: Bool { collapsedEdge != nil }
     let item: HostTask?
     let prompt: String
     /// Sends the draft from the field at the given frame, if known, returning
@@ -158,7 +159,7 @@ struct ComposerBar<Accessory: View>: View {
                 // The container lets the attachment button's circle melt into
                 // the field's glass as it grows.
                 GlassEffectContainer(spacing: 0) {
-                    ComposerBarLayout(isExpanded: isExpanded, draft: composer.draft, isCollapsed: isCollapsed) {
+                    ComposerBarLayout(isExpanded: isExpanded, draft: composer.draft, collapsedEdge: collapsedEdge) {
                         Color.clear
                             .glassEffect(.regular, in: .rect(cornerRadius: isExpanded && !isCollapsed ? ComposerBarLayout.cornerRadius : ComposerBarLayout.restingRowHeight / 2))
                             .composerBarPart(.panel)
@@ -231,7 +232,7 @@ struct ComposerBar<Accessory: View>: View {
                 // The container draws its glass over everything inside it that
                 // isn't glass itself, so the field's contents are laid over it by
                 // an identical layout, with empty stand-ins for the buttons above.
-                ComposerBarLayout(isExpanded: isExpanded, draft: composer.draft, isCollapsed: isCollapsed) {
+                ComposerBarLayout(isExpanded: isExpanded, draft: composer.draft, collapsedEdge: collapsedEdge) {
                     if showsAttach { Color.clear.composerBarPart(.attach) }
                     if showsCancelEdit { Color.clear.composerBarPart(.cancelEdit) }
 
@@ -472,9 +473,10 @@ extension View {
 }
 
 private struct HiddenWhileComposerCollapsed: ViewModifier {
-    @Environment(\.isComposerCollapsed) private var isCollapsed
+    @Environment(\.composerCollapsedEdge) private var collapsedEdge
 
     func body(content: Content) -> some View {
+        let isCollapsed = collapsedEdge != nil
         content.animation(isCollapsed ? nil : .easeIn(duration: 0.15).delay(0.12)) {
             $0.opacity(isCollapsed ? 0 : 1)
         }
@@ -482,6 +484,7 @@ private struct HiddenWhileComposerCollapsed: ViewModifier {
 }
 
 extension EnvironmentValues {
-    /// The composer folded into one glass circle, which grows back out of it.
-    @Entry var isComposerCollapsed = false
+    /// The end the composer is folded to, in one glass circle that grows
+    /// back out of it; nil while it isn't.
+    @Entry var composerCollapsedEdge: HorizontalEdge? = nil
 }

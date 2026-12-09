@@ -46,13 +46,15 @@ struct ComposerBarLayout: Layout {
     var isExpanded: Bool
     /// The draft, which the expanded editor grows to fit.
     var draft: String
-    /// Where the folded circle sits from the bar's bottom-trailing corner,
-    /// with the bottom padding the Mac's bar keeps below its field.
-    static let collapsedCircleInsets = EdgeInsets(top: 0, leading: 0, bottom: expandedMargin, trailing: restingMargin)
-    /// Folded into one circle at the trailing end, as tall as the field at
-    /// rest, where the container melts its glass into a single drop. The
-    /// editor and menus stay where they are, out of sight.
-    var isCollapsed = false
+    /// Where the folded circle sits from the bar's bottom corner on the
+    /// side it folds to: in from that side, and up by the bottom padding
+    /// the Mac's bar keeps below its field.
+    static let collapsedCircleSideMargin = restingMargin
+    static let collapsedCircleBottomMargin = expandedMargin
+    /// The end the bar is folded to, in one circle as tall as the field at
+    /// rest, where the container melts its glass into a single drop; nil
+    /// while it isn't. The editor and menus stay where they are, out of sight.
+    var collapsedEdge: HorizontalEdge?
 
     /// The system bottom bar's metrics, which the composer at rest matches.
     static let rowHeight: CGFloat = 48
@@ -105,7 +107,7 @@ struct ComposerBarLayout: Layout {
 
     func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
         var frames = isExpanded ? expandedFrames(in: bounds, subviews: subviews) : restingFrames(in: bounds, subviews: subviews)
-        if isCollapsed { collapse(&frames, in: bounds) }
+        if let collapsedEdge { collapse(&frames, in: bounds, to: collapsedEdge) }
         for subview in subviews {
             let frame = frames[subview[ComposerBarPartKey.self]] ?? .zero
             subview.place(at: frame.origin, anchor: .topLeading, proposal: ProposedViewSize(frame.size))
@@ -197,11 +199,13 @@ struct ComposerBarLayout: Layout {
         return frames
     }
 
-    /// The glass parts in the circle at the resting field's trailing end,
-    /// the panel filling it and the buttons' circles centered in it.
-    private func collapse(_ frames: inout [ComposerBarPart: CGRect], in bounds: CGRect) {
+    /// The glass parts in the circle at the resting field's end it folds
+    /// to, the panel filling it and the buttons' circles centered in it.
+    private func collapse(_ frames: inout [ComposerBarPart: CGRect], in bounds: CGRect, to edge: HorizontalEdge) {
         let row = Self.restingRowHeight
-        let circle = CGRect(x: bounds.maxX - Self.collapsedCircleInsets.trailing - row, y: bounds.maxY - row, width: row, height: row)
+        let x = edge == .leading ? bounds.minX + Self.collapsedCircleSideMargin
+            : bounds.maxX - Self.collapsedCircleSideMargin - row
+        let circle = CGRect(x: x, y: bounds.maxY - row, width: row, height: row)
         let inset = (row - Self.restingButtonSize) / 2
         frames[.panel] = circle
         for part in [ComposerBarPart.attach, .cancelEdit, .action] {
