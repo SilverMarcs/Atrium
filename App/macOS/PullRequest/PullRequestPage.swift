@@ -3,7 +3,7 @@ import SwiftUI
 
 /// One of the chat's pull requests, in the Pull Requests tab: its header
 /// with its actions, then its overview (how it stands and its description),
-/// its files' diffs, its commits or its comments.
+/// its files' diffs (shown first), its commits or its comments.
 struct PullRequestPage: View {
     let pullRequest: PullRequest
     /// What the page reads from GitHub and changes there.
@@ -78,31 +78,59 @@ struct PullRequestPage: View {
 
     // MARK: - Header
 
-    /// Its state and actions, then its number and title.
+    /// Its state, number and title, then its actions, all in one row when
+    /// the whole title fits there, otherwise the title on its own lines.
     private var header: some View {
-        VStack(alignment: .leading, spacing: 4) {
+        ViewThatFits(in: .horizontal) {
             HStack(spacing: 8) {
-                Label {
-                    Text(pullRequest.stateName)
-                } icon: {
-                    Image(pullRequest.icon)
-                }
-                .font(.subheadline.weight(.semibold))
-                .foregroundStyle(pullRequest.tint)
+                stateLabel
+                title
+                    .lineLimit(1)
                 Spacer(minLength: 8)
-                if model.isUpdating {
-                    ProgressView()
-                        .controlSize(.small)
-                }
-                primaryAction
-                    .disabled(model.isUpdating)
+                actions
             }
-            .padding(.bottom, 4)
-            Text(pullRequest.numberText + " " + pullRequest.title)
-                .font(.title3.weight(.semibold))
-                .lineLimit(3)
-                .textSelection(.enabled)
+            VStack(alignment: .leading, spacing: 4) {
+                HStack(spacing: 8) {
+                    stateLabel
+                    Spacer(minLength: 8)
+                    actions
+                }
+                .padding(.bottom, 4)
+                title
+                    .lineLimit(3)
+            }
         }
+    }
+
+    private var stateLabel: some View {
+        Label {
+            Text(pullRequest.stateName)
+        } icon: {
+            Image(pullRequest.icon)
+        }
+        .font(.subheadline.weight(.semibold))
+        .foregroundStyle(pullRequest.tint)
+        .fixedSize()
+    }
+
+    private var title: some View {
+        Text(pullRequest.numberText + " " + pullRequest.title)
+            .font(.title3.weight(.semibold))
+            .textSelection(.enabled)
+    }
+
+    @ViewBuilder
+    private var actions: some View {
+        // Its room is always kept, so its showing doesn't change which header fits.
+        ZStack {
+            if model.isUpdating {
+                ProgressView()
+                    .controlSize(.small)
+            }
+        }
+        .frame(width: 16)
+        primaryAction
+            .disabled(model.isUpdating)
     }
 
     /// What comes next for it: marking a draft ready, merging it while it's

@@ -14,7 +14,7 @@ final class PullRequestPageModel {
     let host: HostClient
     let url: URL
     /// Kept here, so it stays as the user left it while the page comes and goes.
-    var segment = Segment.overview
+    var segment: Segment
 
     private(set) var details: PullRequestDetails?
     private(set) var detailsError: String?
@@ -38,9 +38,12 @@ final class PullRequestPageModel {
     @ObservationIgnored private var tookBranchSetting = false
     @ObservationIgnored private var fetchedRefreshes = 0
 
-    init(host: HostClient, url: URL) {
+    /// Opens on its files, or on its overview when its repository isn't
+    /// checked out, since then its files can't be shown.
+    init(host: HostClient, pullRequest: PullRequest) {
         self.host = host
-        self.url = url
+        url = pullRequest.url
+        segment = pullRequest.local == nil ? .overview : .files
     }
 
     func refresh() {

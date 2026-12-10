@@ -178,7 +178,7 @@ final class PullRequestsTab {
     /// What a pull request's page reads from GitHub and changes there.
     func model(for pullRequest: PullRequest) -> PullRequestPageModel {
         if let model = models[pullRequest.url] { return model }
-        let model = PullRequestPageModel(host: host, url: pullRequest.url)
+        let model = PullRequestPageModel(host: host, pullRequest: pullRequest)
         models[pullRequest.url] = model
         return model
     }
