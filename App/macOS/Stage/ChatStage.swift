@@ -73,9 +73,41 @@ final class FilesTab {
     }
 }
 
-/// The project's changes, every repository's in one list.
+/// The project's folders as a list, with the changes of the one picked in
+/// it beside it while expanded. In the inspector, the list and the changes
+/// take turns; a project with just one folder shows its changes alone.
 @MainActor
-final class ChangesTab {}
+@Observable
+final class ChangesTab {
+    /// The folder picked, by its `ProjectFolder.key`; nil until one is.
+    private(set) var selection: URL?
+    /// In the inspector, whether the folder's changes show in the list's place.
+    var showsDetail = false
+
+    /// The folder whose changes the tab shows: the repository the scope is
+    /// one of, else the one picked, else the first with something to
+    /// commit, push or pull, else the first.
+    func shown(in state: GitInspectorState) -> ProjectFolder? {
+        let folders = state.listedFolders
+        if let checkout = state.scope.repository, let scoped = folders.first(where: { $0.status?.contains(checkout) == true }) {
+            return scoped
+        }
+        return folders.first { $0.key == selection }
+            ?? folders.first { $0.status?.isUnsettled == true }
+            ?? folders.first
+    }
+
+    /// Shows a folder's changes, beside the list or in its place, leaving
+    /// another repository's branch or commit for every repository's
+    /// uncommitted changes.
+    func show(_ key: URL, in state: GitInspectorState) {
+        if let status = state.project.scope.folders.first(where: { $0.key == key })?.status, !state.scope.shows(status) {
+            state.show(.uncommitted)
+        }
+        selection = key
+        showsDetail = true
+    }
+}
 
 /// The project's commands and the chat's background shells, with the
 /// output of the one picked beside them while expanded. In the inspector,

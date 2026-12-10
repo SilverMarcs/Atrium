@@ -22,7 +22,7 @@ struct TaskActivityMenu: View {
                     Section("Changes") {
                         ForEach(repositories) { status in
                             Button {
-                                app.openNewTab(.changes)
+                                app.openChanges(of: status)
                             } label: {
                                 MenuItemLabel(text: status.name, detail: status.menuDetail,
                                               icon: Image(systemName: NewTabKind.changes.systemImage))
@@ -137,7 +137,7 @@ extension GitInspectorState {
     /// The repositories the Changes tab lists that have something to
     /// commit, push or pull.
     var unsettledRepositories: [GitRepositoryStatus] {
-        listedRepositories.filter { $0.isDirty || !$0.isSynced }
+        listedRepositories.filter(\.isUnsettled)
     }
 }
 

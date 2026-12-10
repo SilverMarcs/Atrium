@@ -110,6 +110,14 @@ extension AppModel {
         openNewTab(kind)
     }
 
+    /// Shows one of the chat on screen's repositories in the Changes tab.
+    func openChanges(of repository: GitRepositoryStatus) {
+        openNewTab(.changes)
+        if case .changes(let tab) = selectedStageTab, let state = selectedProject?.git {
+            tab.show(repository.mainRepositoryURL, in: state)
+        }
+    }
+
     /// Shows the Commands tab with the selected command's output, in the
     /// list's place in the inspector.
     func showCommandOutput(in project: Project) {

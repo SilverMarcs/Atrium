@@ -47,7 +47,7 @@ struct InspectorView: View {
                 }
             }
             // One width for every tab, which can be dragged wide.
-            .inspectorColumnWidth(min: 280, ideal: 400, max: 900, rememberedFor: item.id)
+            .inspectorColumnWidth(min: 260, ideal: 340, max: 900, rememberedFor: item.id)
     }
 
     @ViewBuilder

@@ -1,41 +1,31 @@
 import SwiftUI
 
-/// A repository's line in the Changes tab, over its files: a chevron
-/// hiding them, its name, its branch, which switches it, what the files
-/// shown add and remove, the commits it's ahead and behind, and its actions.
-/// Dimmed when there's nothing to show.
+/// A repository's line in the Changes tab, over its files: its name, its
+/// branch, which switches it, what the files shown add and remove, the
+/// commits it's ahead and behind, and its actions. Dimmed when there's
+/// nothing to show.
 struct RepositoryChangesHeader: View {
     let state: GitInspectorState
     let status: GitRepositoryStatus
-    /// What the files shown add and remove in all, when that's known.
-    let lines: GitLineCounts?
-    let isLoading: Bool
-    let hasChanges: Bool
-    @Binding var isCollapsed: Bool
     @State private var showsCommit = false
 
     var body: some View {
+        let summary = state.summary(of: status)
+        let lines = summary.lines
+        let hasChanges = summary.hasChanges
         HStack(spacing: 8) {
-            Button {
-                isCollapsed.toggle()
-            } label: {
-                HStack(spacing: 6) {
-                    DisclosureChevron(isExpanded: !isCollapsed)
-                    Image(systemName: "folder")
-                        .foregroundStyle(.secondary)
-                    Text(status.name)
-                        .font(.headline)
-                        .foregroundStyle(hasChanges ? .primary : .secondary)
-                        .lineLimit(1)
-                }
-                .contentShape(.rect)
+            HStack(spacing: 6) {
+                Image(systemName: "folder")
+                    .foregroundStyle(.secondary)
+                Text(status.name)
+                    .font(.headline)
+                    .foregroundStyle(hasChanges ? .primary : .secondary)
+                    .lineLimit(1)
             }
-            .buttonStyle(.plain)
             .layoutPriority(1)
-            .accessibilityValue(isCollapsed ? "Collapsed" : "Expanded")
             branchMenu
             Spacer(minLength: 4)
-            if isLoading {
+            if summary.isLoading {
                 ProgressView()
                     .controlSize(.small)
             } else if let lines, !lines.isEmpty {

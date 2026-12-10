@@ -33,6 +33,9 @@ nonisolated struct GitRepositoryStatus: Codable, Sendable, Equatable, Identifiab
     /// Whether there's nothing to push or pull.
     var isSynced: Bool { unpushedCommits.isEmpty && remoteAheadCount == 0 }
 
+    /// Whether there's anything to commit, push or pull.
+    var isUnsettled: Bool { isDirty || !isSynced }
+
     /// Lines the staged and unstaged files add and remove together.
     var uncommittedLines: GitLineCounts {
         GitLineCounts(added: stagedLines.added + unstagedLines.added, removed: stagedLines.removed + unstagedLines.removed)

@@ -49,11 +49,17 @@ final class GitInspectorState {
     }
 
     /// The folders the tab lists: those the chat's task touched, or all of
-    /// them when it touched none. All of them while the scope is one
-    /// repository's, which may be one the task didn't touch.
+    /// them when it touched none, and the repository the scope is one of,
+    /// which may be one the task didn't touch.
     var listedFolders: [ProjectFolder] {
-        scope.repository == nil ? project.scope.taskFolders : project.scope.folders
+        let folders = project.scope.taskFolders
+        guard let checkout = scope.repository, !folders.contains(where: { $0.status?.contains(checkout) == true }),
+              let scoped = project.scope.folders.first(where: { $0.status?.contains(checkout) == true }) else { return folders }
+        return folders + [scoped]
     }
+
+    /// Whether the tab lists its folders, rather than showing its one folder's changes alone.
+    var listsFolders: Bool { listedFolders.count > 1 }
 
     /// The repositories among the folders listed.
     var listedRepositories: [GitRepositoryStatus] { listedFolders.compactMap(\.status) }

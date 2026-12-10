@@ -50,8 +50,8 @@ struct StageTabView: View {
             switch tab {
             case .files(let files):
                 if let project { FilesTabView(tab: files, project: project) }
-            case .changes:
-                if let project { ChangesTabView(state: project.git) }
+            case .changes(let changes):
+                if let project { ChangesTabView(tab: changes, state: project.git) }
             case .commands(let commands):
                 if let project { CommandsInspectorView(project: project, item: item, tab: commands) }
             case .pullRequests(let pullRequests):

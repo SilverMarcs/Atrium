@@ -17,7 +17,7 @@ struct StageToolbar: ToolbarContent {
 
     var body: some ToolbarContent {
         // In the inspector, the way back from a tab's detail to its list, first.
-        if isCompact, let back = tab.backToList {
+        if isCompact, let back = tab.backToList(in: app.selectedProject) {
             ToolbarItem {
                 Button(back.title, systemImage: "chevron.left", action: back.action)
                     .help("Back to \(back.title)")
@@ -58,8 +58,8 @@ struct StageToolbar: ToolbarContent {
                 .help("Page Size")
             }
             if !isCompact { ToolbarSpacer(.flexible) }
-        } else if case .changes = tab, let state = app.selectedProject?.git {
-            changesItems(state)
+        } else if case .changes(let changes) = tab, let state = app.selectedProject?.git {
+            changesItems(state, showsChanges: !state.listsFolders || showsDetail(changes.showsDetail))
         } else if case .commands(let commands) = tab, let project = app.selectedProject {
             commandsItems(commands, in: project)
         } else if case .pullRequests(let pullRequests) = tab, let pullRequest = pullRequests.shown,
@@ -101,16 +101,19 @@ struct StageToolbar: ToolbarContent {
         }
     }
 
-    /// What the Changes tab shows, then how its diffs show and reading them again.
+    /// What the Changes tab shows, then, while a repository's changes show,
+    /// how its diffs show, and reading them again.
     @ToolbarContentBuilder
-    private func changesItems(_ state: GitInspectorState) -> some ToolbarContent {
+    private func changesItems(_ state: GitInspectorState, showsChanges: Bool) -> some ToolbarContent {
         ToolbarItem {
             GitScopeMenu(state: state, showsTitle: !isCompact)
         }
         if !isCompact { ToolbarSpacer(.flexible) }
         ToolbarItemGroup {
-            collapseAllButton(state.diffs)
-            sideBySideToggle
+            if showsChanges {
+                collapseAllButton(state.diffs)
+                sideBySideToggle
+            }
             Button("Refresh", systemImage: "arrow.clockwise") { Task { await state.refresh() } }
                 .help("Refresh")
         }
@@ -290,11 +293,14 @@ extension StageTab {
     }
 
     /// In the inspector, while the tab's detail shows in its list's place:
-    /// the list's name and the way back to it.
-    var backToList: (title: String, action: () -> Void)? {
+    /// the list's name and the way back to it. `project` is the chat's.
+    func backToList(in project: Project?) -> (title: String, action: () -> Void)? {
         switch self {
         case .files(let files) where files.showsDetail:
             ("Files", { files.showsDetail = false })
+        // A project with just one folder has no list to go back to.
+        case .changes(let changes) where changes.showsDetail && project?.git.listsFolders == true:
+            ("Changes", { changes.showsDetail = false })
         case .commands(let commands) where commands.showsDetail:
             ("Commands", { commands.showsDetail = false })
         // A chat with just one pull request has no list to go back to.

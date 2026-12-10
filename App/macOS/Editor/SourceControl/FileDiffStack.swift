@@ -85,6 +85,12 @@ extension View {
     }
 }
 
+extension CGFloat {
+    /// How far a stack row's text sits in from the row's edge, just past
+    /// the list's own inset, so it lines up with the diffs under it.
+    static let stackRowInset: CGFloat = 2
+}
+
 /// A file's disclosure row: its path, change and counts, folding its diff
 /// on click.
 private struct FileDiffHeader: View {
@@ -116,7 +122,7 @@ private struct FileDiffHeader: View {
                 // Filled for a change in the index or a commit, outlined for one only in the working tree.
                 GitStatusBadge(kind: reference.kind, staged: reference.stage != .unstaged)
             }
-            .padding(.horizontal, 12)
+            .padding(.horizontal, .stackRowInset)
             .padding(.vertical, 5)
             .contentShape(.rect)
         }
@@ -293,7 +299,6 @@ final class FileDiffStackModel {
     private(set) var foldsAll = false
     /// The files toggled away from `foldsAll`.
     private var toggled: Set<GitDiffReference> = []
-    private var collapsedRepositories: Set<URL> = []
     private var revealed: Set<GitDiffReference> = []
 
     func phase(of reference: GitDiffReference) -> Phase? { entries[reference]?.phase }
@@ -311,13 +316,6 @@ final class FileDiffStackModel {
     func setFoldsAll(_ folds: Bool) {
         foldsAll = folds
         toggled = []
-    }
-
-    /// Whether a repository's files are hidden under its line.
-    func isCollapsed(repository: URL) -> Bool { collapsedRepositories.contains(repository) }
-
-    func toggleCollapsed(repository: URL) {
-        if collapsedRepositories.remove(repository) == nil { collapsedRepositories.insert(repository) }
     }
 
     /// Shows a folded diff.
