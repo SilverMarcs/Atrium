@@ -77,6 +77,17 @@ final class SimulatorTab {
         if let use { simulators?.takeControl(use) }
     }
 
+    /// Does what the user asked of the simulator, such as going home or
+    /// turning it: straight away, or while the agent uses it, once the user
+    /// takes control.
+    func userActs(_ action: @escaping () -> Void) {
+        guard asksBeforeUserInput else { return action() }
+        (NSApp.keyWindow ?? NSApp.mainWindow)?.askToTakeControl(of: "simulator") { [weak self] in
+            self?.takeControl()
+            action()
+        }
+    }
+
     private var use: AgentSimulators.Use? {
         udid.map { AgentSimulators.Use(taskID: taskID, udid: $0) }
     }

@@ -124,7 +124,7 @@ struct SimulatorControls: View {
         GlassEffectContainer {
             HStack(spacing: 8) {
                 group {
-                    control("Home (⇧⌘H)", "house") { session.input.press(.home) }
+                    control("Home (⇧⌘H)", "house") { tab.userActs { session.input.press(.home) } }
                     control("Save Screenshot to Desktop", "camera.viewfinder") { saveScreenshot() }
                     control(!session.isRecording ? "Record Screen" : session.recordingChat == nil ? "Stop Recording and Save to Desktop" : "Stop the Agent's Recording",
                             session.isRecording ? "stop.circle.fill" : "record.circle", tint: session.isRecording ? .red : nil) {
@@ -134,12 +134,14 @@ struct SimulatorControls: View {
                 .disabled(!session.isBooted)
                 group {
                     // Device Hub's rotate symbol turns clockwise: this one mirrored.
-                    control("Rotate (⌘→)", "rectangle.portrait.rotate", mirrored: true) { session.rotate(clockwise: true) }
+                    control("Rotate (⌘→)", "rectangle.portrait.rotate", mirrored: true) {
+                        tab.userActs { session.rotate(clockwise: true) }
+                    }
                     if session.device.isFoldable {
                         divider
                         ForEach(SimulatorSession.FoldPose.allCases, id: \.self) { pose in
                             control(pose.title, pose.symbol, tint: session.foldPose == pose ? .accentColor : nil) {
-                                session.fold(to: pose)
+                                tab.userActs { session.fold(to: pose) }
                             }
                         }
                     }
@@ -324,7 +326,7 @@ struct SimulatorMoreMenu: View {
         }
         .alert("Open URL", isPresented: $askingForURL) {
             TextField("https://… or myapp://", text: $url)
-            Button("Open") { run("Couldn't Open the URL") { try await session?.open(url: url) } }
+            Button("Open") { act("Couldn't Open the URL") { try await session?.open(url: url) } }
             Button("Cancel", role: .cancel) {}
         }
     }
@@ -335,26 +337,28 @@ struct SimulatorMoreMenu: View {
             Picker("Appearance", selection: Binding {
                 appearance ?? "light"
             } set: { value in
-                appearance = value
-                run("Couldn't Change the Appearance") { try await session?.setAppearance(value) }
+                tab.userActs {
+                    appearance = value
+                    run("Couldn't Change the Appearance") { try await session?.setAppearance(value) }
+                }
             }) {
                 Label("Light", systemImage: "sun.max").tag("light")
                 Label("Dark", systemImage: "moon").tag("dark")
             }
             .pickerStyle(.inline)
 
-            Button("Rotate Left", systemImage: "rotate.left") { session?.rotate(clockwise: false) }
-            Button("Rotate Right", systemImage: "rotate.right") { session?.rotate(clockwise: true) }
+            Button("Rotate Left", systemImage: "rotate.left") { tab.userActs { session?.rotate(clockwise: false) } }
+            Button("Rotate Right", systemImage: "rotate.right") { tab.userActs { session?.rotate(clockwise: true) } }
             Button("Open URL…", systemImage: "link") { askingForURL = true }
             Button("Paste Mac Clipboard", systemImage: "doc.on.clipboard") {
-                Task { await session?.pasteMacClipboard() }
+                tab.userActs { Task { await session?.pasteMacClipboard() } }
             }
 
             Section("Buttons") {
-                Button("Side Button", systemImage: "lock") { session?.input.press(.lock) }
-                Button("Siri", systemImage: "waveform") { session?.input.press(.siri) }
-                Button("Volume Up", systemImage: "speaker.plus") { session?.input.press(.volumeUp) }
-                Button("Volume Down", systemImage: "speaker.minus") { session?.input.press(.volumeDown) }
+                Button("Side Button", systemImage: "lock") { tab.userActs { session?.input.press(.lock) } }
+                Button("Siri", systemImage: "waveform") { tab.userActs { session?.input.press(.siri) } }
+                Button("Volume Up", systemImage: "speaker.plus") { tab.userActs { session?.input.press(.volumeUp) } }
+                Button("Volume Down", systemImage: "speaker.minus") { tab.userActs { session?.input.press(.volumeDown) } }
             }
         }
         .disabled(!booted)
@@ -364,7 +368,7 @@ struct SimulatorMoreMenu: View {
             Toggle("Show Bezel", systemImage: "iphone", isOn: $showsBezel)
             if let session {
                 if session.isBooted {
-                    Button("Shut Down", systemImage: "power") { run("Couldn't Shut Down") { try await session.shutDown() } }
+                    Button("Shut Down", systemImage: "power") { act("Couldn't Shut Down") { try await session.shutDown() } }
                 } else if session.device.state == .shutdown {
                     Button("Boot", systemImage: "power") { run("Couldn't Boot") { try await session.boot() } }
                 }
@@ -377,5 +381,10 @@ struct SimulatorMoreMenu: View {
         Task {
             do { try await work() } catch { report(title, error) }
         }
+    }
+
+    /// Runs what the user asked of the simulator, once they take it from the agent if it's using it.
+    private func act(_ title: String, _ work: @escaping () async throws -> Void) {
+        tab.userActs { run(title, work) }
     }
 }

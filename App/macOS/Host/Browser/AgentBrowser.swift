@@ -179,6 +179,17 @@ final class AgentBrowser: Identifiable {
         lastUsed = .now
     }
 
+    /// Does what the user asked of the page, such as going back or
+    /// reloading: straight away, or while the agent uses it, once the user
+    /// takes control.
+    func userActs(_ action: @escaping () -> Void) {
+        guard asksBeforeUserInput else { return action() }
+        (NSApp.keyWindow ?? NSApp.mainWindow)?.askToTakeControl(of: "page") { [weak self] in
+            self?.takeControl()
+            action()
+        }
+    }
+
     private func setAgentUsing(_ using: Bool) {
         guard using != isAgentUsing else { return }
         isAgentUsing = using

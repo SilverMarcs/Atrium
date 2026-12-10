@@ -58,10 +58,10 @@ struct BrowserNavigationButtons: View {
 
     var body: some View {
         ControlGroup {
-            Button("Back", systemImage: "chevron.left") { Task { try? await browser.goBack() } }
+            Button("Back", systemImage: "chevron.left") { browser.userActs { Task { try? await browser.goBack() } } }
                 .disabled(!browser.canGoBack)
                 .help("Back")
-            Button("Forward", systemImage: "chevron.right") { Task { try? await browser.goForward() } }
+            Button("Forward", systemImage: "chevron.right") { browser.userActs { Task { try? await browser.goForward() } } }
                 .disabled(!browser.canGoForward)
                 .help("Forward")
         }

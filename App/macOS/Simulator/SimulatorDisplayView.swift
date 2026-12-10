@@ -280,12 +280,9 @@ final class SimulatorDisplayView: NSView {
     /// the user takes control, and reports that the input mustn't go on.
     private func asksFirst() -> Bool {
         guard let tab, tab.asksBeforeUserInput, let window else { return false }
-        // Input already queued behind the question goes nowhere too.
-        if window.attachedSheet == nil {
-            // Keys held now would come up in the sheet, so stay down in the simulator.
-            releaseInput()
-            window.askToTakeControl(of: "simulator") { [weak tab] in tab?.takeControl() }
-        }
+        // Keys held now would come up in the sheet, so stay down in the simulator.
+        releaseInput()
+        window.askToTakeControl(of: "simulator") { [weak tab] in tab?.takeControl() }
         return true
     }
 
@@ -459,16 +456,17 @@ final class SimulatorDisplayView: NSView {
               event.type == .keyDown, event.modifierFlags.contains(.command) else { return super.performKeyEquivalent(with: event) }
         let key = event.charactersIgnoringModifiers?.lowercased() ?? ""
         let shift = event.modifierFlags.contains(.shift)
-        // Home and turning, like the buttons below the device, don't ask
-        // first; keys typed into the screen do.
         switch (key, event.keyCode) {
         case ("h", _) where shift:
+            guard !asksFirst() else { return true }
             session.input.press(.home)
             return true
         case (_, 0x7B):
+            guard !asksFirst() else { return true }
             session.rotate(clockwise: false)
             return true
         case (_, 0x7C):
+            guard !asksFirst() else { return true }
             session.rotate(clockwise: true)
             return true
         case ("v", _):

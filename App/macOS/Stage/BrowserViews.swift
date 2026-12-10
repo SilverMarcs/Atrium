@@ -15,7 +15,7 @@ struct BrowserAddressBar: View {
                   filled: false,
                   // A point bigger than the inspector's search fields.
                   font: .callout,
-                  onEditingChange: { isEditing = $0 }, onSubmit: { browser.open(typed: address) }) {
+                  onEditingChange: { isEditing = $0 }, onSubmit: { browser.userActs { browser.open(typed: address) } }) {
             EmptyView()
         } trailing: {
             if browser.isAgentUsing {
@@ -23,9 +23,9 @@ struct BrowserAddressBar: View {
             }
             // Reload becomes Stop while the page loads.
             if browser.isLoading {
-                BrowserBarButton(title: "Stop", symbol: "xmark") { browser.webView.stopLoading() }
+                BrowserBarButton(title: "Stop", symbol: "xmark") { browser.userActs { browser.webView.stopLoading() } }
             } else {
-                BrowserBarButton(title: "Reload", symbol: "arrow.clockwise") { Task { try? await browser.reload() } }
+                BrowserBarButton(title: "Reload", symbol: "arrow.clockwise") { browser.userActs { Task { try? await browser.reload() } } }
             }
         }
         // Room inside the capsule's curved ends, which looks the same at
@@ -94,7 +94,7 @@ struct BrowserSizeOptions: View {
         Picker("Size", selection: Binding {
             device
         } set: { device in
-            Task { await browser.setViewport(device?.viewport()) }
+            browser.userActs { Task { await browser.setViewport(device?.viewport()) } }
         }) {
             // The chat area's size.
             Label("Fit", systemImage: "rectangle.dashed").tag(AgentBrowser.Device?.none)
@@ -111,7 +111,7 @@ struct BrowserSizeOptions: View {
             browser.viewport?.landscape ?? false
         } set: { landscape in
             guard let device else { return }
-            Task { await browser.setViewport(device.viewport(landscape: landscape)) }
+            browser.userActs { Task { await browser.setViewport(device.viewport(landscape: landscape)) } }
         })
         .disabled(device?.fills ?? true)
     }
