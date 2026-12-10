@@ -6,6 +6,23 @@
         <description>Diffs updates</description>
         <language>en</language>
         <item>
+            <title>Version 1.3.108</title>
+            <pubDate>Thu, 10 Dec 2026 04:28:10 +0000</pubDate>
+            <sparkle:version>173</sparkle:version>
+            <sparkle:shortVersionString>1.3.108</sparkle:shortVersionString>
+            <sparkle:minimumSystemVersion>26.0</sparkle:minimumSystemVersion>
+            <description><![CDATA[<ul>
+<li>Show the Changes tab as a list of repositories, each opening alone</li>
+<li>Ask before the user&#x27;s own controls act on a page or simulator the agent is using</li>
+<li>Ask before the user takes a simulator from a working agent</li>
+</ul>]]></description>
+            <enclosure
+                url="https://github.com/SilverMarcs/Atrium/releases/download/v1.3.108/Diffs.dmg"
+                length="14206380"
+                type="application/x-apple-diskimage"
+                sparkle:edSignature="QdR3vhRRGjAmK1dK05ryO823FMl0OQRIwe0/AeR4zScALlgKrLsdVKDbakvXCef4O5adqejTdBgZZNJib3+rCQ==" />
+        </item>
+        <item>
             <title>Version 1.3.107</title>
             <pubDate>Wed, 09 Dec 2026 05:54:28 +0000</pubDate>
             <sparkle:version>172</sparkle:version>
@@ -1482,6 +1499,6 @@
     </channel>
 </rss>
 <!-- sparkle-signatures:
-edSignature: YrrAaNTBUOAtpQd+gfKoc3J9kq6D5IRglqfRcFXB8O+Q1lN9SpG9rtnygiPLDInN2d++h04fWco0f87oPxdTDQ==
-length: 84065
+edSignature: pLWyGzkY+8x1Ov8OnhhJCGYkKl8i2gq3zJ0qCD0lTJi9gjURCSAQ9zSIMCUYbWtGuSiYC3yRkB3kOnUXR0dLBw==
+length: 85046
 -->
