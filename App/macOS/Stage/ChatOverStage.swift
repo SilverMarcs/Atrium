@@ -24,7 +24,9 @@ struct ChatOverStageCard: ViewModifier {
     /// back, so it's there to type in sooner.
     static let openAnimation = Animation.smooth(duration: 0.28)
     static let closeAnimation = Animation.smooth(duration: 0.35)
-    private static let cornerRadius: CGFloat = 18
+    /// The card's rounded rectangle: the corner beside the window's own
+    /// rounds along with it, the others as the composer's field.
+    private static let shape = ConcentricRectangle(corners: .concentric(minimum: .fixed(ComposerBarLayout.cornerRadius)))
     /// How far past the composer on its own the card lets its glass's
     /// shadow fall, which would otherwise end in a hard edge at the card's.
     private static let composerShadowRoom: CGFloat = 40
@@ -82,9 +84,7 @@ struct ChatOverStageCard: ViewModifier {
         let isShrunk = isCard && !isExpanded
         let showsCard = isCard && showsChat
         let size = cardSize
-        let shape = CardShape(isCard: isCard, cornerRadius: Self.cornerRadius, topInset: topInset(cardHeight: size.height))
-        let clip = CardShape(isCard: isCard, cornerRadius: Self.cornerRadius, topInset: shape.topInset,
-                             outset: isCard && !showsChat ? Self.composerShadowRoom : 0)
+        let topInset = topInset(cardHeight: size.height)
         return content
             .environment(composerHeight)
             // A long prompt shows less of itself in the card, which it
@@ -98,13 +98,26 @@ struct ChatOverStageCard: ViewModifier {
             // centered away from the button.
             .frame(maxWidth: isCard ? (showsChat ? size.width : min(size.width, SessionChatLayout.maximumWidth)) : .infinity,
                    maxHeight: isCard ? size.height : .infinity)
-            .clipShape(clip)
+            .mask {
+                if isCard {
+                    Self.shape
+                        .padding(.top, topInset)
+                        .padding([.horizontal, .bottom], showsChat ? 0 : -Self.composerShadowRoom)
+                        .transition(.identity)
+                } else {
+                    // No edge at all in the chat's place, where the timeline
+                    // scrolls on under the toolbar.
+                    Rectangle().padding(-100_000)
+                        .transition(.identity)
+                }
+            }
             .background {
                 if isCard {
-                    shape
+                    Self.shape
                         .fill(Color(nsColor: .windowBackgroundColor))
                         .stroke(.separator)
                         .shadow(color: .black.opacity(0.2), radius: 16, y: 6)
+                        .padding(.top, topInset)
                         .opacity(showsChat ? 1 : 0)
                 }
             }
@@ -267,28 +280,6 @@ struct ChatOverStageCard: ViewModifier {
         .buttonStyle(.glass)
         .buttonBorderShape(.circle)
         .controlSize(.large)
-    }
-
-    /// The card's rounded rectangle, its top edge `topInset` down and its
-    /// other edges `outset` out; no edge at all in the chat's place, where
-    /// the timeline scrolls on under the toolbar.
-    private struct CardShape: Shape {
-        let isCard: Bool
-        let cornerRadius: CGFloat
-        var topInset: CGFloat
-        var outset: CGFloat = 0
-
-        var animatableData: AnimatablePair<CGFloat, CGFloat> {
-            get { AnimatablePair(topInset, outset) }
-            set { (topInset, outset) = (newValue.first, newValue.second) }
-        }
-
-        func path(in rect: CGRect) -> Path {
-            guard isCard else { return Path(rect.insetBy(dx: -100_000, dy: -100_000)) }
-            var card = rect.divided(atDistance: topInset, from: .minYEdge).remainder
-            card = CGRect(x: card.minX - outset, y: card.minY, width: card.width + outset * 2, height: card.height + outset)
-            return Path(roundedRect: card, cornerRadius: cornerRadius, style: .continuous)
-        }
     }
 }
 

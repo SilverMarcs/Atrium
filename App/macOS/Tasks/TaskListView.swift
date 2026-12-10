@@ -66,9 +66,14 @@ struct TaskListView: View {
         .toolbar {
             // New Chat is in the chat's toolbar, so the sidebar's own
             // control takes its old place at the sidebar's trailing edge.
-            ToolbarSpacer(.flexible)
-            ToolbarItem {
-                SidebarMenu()
+            // A hidden sidebar's items stay in the window's toolbar, so a
+            // narrow window offered this one in its overflow menu beside
+            // the copy at the leading edge: it goes while the sidebar's away.
+            if app.sidebarVisibility != .detailOnly {
+                ToolbarSpacer(.flexible)
+                ToolbarItem {
+                    SidebarMenu()
+                }
             }
         }
         .taskConfirmations(rename: $taskToRename, delete: $tasksToDelete)
