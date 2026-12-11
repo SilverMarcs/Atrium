@@ -66,7 +66,8 @@ struct FilePreviewScreen: View {
                 throw HostClientError.unexpectedReply
             }
             if case .text(let text) = preview {
-                listing = CodeListing(lines: CodeLine.lines(of: text), fileName: path)
+                listing = CodeListing(lines: CodeLine.lines(of: text), fileName: path,
+                                      highlights: LargeDiff.canHighlight(text))
             }
             self.preview = preview
         } catch {

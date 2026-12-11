@@ -7,8 +7,10 @@ import Foundation
 final class DiffLoadModel {
     enum Phase {
         case loading
-        /// The file's hunks, nil when it has none.
-        case text(DiffFilePresentation?)
+        /// The file's hunks, nil when it has none; why the diff is too big
+        /// to draw unasked, and whether its lines are short enough to
+        /// highlight, as `LargeDiff` says.
+        case text(DiffFilePresentation?, foldReason: String?, highlights: Bool)
         case image(old: Data?, new: Data?)
         case message(String)
     }
@@ -32,7 +34,14 @@ final class DiffLoadModel {
             guard case .diff(let hunks) = try await source.git(.diff(reference), in: reference.repositoryRootURL) else {
                 throw HostClientError.unexpectedReply
             }
-            return .text(hunks.isEmpty ? nil : DiffFilePresentation(raw: hunks))
+            guard !hunks.isEmpty else { return .text(nil, foldReason: nil, highlights: true) }
+            let presentation = DiffFilePresentation(raw: hunks)
+            let changedLines = presentation.hunks.reduce(0) { $0 + $1.lines.count { $0.kind != nil } }
+            return .text(
+                presentation,
+                foldReason: LargeDiff.foldReason(changedLines: changedLines, bytes: hunks.utf8.count),
+                highlights: LargeDiff.canHighlight(hunks)
+            )
         } catch {
             return .message("Failed to load diff: \(error.localizedDescription)")
         }

@@ -72,11 +72,13 @@ struct FileDiffHunk: Identifiable {
 
     var id: ObjectIdentifier { ObjectIdentifier(unified) }
 
-    init(_ hunk: DiffHunk, fileName: String) {
+    /// `highlights` is decided once for the whole diff, so every hunk and
+    /// both columns look alike.
+    init(_ hunk: DiffHunk, fileName: String, highlights: Bool) {
         header = hunk.header
-        unified = CodeListing(lines: CodeLine.lines(of: hunk), fileName: fileName)
+        unified = CodeListing(lines: CodeLine.lines(of: hunk), fileName: fileName, highlights: highlights)
         let columns = CodeLine.sideBySideLines(of: hunk)
-        old = CodeListing(lines: columns.old, fileName: fileName)
-        new = CodeListing(lines: columns.new, fileName: fileName)
+        old = CodeListing(lines: columns.old, fileName: fileName, highlights: highlights)
+        new = CodeListing(lines: columns.new, fileName: fileName, highlights: highlights)
     }
 }

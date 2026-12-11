@@ -7,6 +7,8 @@ struct FileDiffScreen: View {
     @State private var loader = DiffLoadModel()
     /// The loaded hunks, kept so their highlighting survives redraws.
     @State private var hunks: [FileDiffHunk] = []
+    /// Whether a diff too big to draw unasked was asked for.
+    @State private var isRevealed = false
     /// The app's one diff layout, which the toolbar switches as Settings does.
     @AppStorage(DiffLayout.key) private var layout = DiffLayout.standard
     private let reference: GitDiffReference
@@ -28,9 +30,15 @@ struct FileDiffScreen: View {
             switch loader.phase {
             case .loading:
                 ProgressView()
-            case .text:
+            case .text(_, let foldReason, _):
                 if hunks.isEmpty {
                     ContentUnavailableView("No Changes", systemImage: "doc.plaintext")
+                } else if let foldReason, !isRevealed {
+                    ContentUnavailableView {
+                        Label(foldReason, systemImage: "doc.plaintext")
+                    } actions: {
+                        Button("Show Diff") { isRevealed = true }
+                    }
                 } else {
                     ScrollView {
                         VStack(alignment: .leading, spacing: 16) {
@@ -68,7 +76,7 @@ struct FileDiffScreen: View {
 
     private func load() async {
         await loader.load(reference, from: source)
-        guard case .text(let presentation) = loader.phase else { return }
-        hunks = (presentation?.hunks ?? []).map { FileDiffHunk($0, fileName: file.name) }
+        guard case .text(let presentation, _, let highlights) = loader.phase else { return }
+        hunks = (presentation?.hunks ?? []).map { FileDiffHunk($0, fileName: file.name, highlights: highlights) }
     }
 }

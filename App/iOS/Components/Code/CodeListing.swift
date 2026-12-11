@@ -15,11 +15,13 @@ final class CodeListing: Identifiable {
     private let language: String?
     private var colorsAreDark: Bool?
 
-    init(lines: [CodeLine], fileName: String) {
+    /// Without `highlights` the lines stay plain, as `LargeDiff` says a
+    /// minified file's must.
+    init(lines: [CodeLine], fileName: String, highlights: Bool) {
         self.lines = lines
         longestLine = lines.max { $0.text.utf16.count < $1.text.utf16.count }?.text ?? ""
         widestNumber = lines.compactMap(\.number).max().map(String.init) ?? ""
-        language = CodeLanguage.highlightName(forFileNamed: fileName)
+        language = highlights ? CodeLanguage.highlightName(forFileNamed: fileName) : nil
     }
 
     func highlight(isDark: Bool) async {

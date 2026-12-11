@@ -267,12 +267,6 @@ final class FileDiffStackModel {
         let generation: Int
     }
 
-    /// Diffs longer than this stay folded until asked for.
-    static let largeLineCount = 400
-    /// Diffs bigger than this, in bytes, stay folded too, though they change
-    /// few lines: a minified file's one line takes seconds to lay out.
-    static let largeByteCount = 256 * 1024
-
     private struct Entry {
         /// What the phase was made for; nil while the first load runs.
         var request: Request?
@@ -332,18 +326,7 @@ final class FileDiffStackModel {
         // The diff's own counts once read, as `load` folds by them.
         let changedLines = counts(of: item.reference).map { $0.added + $0.removed }
             ?? item.added.flatMap { added in item.removed.map { added + $0 } }
-        return Self.largeReason(changedLines: changedLines, bytes: entries[item.reference]?.byteCount)
-    }
-
-    /// Why a diff this big stays folded; nil when it's small enough to draw.
-    private static func largeReason(changedLines: Int?, bytes: Int?) -> String? {
-        if let changedLines, changedLines > largeLineCount {
-            return "Large diff · \(changedLines) changed lines"
-        }
-        if let bytes, bytes > largeByteCount {
-            return "Large diff · \(bytes.formatted(.byteCount(style: .file)))"
-        }
-        return nil
+        return LargeDiff.foldReason(changedLines: changedLines, bytes: entries[item.reference]?.byteCount)
     }
 
     func request(for reference: GitDiffReference, style: Style) -> Request {
@@ -408,7 +391,7 @@ final class FileDiffStackModel {
             let lines = GitLineCounts(added: kinds.count { $0 == .added }, removed: kinds.count { $0 == .removed })
             counts = lines
             byteCount = hunks.utf8.count
-            if Self.largeReason(changedLines: lines.added + lines.removed, bytes: byteCount) != nil,
+            if LargeDiff.foldReason(changedLines: lines.added + lines.removed, bytes: byteCount) != nil,
                !revealed.contains(reference) {
                 // Folded now its size is known; drawn once it's revealed.
                 entries[reference] = Entry(phase: .loading, counts: lines, byteCount: byteCount)
