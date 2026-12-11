@@ -23,15 +23,20 @@ enum Route: Hashable {
     case file(WorkspaceRef, path: String, line: Int? = nil)
     case search(WorkspaceRef)
     case task(TaskRef)
+    /// One of a task's pull requests, by its link.
+    case pullRequest(TaskRef, url: URL)
 }
 
 #if DEBUG
 extension Route {
     /// A screen of the opened task's project to show at launch, named by
-    /// `ATRIUM_DEBUG_ROUTE`: files, search, sourceControl or commands.
+    /// `ATRIUM_DEBUG_ROUTE`: files, search, sourceControl, commands or
+    /// pullRequest, its first.
     static func debugLaunch(for ref: TaskRef, in hosts: HostDirectory) -> Route? {
         guard let name = ProcessInfo.processInfo.environment["ATRIUM_DEBUG_ROUTE"],
-              let host = hosts.host(ref.hostID), let workspace = host.task(ref.taskID)?.workspace(on: host) else { return nil }
+              let host = hosts.host(ref.hostID), let task = host.task(ref.taskID) else { return nil }
+        if name == "pullRequest" { return task.pullRequests.first.map { .pullRequest(ref, url: $0.url) } }
+        guard let workspace = task.workspace(on: host) else { return nil }
         let project = WorkspaceRef(hostID: host.id, workspaceID: workspace.id)
         switch name {
         case "files": return .files(project)

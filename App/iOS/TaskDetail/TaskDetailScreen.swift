@@ -6,6 +6,8 @@ struct TaskDetailScreen: View {
     @Environment(HostDirectory.self) private var hosts
     @Environment(\.replaceSideChat) private var replaceSideChat
     @Environment(\.openCommand) private var openCommand
+    @Environment(\.openPullRequest) private var openPullRequest
+    @Environment(\.openURL) private var openURL
     @Environment(\.isPresented) private var isPresented
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
     let ref: TaskRef
@@ -15,6 +17,7 @@ struct TaskDetailScreen: View {
     /// The task last read while on screen, so a change to the one open isn't
     /// taken as opening it.
     @State private var readRef: TaskRef?
+    @State private var links = PullRequestLinkOpener()
     @AppStorage(SendMode.key) private var sendMode = SendMode.steer
 
     private var host: HostClient? { hosts.host(ref.hostID) }
@@ -53,6 +56,7 @@ struct TaskDetailScreen: View {
         Group {
             if let item {
                 TaskChatView(item: item)
+                    .environment(\.openURL, links.action)
             } else if host?.tasks == nil || host?.isConnected != true {
                 ProgressView()
                     .controlSize(.large)
@@ -63,6 +67,12 @@ struct TaskDetailScreen: View {
                     description: Text("It may still be starting, or it was deleted on its host.")
                 )
             }
+        }
+        // A draft's chat keeps this screen once its task has an ID on the host.
+        .onChange(of: item?.id, initial: true) {
+            links.item = item
+            links.openPullRequest = openPullRequest
+            links.openOther = openURL
         }
         .onAppear {
             if isOnScreen { hosts.setVisibleTask(resolvedRef) }

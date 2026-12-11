@@ -513,7 +513,7 @@ final class ChatLinkOpener {
 
   /// Shows the chat's pull request `url` goes to in a tab; nil for any other link.
   private func openPullRequest(_ url: URL) -> (@MainActor () -> Void)? {
-    guard let app, let item, let pullRequest = app.linkedPullRequest(at: url, in: item) else { return nil }
+    guard let app, let item, let pullRequest = item.linkedPullRequest(at: url) else { return nil }
     return { app.openPullRequest(pullRequest, of: item) }
   }
 }

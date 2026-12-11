@@ -1,9 +1,9 @@
 import Foundation
 
-extension AppModel {
+extension HostTask {
     /// The chat's pull request a link goes to, such as its page or one of its tabs.
-    func linkedPullRequest(at url: URL, in item: HostTask) -> PullRequest? {
-        let task = item.host.task(item.task.id) ?? item.task
+    func linkedPullRequest(at url: URL) -> PullRequest? {
+        let task = host.task(task.id) ?? task
         return task.pullRequests.first { $0.isLinked(by: url) }
     }
 }

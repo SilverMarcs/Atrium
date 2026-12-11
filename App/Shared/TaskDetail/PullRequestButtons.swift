@@ -1,13 +1,15 @@
 import SwiftUI
 
-/// One button for each pull request, opening it in a tab on the Mac and on
-/// GitHub on iOS; then one copying their links, and on the Mac one opening
-/// them on GitHub.
+/// One button for each pull request, opening its page: in a tab on the Mac,
+/// pushed over the chat on iOS; then one copying their links, and on the Mac
+/// one opening them on GitHub.
 struct PullRequestButtons: View {
     let item: HostTask
     private var pullRequests: [PullRequest] { item.task.pullRequests }
     #if os(macOS)
     @Environment(AppModel.self) private var app
+    #else
+    @Environment(\.openPullRequest) private var openPullRequest
     #endif
 
     var body: some View {
@@ -16,7 +18,7 @@ struct PullRequestButtons: View {
                 #if os(macOS)
                 app.openPullRequest(pullRequest, of: item)
                 #else
-                item.host.openOnGitHub([pullRequest], of: item.task.id)
+                openPullRequest(item.id, pullRequest.url)
                 #endif
             } label: {
                 PullRequestMenuLabel(pullRequest: pullRequest, in: pullRequests)

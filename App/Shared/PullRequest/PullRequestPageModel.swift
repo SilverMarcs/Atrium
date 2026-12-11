@@ -7,8 +7,17 @@ import Observation
 @Observable
 final class PullRequestPageModel {
     /// What its page shows under its header.
-    enum Segment {
+    enum Segment: CaseIterable {
         case overview, files, commits, comments
+
+        var title: String {
+            switch self {
+            case .overview: "Overview"
+            case .files: "Files"
+            case .commits: "Commits"
+            case .comments: "Comments"
+            }
+        }
     }
 
     let host: HostClient
@@ -24,8 +33,10 @@ final class PullRequestPageModel {
     /// What the files' diffs are taken between, once they've loaded.
     private(set) var stage: GitDiffStage?
     private(set) var filesError: String?
+    #if os(macOS)
     /// The files' diffs, read again whenever the files change.
     let diffs = FileDiffStackModel()
+    #endif
     /// Whether a change is being made on GitHub.
     private(set) var isUpdating = false
     var actionError: String?
@@ -55,13 +66,14 @@ final class PullRequestPageModel {
         Task { await perform(action) }
     }
 
-    /// Reads it from GitHub, and its changes in `project`; the repository
-    /// is fetched first after a refresh, else unless it was a few minutes ago.
-    func load(_ pullRequest: PullRequest, in project: Project?) async {
+    /// Reads it from GitHub, and its changes in the project `workspaceID`;
+    /// the repository is fetched first after a refresh, else unless it was
+    /// a few minutes ago.
+    func load(_ pullRequest: PullRequest, workspaceID: UUID?) async {
         let fetching = refreshes != fetchedRefreshes
         fetchedRefreshes = refreshes
         async let read: Void = loadDetails()
-        async let compared: Void = loadFiles(of: pullRequest, in: project, fetching: fetching)
+        async let compared: Void = loadFiles(of: pullRequest, workspaceID: workspaceID, fetching: fetching)
         _ = await (read, compared)
     }
 
@@ -103,27 +115,33 @@ final class PullRequestPageModel {
     /// What GitHub shows: its copies of both branches, however far the
     /// local ones are behind; the local branch only once the remote one is
     /// gone, as after merging. Offline, the remote's branches as last fetched.
-    private func loadFiles(of pullRequest: PullRequest, in project: Project?, fetching: Bool) async {
-        guard let project, let local = pullRequest.local else {
+    private func loadFiles(of pullRequest: PullRequest, workspaceID: UUID?, fetching: Bool) async {
+        guard let workspaceID, let local = pullRequest.local else {
             files = []
             stage = nil
             filesError = "Its repository isn’t checked out on \(host.isLocal ? "this Mac" : host.name)."
             return
         }
         let root = local.repository
+        let host = host
+        func git(_ operation: GitOperation) async throws -> GitReply {
+            try await host.git(operation, in: root, workspace: workspaceID)
+        }
         do {
-            _ = try? await project.git(fetching ? .fetch : .fetchIfStale, in: root)
-            guard case .branches(let listing) = try await project.git(.branches, in: root) else {
+            _ = try? await git(fetching ? .fetch : .fetchIfStale)
+            guard case .branches(let listing) = try await git(.branches) else {
                 throw HostClientError.unexpectedReply
             }
             let base = pullRequest.base.map { "\(local.remote)/\($0)" }
             let remoteHead = "\(local.remote)/\(pullRequest.branch)"
             let head = listing.remoteBranches.contains { $0.name == remoteHead } ? remoteHead : pullRequest.branch
-            guard case .comparison(let comparison) = try await project.git(.compare(base: base, head: head), in: root) else {
+            guard case .comparison(let comparison) = try await git(.compare(base: base, head: head)) else {
                 throw HostClientError.unexpectedReply
             }
+            #if os(macOS)
             // The branch's name stays as its head moves, so its diffs are read again.
             if comparison.files != files { diffs.reload(root) }
+            #endif
             files = comparison.files
             stage = .comparison(mergeBase: comparison.mergeBase, head: head)
             filesError = nil

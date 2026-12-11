@@ -39,6 +39,7 @@ struct CompanionRootView: View {
                     .environment(\.openSubagent) { ref in detailPath.append(.task(ref)) }
                     .environment(\.openSideChat) { ref in detailPath.append(.task(ref)) }
                     .environment(\.openCommand) { ref, commandID in detailPath.append(.command(ref, commandID: commandID)) }
+                    .environment(\.openPullRequest) { ref, url in detailPath.append(.pullRequest(ref, url: url)) }
                     .environment(\.replaceSideChat) { ref in
                         if !detailPath.isEmpty { detailPath.removeLast() }
                         detailPath.append(.task(ref))
@@ -162,6 +163,8 @@ private struct RouteDestination: View {
             if let host = hosts.host(ref.hostID) { SearchScreen(host: host, workspaceID: ref.workspaceID) }
         case .task(let ref):
             TaskDetailScreen(ref: ref)
+        case .pullRequest(let ref, let url):
+            if let host = hosts.host(ref.hostID) { PullRequestScreen(host: host, taskID: ref.taskID, url: url) }
         }
     }
 }
