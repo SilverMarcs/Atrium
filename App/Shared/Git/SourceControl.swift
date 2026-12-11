@@ -202,10 +202,10 @@ final class SourceControl {
         return isDirty
     }
 
-    /// The status once a fetch has brought in what's on the remote.
+    /// The snapshot's checkout once a fetch has brought in what's on the remote.
     private func fetched(_ snapshot: GitRepositoryStatus) async -> GitRepositoryStatus? {
         guard await perform(.fetch, in: snapshot.mainRepositoryURL) else { return nil }
-        return status
+        return repositories?.first { $0.repositoryRootURL == snapshot.repositoryRootURL }
     }
 
     @discardableResult
