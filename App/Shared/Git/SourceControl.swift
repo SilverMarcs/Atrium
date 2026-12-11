@@ -29,8 +29,6 @@ final class SourceControl {
     var workspace: WorkspaceRef { WorkspaceRef(hostID: host.id, workspaceID: workspaceID) }
     /// Nil until the host has sent the project's status.
     var repositories: [GitRepositoryStatus]? { scope.repositories }
-    /// The checkout shown.
-    var status: GitRepositoryStatus? { scope.status }
     var isBusy: Bool { activeTaskCount > 0 }
 
     // MARK: - Changes

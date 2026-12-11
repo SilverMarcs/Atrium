@@ -1,13 +1,14 @@
 import SwiftUI
 
-/// Committing and remote operations for the selected repository.
+/// Committing and remote operations for the repository shown.
 struct SourceControlActionsMenu: View {
     let source: SourceControl
+    /// The repository shown, nil for a plain folder.
+    let status: GitRepositoryStatus?
     /// Asks for a message to commit the staged changes with.
     let onCommit: () -> Void
 
     var body: some View {
-        let status = source.status
         Menu {
             Button("Push", systemImage: "arrow.up") { run(source.push) }
                 .disabled(status.map { $0.unpushedCommits.isEmpty && $0.hasTrackingBranch } ?? true)
@@ -26,7 +27,7 @@ struct SourceControlActionsMenu: View {
     }
 
     private func run(_ operation: @escaping (GitRepositoryStatus) async -> Void) {
-        guard let status = source.status else { return }
+        guard let status else { return }
         Task { await operation(status) }
     }
 }

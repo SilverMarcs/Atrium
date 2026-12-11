@@ -1,30 +1,61 @@
 import SwiftUI
 
+/// One repository's history and review against the branch it left, then
+/// its unpushed commits, each opening its files, and its staged and
+/// working changes.
 struct SourceControlChangesList: View {
     let source: SourceControl
+    /// The repository shown, nil for a plain folder.
+    let status: GitRepositoryStatus?
     let onCommit: () -> Void
     @State private var isUnpushedExpanded = true
     @State private var isStagedExpanded = true
     @State private var isChangesExpanded = true
 
     var body: some View {
-        let status = source.status
         List {
+            if let status {
+                Section {
+                    NavigationLink(value: Route.commitLog(source.workspace, repository: status.repositoryRootURL)) {
+                        Label("History", systemImage: "clock.arrow.circlepath")
+                    }
+                    NavigationLink(value: Route.review(source.workspace, repository: status.repositoryRootURL)) {
+                        Label("Review Changes", systemImage: "arrow.triangle.pull")
+                    }
+                } footer: {
+                    if !status.isUnsettled {
+                        Text("No changes. The working tree is clean.")
+                    }
+                }
+            }
+
             if let status, !status.unpushedCommits.isEmpty {
                 Section {
                     if isUnpushedExpanded {
                         ForEach(status.unpushedCommits) { commit in
-                            Label {
-                                Text(commit.message)
-                                    .lineLimit(1)
-                            } icon: {
-                                Image(systemName: "circle.fill")
-                                    .foregroundStyle(.tint)
+                            NavigationLink(value: Route.commit(source.workspace, repository: status.repositoryRootURL, hash: commit.hash, subject: commit.message)) {
+                                Label {
+                                    Text(commit.message)
+                                        .lineLimit(1)
+                                } icon: {
+                                    Image(systemName: "circle.fill")
+                                        .foregroundStyle(.tint)
+                                }
+                            }
+                        }
+                        if status.unpushedCommits.count > 1 {
+                            // Against the remote branch it tracks, or the branch it left when none.
+                            NavigationLink(value: Route.review(source.workspace, repository: status.repositoryRootURL, base: status.upstreamBranch)) {
+                                Label("Review Together", systemImage: "square.stack")
                             }
                         }
                     }
                 } header: {
-                    SourceControlSectionHeader(title: "Unpushed Commits", systemImage: "arrow.up.circle", isExpanded: $isUnpushedExpanded) {
+                    SourceControlSectionHeader(
+                        title: status.hasTrackingBranch ? "Unpushed Commits" : "Commits Not on a Remote",
+                        systemImage: "arrow.up.circle",
+                        isExpanded: $isUnpushedExpanded
+                    ) {
                         Button("Push to Remote", systemImage: "arrow.up") { Task { await source.push(status) } }
                     }
                 }
@@ -68,9 +99,7 @@ struct SourceControlChangesList: View {
         }
         .overlay {
             if source.repositories != nil {
-                if let status, status.unpushedCommits.isEmpty && status.stagedFiles.isEmpty && status.unstagedFiles.isEmpty {
-                    ContentUnavailableView("No Changes", systemImage: "checkmark.circle", description: Text("The working tree is clean."))
-                } else if status == nil {
+                if status == nil {
                     ContentUnavailableView(
                         "No Repository",
                         systemImage: "arrow.triangle.branch",
@@ -83,5 +112,4 @@ struct SourceControlChangesList: View {
             }
         }
     }
-
 }

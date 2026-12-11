@@ -320,7 +320,7 @@ struct PullRequestPage: View {
                 List {
                     FileDiffSections(
                         project: project,
-                        files: model.files.map { FileDiffItem($0.file, in: repository, stage: stage, added: $0.added, removed: $0.removed) },
+                        files: model.files.map { FileDiffItem($0, in: repository, stage: stage) },
                         status: nil,
                         model: model.diffs,
                         layout: preferredLayout.fitting(sideBySide: fitsSideBySide)

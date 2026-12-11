@@ -4,12 +4,12 @@ import SwiftUI
 /// adds and removes when that's known before its diff loads.
 struct FileDiffItem: Identifiable, Hashable {
     let reference: GitDiffReference
-    var added: Int?
-    var removed: Int?
+    /// Lines it adds and removes, as the host counted them.
+    let lines: GitLineCounts?
 
     var id: GitDiffReference { reference }
 
-    init(_ file: GitChangedFile, in repository: URL, stage: GitDiffStage, added: Int? = nil, removed: Int? = nil) {
+    init(_ file: GitChangedFile, in repository: URL, stage: GitDiffStage) {
         reference = GitDiffReference(
             repositoryRootURL: repository,
             fileURL: file.fileURL,
@@ -17,12 +17,11 @@ struct FileDiffItem: Identifiable, Hashable {
             stage: stage,
             kind: file.kind
         )
-        self.added = added
-        self.removed = removed
+        lines = file.lines
     }
 
     var file: GitChangedFile {
-        GitChangedFile(fileURL: reference.fileURL, repositoryRelativePath: reference.repositoryRelativePath, kind: reference.kind)
+        GitChangedFile(fileURL: reference.fileURL, repositoryRelativePath: reference.repositoryRelativePath, kind: reference.kind, lines: lines)
     }
 }
 
@@ -114,9 +113,8 @@ private struct FileDiffHeader: View {
                     .frame(width: 16, height: 16)
                 path
                 Spacer(minLength: 8)
-                if let added = item.added ?? model.counts(of: reference)?.added,
-                   let removed = item.removed ?? model.counts(of: reference)?.removed {
-                    LineCounts(added: added, removed: removed)
+                if let lines = item.lines ?? model.counts(of: reference) {
+                    LineCounts(added: lines.added, removed: lines.removed)
                         .font(.caption)
                 }
                 // Filled for a change in the index or a commit, outlined for one only in the working tree.
@@ -325,7 +323,7 @@ final class FileDiffStackModel {
         if Self.isGenerated(item.reference.repositoryRelativePath) { return "Generated file" }
         // The diff's own counts once read, as `load` folds by them.
         let changedLines = counts(of: item.reference).map { $0.added + $0.removed }
-            ?? item.added.flatMap { added in item.removed.map { added + $0 } }
+            ?? item.lines.map { $0.added + $0.removed }
         return LargeDiff.foldReason(changedLines: changedLines, bytes: entries[item.reference]?.byteCount)
     }
 

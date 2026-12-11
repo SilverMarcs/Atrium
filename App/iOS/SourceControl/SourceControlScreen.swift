@@ -1,65 +1,78 @@
 import SwiftUI
 
-/// Source control for one project: unpushed commits, staged and working
-/// changes, each shown only when non-empty. The list and toolbars stay in place
-/// while loading, so only the list's contents change when the status arrives.
-/// The title menu switches branches and repositories; the actions menu commits
-/// and runs remote operations.
+/// Source control for one project: the folders its task touched (all of
+/// them when it touched none) as a list, each opening its changes alone, as
+/// the Mac's Changes tab does. Just one such folder shows its changes
+/// right away.
 struct SourceControlScreen: View {
-    @State private var source: SourceControl
-    @State private var commitMessage = ""
-    @State private var showingCommit = false
-    @State private var showingNewBranch = false
-    @State private var newBranchName = ""
+    let host: HostClient
+    let workspaceID: UUID
+    @State private var scope: ProjectScope
 
     init(host: HostClient, workspaceID: UUID) {
-        _source = State(initialValue: SourceControl(host: host, workspaceID: workspaceID))
+        self.host = host
+        self.workspaceID = workspaceID
+        _scope = State(initialValue: host.scope(for: workspaceID))
     }
 
     var body: some View {
-        let status = source.status
-        SourceControlChangesList(source: source) { showingCommit = true }
-            .refreshable {
-                if let status { await source.fetch(status) }
-            }
-            .projectScopeTitle(source, placeholder: "Source Control") {
-                showingNewBranch = true
-            }
-            .toolbar {
-                ToolbarItem(placement: .topBarTrailing) {
-                    SourceControlActionsMenu(source: source) { showingCommit = true }
-                }
-            }
-            .alert("Commit", isPresented: $showingCommit) {
-                TextField("Commit message", text: $commitMessage)
-                Button("Commit", action: commit)
-                Button("Cancel", role: .cancel) {}
-            } message: {
-                Text("Commit the staged changes to “\(status?.branchName ?? "HEAD")”.")
-            }
-            .alert("New Branch", isPresented: $showingNewBranch) {
-                TextField("Branch name", text: $newBranchName)
-                Button("Create", action: createBranch)
-                Button("Cancel", role: .cancel) { newBranchName = "" }
-            } message: {
-                Text("Create a branch from “\(status?.branchName ?? "HEAD")”.")
-            }
-    }
-
-    private func commit() {
-        guard let status = source.status else { return }
-        let message = commitMessage
-        Task {
-            // Keep the message when the commit fails, or when it was edited meanwhile.
-            guard await source.commit(message: message, in: status), commitMessage == message else { return }
-            commitMessage = ""
+        let folders = scope.taskFolders
+        if folders.count > 1 {
+            RepositoryList(workspace: WorkspaceRef(hostID: host.id, workspaceID: workspaceID), folders: folders, isLoaded: scope.repositories != nil)
+                .projectScopeTitle(host: host, workspaceID: workspaceID, placeholder: "Source Control", title: "Source Control")
+        } else if let folder = folders.first {
+            RepositoryChangesScreen(host: host, workspaceID: workspaceID, folder: folder.key)
+        } else {
+            ContentUnavailableView("No Folders", systemImage: "folder")
+                .projectScopeTitle(host: host, workspaceID: workspaceID, placeholder: "Source Control", title: "Source Control")
         }
     }
+}
 
-    private func createBranch() {
-        let name = newBranchName
-        newBranchName = ""
-        guard let status = source.status else { return }
-        Task { await source.createBranch(named: name, in: status) }
+/// The folders Source Control lists, each opening its changes.
+private struct RepositoryList: View {
+    let workspace: WorkspaceRef
+    let folders: [ProjectFolder]
+    let isLoaded: Bool
+
+    var body: some View {
+        List(isLoaded ? folders : []) { folder in
+            NavigationLink(value: Route.repositoryChanges(workspace, folder: folder.key)) {
+                RepositoryRow(folder: folder)
+            }
+        }
+        .overlay {
+            if !isLoaded {
+                ProgressView()
+                    .controlSize(.large)
+            }
+        }
+    }
+}
+
+/// A folder in Source Control's list: its name, dimmed when there's nothing
+/// to commit, push or pull, its branch and the commits it's ahead and
+/// behind, then what its uncommitted changes add and remove.
+private struct RepositoryRow: View {
+    let folder: ProjectFolder
+
+    var body: some View {
+        let status = folder.status
+        HStack(spacing: 8) {
+            Label {
+                Text(folder.name)
+                    .foregroundStyle(status?.isUnsettled == true ? .primary : .secondary)
+                    .lineLimit(1)
+                Text(status?.branchSummary ?? "Not a Git Repository")
+                    .lineLimit(1)
+            } icon: {
+                Image(systemName: "folder")
+            }
+            Spacer(minLength: 4)
+            if let lines = status?.uncommittedLines, !lines.isEmpty {
+                LineCounts(added: lines.added, removed: lines.removed)
+                    .font(.subheadline)
+            }
+        }
     }
 }

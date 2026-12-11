@@ -65,8 +65,10 @@ final class ProjectScope {
     /// The folder Files and Search show: the one picked, through its chosen checkout.
     var filesRoot: URL { selected?.root ?? root }
 
-    /// The repository Source Control shows: the folder picked when it's one.
-    var status: GitRepositoryStatus? { selected?.status }
+    /// The folder with a `ProjectFolder.key`.
+    func folder(_ key: URL) -> ProjectFolder? {
+        folders.first { $0.key == key }
+    }
 
     /// Names what the project's pages show: its branch, after the folder's
     /// name when the project has several. Nil while the status hasn't arrived.

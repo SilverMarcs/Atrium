@@ -78,7 +78,7 @@ final class GitReview {
 
     unowned let project: Project
     let target: Target
-    private(set) var files: [GitComparedFile] = []
+    private(set) var files: [GitChangedFile] = []
     /// What the files' diffs are taken between, once they've loaded.
     private(set) var stage: GitDiffStage?
     private(set) var comparison: GitComparison?
@@ -102,7 +102,7 @@ final class GitReview {
                 guard case .files(let commitFiles) = try await project.git(.commitFiles(hash: hash), in: root) else {
                     throw HostClientError.unexpectedReply
                 }
-                files = commitFiles.map { GitComparedFile(file: $0, added: nil, removed: nil) }
+                files = commitFiles
                 stage = .commit(hash: hash)
             case .branch(let head):
                 // Asked on every load: the checkout may have switched branch.

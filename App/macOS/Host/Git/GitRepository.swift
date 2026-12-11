@@ -40,30 +40,37 @@ actor GitRepository {
 
                     let hasStaged = status.entries.contains { $0.stagedKind != nil }
                     let hasUnstaged = status.entries.contains { $0.unstagedKind != nil && $0.unstagedKind != .untracked }
-                    async let stagedLines = hasStaged
-                        ? (try? self.executor.execute(GitLineCountsCommand(cached: true), at: repositoryRootURL)) ?? GitLineCounts()
-                        : GitLineCounts()
-                    async let trackedLines = hasUnstaged
-                        ? (try? self.executor.execute(GitLineCountsCommand(cached: false), at: repositoryRootURL)) ?? GitLineCounts()
-                        : GitLineCounts()
+                    async let stagedCounts = hasStaged
+                        ? (try? self.executor.execute(GitLineCountsCommand(cached: true), at: repositoryRootURL)) ?? [:]
+                        : [:]
+                    async let trackedCounts = hasUnstaged
+                        ? (try? self.executor.execute(GitLineCountsCommand(cached: false), at: repositoryRootURL)) ?? [:]
+                        : [:]
 
                     var stagedFiles: [GitChangedFile] = []
                     var unstagedFiles: [GitChangedFile] = []
+                    let staged = await stagedCounts
+                    let tracked = await trackedCounts
 
                     for entry in status.entries {
                         let fileURL = repositoryRootURL.appending(path: entry.path).standardizedFileURL
                         if let stagedKind = entry.stagedKind {
-                            stagedFiles.append(GitChangedFile(fileURL: fileURL, repositoryRelativePath: entry.path, kind: stagedKind))
+                            stagedFiles.append(GitChangedFile(fileURL: fileURL, repositoryRelativePath: entry.path, kind: stagedKind,
+                                                              lines: GitLineCounts(staged[entry.path])))
                         }
                         if let unstagedKind = entry.unstagedKind {
-                            unstagedFiles.append(GitChangedFile(fileURL: fileURL, repositoryRelativePath: entry.path, kind: unstagedKind))
+                            let lines = unstagedKind == .untracked
+                                ? Self.lineCount(of: fileURL).map { GitLineCounts(added: $0) }
+                                : GitLineCounts(tracked[entry.path])
+                            unstagedFiles.append(GitChangedFile(fileURL: fileURL, repositoryRelativePath: entry.path, kind: unstagedKind, lines: lines))
                         }
                     }
 
                     let branches = await localBranches
-                    var unstagedLines = await trackedLines
+                    let stagedLines = GitLineCounts(staged.values)
+                    var unstagedLines = GitLineCounts(tracked.values)
                     for file in unstagedFiles where file.kind == .untracked {
-                        unstagedLines.added += Self.lineCount(of: file.fileURL) ?? 0
+                        unstagedLines.added += file.lines?.added ?? 0
                     }
 
                     return GitRepositoryStatus(
@@ -73,7 +80,7 @@ actor GitRepository {
                         worktrees: await worktrees,
                         stagedFiles: stagedFiles,
                         unstagedFiles: unstagedFiles,
-                        stagedLines: await stagedLines,
+                        stagedLines: stagedLines,
                         unstagedLines: unstagedLines,
                         unpushedCommits: await unpushedCommits,
                         remoteAheadCount: status.behindCount,
@@ -274,11 +281,13 @@ actor GitRepository {
     }
 
     func changedFiles(forCommit hash: String, at repositoryRootURL: URL) async throws -> [GitChangedFile] {
+        async let counts = self.executor.execute(GitCommitNumstatCommand(hash: hash), at: repositoryRootURL)
         let entries = try await self.executor.execute(GitCommitFilesCommand(hash: hash), at: repositoryRootURL)
+        let lines = (try? await counts) ?? [:]
         return entries.compactMap { entry in
             guard let kind = Self.changeKindFromDiffTreeStatus(entry.status) else { return nil }
             let fileURL = repositoryRootURL.appending(path: entry.path).standardizedFileURL
-            return GitChangedFile(fileURL: fileURL, repositoryRelativePath: entry.path, kind: kind)
+            return GitChangedFile(fileURL: fileURL, repositoryRelativePath: entry.path, kind: kind, lines: GitLineCounts(lines[entry.path]))
         }
     }
 
@@ -298,20 +307,17 @@ actor GitRepository {
 
         let counts = try await lineCounts
         let entries = try await statuses
-        var files = entries.compactMap { entry -> GitComparedFile? in
+        var files = entries.compactMap { entry -> GitChangedFile? in
             guard let kind = Self.changeKindFromDiffTreeStatus(entry.status) else { return nil }
-            let file = GitChangedFile(fileURL: root.appending(path: entry.path).standardizedFileURL,
-                                      repositoryRelativePath: entry.path, kind: kind)
-            let count = counts[entry.path]
-            return GitComparedFile(file: file, added: count?.added, removed: count?.removed)
+            return GitChangedFile(fileURL: root.appending(path: entry.path).standardizedFileURL,
+                                  repositoryRelativePath: entry.path, kind: kind, lines: GitLineCounts(counts[entry.path]))
         }
         for path in untracked {
             let fileURL = root.appending(path: path).standardizedFileURL
-            let lines = Self.lineCount(of: fileURL)
-            files.append(GitComparedFile(file: GitChangedFile(fileURL: fileURL, repositoryRelativePath: path, kind: .untracked),
-                                         added: lines, removed: lines.map { _ in 0 }))
+            files.append(GitChangedFile(fileURL: fileURL, repositoryRelativePath: path, kind: .untracked,
+                                        lines: Self.lineCount(of: fileURL).map { GitLineCounts(added: $0) }))
         }
-        files.sort { $0.file.repositoryRelativePath.localizedStandardCompare($1.file.repositoryRelativePath) == .orderedAscending }
+        files.sort { $0.repositoryRelativePath.localizedStandardCompare($1.repositoryRelativePath) == .orderedAscending }
         let fullRef = try await baseRef
         return GitComparison(base: base, baseRef: fullRef.isEmpty ? base : fullRef, mergeBase: mergeBase,
                              commitCount: try await commitCount, files: files)
@@ -994,7 +1000,7 @@ private struct GitComparisonFilesCommand: GitCommand {
     }
 }
 
-/// Lines the staged changes, or the unstaged ones, add and remove in all.
+/// Lines the staged changes, or the unstaged ones, add and remove, per file.
 private struct GitLineCountsCommand: GitCommand {
     let cached: Bool
 
@@ -1002,8 +1008,21 @@ private struct GitLineCountsCommand: GitCommand {
         ["diff", "--no-ext-diff", "--no-renames", "--numstat"] + (cached ? ["--cached"] : [])
     }
 
-    func parse(output: String) throws -> GitLineCounts {
-        GitLineCounts(parseNumstat(output).values)
+    func parse(output: String) throws -> [String: (added: Int?, removed: Int?)] {
+        parseNumstat(output)
+    }
+}
+
+/// Lines a commit adds and removes, per file, as `GitCommitFilesCommand` lists them.
+private struct GitCommitNumstatCommand: GitCommand {
+    let hash: String
+
+    var arguments: [String] {
+        ["diff-tree", "--no-commit-id", "-r", "--numstat", hash]
+    }
+
+    func parse(output: String) throws -> [String: (added: Int?, removed: Int?)] {
+        parseNumstat(output)
     }
 }
 
@@ -1033,6 +1052,12 @@ private func parseNumstat(_ output: String) -> [String: (added: Int?, removed: I
 }
 
 private extension GitLineCounts {
+    /// One file's counts, nil for a binary file or one numstat left out.
+    init?(_ file: (added: Int?, removed: Int?)?) {
+        guard let added = file?.added, let removed = file?.removed else { return nil }
+        self.init(added: added, removed: removed)
+    }
+
     /// The sum of per-file counts, binary files left out.
     init(_ files: some Sequence<(added: Int?, removed: Int?)>) {
         self.init()

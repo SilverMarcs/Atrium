@@ -3,7 +3,17 @@ import Foundation
 /// Destinations pushed within a task's detail column, each in a project on one host.
 enum Route: Hashable {
     case sourceControl(WorkspaceRef)
-    case fileDiff(WorkspaceRef, file: GitChangedFile, repository: URL, isStaged: Bool)
+    /// One of the project's folders, by its `ProjectFolder.key`, out of
+    /// Source Control's list of them.
+    case repositoryChanges(WorkspaceRef, folder: URL)
+    /// A checkout's commits, newest first.
+    case commitLog(WorkspaceRef, repository: URL)
+    /// The files a commit changed in a checkout.
+    case commit(WorkspaceRef, repository: URL, hash: String, subject: String)
+    /// A checkout with its uncommitted changes against `base`, or the
+    /// branch it left when nil, as a pull request would show it.
+    case review(WorkspaceRef, repository: URL, base: String? = nil)
+    case fileDiff(WorkspaceRef, file: GitChangedFile, repository: URL, stage: GitDiffStage)
     /// The project's commands, with the background shells of the chat it opened from.
     case commands(WorkspaceRef, taskID: String)
     case command(WorkspaceRef, commandID: UUID)

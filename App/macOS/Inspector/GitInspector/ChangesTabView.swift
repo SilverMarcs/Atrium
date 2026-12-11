@@ -156,7 +156,7 @@ private struct RepositoryRow: View {
                     Text(folder.name)
                         .foregroundStyle(summary?.hasChanges == true ? .primary : .secondary)
                         .lineLimit(1)
-                    Text(detail)
+                    Text(folder.status?.branchSummary ?? "Not a Git Repository")
                         .font(.caption)
                         .foregroundStyle(.secondary)
                         .lineLimit(1)
@@ -174,15 +174,6 @@ private struct RepositoryRow: View {
             Image(systemName: "folder")
         }
         .padding(.vertical, 2)
-    }
-
-    /// "main · ↑2 ↓1", or what the folder is when it's no repository.
-    private var detail: String {
-        guard let status = folder.status else { return "Not a Git Repository" }
-        let ahead = status.unpushedCommits.count
-        let behind = status.remoteAheadCount
-        let sync = [ahead > 0 ? "↑\(ahead)" : nil, behind > 0 ? "↓\(behind)" : nil].compactMap(\.self)
-        return ([status.shownBranch] + (sync.isEmpty ? [] : [sync.joined(separator: " ")])).joined(separator: " · ")
     }
 }
 
@@ -299,7 +290,7 @@ private struct RepositoryChanges: View {
                 } else if let stage = review.stage {
                     FileDiffSections(
                         project: state.project,
-                        files: review.files.map { FileDiffItem($0.file, in: review.target.repository, stage: stage, added: $0.added, removed: $0.removed) },
+                        files: review.files.map { FileDiffItem($0, in: review.target.repository, stage: stage) },
                         status: nil,
                         model: diffs,
                         layout: layout

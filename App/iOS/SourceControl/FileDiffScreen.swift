@@ -13,14 +13,14 @@ struct FileDiffScreen: View {
     @AppStorage(DiffLayout.key) private var layout = DiffLayout.standard
     private let reference: GitDiffReference
 
-    init(host: HostClient, workspaceID: UUID, file: GitChangedFile, repository: URL, isStaged: Bool) {
+    init(host: HostClient, workspaceID: UUID, file: GitChangedFile, repository: URL, stage: GitDiffStage) {
         self.file = file
         _source = State(initialValue: SourceControl(host: host, workspaceID: workspaceID))
         reference = GitDiffReference(
             repositoryRootURL: repository,
             fileURL: file.fileURL,
             repositoryRelativePath: file.repositoryRelativePath,
-            stage: isStaged ? .staged : .unstaged,
+            stage: stage,
             kind: file.kind
         )
     }

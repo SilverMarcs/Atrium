@@ -57,7 +57,7 @@ nonisolated struct GitRepositoryStatus: Codable, Sendable, Equatable, Identifiab
 }
 
 /// Lines added and removed across some files, binary files left out.
-nonisolated struct GitLineCounts: Codable, Equatable, Sendable {
+nonisolated struct GitLineCounts: Codable, Hashable, Sendable {
     var added = 0
     var removed = 0
 
@@ -109,6 +109,9 @@ nonisolated struct GitChangedFile: Codable, Equatable, Hashable, Identifiable, S
     var fileURL: URL
     var repositoryRelativePath: String
     var kind: GitChangeKind
+    /// Lines it adds and removes, when the host counted them: nil for a
+    /// binary file, and where a reply leaves them out.
+    var lines: GitLineCounts?
 
     var id: String { repositoryRelativePath }
     var name: String { fileURL.lastPathComponent }
@@ -198,17 +201,8 @@ nonisolated struct GitComparison: Codable, Equatable, Sendable {
     var mergeBase: String
     /// Commits on the compared side since the merge base.
     var commitCount: Int
-    var files: [GitComparedFile]
+    var files: [GitChangedFile]
 
-    var added: Int { files.reduce(0) { $0 + ($1.added ?? 0) } }
-    var removed: Int { files.reduce(0) { $0 + ($1.removed ?? 0) } }
-}
-
-nonisolated struct GitComparedFile: Codable, Equatable, Hashable, Identifiable, Sendable {
-    var file: GitChangedFile
-    /// Lines added and removed, or nil for a binary file.
-    var added: Int?
-    var removed: Int?
-
-    var id: String { file.id }
+    var added: Int { files.reduce(0) { $0 + ($1.lines?.added ?? 0) } }
+    var removed: Int { files.reduce(0) { $0 + ($1.lines?.removed ?? 0) } }
 }

@@ -149,12 +149,7 @@ final class GitInspectorState {
         let status = model.repositories?.first(where: { $0.contains(target.repository) })
         if branch == unpushedReview, let upstream = status?.upstreamBranch { return upstream }
         if let chosen = chosenBases[branch] { return chosen }
-        guard let status,
-              let pullRequest = project.host.tasks?.tasks.lazy.flatMap(\.pullRequests).first(where: {
-                  $0.branch == name && $0.base != nil && $0.local?.repository == status.mainRepositoryURL
-              }),
-              let base = pullRequest.base, let remote = pullRequest.local?.remote else { return nil }
-        return status.localBranches.contains(base) ? base : "\(remote)/\(base)"
+        return status.flatMap { project.host.pullRequestBase(of: name, in: $0) }
     }
 
     /// A branch target with the checkout's branch named, so a choice stays

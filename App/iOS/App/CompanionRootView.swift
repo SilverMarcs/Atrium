@@ -132,9 +132,19 @@ private struct RouteDestination: View {
         switch route {
         case .sourceControl(let ref):
             if let host = hosts.host(ref.hostID) { SourceControlScreen(host: host, workspaceID: ref.workspaceID) }
-        case .fileDiff(let ref, let file, let repository, let isStaged):
+        case .repositoryChanges(let ref, let folder):
+            if let host = hosts.host(ref.hostID) { RepositoryChangesScreen(host: host, workspaceID: ref.workspaceID, folder: folder) }
+        case .commitLog(let ref, let repository):
+            if let host = hosts.host(ref.hostID) { CommitLogScreen(host: host, workspaceID: ref.workspaceID, repository: repository) }
+        case .commit(let ref, let repository, let hash, let subject):
             if let host = hosts.host(ref.hostID) {
-                FileDiffScreen(host: host, workspaceID: ref.workspaceID, file: file, repository: repository, isStaged: isStaged)
+                CommitFilesScreen(host: host, workspaceID: ref.workspaceID, repository: repository, hash: hash, subject: subject)
+            }
+        case .review(let ref, let repository, let base):
+            if let host = hosts.host(ref.hostID) { ReviewChangesScreen(host: host, workspaceID: ref.workspaceID, repository: repository, base: base) }
+        case .fileDiff(let ref, let file, let repository, let stage):
+            if let host = hosts.host(ref.hostID) {
+                FileDiffScreen(host: host, workspaceID: ref.workspaceID, file: file, repository: repository, stage: stage)
             }
         case .commands(let ref, let taskID):
             if let host = hosts.host(ref.hostID) { CommandsScreen(host: host, workspaceID: ref.workspaceID, taskID: taskID) }

@@ -9,6 +9,8 @@ struct BranchMenuItems: View {
     /// The repository shown, or nil for a plain folder or one a task's worktree locks.
     let status: GitRepositoryStatus?
     var onNewBranch: (() -> Void)?
+    /// Whether the project's other folders are offered too.
+    var showsFolders = true
 
     /// New Branch stays out of the menu for now.
     private static let showsNewBranch = false
@@ -46,7 +48,7 @@ struct BranchMenuItems: View {
             }
         }
 
-        if source.scope.pickableFolderCount > 1 {
+        if showsFolders && source.scope.pickableFolderCount > 1 {
             if hasBranchItems {
                 Divider()
                 Menu("Folder", systemImage: "folder") { FolderPicker(scope: source.scope) }

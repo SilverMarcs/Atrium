@@ -9,18 +9,8 @@ struct SourceControlFileRow: View {
     let isStaged: Bool
 
     var body: some View {
-        NavigationLink(value: Route.fileDiff(source.workspace, file: file, repository: status.repositoryRootURL, isStaged: isStaged)) {
-            Label {
-                Text(file.name)
-                    .lineLimit(1)
-                if let parent {
-                    Text(parent)
-                        .truncationMode(.middle)
-                        .lineLimit(1)
-                }
-            } icon: {
-                GitChangeBadge(kind: file.kind)
-            }
+        NavigationLink(value: Route.fileDiff(source.workspace, file: file, repository: status.repositoryRootURL, stage: isStaged ? .staged : .unstaged)) {
+            ChangedFileLabel(file: file)
         }
         .swipeActions(edge: .leading, allowsFullSwipe: true) {
             if isStaged {
@@ -43,10 +33,5 @@ struct SourceControlFileRow: View {
                 .tint(.red)
             }
         }
-    }
-
-    private var parent: String? {
-        let directory = (file.repositoryRelativePath as NSString).deletingLastPathComponent
-        return directory.isEmpty ? nil : directory
     }
 }

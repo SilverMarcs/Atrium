@@ -20,7 +20,7 @@ final class PullRequestPageModel {
     private(set) var detailsError: String?
     /// Its changes as GitHub shows them, compared in its repository's
     /// checkout on the host.
-    private(set) var files: [GitComparedFile] = []
+    private(set) var files: [GitChangedFile] = []
     /// What the files' diffs are taken between, once they've loaded.
     private(set) var stage: GitDiffStage?
     private(set) var filesError: String?
