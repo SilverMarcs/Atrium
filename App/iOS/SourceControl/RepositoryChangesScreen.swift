@@ -29,7 +29,7 @@ struct RepositoryChangesScreen: View {
             .refreshable {
                 if let status { await source.fetch(status) }
             }
-            .projectScopeTitle(source, folder: folder, placeholder: "Source Control") {
+            .projectScopeTitle(source, folder: folder, placeholder: "Changes") {
                 showingNewBranch = true
             }
             .toolbar {

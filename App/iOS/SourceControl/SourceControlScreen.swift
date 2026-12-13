@@ -19,12 +19,12 @@ struct SourceControlScreen: View {
         let folders = scope.taskFolders
         if folders.count > 1 {
             RepositoryList(workspace: WorkspaceRef(hostID: host.id, workspaceID: workspaceID), folders: folders, isLoaded: scope.repositories != nil)
-                .projectScopeTitle(host: host, workspaceID: workspaceID, placeholder: "Source Control", title: "Source Control")
+                .projectScopeTitle(host: host, workspaceID: workspaceID, placeholder: "Changes", title: "Changes")
         } else if let folder = folders.first {
             RepositoryChangesScreen(host: host, workspaceID: workspaceID, folder: folder.key)
         } else {
             ContentUnavailableView("No Folders", systemImage: "folder")
-                .projectScopeTitle(host: host, workspaceID: workspaceID, placeholder: "Source Control", title: "Source Control")
+                .projectScopeTitle(host: host, workspaceID: workspaceID, placeholder: "Changes", title: "Changes")
         }
     }
 }

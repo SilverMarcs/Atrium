@@ -15,7 +15,7 @@ struct ProjectLinks: View {
             Label("Files", systemImage: "folder")
         }
         NavigationLink(value: Route.sourceControl(workspace)) {
-            Label("Source Control", systemImage: "arrow.triangle.branch")
+            Label("Changes", systemImage: "arrow.triangle.branch")
         }
         NavigationLink(value: Route.commands(workspace, taskID: taskID)) {
             Label("Commands", systemImage: hasRunningCommands ? "terminal.fill" : "terminal")
