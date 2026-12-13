@@ -6,6 +6,28 @@
         <description>Diffs updates</description>
         <language>en</language>
         <item>
+            <title>Version 1.3.109</title>
+            <pubDate>Sun, 13 Dec 2026 17:06:00 +0000</pubDate>
+            <sparkle:version>174</sparkle:version>
+            <sparkle:shortVersionString>1.3.109</sparkle:shortVersionString>
+            <sparkle:minimumSystemVersion>26.0</sparkle:minimumSystemVersion>
+            <description><![CDATA[<ul>
+<li>Call the iOS Source Control link Changes, as on the Mac</li>
+<li>Nudge agents to show a short recording instead of many screenshots</li>
+<li>Open pull requests in their own page on iOS</li>
+<li>Show each repository&#x27;s changes, history and review on iOS</li>
+<li>Push and pull the repository asked for, not the one picked elsewhere</li>
+<li>Stop long diff lines from freezing the iOS diff and file views</li>
+<li>Round the chat card&#x27;s corner with the window&#x27;s, and keep a hidden sidebar&#x27;s menu out of the toolbar overflow</li>
+<li>Put a pull request&#x27;s state, title and action in one row when it fits, and open on its files</li>
+</ul>]]></description>
+            <enclosure
+                url="https://github.com/SilverMarcs/Atrium/releases/download/v1.3.109/Diffs.dmg"
+                length="14222391"
+                type="application/x-apple-diskimage"
+                sparkle:edSignature="d+KVnYiBCEE1mbQPiZUusX1mDIf70DM5Y3e/9EQVRckfZtatRB8CAScxWfGr5JNU5i2j84vFdM7JfvtaUWlEBQ==" />
+        </item>
+        <item>
             <title>Version 1.3.108</title>
             <pubDate>Thu, 10 Dec 2026 04:28:10 +0000</pubDate>
             <sparkle:version>173</sparkle:version>
@@ -1499,6 +1521,6 @@
     </channel>
 </rss>
 <!-- sparkle-signatures:
-edSignature: pLWyGzkY+8x1Ov8OnhhJCGYkKl8i2gq3zJ0qCD0lTJi9gjURCSAQ9zSIMCUYbWtGuSiYC3yRkB3kOnUXR0dLBw==
-length: 85046
+edSignature: iRYbW5WLAOa869KRDf4UAJo/g7azt33zRSxXZdN35N7vSHC65tRLbQJtMJarv/5Jh4vuOsT88nvEJHLkznX6Aw==
+length: 86443
 -->
