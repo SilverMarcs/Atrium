@@ -66,7 +66,7 @@ struct InspectorOverview: View {
 
     private func tile(_ kind: NewTabKind) -> some View {
         OverviewTile(title: kind.title, status: status(of: kind)) {
-            Image(systemName: kind.systemImage).overviewIcon(kind.tint)
+            kind.icon.overviewIcon(kind.tint)
         } action: {
             app.openNewTab(kind)
         }
@@ -86,6 +86,9 @@ struct InspectorOverview: View {
             let removed = repositories.reduce(0) { $0 + $1.uncommittedLines.removed }
             // The counts in green and red, as the Changes tab shows them.
             return Text("\(files) \(files == 1 ? "file" : "files") · \(LineCounts.text(added: added, removed: removed))")
+        case .pullRequests:
+            // Not a tile: each pull request has its own above.
+            return Text(verbatim: "")
         case .commands:
             let running = item.runningCount
             if running > 0 { return Text("\(running) running") }

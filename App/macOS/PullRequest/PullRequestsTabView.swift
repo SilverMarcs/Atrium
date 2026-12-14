@@ -10,7 +10,7 @@ struct PullRequestsTabView: View {
     var body: some View {
         if tab.pullRequests.isEmpty {
             ContentUnavailableView(
-                "No Pull Requests", systemImage: "arrow.triangle.pull",
+                "No Pull Requests", systemImage: NewTabKind.pullRequests.systemImage,
                 description: Text("None are linked to this chat."))
         } else if !tab.showsList, let pullRequest = tab.shown {
             page(pullRequest)
@@ -21,7 +21,7 @@ struct PullRequestsTabView: View {
                 if let pullRequest = tab.shown {
                     page(pullRequest)
                 } else {
-                    ContentUnavailableView("No Pull Request Selected", systemImage: "arrow.triangle.pull")
+                    ContentUnavailableView("No Pull Request Selected", systemImage: NewTabKind.pullRequests.systemImage)
                 }
             }
         }

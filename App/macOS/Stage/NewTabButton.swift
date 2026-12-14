@@ -4,6 +4,7 @@ import SwiftUI
 enum NewTabKind: CaseIterable, Identifiable {
     case files
     case changes
+    case pullRequests
     case commands
     case browser
     case simulator
@@ -19,6 +20,7 @@ enum NewTabKind: CaseIterable, Identifiable {
         switch self {
         case .files: "Files"
         case .changes: "Changes"
+        case .pullRequests: "Pull Requests"
         case .commands: "Commands"
         case .browser: "Browser"
         case .simulator: "Simulator"
@@ -30,6 +32,7 @@ enum NewTabKind: CaseIterable, Identifiable {
         switch self {
         case .files: "folder"
         case .changes: "arrow.triangle.branch"
+        case .pullRequests: "arrow.triangle.pull"
         case .commands: "terminal"
         case .browser: "safari"
         case .simulator: "iphone"
@@ -42,11 +45,17 @@ enum NewTabKind: CaseIterable, Identifiable {
         switch self {
         case .files: .blue
         case .changes: .orange
+        case .pullRequests: .purple // Unused: the overview shows each pull request.
         case .commands: .gray
         case .browser: .cyan
         case .simulator: .indigo
         case .sideChat: .green
         }
+    }
+
+    /// The kind's icon: Pull Requests draws GitHub's, the rest SF Symbols.
+    var icon: Image {
+        self == .pullRequests ? Image(.gitPullRequest) : Image(systemName: systemImage)
     }
 }
 
@@ -63,9 +72,13 @@ extension StageTab {
 }
 
 /// The + for a new tab: a menu of every kind, the ones the chat can't open
-/// right now dimmed, so each kind is always where it's looked for, then the
-/// chat's pull requests.
+/// right now dimmed, so each kind is always where it's looked for. Pull
+/// Requests opens on the chat's list of them, as Changes does on its repositories.
 struct NewTabButton: View {
+    /// The first section: the project's tools, with the chat's pull
+    /// requests beside its changes.
+    private static let project: [NewTabKind] = [.files, .changes, .pullRequests, .commands]
+
     @Environment(AppModel.self) private var app
 
     var body: some View {
@@ -73,23 +86,12 @@ struct NewTabButton: View {
         Menu("New Tab", systemImage: "plus") {
             Group {
                 Section {
-                    ForEach(NewTabKind.project) { button(for: $0, enabled: available.contains($0)) }
+                    ForEach(Self.project) { button(for: $0, enabled: available.contains($0)) }
                 }
                 Section {
                     ForEach(NewTabKind.tools) { kind in
                         if kind == .sideChat { Divider() }
                         button(for: kind, enabled: available.contains(kind))
-                    }
-                }
-                if let item = app.selectedTask, !item.task.pullRequests.isEmpty {
-                    Section("Pull Requests") {
-                        ForEach(item.task.pullRequests) { pullRequest in
-                            Button {
-                                app.openPullRequest(pullRequest, of: item)
-                            } label: {
-                                PullRequestMenuLabel(pullRequest: pullRequest, in: item.task.pullRequests)
-                            }
-                        }
                     }
                 }
             }
@@ -101,7 +103,11 @@ struct NewTabButton: View {
     }
 
     private func button(for kind: NewTabKind, enabled: Bool) -> some View {
-        Button(kind.title, systemImage: kind.systemImage) { app.openNewTab(kind) }
-            .disabled(!enabled)
+        Button {
+            app.openNewTab(kind)
+        } label: {
+            Label { Text(kind.title) } icon: { kind.icon }
+        }
+        .disabled(!enabled)
     }
 }

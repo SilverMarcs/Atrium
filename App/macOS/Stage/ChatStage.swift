@@ -137,7 +137,7 @@ final class PullRequestsTab {
     /// The pull request picked, by its link; nil until one is.
     private(set) var selection: URL?
     /// In the inspector, whether the page shows in the list's place; it
-    /// opens on a page rather than the list.
+    /// opens on a page, or on the list from the + menu.
     var showsDetail = true
 
     /// Each pull request's page, made the first time it shows and kept, so
@@ -169,10 +169,10 @@ final class PullRequestsTab {
     }
 
     /// Lists the pull requests of the chat `taskID`, showing the page of
-    /// the one at `url`.
-    func show(_ url: URL, of taskID: String) {
+    /// the one at `url`, or in the inspector the list without one.
+    func show(_ url: URL?, of taskID: String) {
         self.taskID = taskID
-        show(url)
+        if let url { show(url) } else { showsDetail = false }
     }
 
     /// What a pull request's page reads from GitHub and changes there.
@@ -308,16 +308,16 @@ final class ChatStage {
             case .files: tab = .files(FilesTab())
             case .changes: tab = .changes(ChangesTab())
             case .commands: tab = .commands(CommandsTab())
-            case .browser, .simulator, .sideChat: return
+            case .pullRequests, .browser, .simulator, .sideChat: return
             }
             insert(tab)
         }
         select(tab)
     }
 
-    /// Shows a pull request in the Pull Requests tab, or in a new one after
-    /// the tab shown.
-    func openPullRequest(_ url: URL, of taskID: String, on host: HostClient) {
+    /// Shows a chat's pull requests in the Pull Requests tab, or in a new
+    /// one after the tab shown: the page of the one at `url`, else the list.
+    func openPullRequests(of taskID: String, on host: HostClient, showing url: URL? = nil) {
         let existing = tabs.lazy.compactMap { if case .pullRequests(let tab) = $0 { tab } else { nil } }.first
         let tab = existing ?? PullRequestsTab(host: host, taskID: taskID)
         if existing == nil { insert(.pullRequests(tab)) }

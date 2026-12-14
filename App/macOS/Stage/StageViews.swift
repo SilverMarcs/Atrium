@@ -109,7 +109,7 @@ extension StageTab {
     var title: String {
         switch self {
         case .files, .changes, .commands: projectKind?.title ?? ""
-        case .pullRequests(let tab): tab.shown.map { "\($0.numberText) \($0.title)" } ?? "Pull Requests"
+        case .pullRequests(let tab): tab.shown.map { "\($0.numberText) \($0.title)" } ?? NewTabKind.pullRequests.title
         case .subagents(let tab): tab.shown?.task.title ?? "Subagents"
         case .editor(let editor): editor.fileURL.lastPathComponent
         case .browser(let browser): browser.tabTitle
@@ -147,9 +147,10 @@ extension StageTab {
         switch self {
         case .files, .changes, .commands:
             let kind = projectKind
-            return CapsuleTab(id: id, title: title, icon: kind.map { Image(systemName: $0.systemImage) }, help: title)
+            return CapsuleTab(id: id, title: title, icon: kind?.icon, help: title)
         case .pullRequests:
-            return CapsuleTab(id: id, title: "Pull Requests", icon: Image(.gitPullRequest), help: "Pull Requests")
+            let kind = NewTabKind.pullRequests
+            return CapsuleTab(id: id, title: kind.title, icon: kind.icon, help: kind.title)
         case .editor(let editor):
             return CapsuleTab(id: id, title: title, icon: Image(nsImage: FileIcon.image(for: editor.fileURL)), help: subtitle,
                               status: editor.isDirty ? .unsaved : .none)

@@ -86,6 +86,7 @@ extension AppModel {
         NewTabKind.allCases.filter { kind in
             switch kind {
             case .files, .changes, .commands: selectedProject != nil
+            case .pullRequests: selectedTask?.task.pullRequests.isEmpty == false
             case .browser: canBrowse
             case .sideChat: canOpenSideChat
             case .simulator: canOpenSimulator
@@ -98,6 +99,9 @@ extension AppModel {
         case .files, .changes, .commands:
             guard selectedProject != nil else { return }
             stageOpening()?.openProjectTab(kind)
+        case .pullRequests:
+            guard let item = selectedTask, !item.task.pullRequests.isEmpty else { return }
+            stageOpening()?.openPullRequests(of: item.task.id, on: item.host)
         case .browser: newBrowserTab()
         case .sideChat: openSideChat()
         case .simulator: newSimulatorTab()
@@ -130,7 +134,7 @@ extension AppModel {
     /// Shows a pull request of the chat on screen, or of one shown with it
     /// such as its side chat, in the Pull Requests tab.
     func openPullRequest(_ pullRequest: PullRequest, of item: HostTask) {
-        stageOpening()?.openPullRequest(pullRequest.url, of: item.task.id, on: item.host)
+        stageOpening()?.openPullRequests(of: item.task.id, on: item.host, showing: pullRequest.url)
     }
 
     // MARK: - Simulators
