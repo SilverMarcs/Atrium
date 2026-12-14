@@ -6,6 +6,21 @@
         <description>Diffs updates</description>
         <language>en</language>
         <item>
+            <title>Version 1.3.111</title>
+            <pubDate>Mon, 14 Dec 2026 07:43:55 +0000</pubDate>
+            <sparkle:version>176</sparkle:version>
+            <sparkle:shortVersionString>1.3.111</sparkle:shortVersionString>
+            <sparkle:minimumSystemVersion>26.0</sparkle:minimumSystemVersion>
+            <description><![CDATA[<ul>
+<li>List each host&#x27;s newest chats in a hidden sidebar&#x27;s menu</li>
+</ul>]]></description>
+            <enclosure
+                url="https://github.com/SilverMarcs/Atrium/releases/download/v1.3.111/Diffs.dmg"
+                length="14260136"
+                type="application/x-apple-diskimage"
+                sparkle:edSignature="WVvDRYrkU4jwJ+SlZHD7THFpo7hNJKqOv/qmaHCOE1zSJqDNTCkCfvsnzO3XwiWcXGH+j/Q22xep9vvFoNV4BQ==" />
+        </item>
+        <item>
             <title>Version 1.3.110</title>
             <pubDate>Mon, 14 Dec 2026 05:36:22 +0000</pubDate>
             <sparkle:version>175</sparkle:version>
@@ -1538,6 +1553,6 @@
     </channel>
 </rss>
 <!-- sparkle-signatures:
-edSignature: 6ixsppV/qcG0erhuo6LViy+XuZ4JPzRlIHBMnAbagryhJLwLM7pFaenp0qgkiq5QcCOD0flblRqKU34gp5+CDQ==
-length: 87376
+edSignature: 5kld91u92cHs89y5AXhw3ww72V5uitNrT97/SB5n6IPdcm0lHtomZZQ90JOE1cTMfa+6gL86gkwxA0RUSbUvDg==
+length: 88194
 -->
