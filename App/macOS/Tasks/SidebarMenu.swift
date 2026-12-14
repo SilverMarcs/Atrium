@@ -97,7 +97,7 @@ private struct RecentChats: Hashable, Identifiable {
         let id: TaskRef
         let title: String
         let provider: AgentProvider
-        /// What it's waiting on, as its row in the sidebar says.
+        /// Its project's name, then what it's waiting on.
         let detail: String?
     }
 
@@ -115,9 +115,11 @@ private struct RecentChats: Hashable, Identifiable {
         return directory.visibleHosts.compactMap { host in
             guard let items = byHost[host.id] else { return nil }
             let chats = items.prefix(limit).map { item in
-                let detail = item.listedStatus == .waiting
+                let waiting = item.listedStatus == .waiting
                     ? item.pendingRequests.first?.kind.waitingLabel ?? "Needs input"
                     : nil
+                let parts = [item.task.projectName, waiting].compactMap(\.self).filter { !$0.isEmpty }
+                let detail = parts.isEmpty ? nil : parts.joined(separator: " · ")
                 return Chat(id: item.id, title: item.task.title, provider: item.task.provider, detail: detail)
             }
             return RecentChats(id: host.id, hostName: host.name, chats: chats)
