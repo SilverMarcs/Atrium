@@ -152,7 +152,9 @@ export class Room implements DurableObject {
 
     if (role === "mac" && !dataID) {
       // A Mac reconnecting replaces its previous control connection.
-      for (const old of this.state.getWebSockets("control")) old.close(1000, "Replaced");
+      for (const old of this.state.getWebSockets("control")) {
+        if (old.readyState === WebSocket.OPEN) old.close(1000, "Replaced");
+      }
       this.state.acceptWebSocket(server, ["control", `host:${hostID}`]);
       // Phones still waiting, whether for the Mac to come online or on a control
       // connection that died before it picked them up.
@@ -162,25 +164,35 @@ export class Room implements DurableObject {
       }
     } else if (role === "mac" && dataID) {
       const [phone] = this.state.getWebSockets(`phone:${dataID}`);
-      if (!phone) return new Response("No phone is waiting", { status: 404 });
+      if (!phone || phone.readyState !== WebSocket.OPEN) return new Response("No phone is waiting", { status: 404 });
       if (this.state.getWebSockets(`data:${dataID}`).length) return new Response("Already joined", { status: 409 });
       this.state.acceptWebSocket(server, [`data:${dataID}`]);
       phone.send("ready");
     } else {
-      const [control] = this.state.getWebSockets("control");
-      if (!control && this.unjoinedPhones().length >= maxWaitingPhones) {
+      const id = crypto.randomUUID();
+      const notified = this.notifyMac(id);
+      if (!notified && this.unjoinedPhones().length >= maxWaitingPhones) {
         return new Response("Too many phones waiting", { status: 503 });
       }
-      const id = crypto.randomUUID();
       this.state.acceptWebSocket(server, [`phone:${id}`]);
-      if (control) {
-        control.send(JSON.stringify({ type: "connect", id }));
-      } else {
-        // Held open, hibernated, until the Mac connects.
-        server.send("offline");
-      }
+      if (!notified) server.send("offline");
     }
     return new Response(null, { status: 101, webSocket: client });
+  }
+
+  /** A replaced control can still be listed while its close handshake is pending. */
+  private notifyMac(id: string): boolean {
+    for (const control of this.state.getWebSockets("control")) {
+      if (control.readyState !== WebSocket.OPEN) continue;
+      try {
+        control.send(JSON.stringify({ type: "connect", id }));
+        return true;
+      } catch {
+        // Let the Mac reconnect and pick up waiting phones.
+        control.close(1011, "Control connection lost");
+      }
+    }
+    return false;
   }
 
   /** Phones the Mac hasn't opened a data connection for yet, by ID. */
