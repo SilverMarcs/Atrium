@@ -160,7 +160,7 @@ struct MessagePhaseTests {
               "A turn ending on a report has no answer")
 
         let report = TranscriptBlock.text("Fixed the crash.\n\n- **Cause:** a nil window\n- **Fix:** guard it", id: "report")
-        let long = TranscriptBlock.text(String(repeating: "A finding worth keeping. ", count: 14), id: "long")
+        let long = TranscriptBlock.text(String(repeating: "A finding worth keeping. ", count: 17), id: "long")
         let media = TranscriptBlock.text("![shot](/tmp/shot.png)", id: "image")
         check(texts([userPrompt("p"), agent("a", [report, long, media, tools("t"), answer])])
                 == [[report, long, media, answer].compactMap(\.text).joined(separator: "\n\n")],
@@ -175,8 +175,33 @@ struct MessagePhaseTests {
         let wakeBlocks: [TranscriptBlock] = [.report(.init(name: "Reviewer"), id: "wake-report"), .text("Applying the review.", id: "w1"), tools("t3")]
         check(texts(plain + [agent("w", wakeBlocks, isWake: true)], status: .processing) == ["Build passes.\n\nApplying the review."],
               "A running wake leaves the turn before it folded")
-        check(texts(plain + [agent("w", wakeBlocks + [.text("Applied.", id: "w2")], isWake: true)]) == ["Build passes.\n\nApplied."],
-              "A finished wake folds its own notes")
+        check(texts(plain + [agent("w", wakeBlocks + [.text("Applied.", id: "w2")], isWake: true)]) == ["Applied."],
+              "A finished wake folds its own notes and the answer before it")
+
+        // Subagents reporting back one by one, each waking the agent to a
+        // status line or a report, then the final answer.
+        func woke(_ id: String, _ blocks: TranscriptBlock...) -> TranscriptMessage {
+            agent(id, [.report(.init(name: "Android"), id: "\(id)-report")] + blocks, isWake: true)
+        }
+        let woken = plain + [woke("w1", .text("Android is at 7 of 19.", id: "w1-text")), woke("w2", report, long),
+                             woke("w3", .text("Android is at 8 of 19.", id: "w3-text")), woke("w4", .text("All done.", id: "w4-text"))]
+        check(texts(woken) == ["All done."], "Only the last wake's answer stays, however long the answers before it")
+        check(texts(woken, status: .processing) == ["Android is at 8 of 19.\n\nAll done."],
+              "While a wake runs, the answer of the turn before it stays")
+        check(texts(plain + [woke("w1", report, tools("t4"), .text("Checked.", id: "w1-text"))]) == [report.text! + "\n\nChecked."],
+              "The last turn keeps a report written before its final check")
+        check(texts(woken + [woke("w5", .text("Cleaning up.", id: "w5-text"), tools("t5"))]) == ["All done."],
+              "A later wake that says nothing after its work leaves the answer before it, and its notes fold")
+        check(texts([userPrompt("p"), agent("a", [note, tools("t"), media, answer]), woke("w1", .text("Build finished.", id: "w1-text"))])
+                == [media.text! + "\n\nBuild finished."],
+              "An earlier turn's image stays when a wake answers")
+        check(texts([userPrompt("p"), agent("a", [.text("Looking.", id: "c1", phase: .commentary), tools("ct"), .text("First.", id: "c2", phase: .finalAnswer)]),
+                     agent("w", [.text("Rechecking.", id: "c3", phase: .commentary), tools("cw"), .text("Second.", id: "c4", phase: .finalAnswer)], isWake: true)])
+                == ["Second."],
+              "Codex wakes keep only the latest final answer")
+        check(texts(plain + [woke("w1", long), userPrompt("s", isSteer: true), agent("b", [tools("t6"), .text("Fixed.", id: "b-text")])])
+                == ["Build passes.\n\n" + long.text!, "Fixed."],
+              "A wake answering after a steer keeps its notes judged on their own")
 
         print("Reply progress regressions passed")
     }

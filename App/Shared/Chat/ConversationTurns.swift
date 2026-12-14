@@ -6,9 +6,10 @@ import Foundation
 /// or a subagent finishes after its turn ended, starts one without a prompt,
 /// and continues the reply before it as one message.
 ///
-/// Messages stay in the order they happened. Live replies show their progress;
-/// a finished turn keeps its progress notes in its replies' steps, judged turn
-/// by turn, so a wake continuing a reply leaves the turn before it folded.
+/// Messages stay in the order they happened. Live replies show their progress.
+/// A finished reply shows the latest answer a turn gave in it. Its steps hold
+/// that turn's short progress notes and, images aside, all its other turns
+/// said, such as the status updates of the wakes before it.
 struct ConversationTurns {
     let messages: [TranscriptMessage]
     /// The running turn's replies.
@@ -59,37 +60,58 @@ struct ConversationTurns {
             ? running.last?.blocks.last?.latestToolCall : nil
     }
 
-    /// The text blocks of `reply` that sit in its steps: the progress notes
-    /// of the finished turns it shows.
+    /// The text blocks of `reply` that sit in its steps.
     func progressIDs(in reply: TranscriptMessage) -> Set<String> {
-        guard let turns = replyTurns[reply.id] else { return [] }
-        let progress = turns.reduce(into: Set<String>()) { $0.formUnion(Self.progress(ofTurn: finishedTurns[$1])) }
-        return progress.isEmpty ? [] : progress.intersection(reply.blocks.map(\.id))
+        let shown = Set(reply.blocks.map(\.id))
+        let turns = (replyTurns[reply.id] ?? []).map { TurnText(finishedTurns[$0].flatMap(\.blocks)) }
+        let answered = turns.lastIndex { !$0.answer.isDisjoint(with: shown) }
+        let progress = turns.indices.reduce(into: Set<String>()) { progress, index in
+            let turn = turns[index]
+            // A turn answering in another reply, after a steer, is judged on
+            // its own, as is every turn when the reply holds no answer.
+            let answersElsewhere = !turn.answer.isEmpty && turn.answer.isDisjoint(with: shown)
+            let folds = answered != nil && index != answered && !answersElsewhere
+            progress.formUnion(folds ? turn.foldable : turn.notes)
+        }
+        return progress.intersection(shown)
     }
 
-    /// The progress notes of one finished turn, given its replies: what the
-    /// agent said on its way to the answer. A turn that ended without an
-    /// answer, such as one stopped midway, keeps every note in view.
-    private static func progress(ofTurn replies: [TranscriptMessage]) -> Set<String> {
-        let blocks = replies.flatMap(\.blocks)
-        // Codex labels its own notes.
-        if blocks.contains(where: { $0.phase != nil }) {
-            guard blocks.contains(where: { $0.phase == .finalAnswer }) else { return [] }
-            return Set(blocks.filter { $0.phase == .commentary }.map(\.id))
+    /// What one finished turn said, by block ID.
+    private struct TurnText {
+        /// The text after the turn's last tool call or report, or Codex's
+        /// final answer. Empty for a turn that ended without one, such as one
+        /// stopped midway.
+        var answer: Set<String> = []
+        /// The progress notes written on the way to the answer. None without an
+        /// answer, so a turn stopped midway keeps every note in view.
+        var notes: Set<String> = []
+        /// All its text but images, which stay in view.
+        var foldable: Set<String> = []
+
+        init(_ blocks: [TranscriptBlock]) {
+            foldable = Set(blocks.filter { $0.text.map(isMedia) == false }.map(\.id))
+            // Codex labels its own notes.
+            if blocks.contains(where: { $0.phase != nil }) {
+                answer = Set(blocks.filter { $0.phase == .finalAnswer }.map(\.id))
+                if !answer.isEmpty { notes = Set(blocks.filter { $0.phase == .commentary }.map(\.id)) }
+                return
+            }
+            // Otherwise a note before the answer is progress unless it reads as
+            // an answer of its own, as a report written before a final check does.
+            let lastWork = blocks.lastIndex(where: { $0.text == nil && $0.page == nil })
+            answer = Set(blocks[(lastWork ?? blocks.startIndex)...].filter { $0.text != nil }.map(\.id))
+            if let lastWork, !answer.isEmpty {
+                notes = Set(blocks[..<lastWork].filter { $0.text.map(isProgressNote) == true }.map(\.id))
+            }
         }
-        // Otherwise the answer is the text after the turn's last tool call or
-        // report, and a note before one is progress unless it reads as an
-        // answer of its own, as a report written before a final check does.
-        guard let lastWork = blocks.lastIndex(where: { $0.text == nil && $0.page == nil }),
-              blocks[lastWork...].contains(where: { $0.text != nil }) else { return [] }
-        return Set(blocks[..<lastWork].filter { $0.text.map(isProgressNote) == true }.map(\.id))
     }
 
     /// A short note without structure or media. In 2,600 Claude turns, 97%
     /// of notes followed by a tool call were under 140 characters, while
     /// answers were mostly long, with lists, headings or tables.
     private static func isProgressNote(_ text: String) -> Bool {
-        guard text.utf8.count <= 1200, text.count <= 300, !text.contains("![") else { return false }
+        let limit = 400
+        guard text.utf8.count <= limit * 4, text.count <= limit, !isMedia(text) else { return false }
         return !text.split(whereSeparator: \.isNewline).contains { line in
             let line = line.drop { $0 == " " || $0 == "\t" }
             let number = line.prefix { $0.isASCII && $0.isNumber }
@@ -97,4 +119,6 @@ struct ConversationTurns {
                 || (!number.isEmpty && [". ", ") "].contains { line.dropFirst(number.count).hasPrefix($0) })
         }
     }
+
+    private static func isMedia(_ text: String) -> Bool { text.contains("![") }
 }
