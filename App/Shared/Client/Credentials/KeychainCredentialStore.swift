@@ -1,5 +1,4 @@
 import Foundation
-import Security
 
 /// The apps' credentials. Tokens live in the Keychain; the hosts' relay IDs
 /// and public keys and this install's device id are not secret, so they live
@@ -16,7 +15,7 @@ final class KeychainCredentialStore: CredentialStore {
     init(
         deviceName: String,
         defaults: UserDefaults = .standard,
-        keychainService: String = (Bundle.main.bundleIdentifier ?? "com.SilverMarcs.Atrium") + ".client"
+        keychainService: String = KeychainItem.service("client")
     ) {
         self.deviceName = deviceName
         self.defaults = defaults
@@ -34,27 +33,18 @@ final class KeychainCredentialStore: CredentialStore {
     func token(for host: PairedHost) -> String? {
         #if DEBUG
         return defaults.string(forKey: debugTokenKey(for: host))
-        #endif
-        var query = keychainQuery(for: host)
-        query[kSecReturnData as String] = true
-        query[kSecMatchLimit as String] = kSecMatchLimitOne
-        var result: CFTypeRef?
-        guard SecItemCopyMatching(query as CFDictionary, &result) == errSecSuccess,
-              let data = result as? Data else { return nil }
+        #else
+        guard case .found(let data) = keychainItem(for: host).read() else { return nil }
         return String(data: data, encoding: .utf8)
+        #endif
     }
 
     func save(_ host: PairedHost, token: String) {
         #if DEBUG
         defaults.set(token, forKey: debugTokenKey(for: host))
-        store(pairedHosts.adding(host))
-        return
+        #else
+        keychainItem(for: host).save(Data(token.utf8))
         #endif
-        SecItemDelete(keychainQuery(for: host) as CFDictionary)
-        var item = keychainQuery(for: host)
-        item[kSecAttrAccessible as String] = kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly
-        item[kSecValueData as String] = Data(token.utf8)
-        SecItemAdd(item as CFDictionary, nil)
         store(pairedHosts.adding(host))
     }
 
@@ -66,7 +56,7 @@ final class KeychainCredentialStore: CredentialStore {
         #if DEBUG
         defaults.removeObject(forKey: debugTokenKey(for: host))
         #else
-        SecItemDelete(keychainQuery(for: host) as CFDictionary)
+        keychainItem(for: host).delete()
         #endif
         store(pairedHosts.filter { $0.id != host.id })
     }
@@ -78,17 +68,12 @@ final class KeychainCredentialStore: CredentialStore {
     }
 
     #if DEBUG
-    /// Development builds keep tokens in their own defaults: each build is
-    /// signed differently, so the Keychain would ask to share its items every time.
+    /// Development builds keep tokens in their own defaults, away from the Keychain.
     private func debugTokenKey(for host: PairedHost) -> String { "debug.deviceToken.\(host.id)" }
     #endif
 
-    private func keychainQuery(for host: PairedHost) -> [String: Any] {
-        [
-            kSecClass as String: kSecClassGenericPassword,
-            kSecAttrService as String: keychainService,
-            kSecAttrAccount as String: "deviceToken.\(host.id)",
-        ]
+    private func keychainItem(for host: PairedHost) -> KeychainItem {
+        KeychainItem(service: keychainService, account: "deviceToken.\(host.id)")
     }
 
     private var deviceID: UUID {

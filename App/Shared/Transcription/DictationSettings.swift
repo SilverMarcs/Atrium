@@ -8,29 +8,24 @@ final class DictationSettings {
     var error: String?
     var isEnabled: Bool { !apiKey.isEmpty }
 
-    private let query: [String: Any] = [
-        kSecClass as String: kSecClassGenericPassword,
-        kSecAttrService as String: "com.SilverMarcs.Atrium.dictation",
-        kSecAttrAccount as String: "openai-api-key",
-    ]
+    private let item = KeychainItem(
+        service: KeychainItem.service("dictation"),
+        account: "openai-api-key",
+        accessibility: kSecAttrAccessibleWhenUnlockedThisDeviceOnly
+    )
 
     init() {
         #if DEBUG
         apiKey = UserDefaults.standard.string(forKey: Self.debugKey) ?? ""
-        return
-        #endif
-        var lookup = query
-        lookup[kSecReturnData as String] = true
-        var result: CFTypeRef?
-        if SecItemCopyMatching(lookup as CFDictionary, &result) == errSecSuccess,
-           let data = result as? Data {
+        #else
+        if case .found(let data) = item.read() {
             apiKey = String(decoding: data, as: UTF8.self)
         }
+        #endif
     }
 
     #if DEBUG
-    /// Development builds keep the key in their own defaults: each build is
-    /// signed differently, so the Keychain would ask to share its item every time.
+    /// Development builds keep the key in their own defaults, away from the Keychain.
     private static let debugKey = "debug.dictationAPIKey"
     #endif
 
@@ -38,28 +33,13 @@ final class DictationSettings {
         let key = value.trimmingCharacters(in: .whitespacesAndNewlines)
         #if DEBUG
         UserDefaults.standard.set(key.isEmpty ? nil : key, forKey: Self.debugKey)
-        apiKey = key
-        error = nil
-        return
-        #endif
-        let status: OSStatus
-        if key.isEmpty {
-            let deletion = SecItemDelete(query as CFDictionary)
-            status = deletion == errSecItemNotFound ? errSecSuccess : deletion
-        } else {
-            let attributes: [String: Any] = [kSecValueData as String: Data(key.utf8)]
-            let update = SecItemUpdate(query as CFDictionary, attributes as CFDictionary)
-            if update == errSecItemNotFound {
-                var item = query
-                item[kSecValueData as String] = Data(key.utf8)
-                item[kSecAttrAccessible as String] = kSecAttrAccessibleWhenUnlockedThisDeviceOnly
-                status = SecItemAdd(item as CFDictionary, nil)
-            } else { status = update }
-        }
+        #else
+        let status = key.isEmpty ? item.delete() : item.save(Data(key.utf8))
         guard status == errSecSuccess else {
             error = "Couldn’t save the API key in Keychain (\(status))."
             return
         }
+        #endif
         apiKey = key
         error = nil
     }

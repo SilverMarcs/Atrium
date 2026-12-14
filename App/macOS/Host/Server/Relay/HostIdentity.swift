@@ -1,6 +1,5 @@
 import CryptoKit
 import Foundation
-import Security
 
 /// This host's long-term key. Its public half travels in pairing links; its
 /// private half stays in the Keychain and proves to a client that it reached
@@ -8,10 +7,9 @@ import Security
 /// everywhere, including to its own Mac's client.
 @MainActor
 enum HostIdentity {
-    private static let service = (Bundle.main.bundleIdentifier ?? "com.SilverMarcs.Atrium") + ".companion"
-    private static let account = "relayIdentity"
+    private static let item = KeychainItem(service: KeychainItem.service("companion"), account: "relayIdentity")
 
-    static let privateKey: Curve25519.KeyAgreement.PrivateKey = loadKey() ?? createKey()
+    static let privateKey = loadKey()
 
     static var publicKey: Data { privateKey.publicKey.rawRepresentation }
 
@@ -32,42 +30,32 @@ enum HostIdentity {
     }
 
     #if DEBUG
-    /// Development builds keep their key in their own defaults: each build is
-    /// signed differently, so the Keychain would ask to share its item every
-    /// time. A development build is a host of its own.
+    /// Development builds keep their key in their own defaults, away from the
+    /// Keychain. A development build is a host of its own.
     private static let debugKey = "debug.relayIdentity"
     #endif
 
-    private static func loadKey() -> Curve25519.KeyAgreement.PrivateKey? {
+    private static func loadKey() -> Curve25519.KeyAgreement.PrivateKey {
         #if DEBUG
-        return UserDefaults.standard.data(forKey: debugKey).flatMap { try? Curve25519.KeyAgreement.PrivateKey(rawRepresentation: $0) }
-        #endif
-        let query: [String: Any] = [
-            kSecClass as String: kSecClassGenericPassword,
-            kSecAttrService as String: service,
-            kSecAttrAccount as String: account,
-            kSecReturnData as String: true,
-            kSecMatchLimit as String: kSecMatchLimitOne,
-        ]
-        var result: CFTypeRef?
-        guard SecItemCopyMatching(query as CFDictionary, &result) == errSecSuccess, let data = result as? Data else { return nil }
-        return try? Curve25519.KeyAgreement.PrivateKey(rawRepresentation: data)
-    }
-
-    private static func createKey() -> Curve25519.KeyAgreement.PrivateKey {
+        if let key = UserDefaults.standard.data(forKey: debugKey).flatMap({ try? Curve25519.KeyAgreement.PrivateKey(rawRepresentation: $0) }) {
+            return key
+        }
         let key = Curve25519.KeyAgreement.PrivateKey()
-        #if DEBUG
         UserDefaults.standard.set(key.rawRepresentation, forKey: debugKey)
         return key
-        #endif
-        let item: [String: Any] = [
-            kSecClass as String: kSecClassGenericPassword,
-            kSecAttrService as String: service,
-            kSecAttrAccount as String: account,
-            kSecAttrAccessible as String: kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly,
-            kSecValueData as String: key.rawRepresentation,
-        ]
-        SecItemAdd(item as CFDictionary, nil)
+        #else
+        switch item.read() {
+        case .found(let data):
+            if let key = try? Curve25519.KeyAgreement.PrivateKey(rawRepresentation: data) { return key }
+        case .missing:
+            break
+        case .failed:
+            // Keep whatever is stored for the next launch; this one runs as a host of its own.
+            return Curve25519.KeyAgreement.PrivateKey()
+        }
+        let key = Curve25519.KeyAgreement.PrivateKey()
+        item.save(key.rawRepresentation)
         return key
+        #endif
     }
 }

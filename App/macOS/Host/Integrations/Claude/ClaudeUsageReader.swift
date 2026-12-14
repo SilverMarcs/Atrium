@@ -64,7 +64,13 @@ enum ClaudeUsageReader {
             service += "-\(digest)"
         }
         // Use the same Keychain reader as the CLI, keeping the token in memory only.
-        let keychain = try? await IntegrationProcess.run("/usr/bin/security", arguments: ["find-generic-password", "-s", service, "-w"])
+        // The CLI writes the item with this tool, so its access list lets it read
+        // without asking; a locked keychain would still ask for its password.
+        let keychain: Data? = if KeychainItem.loginKeychainCanRead(service: service) {
+            try? await IntegrationProcess.run("/usr/bin/security", arguments: ["find-generic-password", "-s", service, "-w"])
+        } else {
+            nil
+        }
         let credentials = keychain ?? (try? Data(contentsOf: URL(filePath: directory).appending(path: ".credentials.json")))
         guard let credentials,
               let value = try? JSONSerialization.jsonObject(with: credentials) as? [String: Any],
