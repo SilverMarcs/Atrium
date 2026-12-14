@@ -29,7 +29,7 @@ struct ContentView: View {
             // leaves the same control at the window's leading edge.
             if app.sidebarVisibility == .detailOnly {
                 ToolbarItem(placement: .navigation) {
-                    SidebarMenu()
+                    SidebarMenu(listsChats: true)
                 }
             }
         }
