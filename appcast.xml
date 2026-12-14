@@ -6,6 +6,23 @@
         <description>Diffs updates</description>
         <language>en</language>
         <item>
+            <title>Version 1.3.110</title>
+            <pubDate>Mon, 14 Dec 2026 05:36:22 +0000</pubDate>
+            <sparkle:version>175</sparkle:version>
+            <sparkle:shortVersionString>1.3.110</sparkle:shortVersionString>
+            <sparkle:minimumSystemVersion>26.0</sparkle:minimumSystemVersion>
+            <description><![CDATA[<ul>
+<li>Show only a wake-joined reply&#x27;s latest answer</li>
+<li>Open the chat&#x27;s pull requests from one + menu item</li>
+<li>Skip stale relay sockets when reconnecting Diffs clients</li>
+</ul>]]></description>
+            <enclosure
+                url="https://github.com/SilverMarcs/Atrium/releases/download/v1.3.110/Diffs.dmg"
+                length="14231883"
+                type="application/x-apple-diskimage"
+                sparkle:edSignature="fNR4a+fID8y7fQet+2bUHS+lOg3lTKkINxDeYO6iohUEW9ZM6GSvbe2Q7nv3nbTvc+rQnXajJxF1ykpBCEylCg==" />
+        </item>
+        <item>
             <title>Version 1.3.109</title>
             <pubDate>Sun, 13 Dec 2026 17:06:00 +0000</pubDate>
             <sparkle:version>174</sparkle:version>
@@ -1521,6 +1538,6 @@
     </channel>
 </rss>
 <!-- sparkle-signatures:
-edSignature: iRYbW5WLAOa869KRDf4UAJo/g7azt33zRSxXZdN35N7vSHC65tRLbQJtMJarv/5Jh4vuOsT88nvEJHLkznX6Aw==
-length: 86443
+edSignature: 6ixsppV/qcG0erhuo6LViy+XuZ4JPzRlIHBMnAbagryhJLwLM7pFaenp0qgkiq5QcCOD0flblRqKU34gp5+CDQ==
+length: 87376
 -->
