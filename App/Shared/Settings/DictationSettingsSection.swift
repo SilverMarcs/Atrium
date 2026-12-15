@@ -23,5 +23,6 @@ struct DictationSettingsSection: View {
             Text("Enables dictation in the composer using gpt-transcribe")
         }
         .onAppear { key = settings.apiKey }
+        .onChange(of: settings.apiKey) { _, saved in key = saved }
     }
 }

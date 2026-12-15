@@ -4,9 +4,10 @@ import Security
 /// One secret in the data protection keychain. Its items belong to the app's
 /// identifier, not to one signed copy of it, so no build ever asks for access.
 /// On the Mac, a secret still in the login keychain from an earlier version
-/// moves over the first time it's read.
-struct KeychainItem {
-    enum Lookup {
+/// moves over the first time it's read. Nothing here can show a dialog, so it's
+/// safe on any thread; work that nothing waits on reads in the background.
+nonisolated struct KeychainItem: Sendable {
+    enum Lookup: Sendable {
         case found(Data)
         case missing
         /// The keychain couldn't answer; whatever is stored there may still exist.
@@ -15,7 +16,7 @@ struct KeychainItem {
 
     let service: String
     let account: String
-    var accessibility = kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly
+    var accessibility = kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly as String
 
     /// Names a service after the app. A Mac build signed for development, such
     /// as a local Release build, has services of its own, so it never shares
