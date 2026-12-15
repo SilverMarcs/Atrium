@@ -124,7 +124,7 @@ struct HostTools {
                     "session": session,
                     "title": ToolSchema.string(),
                     "settled": ToolSchema.boolean(),
-                    "snooze_until": ToolSchema.string("ISO 8601 time to hide it until; empty unsnoozes."),
+                    "snooze_until": ToolSchema.string("Future ISO 8601 time or 'indefinite'. An empty string unsnoozes."),
                     "unread": ToolSchema.boolean(),
                     "model": ToolSchema.string(),
                     "effort": ToolSchema.string(),
@@ -403,8 +403,9 @@ struct HostTools {
         }
         if call.arguments["snooze_until"] != nil {
             if let text = call.string("snooze_until") {
-                guard let date = try? Date(text, strategy: .iso8601), date > .now else {
-                    throw Failure("snooze_until takes a future ISO 8601 time.")
+                let date = text == "indefinite" ? Date.distantFuture : try? Date(text, strategy: .iso8601)
+                guard let date, date > .now else {
+                    throw Failure("snooze_until takes a future ISO 8601 time or 'indefinite'.")
                 }
                 changes.append(("snooze_until", .snooze(until: date), .snooze))
             } else if task.isSnoozed {

@@ -32,7 +32,7 @@ nonisolated struct WireTasksDelta: Codable, Sendable {
     }
 
     private enum CodingKeys: String, CodingKey {
-        case upsertedTasks, removedTaskIDs, upsertedWorkspaces, removedWorkspaceIDs, workspaceOrder, providers, isRefreshing, snoozeDuration
+        case upsertedTasks, removedTaskIDs, upsertedWorkspaces, removedWorkspaceIDs, workspaceOrder, providers, isRefreshing, snoozeDuration, snoozeIndefinitely
     }
 
     // Empty lists are left out: most deltas touch a single task.
@@ -45,7 +45,11 @@ nonisolated struct WireTasksDelta: Codable, Sendable {
         workspaceOrder = try container.decodeIfPresent([UUID].self, forKey: .workspaceOrder)
         providers = try container.decodeIfPresent(LossyRows<WireProvider>.self, forKey: .providers)?.values
         isRefreshing = try container.decodeIfPresent(Bool.self, forKey: .isRefreshing)
-        snoozeDuration = try container.decodeIfPresent(SnoozeDuration.self, forKey: .snoozeDuration)
+        if container.lenient(.snoozeIndefinitely, or: false) {
+            snoozeDuration = .indefinite
+        } else if container.contains(.snoozeDuration) {
+            snoozeDuration = container.lenient(.snoozeDuration, or: SnoozeDuration.default)
+        }
     }
 
     func encode(to encoder: any Encoder) throws {
@@ -57,7 +61,14 @@ nonisolated struct WireTasksDelta: Codable, Sendable {
         try container.encodeIfPresent(workspaceOrder, forKey: .workspaceOrder)
         try container.encodeIfPresent(providers, forKey: .providers)
         try container.encodeIfPresent(isRefreshing, forKey: .isRefreshing)
-        try container.encodeIfPresent(snoozeDuration, forKey: .snoozeDuration)
+        if snoozeDuration == .indefinite {
+            // Older companions keep the previous duration for a missing key.
+            // Give them the same fallback they get from a fresh snapshot.
+            try container.encode(SnoozeDuration.default, forKey: .snoozeDuration)
+            try container.encode(true, forKey: .snoozeIndefinitely)
+        } else {
+            try container.encodeIfPresent(snoozeDuration, forKey: .snoozeDuration)
+        }
     }
 
     private static func changes<Element: Identifiable & Equatable>(

@@ -502,7 +502,7 @@ final class AgentIntegrationStore {
 
     private func scheduleSnoozeWake() {
         snoozeTask?.cancel()
-        guard let next = snoozedUntil.values.min() else {
+        guard let next = snoozedUntil.values.min(), next != .distantFuture else {
             snoozeTask = nil
             return
         }

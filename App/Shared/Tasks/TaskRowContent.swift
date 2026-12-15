@@ -58,7 +58,11 @@ struct TaskRowContent<ProjectIcon: View>: View {
 
                 Spacer(minLength: 0)
 
-                if let snoozedUntil {
+                if snoozedUntil == .distantFuture {
+                    Text(SnoozeDuration.indefinite.title)
+                        .lineLimit(1)
+                        .help("Snoozed indefinitely")
+                } else if let snoozedUntil {
                     Text(snoozedUntil, format: .dateTime.weekday().hour().minute())
                         .lineLimit(1)
                         .help("Snoozed until \(snoozedUntil.formatted(date: .abbreviated, time: .shortened))")

@@ -23,9 +23,8 @@ struct TaskSelectionMenu: View {
                         let targets = items.filter { $0.task.menuState.offers(action) }
                         if case .snooze = action, !targets.isEmpty {
                             Menu(action.title(count: items.count), systemImage: action.systemImage) {
-                                snoozeButtons(SnoozeDuration.menu, targets)
-                                Menu("More") {
-                                    snoozeButtons(SnoozeDuration.more, targets)
+                                ForEach(SnoozeDuration.allCases) { duration in
+                                    Button(duration.title) { perform(.snooze(duration), targets) }
                                 }
                             }
                         } else if !targets.isEmpty {
@@ -37,12 +36,6 @@ struct TaskSelectionMenu: View {
                     }
                 }
             }
-        }
-    }
-
-    private func snoozeButtons(_ durations: [SnoozeDuration], _ targets: [HostTask]) -> some View {
-        ForEach(durations) { duration in
-            Button(duration.title) { perform(.snooze(duration), targets) }
         }
     }
 }

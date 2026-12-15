@@ -10,7 +10,7 @@ nonisolated struct WireTasksSnapshot: Codable, Sendable, Equatable {
     var snoozeDuration: SnoozeDuration = .default
 
     private enum CodingKeys: String, CodingKey {
-        case tasks, workspaces, providers, isRefreshing, snoozeDuration
+        case tasks, workspaces, providers, isRefreshing, snoozeDuration, snoozeIndefinitely
     }
 
     init(from decoder: any Decoder) throws {
@@ -19,7 +19,22 @@ nonisolated struct WireTasksSnapshot: Codable, Sendable, Equatable {
         workspaces = try container.decode(LossyRows<WireWorkspace>.self, forKey: .workspaces).values
         providers = try container.decode(LossyRows<WireProvider>.self, forKey: .providers).values
         isRefreshing = try container.decodeIfPresent(Bool.self, forKey: .isRefreshing) ?? false
-        snoozeDuration = try container.decodeIfPresent(SnoozeDuration.self, forKey: .snoozeDuration) ?? .default
+        snoozeDuration = container.lenient(.snoozeIndefinitely, or: false)
+            ? .indefinite : container.lenient(.snoozeDuration, or: .default)
+    }
+
+    func encode(to encoder: any Encoder) throws {
+        var container = encoder.container(keyedBy: CodingKeys.self)
+        try container.encode(tasks, forKey: .tasks)
+        try container.encode(workspaces, forKey: .workspaces)
+        try container.encode(providers, forKey: .providers)
+        try container.encode(isRefreshing, forKey: .isRefreshing)
+        // Older companions reject the whole task list for an unfamiliar duration.
+        if snoozeDuration == .indefinite {
+            try container.encode(true, forKey: .snoozeIndefinitely)
+        } else {
+            try container.encode(snoozeDuration, forKey: .snoozeDuration)
+        }
     }
 
     init(

@@ -14,8 +14,8 @@ nonisolated struct SessionJSON: Encodable {
     var updatedAt: Date
     var unread: Bool
     var settled: Bool
-    /// Hidden from the active list until then.
-    var snoozedUntil: Date?
+    /// A wake time in ISO 8601 or "indefinite".
+    var snoozedUntil: String?
     var model: String?
     var reasoningEffort: String?
     var fastMode: Bool?
@@ -46,7 +46,9 @@ nonisolated struct SessionJSON: Encodable {
         updatedAt = task.updatedAt
         unread = task.hasUnreadResult
         settled = task.isSettled
-        snoozedUntil = task.isSnoozed ? task.snoozedUntil : nil
+        if task.isSnoozed, let date = task.snoozedUntil {
+            snoozedUntil = date == .distantFuture ? "indefinite" : date.ISO8601Format()
+        }
         model = task.model
         reasoningEffort = task.reasoningEffort
         fastMode = task.isFastMode

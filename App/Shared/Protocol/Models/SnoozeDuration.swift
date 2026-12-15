@@ -2,13 +2,11 @@ import Foundation
 
 /// How long a task stays snoozed before it comes back.
 nonisolated enum SnoozeDuration: String, Codable, Sendable, Hashable, CaseIterable, Identifiable {
-    case oneHour = "1h"
     case threeHours = "3h"
     case sixHours = "6h"
     case oneDay = "1d"
     case twoDays = "2d"
-    case threeDays = "3d"
-    case fiveDays = "5d"
+    case indefinite
 
     /// What swiping snoozes for until the host's setting is changed.
     static let `default`: SnoozeDuration = .oneDay
@@ -16,17 +14,15 @@ nonisolated enum SnoozeDuration: String, Codable, Sendable, Hashable, CaseIterab
     var id: Self { self }
 
     /// When a snooze starting at `start` ends, in local time: a day keeps the
-    /// time of day across daylight saving changes.
+    /// time of day across daylight saving changes. An indefinite snooze uses
+    /// distantFuture so it persists like a timed snooze without scheduling a wake.
     func end(from start: Date = .now, in calendar: Calendar = .current) -> Date {
-        let (component, value): (Calendar.Component, Int) = switch self {
-        case .oneHour: (.hour, 1)
-        case .threeHours: (.hour, 3)
-        case .sixHours: (.hour, 6)
-        case .oneDay: (.day, 1)
-        case .twoDays: (.day, 2)
-        case .threeDays: (.day, 3)
-        case .fiveDays: (.day, 5)
+        switch self {
+        case .threeHours: calendar.date(byAdding: .hour, value: 3, to: start) ?? start
+        case .sixHours: calendar.date(byAdding: .hour, value: 6, to: start) ?? start
+        case .oneDay: calendar.date(byAdding: .day, value: 1, to: start) ?? start
+        case .twoDays: calendar.date(byAdding: .day, value: 2, to: start) ?? start
+        case .indefinite: .distantFuture
         }
-        return calendar.date(byAdding: component, value: value, to: start) ?? start
     }
 }

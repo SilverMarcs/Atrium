@@ -11,9 +11,8 @@ struct TaskContextMenu: View {
         if let snoozeAction = state.snoozeAction {
             if case .snooze = snoozeAction {
                 Menu(snoozeAction.title, systemImage: snoozeAction.systemImage) {
-                    snoozeButtons(SnoozeDuration.menu)
-                    Menu("More") {
-                        snoozeButtons(SnoozeDuration.more)
+                    ForEach(SnoozeDuration.allCases) { duration in
+                        Button(duration.title) { perform(.snooze(duration)) }
                     }
                 }
                 .disabled(!state.allowed.allows(snoozeAction))
@@ -46,12 +45,6 @@ struct TaskContextMenu: View {
         if state.supportsDeletion {
             Divider()
             TaskActionButton(action: .delete, state: state, role: .destructive, perform: perform)
-        }
-    }
-
-    private func snoozeButtons(_ durations: [SnoozeDuration]) -> some View {
-        ForEach(durations) { duration in
-            Button(duration.title) { perform(.snooze(duration)) }
         }
     }
 }
