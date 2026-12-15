@@ -15,7 +15,7 @@ final class ClaudeDaemonClient {
         return "/tmp/cc-daemon-\(getuid())/\(digest)/control.sock"
     }
 
-    private func validate(jobID: String) throws {
+    nonisolated private func validate(jobID: String) throws {
         guard jobID.count == 8, jobID.allSatisfy(\.isHexDigit) else {
             throw IntegrationError(message: "Invalid Claude background identifier.")
         }
@@ -37,20 +37,35 @@ final class ClaudeDaemonClient {
 
     /// The command-line options a job was launched with, which Claude saves to restart it.
     func launchOptions(jobID: String) throws -> [String] {
-        try validate(jobID: jobID)
-        let state = try Data(contentsOf: directory.appending(path: "jobs/\(jobID)/state.json"))
-        return (try JSONSerialization.jsonObject(with: state) as? [String: Any])?["respawnFlags"] as? [String] ?? []
+        try jobState(jobID: jobID)["respawnFlags"] as? [String] ?? []
+    }
+
+    /// Whether the job is between turns with only shells and watches still running,
+    /// not subagents or anything else, as Claude saves it.
+    nonisolated func runsOnlyShellsBetweenTurns(jobID: String) -> Bool {
+        guard let state = try? jobState(jobID: jobID), state["tempo"] as? String == "idle",
+              let kinds = (state["inFlight"] as? [String: Any])?["kinds"] as? [String], !kinds.isEmpty else { return false }
+        return kinds.allSatisfy { ["local_bash", "artifact_watch"].contains($0) || $0.hasPrefix("monitor_") }
     }
 
     /// Changes the options Claude restarts a job with, which `claude respawn` applies.
     func setLaunchOptions(_ options: [String], jobID: String) throws {
-        try validate(jobID: jobID)
-        let file = directory.appending(path: "jobs/\(jobID)/state.json")
-        guard var state = try JSONSerialization.jsonObject(with: Data(contentsOf: file)) as? [String: Any] else {
+        var state = try jobState(jobID: jobID)
+        state["respawnFlags"] = options
+        try JSONSerialization.data(withJSONObject: state).write(to: stateFile(jobID: jobID), options: .atomic)
+    }
+
+    /// Claude's saved record of a job.
+    nonisolated private func jobState(jobID: String) throws -> [String: Any] {
+        guard let state = try JSONSerialization.jsonObject(with: Data(contentsOf: stateFile(jobID: jobID))) as? [String: Any] else {
             throw IntegrationError(message: "Claude's record of this background session could not be read.")
         }
-        state["respawnFlags"] = options
-        try JSONSerialization.data(withJSONObject: state).write(to: file, options: .atomic)
+        return state
+    }
+
+    nonisolated private func stateFile(jobID: String) throws -> URL {
+        try validate(jobID: jobID)
+        return directory.appending(path: "jobs/\(jobID)/state.json")
     }
 
     func reply(_ text: String, jobID: String) async throws {

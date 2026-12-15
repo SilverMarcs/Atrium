@@ -61,8 +61,8 @@ final class AntigravityAgentAdapter: AgentProviderAdapter {
         /// True while `session/load` is replaying saved history updates.
         var isLoading = false
         /// Non-daemon tool calls still in progress (including background commands
-        /// that outlive the initial `session/prompt` response).
-        var activeToolCalls: Set<String> = []
+        /// that outlive the initial `session/prompt` response), each marked true when it runs a shell command.
+        var activeToolCalls: [String: Bool] = [:]
         /// True after a post-`usage_update` settle check found disk hadn't flushed
         /// the final `PLANNER_RESPONSE` yet, so `brainTranscriptChanged` can finish it.
         var awaitingDiskSettle = false
@@ -602,7 +602,9 @@ final class AntigravityAgentAdapter: AgentProviderAdapter {
             session.prompts -= 1
             if session.prompts == 0 {
                 if status == .stopped { self.stoppedAt[id] = .now }
-                if status == .done, !session.activeToolCalls.isEmpty {
+                // Commands left running show as the chat's background shells, as Claude's do,
+                // so only other tools keep the turn going. A later wake is a turn of its own.
+                if status == .done, session.activeToolCalls.values.contains(false) {
                     // Antigravity returns `end_turn` while non-daemon background tools are still
                     // running and will wake this session up later; stay `.processing` so intermediary
                     // notes stay visible and Stop remains available.
@@ -899,9 +901,9 @@ final class AntigravityAgentAdapter: AgentProviderAdapter {
         case "tool_call":
             if let callID = update["toolCallId"] as? String {
                 if Self.isTerminalToolStatus(update["status"] as? String) || Self.isDaemonToolCall(update) {
-                    session.activeToolCalls.remove(callID)
+                    session.activeToolCalls[callID] = nil
                 } else {
-                    session.activeToolCalls.insert(callID)
+                    session.activeToolCalls[callID] = update["kind"] as? String == "execute"
                 }
             }
             if session.prompts == 0, stoppedAt[id] == nil {
@@ -910,11 +912,11 @@ final class AntigravityAgentAdapter: AgentProviderAdapter {
         case "tool_call_update":
             guard let callID = update["toolCallId"] as? String else { return }
             if Self.isDaemonToolCall(update) {
-                session.activeToolCalls.remove(callID)
+                session.activeToolCalls[callID] = nil
                 return
             }
             guard Self.isTerminalToolStatus(update["status"] as? String) else { return }
-            let wasActive = session.activeToolCalls.remove(callID) != nil
+            let wasActive = session.activeToolCalls.removeValue(forKey: callID) != nil
             if session.prompts == 0, stoppedAt[id] == nil, wasActive || session.isWorkingInBackground {
                 // Wait briefly for a reactive wakeup before settling, in case the completed
                 // background tool triggers no follow-up turn.

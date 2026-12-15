@@ -351,7 +351,7 @@ final class ClaudeAgentAdapter: AgentProviderAdapter {
         backgroundIDs[thread.sessionID] = id
         backgroundSessions[thread.sessionID] = session
         if try await hasHooks(jobID: id) {
-            liveStatuses[thread.sessionID] = session.threadStatus
+            liveStatuses[thread.sessionID] = session.shownStatus
             _ = try await liveTranscript(thread.sessionID)
         }
         subscribe(sessionID: thread.sessionID, jobID: id)
@@ -629,7 +629,7 @@ final class ClaudeAgentAdapter: AgentProviderAdapter {
     func deleteThread(_ thread: AgentThread) async throws {
         try await stopThread(thread)
         // `claude agents --all` keeps listing stopped jobs, which would bring the thread back.
-        for session in try await Self.backgroundSessions() where session.kind == "background" && session.sessionID == thread.sessionID {
+        for session in try await Self.backgroundSessions(daemon: daemon) where session.kind == "background" && session.sessionID == thread.sessionID {
             guard let id = session.id else { continue }
             _ = try await IntegrationProcess.run("claude", arguments: ["rm", id])
         }
@@ -805,7 +805,7 @@ final class ClaudeAgentAdapter: AgentProviderAdapter {
         continuation.yield()
         for await _ in changes {
             // A fresh listing, as one already in flight may predate the change.
-            if let session = try await Self.backgroundSessions().first(where: {
+            if let session = try await Self.backgroundSessions(daemon: daemon).first(where: {
                 $0.kind == "background" && $0.id == jobID && $0.pid != nil && $0.status != nil
                     && $0.state != "stopped" && $0.state != "failed"
             }) { return session }
@@ -814,14 +814,21 @@ final class ClaudeAgentAdapter: AgentProviderAdapter {
         throw IntegrationError(message: "Claude did not provide its background conversation identifier.")
     }
 
-    nonisolated private static func backgroundSessions() async throws -> [ClaudeBackgroundSession] {
+    nonisolated private static func backgroundSessions(daemon: ClaudeDaemonClient) async throws -> [ClaudeBackgroundSession] {
         let data = try await IntegrationProcess.run("claude", arguments: ["agents", "--json", "--all"])
-        return try JSONDecoder().decode([ClaudeBackgroundSession].self, from: data)
+        return try JSONDecoder().decode([ClaudeBackgroundSession].self, from: data).map { session in
+            var session = session
+            // Busy outside a working turn is a new turn whose state hasn't caught up, or work the turn left running.
+            if session.status == "busy", session.state != "working", let id = session.id {
+                session.isBusyOnlyWithShells = daemon.runsOnlyShellsBetweenTurns(jobID: id)
+            }
+            return session
+        }
     }
 
     private func listBackgroundSessions() async throws -> [ClaudeBackgroundSession] {
         if let backgroundListTask { return try await backgroundListTask.value }
-        let task = Task { try await Self.backgroundSessions() }
+        let task = Task { [daemon] in try await Self.backgroundSessions(daemon: daemon) }
         backgroundListTask = task
         defer { backgroundListTask = nil }
         return try await task.value
@@ -853,7 +860,7 @@ final class ClaudeAgentAdapter: AgentProviderAdapter {
                 switchPermissionModeLater(of: sessionID)
             }
             guard previous != session else { continue }
-            onEvent?(.threadUpdated(sessionID: sessionID, update: AgentThreadUpdate(status: session.threadStatus)))
+            onEvent?(.threadUpdated(sessionID: sessionID, update: AgentThreadUpdate(status: session.shownStatus)))
             onEvent?(.threadInvalidated(sessionID: sessionID))
         }
         await refreshBackgroundShells()
@@ -1186,7 +1193,7 @@ final class ClaudeAgentAdapter: AgentProviderAdapter {
         if !options.contains(ClaudePermissions.allowBypassFlag) { options.append(ClaudePermissions.allowBypassFlag) }
         try await respawn(thread.sessionID, jobID: jobID, options: options)
         guard try await hasHooks(jobID: jobID) else { return false }
-        liveStatuses[thread.sessionID] = backgroundSessions[thread.sessionID]?.threadStatus
+        liveStatuses[thread.sessionID] = backgroundSessions[thread.sessionID]?.shownStatus
         _ = try await liveTranscript(thread.sessionID)
         onEvent?(.transcriptChanged(sessionID: thread.sessionID))
         return true
@@ -1222,7 +1229,7 @@ final class ClaudeAgentAdapter: AgentProviderAdapter {
             let options = try daemon.launchOptions(jobID: jobID)
             if mode == .fullAccess, !ClaudePermissions.canBypass(options) {
                 try await respawn(sessionID, jobID: jobID, options: ClaudePermissions.options(options, launchingIn: mode))
-                if liveStatuses[sessionID] != nil { liveStatuses[sessionID] = backgroundSessions[sessionID]?.threadStatus }
+                if liveStatuses[sessionID] != nil { liveStatuses[sessionID] = backgroundSessions[sessionID]?.shownStatus }
             } else {
                 try await cyclePermissionMode(to: mode, jobID: jobID)
             }
@@ -1317,7 +1324,7 @@ final class ClaudeAgentAdapter: AgentProviderAdapter {
     private func withStatus(_ source: AgentThread) -> AgentThread {
         var thread = source
         let session = backgroundSessions[thread.sessionID]
-        thread.status = conversationStatus(liveStatuses[source.sessionID] ?? session?.threadStatus ?? .unknown, sessionID: source.sessionID)
+        thread.status = conversationStatus(liveStatuses[source.sessionID] ?? session?.shownStatus ?? .unknown, sessionID: source.sessionID)
         // Background metadata supplies the worker’s current project directory.
         if let directory = session?.cwd, !directory.isEmpty {
             if thread.directory.isEmpty { thread.directory = directory }
