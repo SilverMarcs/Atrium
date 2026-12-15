@@ -470,7 +470,9 @@ final class HostClient: Identifiable {
 
     /// Sends a request and returns the host's reply, throwing when the host
     /// declines it. A `key` makes repeating the same change safe: the host
-    /// performs it once and answers a repeat with the first success.
+    /// performs it once and answers a repeat with the first success, so one
+    /// whose connection dropped before the reply goes again once reconnected.
+    /// A host that restarted in between has forgotten the key and performs it again.
     func request(_ request: HostRequest, key: UUID? = nil) async throws -> HostReply {
         if let reply = performDraftRequest(request) {
             if case .failed(let message) = reply { throw HostClientError.rejected(message) }
@@ -482,7 +484,15 @@ final class HostClient: Identifiable {
         defer {
             if let update { taskUpdates.removeAll { $0.id == update.id } }
         }
-        let reply = try await connection.request(request, key: key)
+        let reply: HostReply
+        do {
+            reply = try await connection.request(request, key: key)
+        } catch HostClientError.disconnected where key != nil {
+            await waitUntilConnected(seconds: 20)
+            try Task.checkCancellation()
+            guard let connection = self.connection, isConnected else { throw HostClientError.disconnected }
+            reply = try await connection.request(request, key: key)
+        }
         switch reply {
         case .failed(let message): throw HostClientError.rejected(message)
         case .unknown: throw HostClientError.unexpectedReply
@@ -614,12 +624,15 @@ final class HostClient: Identifiable {
         do {
             return try await self.request(request)
         } catch HostClientError.notConnected, HostClientError.disconnected {
-            await waitUntilConnected(for: .seconds(20))
+            await waitUntilConnected(seconds: 20)
             return try await self.request(request)
         }
     }
 
-    private func waitUntilConnected(for timeout: Duration) async {
+    /// Waits for the connection, giving up after `seconds` of the app running:
+    /// time suspended in the background counts as one second, so an app
+    /// coming back still has the time to reconnect.
+    private func waitUntilConnected(seconds: Int) async {
         guard !isConnected else { return }
         let changes = changes()
         await withTaskGroup(of: Void.self) { group in
@@ -628,7 +641,9 @@ final class HostClient: Identifiable {
                     if case .state(.connected) = change { return }
                 }
             }
-            group.addTask { try? await Task.sleep(for: timeout) }
+            group.addTask {
+                for _ in 0..<seconds where !Task.isCancelled { try? await Task.sleep(for: .seconds(1)) }
+            }
             await group.next()
             group.cancelAll()
         }

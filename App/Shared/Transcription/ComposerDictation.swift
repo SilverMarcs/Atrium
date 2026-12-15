@@ -43,7 +43,6 @@ final class ComposerDictation {
     @ObservationIgnored private var limit: Task<Void, Never>?
     #if os(iOS)
     @ObservationIgnored private var interruptionObserver: (any NSObjectProtocol)?
-    @ObservationIgnored private var backgroundTask = UIBackgroundTaskIdentifier.invalid
     #endif
 
     private var microphone: DictationMicrophone { .shared }
@@ -72,17 +71,13 @@ final class ComposerDictation {
             isRecording = false
             recordingEnded()
             isBusy = true
-            #if os(iOS)
             // Leaving the app right after finishing still gets the transcript.
-            beginBackgroundTask()
-            #endif
+            let hold = BackgroundHold("Transcribe Dictation")
             operation = Task {
                 defer {
                     try? FileManager.default.removeItem(at: url)
                     isBusy = false
-                    #if os(iOS)
-                    endBackgroundTask()
-                    #endif
+                    hold.end()
                 }
                 do {
                     let text = try await provider.transcribe(audio: url)
@@ -232,17 +227,5 @@ final class ComposerDictation {
         recorder.record()
     }
 
-    private func beginBackgroundTask() {
-        endBackgroundTask()
-        backgroundTask = UIApplication.shared.beginBackgroundTask(withName: "Transcribe Dictation") { [weak self] in
-            MainActor.assumeIsolated { self?.endBackgroundTask() }
-        }
-    }
-
-    private func endBackgroundTask() {
-        guard backgroundTask != .invalid else { return }
-        UIApplication.shared.endBackgroundTask(backgroundTask)
-        backgroundTask = .invalid
-    }
     #endif
 }

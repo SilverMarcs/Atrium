@@ -46,13 +46,18 @@ final class ConversationStore {
       prompt.state == .sending
     else { return }
     tasksAwaitingAgent[taskID] = id
+    // Leaving the app right after sending still gets the prompt to the host.
+    // Taken before the Task starts, so a new chat's hold hands over without a gap.
+    let hold = BackgroundHold("Send Prompt")
     deliveries[id] = Task { [weak self] in
       do {
         try await send(prompt)
+        hold.end()
         guard let self, !Task.isCancelled else { return }
         self.update(id, in: taskID) { $0.state = .sent }
         try await self.awaitTranscript(id, in: taskID, status: status)
       } catch {
+        hold.end()
         if !Task.isCancelled {
           self?.giveBack(id, in: taskID, reason: error.localizedDescription)
         }

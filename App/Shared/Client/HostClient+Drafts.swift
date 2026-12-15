@@ -149,7 +149,10 @@ extension HostClient {
         var creating = draft
         creating.isCreating = true
         drafts[creating.id] = creating
+        // Leaving the app right after sending still starts the chat.
+        let hold = BackgroundHold("Start Chat")
         Task {
+            defer { hold.end() }
             do {
                 let taskID = try await createTask(
                     provider: draft.provider, workspaceID: draft.workspaceID, settings: draft.settings,
