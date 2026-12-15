@@ -6,6 +6,26 @@
         <description>Diffs updates</description>
         <language>en</language>
         <item>
+            <title>Version 1.3.112</title>
+            <pubDate>Tue, 15 Dec 2026 14:23:50 +0000</pubDate>
+            <sparkle:version>177</sparkle:version>
+            <sparkle:shortVersionString>1.3.112</sparkle:shortVersionString>
+            <sparkle:minimumSystemVersion>26.0</sparkle:minimumSystemVersion>
+            <description><![CDATA[<ul>
+<li>Show chats as done while only background shells run</li>
+<li>Finish sending a prompt when the iOS app leaves the screen</li>
+<li>Turn off compilation caching</li>
+<li>Load the dictation key in the background</li>
+<li>Keep the Mac app&#x27;s secrets in the data protection keychain</li>
+<li>Show each chat&#x27;s project under its title in the hidden sidebar&#x27;s menu</li>
+</ul>]]></description>
+            <enclosure
+                url="https://github.com/SilverMarcs/Atrium/releases/download/v1.3.112/Diffs.dmg"
+                length="14277630"
+                type="application/x-apple-diskimage"
+                sparkle:edSignature="gnWhdcpq6G2r1idvu6xY1u4n00Rox3I6Y7oQ0vvTHrcNAenHSVxPBfphbs5m52Ph6JXVuAgYooTuo399voLABg==" />
+        </item>
+        <item>
             <title>Version 1.3.111</title>
             <pubDate>Mon, 14 Dec 2026 07:43:55 +0000</pubDate>
             <sparkle:version>176</sparkle:version>
@@ -1553,6 +1573,6 @@
     </channel>
 </rss>
 <!-- sparkle-signatures:
-edSignature: 5kld91u92cHs89y5AXhw3ww72V5uitNrT97/SB5n6IPdcm0lHtomZZQ90JOE1cTMfa+6gL86gkwxA0RUSbUvDg==
-length: 88194
+edSignature: XUJOysFQLh8kTFCZ1/1rD21kC7rP6sY4ldCLGptvamp/w3+7+BuDe5Q5SVxGvsh/rUeh3n03N06k10WkhNENAQ==
+length: 89315
 -->
