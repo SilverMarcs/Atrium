@@ -6,6 +6,21 @@
         <description>Diffs updates</description>
         <language>en</language>
         <item>
+            <title>Version 1.3.113</title>
+            <pubDate>Wed, 16 Dec 2026 03:12:37 +0000</pubDate>
+            <sparkle:version>178</sparkle:version>
+            <sparkle:shortVersionString>1.3.113</sparkle:shortVersionString>
+            <sparkle:minimumSystemVersion>26.0</sparkle:minimumSystemVersion>
+            <description><![CDATA[<ul>
+<li>Simplify snooze options and let threads stay snoozed indefinitely</li>
+</ul>]]></description>
+            <enclosure
+                url="https://github.com/SilverMarcs/Atrium/releases/download/v1.3.113/Diffs.dmg"
+                length="14274797"
+                type="application/x-apple-diskimage"
+                sparkle:edSignature="7WmPaH5W6Tttly5oT+BVx+vCh/lYvANYV8069ucIe6q5bvgZPFX4eRGK9FoAsqGJlLqnUWW6mLkqP191EMjfAg==" />
+        </item>
+        <item>
             <title>Version 1.3.112</title>
             <pubDate>Tue, 15 Dec 2026 14:23:50 +0000</pubDate>
             <sparkle:version>177</sparkle:version>
@@ -1573,6 +1588,6 @@
     </channel>
 </rss>
 <!-- sparkle-signatures:
-edSignature: XUJOysFQLh8kTFCZ1/1rD21kC7rP6sY4ldCLGptvamp/w3+7+BuDe5Q5SVxGvsh/rUeh3n03N06k10WkhNENAQ==
-length: 89315
+edSignature: hZOGZzdYskoZ10hYK2I8ZFoyA3VIULe1R43Tn2VEm1a7ZkPSkAWuMTHCxhaplmxYbOZBLQFZdcAten1J6lNDBw==
+length: 90132
 -->
