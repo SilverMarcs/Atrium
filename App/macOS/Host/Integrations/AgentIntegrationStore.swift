@@ -461,17 +461,17 @@ final class AgentIntegrationStore {
     }
 
     func unsnooze(_ thread: AgentThread) {
-        guard snoozedUntil.removeValue(forKey: thread.id) != nil else { return }
-        // Move it to the top so an older thread cannot fall outside the visible list.
-        resurface(thread.id, markUnread: false)
-        saveSnoozes()
-        saveActivity()
-        scheduleSnoozeWake()
+        guard snoozedUntil[thread.id] != nil else { return }
+        resurface(thread)
     }
 
-    /// Moves a prompted thread to the top before its provider reports the new turn,
-    /// which can wait until a queued prompt is picked up.
+    /// A successful prompt wakes the chat even when the provider doesn't
+    /// report the start of a new turn.
     func resurface(_ thread: AgentThread) {
+        if snoozedUntil.removeValue(forKey: thread.id) != nil {
+            saveSnoozes()
+            scheduleSnoozeWake()
+        }
         resurface(thread.id, markUnread: false)
         saveActivity()
     }
@@ -1015,6 +1015,8 @@ final class AgentIntegrationStore {
         guard !rewindingThreadIDs.contains(thread.id) else {
             throw IntegrationError(message: "This conversation is being edited. Try again when it finishes.")
         }
+        if let stopTask = stopTasks[thread.id] { await stopTask.value }
+        try Task.checkCancellation()
         let adapter = try availableAdapter(for: thread.provider)
         // A prompt takes a settled chat back up, before its session opens, so it isn't stopped again as settled.
         if settledThreadIDs.contains(thread.id) { restore(thread) }

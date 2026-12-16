@@ -131,7 +131,6 @@ struct TaskService {
             // A successful prompt wakes the task even before its provider reports
             // the new turn, matching the client's optimistic move.
             sessions.restore(thread)
-            sessions.unsnooze(thread)
             integrations.resurface(thread)
             return .done
         } catch {

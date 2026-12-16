@@ -354,7 +354,15 @@ final class Orchestrator {
     /// turns it asked for are done, in one prompt, once the session is free.
     /// They're marked sent first, so none goes twice, and put back if sending fails.
     private func flush(to requesterID: String) async {
-        guard !flushing.contains(requesterID), let requester = self.thread(requesterID), !requester.status.isWorking else { return }
+        guard flushing.insert(requesterID).inserted else { return }
+        defer { flushing.remove(requesterID) }
+        // A watch can outlive the provider's recent history page. Keep the
+        // recipient in the list until its provider lists the resumed turn.
+        if store.updates[requesterID] != nil, thread(requesterID) == nil,
+           let recipient = await integrations.lookUpThread(requesterID), store.updates[requesterID] != nil {
+            integrations.registerDraft(recipient)
+        }
+        guard let requester = thread(requesterID), !requester.status.isWorking else { return }
         let asked = store.turns.filter { $0.value.requester == requesterID }.keys.sorted()
         // A settled session is done with: its results aren't sent, unless an update takes it back up.
         if integrations.settledThreadIDs.contains(requesterID), store.updates[requesterID] == nil {
@@ -385,8 +393,6 @@ final class Orchestrator {
         let pendingUpdates = store.updates.removeValue(forKey: requesterID) ?? []
         items += pendingUpdates
         guard !items.isEmpty else { return }
-        flushing.insert(requesterID)
-        defer { flushing.remove(requesterID) }
         prompted.insert(requesterID)
         do {
             try await integrations.sendPrompt(RelayedMessage.results(items), to: requester)

@@ -9,14 +9,8 @@ import OSLog
 /// during the watching agent's own turns, such as its replies or its own
 /// merge, wakes no one: the agent and the user share that login.
 ///
-/// Nothing runs while nothing is watched. A check reads every watched pull
-/// request's fingerprint in one GraphQL query, and reads in full only those
-/// whose fingerprint changed. A watching chat ending a turn, which is when
-/// its agent pushes, merges or closes, brings a check a moment later.
-/// Otherwise checks come every two minutes while something changes or GitHub
-/// is still working something out, such as running checks, and back off to
-/// every ten while nothing does. GitHub's event subscriptions aren't open to
-/// `gh`'s token, so there's nothing to listen to instead.
+/// GitHub events trigger reads. Watches without a working stream fall
+/// back to batched checks every two to ten minutes.
 @MainActor
 @Observable
 final class PullRequestWatcher {
@@ -26,7 +20,24 @@ final class PullRequestWatcher {
         var seen: WatchedPullRequest.Seen
     }
 
-    private(set) var watches: [Watch] = [] { didSet { save() } }
+    private nonisolated struct Saved: Codable {
+        var watches: [Watch]
+        /// Command history is replayed on every refresh, even after an explicit stop.
+        var handled: Set<URL>
+    }
+
+    private(set) var watches: [Watch] = [] {
+        didSet {
+            syncStreams()
+            save()
+        }
+    }
+
+    @ObservationIgnored private var handled: Set<URL> = []
+    @ObservationIgnored private var starting: [URL: String] = [:]
+    @ObservationIgnored private var streams: [URL: Task<Void, Never>] = [:]
+    @ObservationIgnored private var connected: Set<URL> = []
+    @ObservationIgnored private var requested: Set<URL> = []
 
     @ObservationIgnored private let file: URL
     @ObservationIgnored private let orchestrator: Orchestrator
@@ -50,14 +61,28 @@ final class PullRequestWatcher {
         self.orchestrator = orchestrator
         self.tracker = tracker
         self.file = file
-        if let data = try? Data(contentsOf: file), let saved = try? JSONDecoder().decode([Watch].self, from: data) {
-            watches = saved
-            schedule(after: .seconds(10))
+        guard let data = try? Data(contentsOf: file) else { return }
+        if let saved = try? JSONDecoder().decode(Saved.self, from: data) {
+            watches = saved.watches
+            handled = saved.handled
+        } else if let legacy = try? JSONDecoder().decode([Watch].self, from: data) {
+            watches = legacy
         }
+        syncStreams()
+        schedule(after: .seconds(10))
     }
 
     func isWatching(_ url: URL, by taskID: String) -> Bool {
         watches.contains { $0.taskID == taskID && $0.url == url }
+    }
+
+    /// Forks replay the same creation command. Only the first chat claims
+    /// the automatic watch, and an explicit stop survives later replays.
+    func noteOpened(_ urls: Set<URL>, by taskID: String) {
+        for url in urls where !handled.contains(url) && starting[url] == nil {
+            starting[url] = taskID
+            schedule(after: .zero)
+        }
     }
 
     /// Starts watching a pull request for a session, from how it is now.
@@ -69,19 +94,29 @@ final class PullRequestWatcher {
             throw IntegrationError(message: "GitHub has no pull request at \(url.absoluteString) that gh can read.")
         }
         guard pullRequest.isOpen else { throw IntegrationError(message: "#\(pullRequest.number) is already \(pullRequest.state.lowercased()).") }
-        watches.removeAll { $0.taskID == taskID && $0.url == pullRequest.url }
+        begin(pullRequest, for: taskID)
+        return pullRequest
+    }
+
+    private func begin(_ pullRequest: WatchedPullRequest, for taskID: String) {
+        guard !isWatching(pullRequest.url, by: taskID) else { return }
         watches.append(Watch(taskID: taskID, url: pullRequest.url, seen: pullRequest.baseline))
         quietChecks = 0
         schedule(after: .seconds(120))
-        return pullRequest
     }
 
     /// Stops a session's watches of the pull requests that match.
     /// - Returns: The pull requests no longer watched.
     func unwatch(for taskID: String, where matches: (URL) -> Bool = { _ in true }) -> [URL] {
-        let removed = watches.filter { $0.taskID == taskID && matches($0.url) }.map(\.url)
-        watches.removeAll { $0.taskID == taskID && matches($0.url) }
-        return removed
+        var removed = Set(watches.filter { $0.taskID == taskID && matches($0.url) }.map(\.url))
+        for (url, owner) in starting where owner == taskID && matches(url) {
+            starting[url] = nil
+            removed.insert(url)
+        }
+        guard !removed.isEmpty else { return [] }
+        handled.formUnion(removed)
+        watches.removeAll { $0.taskID == taskID && removed.contains($0.url) }
+        return Array(removed)
     }
 
     /// The session is gone, and its watches with it.
@@ -98,10 +133,7 @@ final class PullRequestWatcher {
         } else if let start = workingSince.removeValue(forKey: thread.id) {
             turns[thread.id, default: []].append(DateInterval(start: start, end: .now))
             turns[thread.id] = turns[thread.id].map { Array($0.suffix(10)) }
-            if watches.contains(where: { $0.taskID == thread.id }) {
-                quietChecks = 0
-                schedule(after: .seconds(5))
-            }
+            refresh(for: thread.id)
         }
     }
 
@@ -114,10 +146,63 @@ final class PullRequestWatcher {
         return (turns[taskID] ?? []).contains { date >= $0.start.addingTimeInterval(-10) && date <= $0.end.addingTimeInterval(60) }
     }
 
+    // MARK: - Event streams
+
+    /// Also catch changes GitHub does not stream, such as conversation
+    /// comments, when a chat opens or its agent finishes a turn.
+    func refresh(for taskID: String) {
+        let urls = watches.filter { $0.taskID == taskID }.map(\.url)
+        guard !urls.isEmpty else { return }
+        requested.formUnion(urls)
+        quietChecks = 0
+        schedule(after: .seconds(5))
+    }
+
+    private func syncStreams() {
+        let urls = Set(watches.map(\.url))
+        for url in streams.keys where !urls.contains(url) {
+            streams.removeValue(forKey: url)?.cancel()
+            connected.remove(url)
+            requested.remove(url)
+        }
+        for url in urls where streams[url] == nil {
+            streams[url] = Task { [weak self] in
+                var delay = 5
+                while !Task.isCancelled {
+                    do {
+                        try await PullRequestEvents.listen(to: url) {
+                            delay = 5
+                            self?.connected.insert(url)
+                            self?.requestCheck(url)
+                        } changed: {
+                            self?.requestCheck(url)
+                        }
+                    } catch PullRequestEvents.Failure.unavailable {
+                        // The preview is restricted to enabled GitHub accounts.
+                        self?.log.info("GitHub Event Streams unavailable. Checking periodically.")
+                        return
+                    } catch {
+                        guard !Task.isCancelled else { return }
+                        self?.log.info("Couldn't stream pull request events: \(error.localizedDescription, privacy: .public)")
+                    }
+                    guard !Task.isCancelled else { return }
+                    if self?.connected.remove(url) != nil { self?.schedule(after: .seconds(10)) }
+                    try? await Task.sleep(for: .seconds(delay))
+                    delay = min(delay * 2, 600)
+                }
+            }
+        }
+    }
+
+    private func requestCheck(_ url: URL) {
+        requested.insert(url)
+        schedule(after: .seconds(1))
+    }
+
     // MARK: - Checking
 
     private func schedule(after delay: Duration) {
-        guard !watches.isEmpty else {
+        guard !starting.isEmpty || !requested.isEmpty || watches.contains(where: { !connected.contains($0.url) }) else {
             timer?.cancel()
             timer = nil
             nextCheck = nil
@@ -151,28 +236,46 @@ final class PullRequestWatcher {
     }
 
     private func checkOnce() async {
-        let urls = Array(Set(watches.map(\.url)))
-        guard !urls.isEmpty else { return }
-        var changed: [URL] = []
+        // Streamed events need the individual check results, even when
+        // the aggregate status didn't change. Only polling uses fingerprints.
+        let watched = Set(watches.map(\.url))
+        var full = requested.intersection(watched).union(starting.keys)
+        requested.removeAll()
+        let polling = Array(watched.subtracting(connected).subtracting(full))
         var isSettling = false
         do {
-            for start in stride(from: 0, to: urls.count, by: 50) {
-                let batch = Array(urls[start..<min(start + 50, urls.count)])
+            for start in stride(from: 0, to: polling.count, by: 50) {
+                let batch = Array(polling[start..<min(start + 50, polling.count)])
                 let found: [URL: WatchedPullRequest?] = try await GitHubPullRequest.read(batch, fields: WatchedPullRequest.fingerprintFields)
-                for case (let url, let pullRequest?) in found {
+                for (url, result) in found {
+                    guard let pullRequest = result else {
+                        requested.insert(url)
+                        continue
+                    }
                     isSettling = isSettling || pullRequest.isSettling
-                    if watches.contains(where: { $0.url == url && $0.seen.fingerprint != pullRequest.fingerprint }) { changed.append(url) }
+                    if watches.contains(where: { $0.url == url && $0.seen.fingerprint != pullRequest.fingerprint }) { full.insert(url) }
                 }
             }
+            let changed = Array(full)
             for start in stride(from: 0, to: changed.count, by: 20) {
-                await apply(try await readInFull(Array(changed[start..<min(start + 20, changed.count)])))
+                let batch = Array(changed[start..<min(start + 20, changed.count)])
+                let reads = try await readInFull(batch)
+                requested.formUnion(Set(batch).subtracting(reads.keys))
+                for (url, pr) in reads {
+                    guard let owner = starting.removeValue(forKey: url) else { continue }
+                    handled.insert(url)
+                    if pr.isOpen { begin(pr, for: owner) }
+                    save()
+                }
+                await apply(reads)
             }
         } catch {
             log.info("Couldn't check watched pull requests: \(error.localizedDescription, privacy: .public)")
-            schedule(after: .seconds(600))
+            requested.formUnion(full)
+            schedule(after: .seconds(120))
             return
         }
-        quietChecks = changed.isEmpty && !isSettling ? min(quietChecks + 1, 3) : 0
+        quietChecks = full.isEmpty && !isSettling ? min(quietChecks + 1, 3) : 0
         // 2, 4, 8, then 10 minutes.
         schedule(after: .seconds(min(120 << quietChecks, 600)))
     }
@@ -235,7 +338,7 @@ final class PullRequestWatcher {
         isSaveScheduled = true
         Task {
             isSaveScheduled = false
-            guard let data = try? JSONEncoder().encode(watches) else { return }
+            guard let data = try? JSONEncoder().encode(Saved(watches: watches, handled: handled)) else { return }
             try? data.write(to: file, options: .atomic)
         }
     }

@@ -70,6 +70,9 @@ final class TasksFeed: TopicFeed {
         for thread in threads {
             let edits = mergedEdits(of: thread, subagents: descendants(of: thread.id, in: subagents))
             pullRequests.noteOpened(edits.pullRequests, by: thread.id)
+            if !thread.isSubagent && !thread.isSideChat {
+                pullRequestWatcher.noteOpened(edits.pullRequests, by: thread.id)
+            }
             guard let project = project(for: thread) else { continue }
             taskWorkspaces.record(
                 thread.id, edits: edits, currentDirectory: thread.currentDirectory, updatedAt: thread.updatedAt,
@@ -101,6 +104,7 @@ final class TasksFeed: TopicFeed {
         let tasks = Dictionary(threads.map { thread in
             (thread.id, taskWorkspaces.workspaces(of: thread.id, in: project(for: thread).map(repositories(of:)) ?? []))
         }, uniquingKeysWith: { first, _ in first })
+        if let taskID, !afterTurn { pullRequestWatcher.refresh(for: taskID) }
         pullRequests.refresh(tasks, includeMerged: taskID != nil && !afterTurn, recentListingsSuffice: afterTurn)
     }
 
