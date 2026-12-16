@@ -6,6 +6,21 @@
         <description>Diffs updates</description>
         <language>en</language>
         <item>
+            <title>Version 1.3.116</title>
+            <pubDate>Wed, 16 Dec 2026 09:01:07 +0000</pubDate>
+            <sparkle:version>181</sparkle:version>
+            <sparkle:shortVersionString>1.3.116</sparkle:shortVersionString>
+            <sparkle:minimumSystemVersion>26.0</sparkle:minimumSystemVersion>
+            <description><![CDATA[<ul>
+<li>Show a prompt sent mid-turn where Claude takes it</li>
+</ul>]]></description>
+            <enclosure
+                url="https://github.com/SilverMarcs/Atrium/releases/download/v1.3.116/Diffs.dmg"
+                length="14349406"
+                type="application/x-apple-diskimage"
+                sparkle:edSignature="NDQsI0TodQvXRzvB9PXQBnT1Znmy+ZnM+H89gCorjNLoIEo3CZFnOEYQw3TPFrtZlpaWno3b3520PJuhv7aTDA==" />
+        </item>
+        <item>
             <title>Version 1.3.115</title>
             <pubDate>Wed, 16 Dec 2026 06:00:22 +0000</pubDate>
             <sparkle:version>180</sparkle:version>
@@ -1620,6 +1635,6 @@
     </channel>
 </rss>
 <!-- sparkle-signatures:
-edSignature: KmPyUKIuVqvarqedSby6lAO+Y2Cvg5my/yecQA00+1pmaFnqrvmDxQr42/diRdf3hdbwTtip3huJjPoqlL10BQ==
-length: 91920
+edSignature: gKjC+vgKL9IquieR7dFTb2FiWXLbpic0+l46A2AWMBUA5mIFH5OG28gdf/w3MO1btk8l9AIzZ2Ll7i2tVWoFDA==
+length: 92721
 -->
