@@ -296,7 +296,7 @@ final class PullRequestWatcher {
                 for job in checks.compactMap(\.job).prefix(2) { logs[job] = await failedLog(job, of: wake.pullRequest) }
             }
             let notice = wake.pullRequest.notice(wake.events, logs: logs, session: wake.taskID, commentWakes: wake.commentWakes)
-            orchestrator.notify(wake.taskID, [RelayedMessage.Item(sessionID: nil, agent: "GitHub", text: notice.text, outcome: nil, event: notice.title)])
+            orchestrator.notify(wake.taskID, [RelayedMessage.Item(sessionID: nil, agent: TranscriptRelay.Sender.gitHub, text: notice.text, outcome: nil, event: notice.title)])
         }
     }
 

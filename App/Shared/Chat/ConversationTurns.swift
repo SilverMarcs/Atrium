@@ -9,7 +9,9 @@ import Foundation
 /// Messages stay in the order they happened. Live replies show their progress.
 /// A finished reply shows the latest answer a turn gave in it. Its steps hold
 /// that turn's short progress notes and, images aside, all its other turns
-/// said, such as the status updates of the wakes before it.
+/// said, such as the status updates of the wakes before it. An update on a
+/// watched pull request is news rather than work the agent was waiting on, so
+/// the answer before one stays too.
 struct ConversationTurns {
     let messages: [TranscriptMessage]
     /// The running turn's replies.
@@ -64,13 +66,22 @@ struct ConversationTurns {
     func progressIDs(in reply: TranscriptMessage) -> Set<String> {
         let shown = Set(reply.blocks.map(\.id))
         let turns = (replyTurns[reply.id] ?? []).map { TurnText(finishedTurns[$0].flatMap(\.blocks)) }
-        let answered = turns.lastIndex { !$0.answer.isDisjoint(with: shown) }
+        // The latest answer stays, and so does the latest before each pull request update.
+        var answered = Set<Int>()
+        var isReplaced = false
+        for (index, turn) in turns.enumerated().reversed() {
+            if !isReplaced, !turn.answer.isDisjoint(with: shown) {
+                answered.insert(index)
+                isReplaced = true
+            }
+            if turn.isPullRequestUpdate { isReplaced = false }
+        }
         let progress = turns.indices.reduce(into: Set<String>()) { progress, index in
             let turn = turns[index]
             // A turn answering in another reply, after a steer, is judged on
             // its own, as is every turn when the reply holds no answer.
             let answersElsewhere = !turn.answer.isEmpty && turn.answer.isDisjoint(with: shown)
-            let folds = answered != nil && index != answered && !answersElsewhere
+            let folds = !answered.isEmpty && !answered.contains(index) && !answersElsewhere
             progress.formUnion(folds ? turn.foldable : turn.notes)
         }
         return progress.intersection(shown)
@@ -87,8 +98,11 @@ struct ConversationTurns {
         var notes: Set<String> = []
         /// All its text but images, which stay in view.
         var foldable: Set<String> = []
+        /// Whether an update on a watched pull request woke the agent to it.
+        let isPullRequestUpdate: Bool
 
         init(_ blocks: [TranscriptBlock]) {
+            isPullRequestUpdate = blocks.prefix { $0.reporter != nil }.contains { $0.reporter?.isPullRequestUpdate == true }
             foldable = Set(blocks.filter { $0.text.map(isMedia) == false }.map(\.id))
             // Codex labels its own notes.
             if blocks.contains(where: { $0.phase != nil }) {

@@ -36,6 +36,13 @@ nonisolated struct TranscriptRelay: Codable, Sendable, Hashable {
             self.event = event
         }
 
+        /// Where updates on watched pull requests come from.
+        static let gitHub = "GitHub"
+
+        /// Whether it's an update on a watched pull request. Other events come
+        /// from work the agent left running.
+        var isPullRequestUpdate: Bool { event != nil && name == Self.gitHub }
+
         /// What its step in a reply reads as.
         var title: String {
             event ?? "\(name) reported back"

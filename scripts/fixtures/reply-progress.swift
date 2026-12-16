@@ -203,6 +203,30 @@ struct MessagePhaseTests {
                 == ["Build passes.\n\n" + long.text!, "Fixed."],
               "A wake answering after a steer keeps its notes judged on their own")
 
+        // Updates on a watched pull request, as Diffs' own relayed prompt brings them.
+        func updated(_ id: String, with results: [RelayedMessage.Item] = [], _ blocks: TranscriptBlock...) -> [TranscriptMessage] {
+            let notice = RelayedMessage.results(results + [.init(sessionID: nil, agent: TranscriptRelay.Sender.gitHub, text: "Checks passed.", outcome: nil, event: "#7 checks passed")])
+            let relayed = TranscriptMessage(id: id, role: .user, blocks: [.text(notice, id: id)], relay: RelayedMessage.relay(in: notice)?.relay)
+            return [relayed, agent("\(id)-reply", blocks)].foldingReports()
+        }
+        let opened = [userPrompt("p"), agent("a", [note, tools("t"), long])]
+        let checked = updated("u1", .text("Reading the checks.", id: "u1-note"), tools("u1-tools"), .text("Checks pass.", id: "u1-text"))
+        check(checked.count == 1 && checked[0].isWake, "A pull request update wakes the agent")
+        check(texts(opened + checked) == [long.text! + "\n\nChecks pass."],
+              "The answer before a pull request update stays beside the answer to it")
+        check(texts(opened + checked, status: .processing) == [long.text! + "\n\nReading the checks.\n\nChecks pass."],
+              "A running pull request update leaves the answer before it")
+        check(texts(opened + checked + updated("u2", .text("Merged.", id: "u2-text"))) == [long.text! + "\n\nChecks pass.\n\nMerged."],
+              "Each pull request update keeps its answer")
+        check(texts(opened + updated("u3", .text("Cleaning up.", id: "u3-text"), tools("u3-tools"))) == [long.text!],
+              "A pull request update that ends without an answer folds its notes")
+        let result = RelayedMessage.Item(sessionID: "s", agent: "Codex · Docs", text: "Done.", outcome: .idle)
+        check(texts(opened + updated("u4", with: [result], .text("Docs and checks are done.", id: "u4-text"))) == [long.text! + "\n\nDocs and checks are done."],
+              "A pull request update arriving with another agent's result keeps the answer before it")
+        check(texts(opened + [woke("w1", .text("Review is in.", id: "w1-text"))] + checked + [woke("w2", .text("Docs are done.", id: "w2-text"))])
+                == ["Review is in.\n\nDocs are done."],
+              "Other wakes still replace the answer before them, on both sides of an update")
+
         print("Reply progress regressions passed")
     }
 }

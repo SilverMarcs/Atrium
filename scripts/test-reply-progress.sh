@@ -10,6 +10,7 @@ xcrun swiftc -swift-version 6 -parse-as-library \
   App/Shared/Client/Conversations/PendingPrompt.swift \
   App/Shared/Chat/{AssistantReply,ConversationTurns}.swift \
   App/macOS/Host/Integrations/Codex/{CodexTranscript,CodexLiveConversation,CodexAsyncQuestion,CodexQuestionReply}.swift \
+  App/macOS/Host/Orchestration/RelayedMessage.swift \
   App/macOS/Host/Integrations/TranscriptToolCalls.swift \
   App/macOS/Host/Integrations/Media/ChatPages.swift \
   scripts/fixtures/reply-progress.swift \
