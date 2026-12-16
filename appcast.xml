@@ -6,6 +6,23 @@
         <description>Diffs updates</description>
         <language>en</language>
         <item>
+            <title>Version 1.3.115</title>
+            <pubDate>Wed, 16 Dec 2026 06:00:22 +0000</pubDate>
+            <sparkle:version>180</sparkle:version>
+            <sparkle:shortVersionString>1.3.115</sparkle:shortVersionString>
+            <sparkle:minimumSystemVersion>26.0</sparkle:minimumSystemVersion>
+            <description><![CDATA[<ul>
+<li>Keep the answer before a pull request update in view</li>
+<li>Extend Mac diff rows to both edges in Changes and pull requests</li>
+<li>Open a reply&#x27;s page full screen in the chat&#x27;s browser on Mac</li>
+</ul>]]></description>
+            <enclosure
+                url="https://github.com/SilverMarcs/Atrium/releases/download/v1.3.115/Diffs.dmg"
+                length="14346942"
+                type="application/x-apple-diskimage"
+                sparkle:edSignature="3oSaeoWPm/KsNX2yf+Z/i/jHFE9MUZbxzArpUE4c81Vd/WyIb79aYSVoZHEMJgmviFIGlWTcvKTvBA26Z9TLAg==" />
+        </item>
+        <item>
             <title>Version 1.3.114</title>
             <pubDate>Wed, 16 Dec 2026 03:52:01 +0000</pubDate>
             <sparkle:version>179</sparkle:version>
@@ -1603,6 +1620,6 @@
     </channel>
 </rss>
 <!-- sparkle-signatures:
-edSignature: /OrDqiLsNqNJ1ngRT1tHKAgvaMGg50pKAUbfOGHSJVB+P01UhIWKGiGDQ+mydHZVePz0vdLLkrnIr/MQnHzVCA==
-length: 90963
+edSignature: KmPyUKIuVqvarqedSby6lAO+Y2Cvg5my/yecQA00+1pmaFnqrvmDxQr42/diRdf3hdbwTtip3huJjPoqlL10BQ==
+length: 91920
 -->
