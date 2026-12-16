@@ -12,9 +12,11 @@ final class ConversationStore {
   @ObservationIgnored private var deliveries: [UUID: Task<Void, Never>] = [:]
   /// Takes a prompt that couldn't be sent back to its task's composer, with why.
   @ObservationIgnored var onReturn: ((_ prompt: PendingPrompt, _ taskID: String, _ reason: String?) -> Void)?
-  /// Prompts sent from here that the transcript shows, by their transcript
-  /// message ID, so their rows keep the IDs they were drawn with.
-  private let confirmedRows = KeyedState<[String: ConfirmedRow]>()
+  /// The row IDs of prompts sent from here that the transcript shows, by their
+  /// transcript message ID, so their rows keep the IDs they were drawn with.
+  private let confirmedRows = KeyedState<[String: String]>()
+  /// Each transcript's user message IDs, oldest first, as last reconciled.
+  @ObservationIgnored private var userMessageIDs: [String: [String]] = [:]
   private let acknowledgementTimeout: Duration
 
   init(acknowledgementTimeout: Duration = .seconds(20)) {
@@ -156,6 +158,7 @@ final class ConversationStore {
   /// prompts and providers that normalize the text stored in their transcripts.
   @discardableResult
   func reconcile(taskID: String) -> [PromptConfirmation] {
+    followNewIDs(in: taskID)
     let messages = transcripts[taskID] ?? []
     let prompts = pendingPrompts[taskID] ?? []
     var confirmations: [PromptConfirmation] = []
@@ -163,9 +166,7 @@ final class ConversationStore {
       guard let message = messages.prompt(prompt.expectedUserMessagesAfterAnchor, after: prompt.anchorUserMessageID)
       else { continue }
       confirmations.append(PromptConfirmation(promptID: prompt.id, messageID: message.id))
-      confirmedRows[taskID, default: [:]][message.id] = ConfirmedRow(
-        timelineID: prompt.timelineID, anchorUserMessageID: prompt.anchorUserMessageID,
-        position: prompt.expectedUserMessagesAfterAnchor)
+      confirmedRows[taskID, default: [:]][message.id] = prompt.timelineID
     }
     // Each write updates the chat showing this task, so only write what changed.
     if !confirmations.isEmpty {
@@ -175,26 +176,40 @@ final class ConversationStore {
     if pendingPrompts[taskID]?.isEmpty == true { pendingPrompts[taskID] = nil }
     if let rows = confirmedRows[taskID] {
       let currentIDs = Set(messages.map(\.id))
-      var kept = rows.filter { currentIDs.contains($0.key) }
-      // A host can give a prompt it showed a new ID, as Claude does once it
-      // saves the turn. The prompt is where it was after its anchor, and its
-      // row keeps its ID rather than being drawn and held again.
-      for row in rows.values where !kept.values.contains(row) {
-        guard row.anchorUserMessageID.map(currentIDs.contains) != false,
-              let message = messages.prompt(row.position, after: row.anchorUserMessageID),
-              kept[message.id] == nil else { continue }
-        kept[message.id] = row
-      }
+      let kept = rows.filter { currentIDs.contains($0.key) }
       if kept != rows { confirmedRows[taskID] = kept }
     }
     return confirmations
+  }
+
+  /// A host can give prompts it showed new IDs, as Claude does once it saves a
+  /// turn. They keep their order, so those after the last one whose ID stayed
+  /// are matched by place: their rows keep their IDs rather than being drawn
+  /// and held again, and prompts on their way are counted from the new ones.
+  private func followNewIDs(in taskID: String) {
+    let ids = (transcripts[taskID] ?? []).filter { $0.role == .user }.map(\.id)
+    let previous = userMessageIDs.updateValue(ids, forKey: taskID) ?? []
+    guard ids != previous else { return }
+    let shared = previous.last(where: ids.contains)
+    func unshared(_ ids: [String]) -> ArraySlice<String> {
+      ids[(shared.flatMap(ids.lastIndex).map { $0 + 1 } ?? 0)...]
+    }
+    for (old, new) in zip(unshared(previous), unshared(ids)) {
+      if let row = confirmedRows[taskID]?[old] {
+        confirmedRows[taskID]?[old] = nil
+        confirmedRows[taskID]?[new] = row
+      }
+      for prompt in pendingPrompts[taskID] ?? [] where prompt.anchorUserMessageID == old {
+        update(prompt.id, in: taskID) { $0.anchorUserMessageID = new }
+      }
+    }
   }
 
   func displayMessages(for taskID: String) -> [TranscriptMessage] {
     let rows = confirmedRows[taskID] ?? [:]
     return (transcripts[taskID] ?? []).map { message in
       var message = message
-      message.id = rows[message.id]?.timelineID ?? message.id
+      message.id = rows[message.id] ?? message.id
       return message
     }
   }
@@ -202,7 +217,7 @@ final class ConversationStore {
   func containsTimelineID(_ id: String, in taskID: String) -> Bool {
     pendingPrompts[taskID]?.contains { $0.timelineID == id } == true
       || transcripts[taskID]?.contains { $0.id == id } == true
-      || confirmedRows[taskID]?.values.contains { $0.timelineID == id } == true
+      || confirmedRows[taskID]?.values.contains(id) == true
   }
 
   func reset() {
@@ -212,6 +227,7 @@ final class ConversationStore {
     pendingPrompts.removeAll()
     tasksAwaitingAgent.removeAll()
     confirmedRows.removeAll()
+    userMessageIDs = [:]
   }
 
   func remove(_ taskID: String) {
@@ -222,6 +238,7 @@ final class ConversationStore {
     pendingPrompts[taskID] = nil
     tasksAwaitingAgent[taskID] = nil
     confirmedRows[taskID] = nil
+    userMessageIDs[taskID] = nil
   }
 
   private func newestUserMessageID(in taskID: String) -> String? {
@@ -231,12 +248,4 @@ final class ConversationStore {
   private func nextExpectedUserMessageCount(for taskID: String) -> Int {
     (pendingPrompts[taskID]?.count ?? 0) + 1
   }
-}
-
-/// A prompt sent from here, as the transcript shows it: the row ID it was
-/// drawn with, and where the transcript holds it.
-private struct ConfirmedRow: Equatable {
-  let timelineID: String
-  let anchorUserMessageID: String?
-  let position: Int
 }

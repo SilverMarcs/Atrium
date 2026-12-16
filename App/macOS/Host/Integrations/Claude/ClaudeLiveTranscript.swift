@@ -4,14 +4,15 @@ import Foundation
 @MainActor
 final class ClaudeLiveTranscript {
     private(set) var messages: [TranscriptMessage]
-    private var prompts: Set<String> = []
     private var batches: [String: [Int: String]] = [:]
 
     init(history: [TranscriptMessage]) { messages = history }
 
     func prompt(_ text: String, id: String, images: [Data] = [], isSteer: Bool = false, relay: TranscriptRelay? = nil) {
-        guard prompts.insert(id).inserted, !text.isEmpty || !images.isEmpty else { return }
-        let messageID = ClaudeTranscript.livePromptPrefix + id
+        guard !text.isEmpty || !images.isEmpty else { return }
+        var messageID = ClaudeTranscript.livePromptPrefix + id
+        // A steer comes with the prompt ID of the turn it joins, so it needs one of its own.
+        if messages.contains(where: { $0.id == messageID }) { messageID = ClaudeTranscript.livePromptPrefix + UUID().uuidString }
         messages.append(ClaudeTranscript.restoringAttachments(in: TranscriptMessage(
             id: messageID, role: .user, blocks: text.isEmpty ? [] : [.text(text, id: messageID)],
             images: images.isEmpty ? nil : images, isSteer: isSteer, relay: relay)))
@@ -63,7 +64,6 @@ final class ClaudeLiveTranscript {
     }
 
     private func trim() {
-        if prompts.count > 100 { prompts = Set(prompts.suffix(100)) }
         if batches.count > 100 {
             let ids = Set(messages.flatMap(\.blocks).map(\.id))
             batches = batches.filter { ids.contains("claude-display-" + $0.key) }

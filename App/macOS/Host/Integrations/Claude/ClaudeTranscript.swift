@@ -5,7 +5,8 @@ import Foundation
 /// writes or runs until the next prompt joins one assistant message.
 nonisolated enum ClaudeTranscript {
     /// Before its turn is saved, a prompt its hook reported is shown under the
-    /// hook's prompt ID, which every record Claude saves for the turn carries.
+    /// hook's prompt ID, which every record Claude saves for the turn carries,
+    /// except a steer, which gets an ID of its own.
     static let livePromptPrefix = "claude-prompt-"
 
     /// Whether `record` is the prompt shown as `messageID`: by its own ID once

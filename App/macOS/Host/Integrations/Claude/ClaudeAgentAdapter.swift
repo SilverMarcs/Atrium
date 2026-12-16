@@ -329,7 +329,6 @@ final class ClaudeAgentAdapter: AgentProviderAdapter {
               let stop = saved.stop, stop != turn.previousStop, !saved.messages.isEmpty,
               unsavedTurns[sessionID] == turn else { return }
         unsavedTurns[sessionID] = nil
-        // History also restores mid-turn prompts, which are saved as queued attachments without a prompt hook.
         live[sessionID] = ClaudeLiveTranscript(history: saved.messages)
         onEvent?(.transcriptChanged(sessionID: sessionID))
     }

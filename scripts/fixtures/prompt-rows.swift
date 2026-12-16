@@ -1,0 +1,81 @@
+import Foundation
+
+@main
+struct PromptRowTests {
+    static func check(_ condition: @autoclosure () -> Bool, _ message: String) {
+        precondition(condition(), message)
+    }
+
+    static func user(_ id: String, isSteer: Bool = false) -> TranscriptMessage {
+        TranscriptMessage(id: id, role: .user, blocks: [.text(id, id: id)], isSteer: isSteer)
+    }
+
+    static func agent(_ id: String) -> TranscriptMessage {
+        TranscriptMessage(id: id, role: .assistant, blocks: [.text(id, id: id)])
+    }
+
+    /// A chat's store, showing transcripts as its host sends them.
+    @MainActor
+    struct Chat {
+        let store = ConversationStore()
+
+        func show(_ messages: [TranscriptMessage]) {
+            store.transcripts["chat"] = messages
+            store.reconcile(taskID: "chat")
+        }
+
+        /// Sends a prompt and returns its row's ID.
+        func send(isSteer: Bool = false) -> String {
+            store.enqueue("Prompt", images: [], to: "chat", isSteer: isSteer).timelineID
+        }
+
+        var prompts: [String] { store.displayMessages(for: "chat").filter { $0.role == .user }.map(\.id) }
+        var pending: [String] { (store.pendingPrompts["chat"] ?? []).map(\.timelineID) }
+    }
+
+    /// Claude shows a turn's prompts under live IDs and gives them new ones once it saves the turn.
+    @MainActor
+    static func main() {
+        for history in [[], [user("old"), agent("old-reply")]] {
+            let chat = Chat()
+            let old = history.filter { $0.role == .user }.map(\.id)
+            chat.show(history)
+            let prompt = chat.send()
+            chat.show(history + [user("live-1"), agent("live-a")])
+            let first = chat.send(isSteer: true), second = chat.send(isSteer: true)
+            chat.show(history + [user("live-1"), agent("live-a"), user("live-2", isSteer: true), user("live-3", isSteer: true)])
+            check(chat.prompts == old + [prompt, first, second] && chat.pending.isEmpty, "Steers must take their place in the running turn")
+            chat.show(history + [user("saved-1"), agent("saved-a"), user("saved-2", isSteer: true), user("saved-3", isSteer: true), agent("saved-b")])
+            check(chat.prompts == old + [prompt, first, second], "Saving a turn must keep its prompts' rows")
+            let next = chat.send()
+            chat.show(history + [user("saved-1"), agent("saved-a"), user("saved-2", isSteer: true), user("saved-3", isSteer: true), agent("saved-b"), user("live-4")])
+            check(chat.prompts == old + [prompt, first, second, next], "The next prompt must not disturb the rows before it")
+        }
+
+        let elsewhere = Chat()
+        elsewhere.show([user("old"), agent("old-reply"), user("live-1"), agent("live-a")])
+        let steer = elsewhere.send(isSteer: true)
+        elsewhere.show([user("old"), agent("old-reply"), user("live-1"), agent("live-a"), user("live-2", isSteer: true)])
+        elsewhere.show([user("old"), agent("old-reply"), user("saved-1"), agent("saved-a"), user("saved-2", isSteer: true)])
+        check(elsewhere.prompts == ["old", "saved-1", steer], "A steer into a turn another device started must keep its row")
+
+        let waiting = Chat()
+        waiting.show([user("old"), agent("old-reply"), user("live-1"), agent("live-a")])
+        let late = waiting.send(isSteer: true)
+        waiting.show([user("old"), agent("old-reply"), user("saved-1"), agent("saved-a")])
+        check(waiting.prompts == ["old", "saved-1"] && waiting.pending == [late], "A prompt still on its way must not be taken for an earlier one")
+        waiting.show([user("old"), agent("old-reply"), user("saved-1"), agent("saved-a"), user("live-2")])
+        check(waiting.prompts == ["old", "saved-1", late] && waiting.pending.isEmpty, "It must be found once the transcript shows it")
+
+        let rewound = Chat()
+        rewound.show([user("a"), agent("a-reply")])
+        _ = rewound.send()
+        rewound.show([user("a"), agent("a-reply"), user("b")])
+        rewound.show([user("a"), agent("a-reply")])
+        let edited = rewound.send()
+        rewound.show([user("a"), agent("a-reply"), user("c")])
+        check(rewound.prompts == ["a", edited], "A prompt sent after a rewind must get its own row")
+
+        print("Prompt row regressions passed")
+    }
+}

@@ -15,16 +15,15 @@ nonisolated enum ReplyForkPoint: Hashable {
     }
 
     /// The fork point of each finished reply in a timeline, by message ID.
-    /// A reply forks before the prompt after it, so one followed by a steer
-    /// the provider can't fork at has none. `hasLaterPrompts` says prompts
-    /// not in `messages` follow them.
+    /// One that a steer cut off has none, as its turn went on below the steer.
+    /// `hasLaterPrompts` says prompts not in `messages` follow them.
     static func points(in messages: [TranscriptMessage], liveIDs: Set<String>, hasLaterPrompts: Bool = false) -> [String: ReplyForkPoint] {
         var points: [String: ReplyForkPoint] = [:]
         var next: ReplyForkPoint? = hasLaterPrompts ? nil : .end
         for message in messages.reversed() {
             switch message.role {
             case .user:
-                next = message.editTarget.map { .before(editTarget: $0) }
+                next = message.isSteer ? nil : message.editTarget.map { .before(editTarget: $0) }
             case .assistant:
                 if !liveIDs.contains(message.id), let next { points[message.id] = next }
             }
