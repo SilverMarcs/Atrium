@@ -121,17 +121,18 @@ final class DiffLinesContainer: NSView {
     /// Lays the columns out `width` wide, row for row; how tall they are.
     func layOut(width: CGFloat) -> CGFloat {
         if let laidOut, laidOut.width == width { return laidOut.height }
-        let columnWidth = columnWidth(in: width)
         for column in columns { column.setPadding(nil) }
-        let heights = columns.map { column in
-            _ = column.layOut(width: columnWidth)
+        let heights = columns.enumerated().map { index, column in
+            _ = column.layOut(width: columnWidth(at: index, in: width))
             return column.lineHeights()
         }
         if heights.count == 2, heights[0].count == heights[1].count {
             columns[0].setPadding(zip(heights[0], heights[1]).map { max($1 - $0, 0) })
             columns[1].setPadding(zip(heights[0], heights[1]).map { max($0 - $1, 0) })
         }
-        let height = columns.map { $0.layOut(width: columnWidth) }.max() ?? 0
+        let height = columns.enumerated().map { index, column in
+            column.layOut(width: columnWidth(at: index, in: width))
+        }.max() ?? 0
         laidOut = (width, height)
         return height
     }
@@ -139,15 +140,19 @@ final class DiffLinesContainer: NSView {
     override func layout() {
         super.layout()
         let height = layOut(width: bounds.width)
-        let columnWidth = columnWidth(in: bounds.width)
+        let dividerX = columnWidth(at: 0, in: bounds.width)
         for (index, column) in columns.enumerated() {
-            column.frame = NSRect(x: CGFloat(index) * (columnWidth + 1), y: 0, width: columnWidth, height: max(height, bounds.height))
+            column.frame = NSRect(x: index == 0 ? 0 : dividerX + 1, y: 0,
+                                  width: columnWidth(at: index, in: bounds.width), height: max(height, bounds.height))
         }
-        divider.frame = NSRect(x: columnWidth, y: 0, width: 1, height: bounds.height)
+        divider.frame = NSRect(x: dividerX, y: 0, width: 1, height: bounds.height)
     }
 
-    private func columnWidth(in width: CGFloat) -> CGFloat {
-        columns.count < 2 ? width : floor((width - 1) / 2)
+    private func columnWidth(at index: Int, in width: CGFloat) -> CGFloat {
+        guard columns.count == 2 else { return width }
+        let available = max(0, width - 1)
+        let left = floor(available / 2)
+        return index == 0 ? left : available - left
     }
 }
 
