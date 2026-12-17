@@ -6,6 +6,21 @@
         <description>Diffs updates</description>
         <language>en</language>
         <item>
+            <title>Version 1.3.119</title>
+            <pubDate>Thu, 17 Dec 2026 07:27:38 +0000</pubDate>
+            <sparkle:version>184</sparkle:version>
+            <sparkle:shortVersionString>1.3.119</sparkle:shortVersionString>
+            <sparkle:minimumSystemVersion>26.0</sparkle:minimumSystemVersion>
+            <description><![CDATA[<ul>
+<li>Leave record-only audio when dictation ends</li>
+</ul>]]></description>
+            <enclosure
+                url="https://github.com/SilverMarcs/Atrium/releases/download/v1.3.119/Diffs.dmg"
+                length="14376400"
+                type="application/x-apple-diskimage"
+                sparkle:edSignature="UuvqUprQu+POFFoaOMx/Lu2FGuXQGT5fv9EcTfUNcTOJ6SbqFeDl1cLwgKlu+UYTRwyJuEBUVA8PwJqM4MWtCg==" />
+        </item>
+        <item>
             <title>Version 1.3.118</title>
             <pubDate>Thu, 17 Dec 2026 05:43:51 +0000</pubDate>
             <sparkle:version>183</sparkle:version>
@@ -1665,6 +1680,6 @@
     </channel>
 </rss>
 <!-- sparkle-signatures:
-edSignature: mS2myfF5fMEmw+xz/BEtSUn7AC5fI6/ij0tPb6/LtYpGyQ4vxTHJsoL9WDB1KVHDRTdV1e3Zyo60mXrl+1wmBA==
-length: 94367
+edSignature: geZLxzjr4guQ0lQZySi2t3NKkGFQ+UXEjnAdRFGkOy75OaJOnsRnXtBzPuibfRf5HdUPiZ0idsCq/QsQCOmGAg==
+length: 95162
 -->
