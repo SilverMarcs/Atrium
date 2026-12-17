@@ -4,166 +4,100 @@ import SwiftUI
 /// itself included. Every connected host's tasks show in the window at once.
 struct RemoteSettingsView: View {
     @Environment(AppModel.self) private var app
-    @Environment(\.openURL) private var openURL
-    @State private var showingPairHost = false
 
     var body: some View {
         Form {
-            if let host = app.localHost {
-                ThisMacSections(host: host)
-            }
+            ThisMacSections(server: app.server)
             HostsSection(hosts: app.hosts)
         }
         .formStyle(.grouped)
-        .navigationTitle("Remote")
-        .toolbar {
-            ToolbarItemGroup(placement: .primaryAction) {
-                Button {
-                    showingPairHost = true
-                } label: {
-                    Label("Pair Host…", systemImage: "plus")
-                }
-                .help("Pair with another Mac running Diffs")
-
-                if let url = URL(string: "https://apps.apple.com/app/id6765783787") {
-                    Button {
-                        openURL(url)
-                    } label: {
-                        Label("Get iOS App", systemImage: "iphone")
-                    }
-                    .help("Get the Diffs iOS Companion App")
-                }
-            }
-        }
-        .sheet(isPresented: $showingPairHost) {
-            PairHostSheet(hosts: app.hosts)
-        }
     }
 }
 
-/// This Mac as a host: its advertised name and icon, remote access, pairing,
-/// and the devices paired with it.
 private struct ThisMacSections: View {
-    let host: HostClient
-    @State private var hostName = ""
-    @FocusState private var isEditingHostName: Bool
-
-    private var access: WireRemoteAccess? { host.remoteAccess }
+    let server: HostServer
+    private var connect: T3Connect { server.connect }
 
     var body: some View {
         Section {
-            TextField("Name", text: $hostName, prompt: Text(access?.defaultHostName ?? ""))
-                .focused($isEditingHostName)
-                .disabled(access == nil)
-                .onSubmit { commitHostName(normalizingField: true) }
-                .onChange(of: isEditingHostName) {
-                    if !isEditingHostName { commitHostName(normalizingField: true) }
-                }
-                .onChange(of: access?.customHostName, initial: true) {
-                    if !isEditingHostName { hostName = access?.customHostName ?? "" }
-                }
-                .task(id: hostName) {
-                    guard isEditingHostName else { return }
-                    try? await Task.sleep(for: .milliseconds(400))
-                    guard !Task.isCancelled else { return }
-                    commitHostName(normalizingField: false)
-                }
-                .onDisappear { commitHostName(normalizingField: false) }
-            Picker("Icon", selection: Binding(
-                get: { host.icon },
-                set: { host.send(.setHostIcon($0)) }
-            )) {
-                ForEach(HostIcon.allCases) { icon in
-                    Image(systemName: icon.symbolName)
-                        .help(icon.title)
-                        .accessibilityLabel(icon.title)
-                        .tag(icon)
-                }
-            }
-            .pickerStyle(.segmented)
             Toggle("Allow remote access", isOn: Binding(
-                get: { access?.isEnabled ?? false },
-                set: { host.send(.setRemoteAccess($0)) }
+                get: { connect.enabled }, set: { connect.setRemote($0) }
             ))
-            .disabled(access == nil)
-            if let access, access.isEnabled {
-                LabeledContent("Status") {
-                    RemoteAccessStatus(status: access.status)
+            .disabled(connect.busy || server.t3.server == nil)
+            LabeledContent("Status") {
+                if connect.busy { ProgressView().controlSize(.small) }
+                Text(connect.status)
+            }
+            if connect.busy && !connect.enabled {
+                HStack {
+                    if let url = connect.signIn { Link("Sign in to T3 Connect", destination: url) }
+                    Spacer()
+                    Button("Cancel") { connect.cancel() }
                 }
             }
+            if let error = connect.error { Text(error).foregroundStyle(.red) }
         } header: {
-            Text("This Mac")
+            Text("T3 Connect")
         } footer: {
-            Text("Your iPhone and other Macs running Diffs connect to this Mac with end-to-end encryption and show its name and icon.")
-                .frame(maxWidth: .infinity, alignment: .leading)
-        }
-        .sectionActions {
-            if let url = URL(string: "https://apps.apple.com/app/id6765783787") {
-                Link("Get the iOS App", destination: url)
-            }
-        }
-        .task {
-            await host.follow(.remoteAccess)
+            Text("Enabling remote access installs T3’s tunnel client, opens sign-in and restarts the local T3 server. Keep Diffs running on this Mac.")
         }
 
-        if let access, let url = access.pairingLink {
+        if connect.endpoint != nil {
             Section {
-                HStack {
-                    Spacer()
-                    PairingQRCodeView(url: url)
-                        .frame(width: 160, height: 160)
-                        .padding(8)
-                        .background(.white, in: .rect(cornerRadius: 8))
-                    Spacer()
-                }
-                .frame(maxWidth: .infinity)
-                HStack {
-                    Button("Copy Pairing Link", systemImage: "doc.on.doc") {
-                        Pasteboard.copy(url.absoluteString)
+                if let url = connect.pairingURL {
+                    HStack {
+                        Spacer()
+                        PairingQRCodeView(url: url)
+                            .frame(width: 188, height: 188)
+                            .padding(8)
+                            .background(.white, in: .rect(cornerRadius: 8))
+                        Spacer()
                     }
-                    Spacer()
-                    ShareLink("Share", item: url)
+                    HStack {
+                        Button("Copy Pairing Link", systemImage: "doc.on.doc") { Pasteboard.copy(url.absoluteString) }
+                        Spacer()
+                        ShareLink("Share", item: url)
+                    }
+                } else {
+                    Button("Pair Device", systemImage: "qrcode") {
+                        connect.pair(name: server.hostName, icon: server.hostIcon)
+                    }
                 }
             } header: {
                 Text("Pair a Device")
             } footer: {
-                Text("Scan this with your iPhone’s Camera, or paste the link into Diffs on another Mac. Each link works once.")
-                    .frame(maxWidth: .infinity, alignment: .leading)
+                Text("Scan in Diffs on iPhone or paste the link on another Mac. It works once and expires in five minutes. A new T3 address may take a few minutes to become reachable.")
             }
-
+        }
+        if connect.enabled {
             Section("Paired Devices") {
-                if access.devices.isEmpty {
-                    Text("No paired devices")
-                        .foregroundStyle(.secondary)
-                }
-                ForEach(access.devices) { device in
-                    PairedDeviceRow(device: device) {
-                        host.send(.forgetDevice(device.id))
+                if connect.devices.isEmpty { Text("No paired devices").foregroundStyle(.secondary) }
+                ForEach(connect.devices) { device in
+                    LabeledContent {
+                        Button("Revoke", role: .destructive) { connect.revoke(device) }
+                    } label: {
+                        Text(device.name)
+                        Text(device.connected ? "Connected" : "Offline")
                     }
                 }
             }
+            .task {
+                while !Task.isCancelled {
+                    await connect.refresh()
+                    do { try await Task.sleep(for: .seconds(8)) } catch { return }
+                }
+            }
         }
-    }
-
-    private func commitHostName(normalizingField: Bool) {
-        guard let access else { return }
-        let trimmed = hostName.trimmingCharacters(in: .whitespacesAndNewlines)
-        if normalizingField { hostName = trimmed }
-        guard trimmed != (access.customHostName ?? "") else { return }
-        host.send(.setHostName(trimmed))
     }
 }
 
 /// Other Macs this Mac connects to as a client.
 private struct HostsSection: View {
     let hosts: HostDirectory
+    @State private var showingPairHost = false
 
     var body: some View {
-        Section {
-            if hosts.remoteHosts.isEmpty {
-                Text("No other hosts paired")
-                    .foregroundStyle(.secondary)
-            }
+        Section("Other Hosts") {
             ForEach(hosts.remoteHosts) { host in
                 LabeledContent {
                     Button("Remove", role: .destructive) { hosts.forget(host) }
@@ -171,16 +105,17 @@ private struct HostsSection: View {
                     HostLabel(host: host)
                 }
             }
-        } header: {
-            Text("Other Hosts")
-        } footer: {
-            Text("Use + in the toolbar to paste a pairing link from another Mac’s Diffs Settings.")
-                .frame(maxWidth: .infinity, alignment: .leading)
+            Button("Connect to Another Mac…", systemImage: "plus") {
+                showingPairHost = true
+            }
+            .sheet(isPresented: $showingPairHost) {
+                PairHostSheet(hosts: hosts)
+            }
         }
     }
 }
 
-/// Modal sheet to paste a pairing link from another Mac's Atrium Settings.
+/// Modal sheet to paste a pairing link from another Mac’s Diffs settings.
 private struct PairHostSheet: View {
     let hosts: HostDirectory
     @Environment(\.dismiss) private var dismiss
@@ -196,7 +131,7 @@ private struct PairHostSheet: View {
                 .foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
 
-            TextField("Pairing link", text: $link, prompt: Text("atrium://pair?…"))
+            TextField("Pairing link", text: $link, prompt: Text("https://….t3coderelay.com/pair#token=…"))
                 .textFieldStyle(.roundedBorder)
                 .onSubmit(pair)
 
@@ -208,14 +143,14 @@ private struct PairHostSheet: View {
 
             HStack {
                 Spacer()
-                if hosts.pairing != nil {
+                if hosts.isPairing {
                     ProgressView()
                         .controlSize(.small)
                 }
                 Button("Cancel", role: .cancel) { dismiss() }
                 Button("Pair", action: pair)
                     .buttonStyle(.borderedProminent)
-                    .disabled(link.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || hosts.pairing != nil)
+                    .disabled(link.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || hosts.isPairing)
             }
         }
         .padding(20)
@@ -226,55 +161,9 @@ private struct PairHostSheet: View {
     private func pair() {
         guard let url = URL(string: link.trimmingCharacters(in: .whitespacesAndNewlines)),
               let parsed = PairingLink(url: url) else {
-            hosts.pairingFailed(message: "That isn’t a Diffs pairing link.")
+            hosts.pairingFailed(message: "Use a T3 Connect pairing link from the host Mac.")
             return
         }
         hosts.pair(with: parsed)
-    }
-}
-
-private struct RemoteAccessStatus: View {
-    let status: WireRemoteAccess.Status
-
-    var body: some View {
-        switch status {
-        case .off:
-            Text("Off")
-                .foregroundStyle(.secondary)
-        case .starting:
-            Text("Starting…")
-                .foregroundStyle(.secondary)
-        case .connected:
-            Label {
-                Text("Connected").foregroundStyle(.secondary)
-            } icon: {
-                Image(systemName: "circle.fill").imageScale(.small).foregroundStyle(.green)
-            }
-        case .failed(let message):
-            Label(message, systemImage: "exclamationmark.triangle.fill")
-                .foregroundStyle(.red)
-        }
-    }
-}
-
-private struct PairedDeviceRow: View {
-    let device: WirePairedDevice
-    let onRemove: () -> Void
-
-    var body: some View {
-        LabeledContent {
-            Button("Remove", role: .destructive, action: onRemove)
-        } label: {
-            Label {
-                Text(device.name)
-                if device.isConnected {
-                    Text("Connected")
-                } else if let lastConnectedAt = device.lastConnectedAt {
-                    Text("Last connected \(lastConnectedAt, format: .relative(presentation: .named))")
-                }
-            } icon: {
-                Image(systemName: "laptopcomputer.and.iphone")
-            }
-        }
     }
 }

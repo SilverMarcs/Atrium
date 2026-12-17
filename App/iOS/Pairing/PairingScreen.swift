@@ -1,7 +1,6 @@
 import SwiftUI
 
-/// Pairing happens through the host's QR code: scanning it with the Camera opens
-/// the app with the link, or the link can be pasted here.
+/// Scan a T3 link inside Diffs or paste it here.
 struct PairingScreen: View {
     @Environment(HostDirectory.self) private var hosts
 
@@ -12,7 +11,7 @@ struct PairingScreen: View {
         Form {
             Section {
                 Label {
-                    Text("Open Diffs → Settings → Remote on your Mac and turn on remote access.")
+                    Text("Open Settings → Remote in Diffs on your Mac. Turn on Allow remote access and choose Pair Device.")
                 } icon: {
                     Image(systemName: "macbook")
                 }
@@ -24,15 +23,7 @@ struct PairingScreen: View {
             } header: {
                 Text("Pair with Your Host")
             } footer: {
-                Text("The connection is end-to-end encrypted.")
-            }
-
-            Section {
-                if let url = URL(string: "https://github.com/SilverMarcs/Atrium/releases/latest") {
-                    Link(destination: url) {
-                        Label("Download Diffs for Mac", systemImage: "arrow.down.circle")
-                    }
-                }
+                Text("Links expire after five minutes. Keep Diffs running on your Mac.")
             }
 
             Section {
@@ -41,7 +32,7 @@ struct PairingScreen: View {
                     .keyboardType(.URL)
                     .textInputAutocapitalization(.never)
                     .autocorrectionDisabled()
-                    .disabled((hosts.pairing != nil))
+                    .disabled(hosts.isPairing)
                     .onChange(of: pairingLink) { pairWithEnteredLink() }
             }
 
@@ -54,7 +45,7 @@ struct PairingScreen: View {
                 Button("Scan QR Code", systemImage: "qrcode.viewfinder") {
                     showsScanner = true
                 }
-                .disabled((hosts.pairing != nil))
+                .disabled(hosts.isPairing)
             }
         }
         .sheet(isPresented: $showsScanner) {
@@ -68,7 +59,7 @@ struct PairingScreen: View {
     }
 
     private func pairWithEnteredLink() {
-        guard !(hosts.pairing != nil),
+        guard !hosts.isPairing,
               let url = URL(string: pairingLink.trimmingCharacters(in: .whitespacesAndNewlines)),
               let link = PairingLink(url: url) else { return }
         hosts.pair(with: link)

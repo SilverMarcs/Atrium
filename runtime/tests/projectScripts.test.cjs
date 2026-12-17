@@ -18,22 +18,22 @@ test('T3 project actions inherit defaults, skip setup as primary, and honor an e
   assert.deepEqual(runtime.projectScripts(settings, project), [])
 })
 
-test('terminal replay ignores duplicate sequences and distinguishes a window title from a bell', () => {
+test('terminal replay ignores duplicate sequences and handles split cursor-mode sequences', () => {
   const stream = runtime.terminalStream()
   const output = (sequence, data) => stream.receive({ type: 'output', data, sequence })
   output(1, '\x1b]0;window')
   output(2, '\x07hello\x1b[?1')
-  assert.equal(stream.display().bell, false)
+  assert.equal(stream.display().applicationCursorKeys, false)
   output(3, 'h\x07')
   output(3, 'duplicate')
-  assert.deepEqual(stream.display(), { history: 'hello', applicationCursorKeys: true, bell: true })
+  assert.deepEqual(stream.display(), { history: 'hello', applicationCursorKeys: true })
 })
 
-test('a full terminal snapshot resets input modes and never replays an old bell', () => {
+test('a full terminal snapshot resets input modes', () => {
   const stream = runtime.terminalStream()
   stream.receive({ type: 'output', data: '\x1b[?1h\x07' })
   stream.receive({ type: 'snapshot', snapshot: { pid: 31, history: 'new session', status: 'running' } })
-  assert.deepEqual(stream.display(), { history: 'new session', applicationCursorKeys: false, bell: false })
+  assert.deepEqual(stream.display(), { history: 'new session', applicationCursorKeys: false })
 })
 
 test('T3 terminal splits large input on Unicode boundaries and interrupts pending chunks', async () => {

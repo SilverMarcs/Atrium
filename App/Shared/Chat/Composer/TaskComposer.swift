@@ -106,8 +106,8 @@ final class TaskComposer {
     @ObservationIgnored lazy var pasteDelegate = ComposerPasteDelegate(composer: self)
     @ObservationIgnored weak var textEditor: (any ComposerTextInserting)?
     var isPickingPhotos = false
-    /// The project's scratchpad sheet, opened from the attachment menu.
-    var isShowingScratchpad = false
+    /// The prompt stash, opened from the attachment menu.
+    var isShowingStash = false
     /// Mirrors the composer's focus, where the timeline observes it to scroll
     /// to the latest message (`FocusState` is view-local).
     var isFocused = false
@@ -335,63 +335,61 @@ final class TaskComposer {
         item.host.send(.task(id: item.task.id, action: .sendQueued(runID: prompt.runID)))
     }
 
-    /// Whether there's a draft to put aside in the scratchpad.
-    var hasScratchpadContent: Bool { messageEdit == nil && hasContent }
+    var stashError: String?
 
-    /// Moves the draft, its quotes and its images into the project's
-    /// scratchpad. One the host turns down comes back to the composer, if
-    /// it's still empty.
-    func addToScratchpad(of item: HostTask) {
-        guard hasScratchpadContent, let workspaceID = item.task.workspaceID else { return }
-        let (draft, images, quotes) = (draft, images, ordinaryQuotes)
-        self.draft = ""
-        self.images = []
-        ordinaryQuotes = []
-        provideFeedback(.scratchpad)
-        Task {
-            do {
-                let text = ComposerQuote.prompt(quoting: quotes, draft: draft)
-                _ = try await item.host.request(.workspace(id: workspaceID, action: .addToScratchpad(text: text, images: images.map(\.data))))
-            } catch {
-                if !hasContent { (self.draft, self.images, ordinaryQuotes) = (draft, images, quotes) }
-                item.host.actionError = error.localizedDescription
-            }
+    /// Clear the draft only after T3 and the local file have accepted it.
+    func addToStash() {
+        guard messageEdit == nil, hasContent else { return }
+        let text = ComposerQuote.prompt(quoting: ordinaryQuotes, draft: draft)
+        do {
+            try PromptStash.shared.stash(text, images: images.map(\.data))
+            draft = ""
+            images = []
+            ordinaryQuotes = []
+            provideFeedback(.stash)
+        } catch {
+            stashError = error.localizedDescription
         }
     }
 
-    /// Puts text, such as a reply's selection or a draft written in the
-    /// scratchpad, aside as a new draft, leaving the composer as it is. Text
-    /// the host turns down comes to the composer instead, if it's empty.
-    func addTextToScratchpad(_ text: String, of item: HostTask) {
-        guard let workspaceID = item.task.workspaceID else { return }
-        provideFeedback(.scratchpad)
-        Task {
-            do {
-                _ = try await item.host.request(.workspace(id: workspaceID, action: .addToScratchpad(text: text, images: [])))
-            } catch {
-                if !hasContent { draft = text }
-                item.host.actionError = error.localizedDescription
-            }
+    func stashSelection(_ text: String) {
+        do {
+            try PromptStash.shared.stash(text)
+            provideFeedback(.stash)
+        } catch {
+            stashError = error.localizedDescription
         }
     }
 
-    /// ⌘S: puts the draft aside, or on an empty composer brings back the
-    /// newest draft in the scratchpad.
-    func addToScratchpadOrRestoreNewest(of item: HostTask) {
-        if hasScratchpadContent {
-            addToScratchpad(of: item)
-        } else if messageEdit == nil, let newest = item.scratchpad.first {
-            restore(newest, from: item)
+    func stashOrRestoreNewest() {
+        if hasContent {
+            addToStash()
+        } else if let newest = PromptStash.shared.entries.first {
+            restore(newest)
         }
     }
 
-    /// Takes a draft out of the project's scratchpad into the composer, ahead
-    /// of anything already drafted.
-    func restore(_ draft: ScratchpadDraft, from item: HostTask) {
-        guard let workspaceID = item.task.workspaceID else { return }
-        Task {
-            do { restore(try await item.host.takeScratchpadDraft(draft.id, from: workspaceID)) }
-            catch { item.host.actionError = error.localizedDescription }
+    @discardableResult
+    func restore(_ entry: StashedPrompt) -> Bool {
+        guard messageEdit == nil else { return false }
+        guard entry.attachments.count <= remainingImageSlots else {
+            stashError = "Remove some images from the composer before restoring this prompt."
+            return false
+        }
+        let restored = entry.attachments.compactMap(\.data)
+        guard restored.count == entry.attachments.count else {
+            stashError = "An image could not be restored. The prompt is still in the stash."
+            return false
+        }
+        do {
+            try PromptStash.shared.remove(entry.id)
+            draft = QueuedPrompt.joined(entry.prompt, to: draft)
+            images += restored.map { ComposerImage(data: $0) }
+            focusRequestID = UUID()
+            return true
+        } catch {
+            stashError = error.localizedDescription
+            return false
         }
     }
 
@@ -404,14 +402,6 @@ final class TaskComposer {
                 item.host.actionError = error.localizedDescription
             }
         }
-    }
-
-    /// Puts a prompt taken back from the scratchpad in the
-    /// ordinary draft, ahead of anything already there.
-    func restore(_ prompt: (text: String, images: [Data])) {
-        if messageEdit?.isSubmitting != true { messageEdit = nil }
-        takeBack(prompt.text, images: prompt.images)
-        focusRequestID = UUID()
     }
 
     /// Puts a prompt that couldn't be sent back in the draft, ahead of

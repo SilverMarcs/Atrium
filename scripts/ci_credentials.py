@@ -60,7 +60,6 @@ def install(root):
     uuid.UUID(profile_id)
     entitlements = profile["Entitlements"]
     if (entitlements.get("com.apple.application-identifier") != f"{team}.{identifier}"
-            or not entitlements.get("com.apple.developer.usernotifications.communication")
             or not profile.get("ProvisionsAllDevices") or profile.get("ProvisionedDevices")
             or profile.get("IsXcodeManaged")):
         raise RuntimeError("Unexpected Diffs Developer ID profile")

@@ -61,7 +61,7 @@ struct TaskChatView: View {
                             TranscriptMessageRow(
                                 message: message, forkReply: forkAction(for: message)
                             )
-                            .padding(.top, ChatMessageSpacing.before(message, after: index > 0 ? sections.historyMessages[index - 1].role : nil))
+                            .padding(.top, ChatMessageSpacing.before(message, after: index > 0 ? sections.historyMessages[index - 1] : nil))
                         }
                         ForEach(sections.historyPendingPrompts.enumerated(), id: \.element.id) { index, prompt in
                             PendingPromptView(prompt: prompt)
@@ -86,7 +86,7 @@ struct TaskChatView: View {
                                     TranscriptMessageRow(
                                         message: message, forkReply: forkAction(for: message)
                                     )
-                                    .padding(.top, ChatMessageSpacing.before(message, after: index > 0 ? sections.turnMessages[index - 1].role : nil))
+                                    .padding(.top, ChatMessageSpacing.before(message, after: index > 0 ? sections.turnMessages[index - 1] : nil))
                                 }
                                 ForEach(sections.turnPendingPrompts.enumerated(), id: \.element.id) { index, prompt in
                                     PendingPromptView(prompt: prompt)
@@ -99,7 +99,6 @@ struct TaskChatView: View {
                                             .user, after: sections.turnPendingPrompts.isEmpty ? sections.turnMessages.last?.role : .user))
                                 }
                                 TaskChatStatusFooter(status: footerStatus, toolCall: messages?.last?.t3?.activity)
-                                    .padding(.top, footerStatus == .processing || footerStatus == .waiting ? ChatMessageSpacing.standard : 0)
                             }
                             .onGeometryChange(for: CGFloat.self) { geometry in
                                 geometry.size.height
@@ -116,7 +115,6 @@ struct TaskChatView: View {
                                         .user, after: sections.historyPendingPrompts.isEmpty ? sections.historyMessages.last?.role : .user))
                             }
                             TaskChatStatusFooter(status: footerStatus, toolCall: messages?.last?.t3?.activity)
-                                .padding(.top, footerStatus == .processing || footerStatus == .waiting ? ChatMessageSpacing.standard : 0)
                                 .id(Self.footerID)
                         }
                         // The end is a row of the lazy stack, so scrolling to it

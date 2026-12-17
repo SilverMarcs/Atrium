@@ -3,7 +3,7 @@ import ImageIO
 import UniformTypeIdentifiers
 
 /// An image attached to a prompt draft, scaled down and re-encoded as JPEG so
-/// it travels quickly through the relay. Re-encoding also drops its metadata,
+/// T3 can upload a smaller attachment. Re-encoding also drops metadata,
 /// such as where a photo was taken.
 nonisolated struct ComposerImage: Identifiable, Equatable, Sendable {
     let id = UUID()

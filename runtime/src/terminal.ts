@@ -1,8 +1,6 @@
-// Each client observes the same T3 PTY under its own paired session. Only
-// the Mac installs the one-shot runner and owns start/stop across viewers.
+// Every client starts and observes PTYs through its own scoped T3 session.
 import type { TerminalAttachStreamEvent } from '@t3tools/contracts'
 import { createTerminalPasteSession } from '../t3/apps/mobile/src/features/terminal/terminalPaste.ts'
-import { TERMINAL_SEQUENCE_GROUND, terminalSequenceStateAfter } from '@t3tools/contracts'
 import {
   appendTerminalOutputScreen,
   EMPTY_TERMINAL_OUTPUT_SCREEN,
@@ -19,31 +17,26 @@ import {
 } from '../t3/packages/client-runtime/src/state/terminalSession.ts'
 
 // T3 applies session generations, sequence checks, ANSI controls and redraws.
-// Only the keyboard mode and audible bell are specific to the Diffs console.
+// The native keyboard also needs the active cursor-key mode.
 export function terminalStream() {
   let state = nextTerminalAttachSeedState()
   let cursor: TerminalOutputCursor = INITIAL_TERMINAL_OUTPUT_CURSOR
   let screen = EMPTY_TERMINAL_OUTPUT_SCREEN
   let applicationCursorKeys = false
-  let bell = false
   function receive(event: TerminalAttachStreamEvent) {
     state = applyTerminalAttachStreamEvent(state, event)
     const output = readTerminalOutputUpdate(state.output, cursor)
     cursor = output.cursor
     if (event.type === 'cleared') {
       screen = EMPTY_TERMINAL_OUTPUT_SCREEN
-      bell = false
     } else if (output.type !== 'none') {
       if (output.type === 'reset') {
         screen = EMPTY_TERMINAL_OUTPUT_SCREEN
         applicationCursorKeys = false
-        bell = false
       }
       const text = screen.pending + output.data
-      for (const m of text.matchAll(/\x1b\[\?1([hl])|\x1b(c)|\x07/g)) {
-        if (m[1] || m[2]) applicationCursorKeys = m[1] === 'h'
-        else if (!bell && event.type === 'output' &&
-          terminalSequenceStateAfter(TERMINAL_SEQUENCE_GROUND, text, 0, m.index) === TERMINAL_SEQUENCE_GROUND) bell = true
+      for (const m of text.matchAll(/\x1b\[\?1([hl])|\x1bc/g)) {
+        applicationCursorKeys = m[1] === 'h'
       }
       screen = appendTerminalOutputScreen(screen, output.data)
     }
@@ -51,9 +44,7 @@ export function terminalStream() {
   }
   function display() {
     const history = terminalOutputPlainText(formatTerminalOutput(screen).text)
-    const update = { history, applicationCursorKeys, bell }
-    bell = false
-    return update
+    return { history, applicationCursorKeys }
   }
   return { receive, display }
 }
@@ -71,8 +62,11 @@ type Update = Partial<ReturnType<ReturnType<typeof terminalStream>['display']>> 
 }
 
 // Terminal environment values are limited to 8192 UTF-16 units. Keep scalars intact.
-function runnerEnvironment(runner: string, script: string) {
-  const env: Record<string, string> = { T3CODE_TERMINAL_SHELL: runner }
+function runnerEnvironment(configPath: string, script: string) {
+  // The Diffs host installs its one-shot shell in T3's configuration folder.
+  const directory = configPath.slice(0, configPath.lastIndexOf('/'))
+  if (!directory.startsWith('/')) throw Error('T3 Code has no local configuration directory.')
+  const env: Record<string, string> = { T3CODE_TERMINAL_SHELL: directory + '/diffs-run-command' }
   let parts = 0
   while (script.length) {
     let end = 8192
@@ -84,14 +78,13 @@ function runnerEnvironment(runner: string, script: string) {
   return env
 }
 
-function exitStatus({ exitCode, exitSignal }) {
+export function exitStatus({ exitCode, exitSignal }) {
   return exitSignal ? 128 + exitSignal : (exitCode ?? -1)
 }
 
-export function createTerminals(getAPI, emit: (event: unknown) => void, installRunner?: () => Promise<string>) {
+export function createTerminals(getAPI, emit, configPath: () => string) {
   const sessions = new Map<string, ConsoleSession>()
   const pending = new Map<string, Promise<unknown>>()
-  let runner: string | undefined
 
   async function perform({ action, workspaceID, commandID, runID, directory, projectRoot, script, data, pid: expectedPid }) {
     const api = getAPI()
@@ -107,14 +100,8 @@ export function createTerminals(getAPI, emit: (event: unknown) => void, installR
       }
       return
     }
-    if (!installRunner && (action === 'run' || action === 'close' || (action === 'resume' && !expectedPid))) {
-      throw Error('Use the host to start or stop a command.')
-    }
-    const close = () => api.command('closeTerminal', { ...key, deleteHistory: true })
-    if (action !== 'run' && action !== 'resume') {
-      if (action === 'close' && !current) return close()
+    if (action !== 'launch' && action !== 'resume') {
       if (current?.runID !== runID) throw Error('This command is no longer running.')
-      if (action === 'close') return close()
       if (action === 'clear') {
         if (!current.pid) throw Error('This command is still connecting.')
         return api.command('clearTerminal', key)
@@ -131,31 +118,30 @@ export function createTerminals(getAPI, emit: (event: unknown) => void, installR
 
     current?.cancel?.()
     sessions.delete(id)
-    let pid
-    if (action === 'run') {
-      if (!installRunner) throw Error('The command runner is unavailable.')
-      runner ??= await installRunner()
+    if (action === 'launch') {
       // Clear any previous execution before opening a fresh session. A
       // resumed observation must never open a shell or execute the script.
-      await close()
+      await api.command('closeTerminal', { ...key, deleteHistory: true })
       const root = projectRoot ?? directory
       const location = { project: { cwd: root }, worktreePath: directory === root ? null : directory }
+      const extraEnv = runnerEnvironment(configPath(), script)
       const result = await api.command('openTerminal', {
         ...key,
         cwd: projectScriptCwd(location),
-        env: projectScriptRuntimeEnv({ ...location, extraEnv: runnerEnvironment(runner, script) }),
+        env: projectScriptRuntimeEnv({ ...location, extraEnv }),
         cols: 120,
         rows: 32,
       })
-      pid = result.pid
+      if (result.error) throw Error(result.error)
+      return
     }
 
-    const session: ConsoleSession = { runID, pid, input: createTerminalPasteSession() }
+    const session: ConsoleSession = { runID, input: createTerminalPasteSession() }
     session.input.reset(true)
     sessions.set(id, session)
     function publish(update: Update) {
       if (sessions.get(id) !== session) return
-      emit({ terminal: { workspaceID, commandID, runID, pid: session.pid, ...update } })
+      emit({ workspaceID, commandID, runID, pid: session.pid, ...update })
       if (update.exitCode != null) {
         session.cancel?.()
         sessions.delete(id)

@@ -14,6 +14,10 @@ import SwiftUI
 final class TurnFill {
   nonisolated static let coordinateSpace = "timeline"
 
+  /// Scrolling by hand releases the top position but keeps the blank space.
+  @ObservationIgnored var keepsPromptAtTop = false
+  @ObservationIgnored var isAnimating = false
+
   /// The top of the row holding the latest turn's prompt, in the timeline's space.
   private(set) var turnTop: CGFloat?
   /// Where the turn's rows, indicator and error end, in the timeline's space.
@@ -40,6 +44,7 @@ final class TurnFill {
 
   /// A new prompt starts a turn the filler hasn't measured.
   func reset() {
+    keepsPromptAtTop = false
     turnTop = nil
   }
 }
@@ -47,11 +52,17 @@ final class TurnFill {
 /// Reports the top of the row that starts the latest turn.
 struct TurnTopReporter: View {
   let fill: TurnFill
+  let restore: () -> Void
 
   var body: some View {
     Color.clear
       .onGeometryChange(for: CGFloat.self) { $0.frame(in: .named(TurnFill.coordinateSpace)).minY } action: { top in
         fill.noteTurnTop(top)
+      }
+      // T3 can insert or fold work above a steer after it has landed.
+      // Measure the prompt in the viewport, independent of the reply below it.
+      .onGeometryChange(for: CGFloat.self) { $0.frame(in: .scrollView).minY } action: { offset in
+        if fill.keepsPromptAtTop, !fill.isAnimating, abs(offset) > 0.5 { restore() }
       }
   }
 }

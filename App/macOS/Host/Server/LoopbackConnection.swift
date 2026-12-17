@@ -10,7 +10,6 @@ final class LoopbackConnection: HostConnection {
     var onClose: ((String?) -> Void)?
 
     private let server: HostServer
-    private var connection: ServerConnection?
     private var watched: [GitScope: [URL: FileSystemWatcher]] = [:]
 
     init(server: HostServer) {
@@ -18,7 +17,9 @@ final class LoopbackConnection: HostConnection {
     }
 
     func start() {
-        connection = server.connectLocally { [weak self] event in self?.onEvent?(event) }
+        server.onEvent = { [weak self] event in self?.onEvent?(event) }
+        onEvent?(.hello(server.hello))
+        server.t3.onCommand = { [weak self] in self?.onEvent?($0) }
         server.t3.onEvent = { [weak self] event in
             guard let self else { return }
             if case .git(let scope, let repositories) = event {
@@ -31,9 +32,8 @@ final class LoopbackConnection: HostConnection {
     }
 
     func execute(_ action: T3Action, key: UUID?) async throws -> HostReply {
-        guard connection != nil else { throw HostClientError.notConnected }
         switch action {
-        case .followGit(let id, let worktrees, _):
+        case .followGit(let id, let worktrees):
             let scope = GitScope(workspaceID: id, worktrees: worktrees)
             if watched[scope] == nil { watched[scope] = [:] }
         case .unfollowGit(let id, let worktrees):
@@ -45,14 +45,13 @@ final class LoopbackConnection: HostConnection {
     }
 
     func request(_ request: HostRequest) async throws -> HostReply {
-        guard let connection else { throw HostClientError.notConnected }
-        return await server.handle(request, from: connection)
+        await server.handle(request)
     }
 
     func close() {
-        if let connection { server.disconnect(connection) }
-        connection = nil
+        server.disconnect()
         server.t3.onEvent = nil
+        server.t3.onCommand = nil
         for watchers in watched.values { watchers.values.forEach { $0.stop() } }
         watched.removeAll()
     }

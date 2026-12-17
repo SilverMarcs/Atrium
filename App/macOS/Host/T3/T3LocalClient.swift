@@ -1,18 +1,16 @@
 import Foundation
 
-/// Connects the shared client to this Mac's T3 server without giving WebKit
-/// the local credential, arbitrary filesystem access or a process launcher.
+/// The local T3 client has a scoped bearer and the host-only services below.
 @MainActor
 final class T3LocalClient {
     let server: T3Server
     private let bundle: Bundle
     private let files: HostFiles
-    private var tunnel: T3Tunnel?
     private var web: T3WebClient?
 
     init(home: URL, environment: [String: String], bundle: Bundle = .main) {
         self.bundle = bundle
-        files = HostFiles(home: home, bundle: bundle)
+        files = HostFiles(home: home)
         server = T3Server(home: home, environment: environment, bundle: bundle)
     }
 
@@ -20,14 +18,12 @@ final class T3LocalClient {
                failed: @escaping @MainActor (String) -> Void) async throws {
         let connection = try await server.start(status: status)
         try Task.checkCancellation()
-        let socket = T3Tunnel(connection: connection, send: { [weak self] in self?.web?.receive($0) },
-                              close: { failed("Disconnected from T3 Code.") })
-        tunnel = socket
-        let host = T3WebClient.Host(origin: connection.origin, version: connection.version) { [files] method, value in
-            if method == "mediaTicket" { return try await socket.mediaTicket() }
-            return try await files.perform(method, value: value)
-        }
-        web = try T3WebClient(bundle: bundle, host: host, transport: socket.receive, output: output, failed: failed)
+        try await files.installRunner()
+        web = try T3WebClient(bundle: bundle, origin: connection.origin, environmentID: connection.environmentId,
+            options: ["version": connection.version, "bearer": connection.token,
+                      "label": "Diffs", "deviceType": "desktop"],
+            service: { [files] in try await files.perform($0, value: $1) },
+            output: output, failed: failed)
     }
 
     func send(_ json: String) { web?.send(json) }
@@ -35,8 +31,6 @@ final class T3LocalClient {
     func stop() async {
         web?.stop()
         web = nil
-        tunnel?.stop()
-        tunnel = nil
         await server.stop()
     }
 }
@@ -44,11 +38,9 @@ final class T3LocalClient {
 /// Keep potentially large T3 shell snapshots off the UI thread and serialize writes.
 private actor HostFiles {
     let home: URL
-    let bundle: Bundle
 
-    init(home: URL, bundle: Bundle) {
+    init(home: URL) {
         self.home = home
-        self.bundle = bundle
     }
 
     func perform(_ method: String, value: String?) throws -> String {
@@ -61,17 +53,14 @@ private actor HostFiles {
             try FileManager.default.createDirectory(at: cache.deletingLastPathComponent(), withIntermediateDirectories: true)
             try write(value, to: cache, mode: 0o600)
             return ""
-        case "installRunner":
-            let runner = home.appending(path: "run-command")
-            try write(Self.runner, to: runner, mode: 0o700)
-            return runner.path
-        case "deviceStream", "previewStream":
-            let name = method == "deviceStream" ? "T3DeviceStream" : "T3PreviewStream"
-            guard let url = bundle.url(forResource: name, withExtension: "js") else { throw CocoaError(.fileNoSuchFile) }
-            return try String(contentsOf: url, encoding: .utf8)
         default:
             throw CocoaError(.featureUnsupported)
         }
+    }
+
+    // T3 advertises its configuration directory to every connected client.
+    func installRunner() throws {
+        try write(Self.runner, to: home.appending(path: "userdata/diffs-run-command"), mode: 0o700)
     }
 
     private func write(_ text: String, to url: URL, mode: Int) throws {

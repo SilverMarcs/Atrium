@@ -1,3 +1,4 @@
+import { htmlRenderFrameHeight, HTML_RENDER_COLUMN_WIDTH } from '@t3tools/shared/htmlRender'
 import { resolveNewThreadEnvMode, resolveProjectSettings } from '@t3tools/shared/projectSettings'
 import { pendingThreadCreationShell } from '../t3/packages/client-runtime/src/state/threadOutbox.ts'
 import { resolveNewThreadModelSelection } from '@t3tools/shared/usageLimits'
@@ -8,10 +9,11 @@ import { providerInstanceEntriesFor, resolveProjectDefaultProviderModelSelection
 import { rowActions, snoozeChoices } from './sidebar.ts'
 import { sameData } from '../t3/packages/client-runtime/src/state/sameData.ts'
 import { approvalTextParts } from '../t3/packages/client-runtime/src/state/threadRequests.ts'
+import { commandDisplayText, commandProgramName } from '../t3/packages/client-runtime/src/work-log/commandLabel.ts'
 import type * as presentation from './presentation.ts'
 import { RuntimeMode, isRuntimeModeAbove } from '@t3tools/contracts'
 import { deriveLatestContextWindowSnapshot, keptProviderTurns, latestProviderTurnTokenUsage } from '../t3/packages/client-runtime/src/state/contextWindow.ts'
-import type { Project, ServerSettings } from '@t3tools/contracts'
+import type { Project } from '@t3tools/contracts'
 import * as runtime from './runtime.ts'
 
 const projectKey = runtime.projectKey
@@ -221,7 +223,7 @@ function composerSnapshot(config, environmentId, now) {
     const defaultCheckout = mode === 'worktree' ? 'worktree' : 'current'
     const defaultDraft = provider && previewDraft(environmentId, p, { id: '', checkout: defaultCheckout },
       threadStart(provider, selection, resolved.settings))
-    return { ...project(p, settings), defaultDraft, defaultCheckout }
+    return { ...project(p), defaultDraft, defaultCheckout }
   })
   for (const [cwd, projectId] of Object.entries(worktrees)) forFolder(cwd, projectId)
   return { workspaces, providers: providerRows(machine, settings), providerOverrides, defaultPermissionMode: settings.defaultRuntimeMode }
@@ -301,11 +303,11 @@ export function response(projection, { interactionID: requestId, decision }) {
   }
   throw Error('This option is no longer available.')
 }
-function project(p: Project, settings?: ServerSettings) {
+function project(p: Project) {
   return {
-    scripts: settings && runtime.projectScripts(settings, p),
     id: projectKey(p.id),
     name: p.title,
+    faviconPath: p.projectIcon ? undefined : p.faviconPath ?? undefined,
     folders: [p.workspaceRoot, ...(p.trackedFolders ?? []).map((f) => f.path)],
   }
 }
@@ -430,16 +432,24 @@ export async function loadSteps(foldID: string, read, loadEarlier, present = run
 }
 
 function transcript(projection, present = runtime.createChatFeed(), onStreaming?) {
-  return renderRows(projection, present(projection).collapsed, onStreaming)
+  const { collapsed, replies } = present(projection)
+  return renderRows(projection, collapsed, onStreaming, replies)
 }
 
-// Only T3 assistant messages can authorize a host file. The native timeline
-// also styles tool summaries and notices as assistant rows, so check before mapping.
-export function assistantMarkdown(items) {
-  return items.flatMap(({ item }) => item.type === 'assistant_message' ? [item.text] : [])
+// T3's live label already names the program. Only add the rest of the
+// visible command line, never the output or the body of a multi-line script.
+function liveTool(name: string, item) {
+  if (item?.type !== 'command_execution') return { name }
+  const command = { name, isCommand: true }
+  if (!item.input) return command
+  const program = commandProgramName(item.input)
+  const line = commandDisplayText(item.input).trim().split(/[\r\n]/, 1)[0]
+  if (!program || !name.endsWith(program) || !line.startsWith(program)) return command
+  const argument = line.slice(program.length).trim()
+  return argument ? { ...command, argument: argument.length > 200 ? argument.slice(0, 200) + '…' : argument } : command
 }
 
-function renderRows(projection, entries, onStreaming?) {
+function renderRows(projection, entries, onStreaming?, replies?) {
   // Index once per update so checking every historical reply stays linear.
   const sessions = new Map(projection.providerSessions.map((s) => [s.id, s.capabilities]))
   const support = new Map(projection.providerThreads.map((t) => [t.id, sessions.get(t.providerSessionId)]))
@@ -447,6 +457,14 @@ function renderRows(projection, entries, onStreaming?) {
   let activity
   for (const [index, row] of entries.entries()) {
     const id = row.id
+    if (row.type === 'html-render') {
+      const { attachmentId, title } = row.render
+      messages.push(assistant(id, [], { html: {
+        attachmentId, title, height: htmlRenderFrameHeight(row.render, HTML_RENDER_COLUMN_WIDTH),
+        compactHeight: htmlRenderFrameHeight(row.render, 375),
+      } }))
+      continue
+    }
     if (row.type === 'run-fold') {
       if (!row.workingSince) messages.push(assistant(id, [], { folded: true, label: row.label }))
       continue
@@ -464,13 +482,14 @@ function renderRows(projection, entries, onStreaming?) {
         runtime.resolveUserMessageGrouping(m, entries[index - 1]?.message, entries[index + 1]?.message)
           .groupedWithPrevious
       const projectedItem = m.projectedItem
-      const forkRunID = projectedItem && runtime.canForkProjectedAssistantItem({
+      const showReplyActions = !m.streaming && replies?.get(m.runId) === m.id
+      const forkRunID = showReplyActions && projectedItem && runtime.canForkProjectedAssistantItem({
         projectedItem,
         capabilities: support.get(projectedItem.item.providerThreadId),
       }) ? projectedItem.item.runId : undefined
       const block = { text: { text, id } }
       messages.push({
-        ...assistant(id, [block], { streaming: m.streaming, attribution, grouped, forkRunID }),
+        ...assistant(id, [block], { streaming: m.streaming, attribution, grouped, showReplyActions, forkRunID }),
         role: m.role,
         imageCount: m.attachments.filter((a) => a.type === 'image').length,
       })
@@ -479,16 +498,25 @@ function renderRows(projection, entries, onStreaming?) {
     }
     const blocks = []
     if (row.type === 'work-toggle') {
-      const latest = { name: row.summary, summary: row.summary }
-      if (row.shimmer) activity = latest
+      const latest = { name: row.summary, summary: row.summary, isCommand: row.summaryKind === 'command' }
+      if (row.shimmer) {
+        const last = projection.visibleTurnItems.findLast(({ item }) =>
+          item.runId === row.runId && item.ordinal === row.historyEndOrdinal)
+        activity = liveTool(row.summary, last?.item)
+        // The native working footer already displays this live row.
+        if (messages.length) continue
+      }
       blocks.push({ tools: { id, count: row.hiddenCount, latest } })
     } else if (row.type === 'activity-group') {
       for (const a of row.activities) {
         const item = a.projectedItem.item
         const name = a.groupStandIn?.label ?? a.summary
-        if (a.live || a.lifecycleStatus === 'inProgress') activity = { name }
-        if (a.toolLike) blocks.push({ tools: { id: a.id, count: 1, latest: { name, summary: name } } })
-        else {
+        if (a.live || a.lifecycleStatus === 'inProgress') activity = liveTool(name, item)
+        if (a.toolLike) {
+          if (a.live && messages.length) continue
+          const latest = { name, summary: name, isCommand: item.type === 'command_execution' }
+          blocks.push({ tools: { id: a.id, count: 1, latest } })
+        } else {
           const text =
             item.type === 'proposed_plan'
               ? item.markdown

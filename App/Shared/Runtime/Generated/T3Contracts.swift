@@ -226,21 +226,13 @@ nonisolated struct WireProvider: Codable, Sendable, Hashable {
     var deletionMessage: String
 }
 
-nonisolated struct WireProjectScript: Codable, Sendable, Hashable, Identifiable {
-    var id: UUID
-    var title: String
-    var script: String
-    var primary: Bool?
-}
-
 nonisolated struct WireWorkspace: Codable, Sendable, Hashable, Identifiable {
     var id: UUID
     var name: String
     var folders: [String]
-    var scripts: [WireProjectScript]?
+    var faviconPath: String?
     var defaultDraft: WireTask?
     var defaultCheckout: TaskStartCheckout?
-    var metadata: WorkspaceMetadata?
 }
 
 nonisolated struct SnoozePreset: Codable, Sendable, Hashable, Identifiable {
@@ -268,11 +260,22 @@ nonisolated struct T3Sidebar: Codable, Sendable, Hashable {
 
 nonisolated struct TranscriptToolCall: Codable, Sendable, Hashable {
     var name: String
+    var argument: String?
     var summary: String?
+    var isCommand: Bool?
+}
+
+nonisolated struct T3HTMLRender: Codable, Sendable, Hashable {
+    var attachmentId: String
+    var title: String
+    var height: Int
+    var compactHeight: Int
 }
 
 nonisolated struct T3Presentation: Codable, Sendable, Hashable {
+    var html: T3HTMLRender?
     var streaming: Bool?
+    var showReplyActions: Bool?
     var forkRunID: String?
     var folded: Bool?
     var label: String?
@@ -329,8 +332,17 @@ nonisolated struct T3DeviceSession: Codable, Sendable, Hashable {
 nonisolated struct T3DeviceList: Codable, Sendable, Hashable {
     var devices: [T3Device]
     var sessions: [T3DeviceSession]
+    var hostStatus: String
     var hostStatusDetail: String?
     var onboardingCompleted: Bool
+}
+
+nonisolated struct T3DeviceSettings: Codable, Sendable, Hashable {
+    var appearance: String?
+}
+
+nonisolated struct T3DeviceDetail: Codable, Sendable, Hashable {
+    var settings: T3DeviceSettings
 }
 
 nonisolated struct T3Navigation: Codable, Sendable, Hashable {

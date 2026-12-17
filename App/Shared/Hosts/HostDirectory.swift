@@ -30,9 +30,6 @@ final class HostDirectory {
     /// screen as its first prompt was sent. The task carries on in that
     /// draft's screen rather than a new one.
     private var startedAsDraft: [TaskRef: TaskRef] = [:]
-    /// This install's APNs token, sent to each host so it can alert this phone.
-    private(set) var pushRegistration: PushRegistration?
-
     /// A failure that belongs to no connected host.
     private var error: String?
     /// Why a pasted pairing link couldn't be used.
@@ -79,6 +76,9 @@ final class HostDirectory {
     }
 
     func start() {
+        #if os(iOS)
+        PushSubscriptions.shared.removeUnpaired(remoteHosts)
+        #endif
         connections.start()
     }
 
@@ -136,11 +136,10 @@ final class HostDirectory {
 
     /// The first failed action across hosts, shown as one alert.
     var actionError: String? {
-        get { error ?? connections.forgottenReason ?? hosts.lazy.compactMap(\.actionError).first }
+        get { error ?? hosts.lazy.compactMap(\.actionError).first }
         set {
             guard newValue == nil else { return }
             error = nil
-            connections.forgottenReason = nil
             for host in hosts { host.actionError = nil }
         }
     }
@@ -337,7 +336,8 @@ final class HostDirectory {
     // MARK: - Pairing
 
     /// A host being paired, until it answers.
-    var pairing: HostClient? { connections.pairing }
+    private var resolvingPair = false
+    var isPairing: Bool { resolvingPair || connections.pairing != nil }
     var pairingError: String? { linkError ?? connections.pairingError }
     /// Changes each time a pairing succeeds, so a pairing sheet knows to close.
     var pairingCount: Int { connections.pairingCount }
@@ -345,12 +345,13 @@ final class HostDirectory {
     /// Pairs with a link from a host's QR code or Settings, scanned or pasted.
     func pair(with link: PairingLink) {
         linkError = nil
-        Task { try? await connections.pair(with: link) }
-    }
-
-    func handle(_ url: URL) {
-        guard let link = PairingLink(url: url) else { return }
-        pair(with: link)
+        guard !isPairing else { return }
+        resolvingPair = true
+        Task {
+            defer { resolvingPair = false }
+            do { connections.pair(with: try await link.resolved()) }
+            catch { linkError = "Couldn’t reach the T3 host. Check the pairing link and try again." }
+        }
     }
 
     /// Reports a link that couldn't be paired with at all.
@@ -364,13 +365,6 @@ final class HostDirectory {
     }
 
     // MARK: - Notifications
-
-    func didRegisterForPush(_ registration: PushRegistration) {
-        pushRegistration = registration
-        for host in hosts where host.isConnected && !host.isLocal {
-            host.send(.registerPush(registration))
-        }
-    }
 
     /// Resolve against this connection’s T3 sidebar, waiting for its initial
     /// snapshot if the tap launched the app or triggered a reconnect.
@@ -388,7 +382,10 @@ final class HostDirectory {
 
 extension HostDirectory: HostConnectionsDelegate {
     func hostDidConnect(_ host: HostClient) {
-        if !host.isLocal, let pushRegistration { host.send(.registerPush(pushRegistration)) }
+        #if os(iOS)
+        PushSubscriptions.shared.removeUnpaired(remoteHosts)
+        PushSubscriptions.shared.subscribe(host)
+        #endif
     }
 
     func hostDidLoadTasks(_ host: HostClient) {
@@ -428,6 +425,9 @@ extension HostDirectory: HostConnectionsDelegate {
     }
 
     func hostWasForgotten(_ host: HostClient) {
+        #if os(iOS)
+        PushSubscriptions.shared.removeUnpaired(remoteHosts)
+        #endif
         if filter == host.id { filter = nil }
         if visibleTask?.hostID == host.id { visibleTask = nil }
     }

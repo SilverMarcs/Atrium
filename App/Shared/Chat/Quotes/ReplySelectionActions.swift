@@ -1,7 +1,7 @@
 import SwiftMarkdownView
 import SwiftUI
 
-/// Offers Quote and Scratchpad for text selected in the agent's replies, and
+/// Offers Quote and Stash for text selected in the agent's replies, and
 /// presents the sheet that writes or changes a quote's reply. A subagent
 /// answers only to its own agent, so it offers neither.
 struct ReplySelectionActions: ViewModifier {
@@ -20,12 +20,9 @@ struct ReplySelectionActions: ViewModifier {
                 if composer.messageEdit == nil {
                     actions.append(MarkdownAction("Quote", systemImage: "quote.opening") { composer.quote(text) })
                 }
-                // Only a project's chats have a scratchpad.
-                if let item, item.task.workspaceID != nil {
-                    actions.append(MarkdownAction("Scratchpad", systemImage: "note.text") {
-                        composer.addTextToScratchpad(text, of: item)
-                    })
-                }
+                actions.append(MarkdownAction("Stash", systemImage: "note.text") {
+                    composer.stashSelection(text)
+                })
                 return actions
             }
             .sheet(item: $composer.editedQuote) { quote in
@@ -38,7 +35,7 @@ struct ReplySelectionActions: ViewModifier {
 
 extension View {
     /// Lets text selected in the chat be quoted in the composer or put aside
-    /// in the project's scratchpad.
+    /// in the stash.
     func replySelectionActions(_ composer: TaskComposer, item: HostTask?) -> some View {
         modifier(ReplySelectionActions(composer: composer, item: item))
     }

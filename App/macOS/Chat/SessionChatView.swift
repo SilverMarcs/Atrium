@@ -71,16 +71,20 @@ struct SessionChatView: View {
             .equatable()
             // The first message has the usual gap above it too, so held at
             // the top it sits as far below the toolbar as a later prompt.
-            .padding(.top, index == 0 ? ChatMessageSpacing.standard : ChatMessageSpacing.before(row.message, after: rows[index - 1].message.role))
+            .padding(.top, index == 0 ? ChatMessageSpacing.standard : ChatMessageSpacing.before(row.message, after: rows[index - 1].message))
             .background {
-              if row.id == anchorID { TurnTopReporter(fill: turnFill) }
+              if row.id == anchorID {
+                TurnTopReporter(fill: turnFill) {
+                  guard anchorSpace.anchorID == row.id, !pin.isReaderScrolling, composer.messageEdit == nil else { return }
+                  scrollToLatest(proxy, holding: row.id, animated: false)
+                }
+              }
             }
             .onAppear { endCheck.laidOut.insert(row.id) }
             .onDisappear { endCheck.laidOut.remove(row.id) }
             .transition(.identity)
           }
           TaskChatStatusFooter(status: footerStatus, toolCall: transcript?.last?.t3?.activity)
-            .padding(.top, footerStatus == .processing || footerStatus == .waiting ? ChatMessageSpacing.standard : 0)
             .transition(.identity)
           if let transcriptError {
             Label(transcriptError, systemImage: "exclamationmark.triangle")
@@ -125,8 +129,10 @@ struct SessionChatView: View {
       // Checking the position as content grows would unpin it whenever growth
       // lands mid-scroll.
       .onScrollPhaseChange { _, phase, context in
+        turnFill.isAnimating = phase == .animating
         switch phase {
         case .tracking, .interacting, .decelerating:
+          turnFill.keepsPromptAtTop = false
           pin.isReaderScrolling = true
           endCheck.cancel()
         case .idle where pin.isReaderScrolling:
@@ -258,6 +264,7 @@ struct SessionChatView: View {
       }
       .onChange(of: composer.messageEdit?.id) { _, id in
         guard id != nil, let messageID = composer.messageEdit?.messageID else { return }
+        turnFill.keepsPromptAtTop = false
         pin.isPinned = false
         withAnimation(reduceMotion ? nil : .easeOut(duration: 0.25)) {
           proxy.scrollTo(messageID, anchor: .center)
@@ -291,9 +298,9 @@ struct SessionChatView: View {
       }
     ))
     .composerAttachmentPickers(composer)
-    .focusedSceneValue(\.showScratchpad, task.workspaceID == nil || task.isSubagent ? nil : { composer.isShowingScratchpad = true })
-    .sheet(isPresented: Bindable(composer).isShowingScratchpad) {
-      ScratchpadSheet(item: item, composer: composer)
+    .focusedSceneValue(\.showStash, task.isSubagent ? nil : { composer.isShowingStash = true })
+    .sheet(isPresented: Bindable(composer).isShowingStash) {
+      StashSheet(composer: composer)
     }
     .replySelectionActions(composer, item: item)
     .composerDictationLifecycle(composer)
@@ -384,6 +391,7 @@ struct SessionChatView: View {
     transaction.disablesAnimations = !animates
     withTransaction(transaction) {
       if let promptID {
+        turnFill.keepsPromptAtTop = true
         proxy.scrollTo(promptID, anchor: .top)
       } else {
         // SwiftUI takes a short chat asked to show its end past its top, by

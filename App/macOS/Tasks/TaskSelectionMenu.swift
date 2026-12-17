@@ -39,7 +39,7 @@ struct TaskSelectionMenu: View {
 
     private func snoozeButtons(_ durations: [SnoozePreset], _ targets: [HostTask]) -> some View {
         ForEach(durations) { duration in
-            Button(duration.title) { perform(.snooze(duration), targets) }
+            Button(duration.label) { perform(.snooze(duration), targets) }
         }
     }
 }

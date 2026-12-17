@@ -3,6 +3,7 @@
 const test = require('node:test')
 const assert = require('node:assert/strict')
 const startHost = require('./host.cjs')
+const { ORCHESTRATION_PROTOCOL_VERSION } = require('../../App/Shared/Runtime/Generated/T3Runtime.js')
 const receive = require('./presentation.cjs')()
 const { randomUUID } = require('node:crypto')
 const fs = require('node:fs/promises')
@@ -44,7 +45,7 @@ test(
         page = event.page
         messages = page.messages
       }
-      if (event.terminal) terminalEvents.push(event.terminal)
+      if (event.commandEvent) terminalEvents.push(event.commandEvent)
       if (event.git) gitEvents.push(event.git)
       if (event.failure || event.error) failure = event.failure || event.error
     })
@@ -74,21 +75,49 @@ test(
     await until(() => snapshot.defaultPermissionMode === mode)
     // The disposable T3 home has no cloud speech key. Never send audio here.
     await assert.rejects(call({ dictation: {} }), /OpenAI API key/)
+    const pixel =
+      'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII='
+    // A custom icon can live outside the repository. T3 signs and serves
+    // the configured file to the native client, including on a companion.
+    const iconPath = path.join(home, 'project.png')
+    await fs.writeFile(iconPath, Buffer.from(pixel, 'base64'), { flag: 'wx' })
     const {
       workspace: { id: workspaceID },
     } = await call({ addWorkspace: { paths: [workspace + '/.'] } })
     await until(() => snapshot.workspaces.length === 1)
+    const { version } = require(path.join(home, 'Resources', 'T3Release.json'))
+    const session = (...args) => require('node:child_process').execFileSync(
+      path.join(home, 'runtime', version, 't3'), ['auth', 'session', ...args, '--base-dir', home, '--log-level', 'error'])
+    const grant = JSON.parse(session('issue', '--label', 'Icon test', '--scope', 'orchestration:operate', '--ttl', '1m', '--json'))
+    try {
+      const saved = await fetch(origin + '/api/projects/mutate', {
+        method: 'POST',
+        headers: {
+          Authorization: 'Bearer ' + grant.token,
+          'Content-Type': 'application/json',
+          'x-t3-orchestration-protocol': String(ORCHESTRATION_PROTOCOL_VERSION),
+        },
+        body: JSON.stringify({ type: 'project.update', commandId: randomUUID(), projectId: workspaceID, faviconPath: iconPath }),
+      })
+      assert.equal(saved.status, 200)
+      assert.equal((await saved.json()).faviconPath, iconPath)
+    } finally {
+      session('revoke', grant.sessionId)
+    }
+    await until(() => snapshot.workspaces[0]?.faviconPath === iconPath)
+    const icon = await call({ projectIcon: { workspaceID } })
+    const response = await fetch(icon.asset.url)
+    assert.equal(response.status, 200)
+    assert.equal(Buffer.from(await response.arrayBuffer()).toString('base64'), pixel)
     await call({ workspace: { id: workspaceID, action: { rename: { _0: 'Renamed' } } } })
     await until(() => snapshot.workspaces[0]?.name === 'Renamed')
     await call({ workspace: { id: workspaceID, action: { remove: {} } } })
     await until(() => snapshot.workspaces.length === 0)
     const restored = await call({ addWorkspace: { paths: [workspace] } })
     assert.equal(restored.workspace.id, workspaceID)
-    await require('./terminal.cjs')(call, until, terminalEvents, workspaceID, home, () => snapshot)
+    await require('./terminal.cjs')(call, until, terminalEvents, workspaceID, workspace)
     await until(() => snapshot.workspaces.length === 1)
     // No provider account. The real server still accepts and projects the user message.
-    const pixel =
-      'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII='
     const messageID = randomUUID()
     const {
       task: { id },

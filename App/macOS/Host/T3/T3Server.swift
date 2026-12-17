@@ -12,13 +12,14 @@ struct T3Connection: Sendable {
 /// Owns one local client session. A server started outside Diffs survives disconnects and shutdown.
 @MainActor
 final class T3Server {
-    private let home: URL
-    private let environment: [String: String]
+    let home: URL
+    let environment: [String: String]
     private let bundle: Bundle
     private var startup: Task<T3Connection, Error>?
     private var shutdown: Task<Void, Never>?
     private var child: Process?
-    private var executable: URL?
+    private(set) var executable: URL?
+    var managesProcess: Bool { child?.isRunning == true }
     private var sessionID: String?
 
     private static let scopes = [
@@ -152,17 +153,39 @@ final class T3Server {
             .trimmingCharacters(in: .whitespacesAndNewlines)
         struct Session: Decodable { let token, sessionId: String }
         let session: Session = try await command([
-            "auth", "session", "issue", "--label", "Diffs", "--ttl", "1d", "--scope", "settings:write",
+            "auth", "session", "issue", "--label", "Diffs", "--ttl", "1d", "--scope", "settings:write", "--scope", "access:write", "--scope", "relay:read",
         ] + Self.scopes)
         sessionID = session.sessionId
         try Task.checkCancellation()
         return T3Connection(origin: record.origin, environmentId: id, version: record.serverVersion, token: session.token)
     }
 
-    private func command<T: Decodable>(_ args: [String]) async throws -> T {
+    func command<T: Decodable>(_ args: [String]) async throws -> T {
         guard let executable, shutdown == nil else { throw CancellationError() }
-        let data = try await Self.run(executable, args + ["--base-dir", home.path, "--json"], environment)
+        // T3 can log warnings about other executables on PATH to stdout before its JSON.
+        let data = try await Self.run(executable, args + ["--base-dir", home.path, "--json", "--log-level", "error"], environment)
         return try JSONDecoder().decode(T.self, from: data)
+    }
+
+    struct Device: Decodable, Identifiable {
+        struct Client: Decodable { let label: String? }
+        let sessionId: String
+        let client: Client?
+        let connected: Bool
+        let expiresAt: String
+        var id: String { sessionId }
+        var label: String { client?.label ?? "" }
+        var current: Bool {
+            guard label.hasPrefix("Diffs ") else { return false }
+            let format = Date.ISO8601FormatStyle(includingFractionalSeconds: true)
+            let expiry = (try? Date(expiresAt, strategy: format)) ?? (try? Date(expiresAt, strategy: .iso8601))
+            return (expiry ?? .distantPast) > Date.now
+        }
+    }
+
+    func devices() async throws -> [Device] {
+        let list: [Device] = try await command(["auth", "session", "list"])
+        return list.filter(\.current)
     }
 
     func revoke(_ id: String) async throws {
@@ -180,39 +203,50 @@ final class T3Server {
         return url
     }
 
-    /// Each device exchanges a fresh bootstrap grant. The local session stays on this Mac.
-    func pairCompanion(name: String) async throws -> (token: String, id: String) {
-        guard let origin = try await startup?.value.origin, shutdown == nil else { throw CancellationError() }
+    func pairingCode(for endpoint: URL) async throws -> String {
         struct Grant: Decodable { let credential: String }
-        let grant: Grant = try await command(["auth", "pairing", "create", "--ttl", "60s"] + Self.scopes)
-        var form = URLComponents()
-        form.queryItems = [
-            URLQueryItem(name: "grant_type", value: "urn:ietf:params:oauth:grant-type:token-exchange"),
-            URLQueryItem(name: "subject_token", value: grant.credential),
-            URLQueryItem(name: "subject_token_type", value: "urn:t3:params:oauth:token-type:environment-bootstrap"),
-            URLQueryItem(name: "requested_token_type", value: "urn:ietf:params:oauth:token-type:access_token"),
-            URLQueryItem(name: "client_label", value: "Diffs " + name.prefix(48)),
-        ]
-        var exchange = URLRequest(url: origin.appending(path: "oauth/token"), timeoutInterval: 10)
-        exchange.httpMethod = "POST"
-        exchange.setValue("application/x-www-form-urlencoded", forHTTPHeaderField: "Content-Type")
-        exchange.httpBody = form.percentEncodedQuery?.replacingOccurrences(of: "+", with: "%2B").data(using: .utf8)
-        struct Token: Decodable { let access_token: String }
-        let token: Token = try await paired(exchange)
-        var request = URLRequest(url: origin.appending(path: "api/auth/session"), timeoutInterval: 10)
-        request.setValue("Bearer " + token.access_token, forHTTPHeaderField: "Authorization")
-        struct Session: Decodable { let authenticated: Bool; let sessionId: String? }
-        let session: Session = try await paired(request)
-        guard session.authenticated, let id = session.sessionId else { throw Failure("T3 pairing expired.") }
-        return (token.access_token, id)
+        let grant: Grant = try await command(["auth", "pairing", "create", "--ttl", "5m",
+                                              "--base-url", endpoint.absoluteString] + Self.scopes)
+        return grant.credential
     }
 
-    private func paired<T: Decodable>(_ request: URLRequest) async throws -> T {
-        let (data, response) = try await Self.loopback.data(for: request)
-        guard let http = response as? HTTPURLResponse, (200..<300).contains(http.statusCode) else {
-            throw Failure("T3 refused the pairing request.")
+    func tunnel() async throws -> (url: URL, status: String)? {
+        guard let local = try await startup?.value, shutdown == nil else { return nil }
+        var request = URLRequest(url: local.origin.appending(path: "api/connect/link-state"))
+        request.setValue("Bearer " + local.token, forHTTPHeaderField: "Authorization")
+        struct Link: Decodable {
+            let linked: Bool
+            let linkRevoked: Bool?
+            let tunnelHostname: String?
+            struct Reachability: Decodable {
+                let status: String
+                let reason: String?
+            }
+            let reachability: Reachability?
         }
-        return try JSONDecoder().decode(T.self, from: data)
+        let (data, response) = try await Self.loopback.data(for: request)
+        guard (response as? HTTPURLResponse)?.statusCode == 200 else { throw URLError(.badServerResponse) }
+        let state = try JSONDecoder().decode(Link.self, from: data)
+        guard state.linked, state.linkRevoked != true, let host = state.tunnelHostname,
+              host.hasSuffix(".t3coderelay.com"), let url = URL(string: "https://" + host),
+              url.host == host else { return nil }
+        let status = state.reachability?.status == "reachable"
+            ? "Connected" : (state.reachability?.reason ?? "Waiting for T3 to verify the address…")
+        return (url, status)
+    }
+
+    func unlink() async throws -> String? {
+        guard let executable else { throw CancellationError() }
+        let response = try await Self.run(executable, ["connect", "unlink", "--base-dir", home.path],
+                                          environment, includeWarnings: true)
+        let output = String(decoding: response, as: UTF8.self)
+        if output.contains("could not stop its tunnel") || output.contains("may still be running") {
+            throw Failure("T3 couldn’t stop the running tunnel. Restart the Mac server and check T3 Connect.")
+        }
+        if output.contains("Could not revoke") || output.contains("was not revoked") {
+            return "The local tunnel stopped. Remove this Mac from T3 Connect in your T3 account to finish unlinking."
+        }
+        return nil
     }
 
     private nonisolated struct Release: Decodable, Sendable {
@@ -251,7 +285,7 @@ final class T3Server {
 
     /// Drain CLI output off the main actor. Never include credentials or pairing URLs in errors.
     private nonisolated static func run(
-        _ executable: URL, _ args: [String], _ environment: [String: String], timeout: Int = 30
+        _ executable: URL, _ args: [String], _ environment: [String: String], timeout: Int = 30, includeWarnings: Bool = false
     ) async throws -> Data {
         try await withCheckedThrowingContinuation { continuation in
             DispatchQueue.global(qos: .userInitiated).async {
@@ -263,7 +297,7 @@ final class T3Server {
                     process.environment = environment
                     process.standardInput = FileHandle.nullDevice
                     process.standardOutput = pipe
-                    process.standardError = FileHandle.nullDevice
+                    process.standardError = includeWarnings ? pipe : FileHandle.nullDevice
                     try process.run()
                     let deadline = DispatchWorkItem {
                         if process.isRunning { kill(process.processIdentifier, SIGKILL) }

@@ -60,11 +60,6 @@ struct ContentView: View {
             guard let project = app.selectedProject else { return }
             await project.host.follow(.commands(workspaceID: project.workspaceID))
         }
-        .onChange(of: app.selectedProject?.id, initial: true) {
-            guard let project = app.selectedProject, project.opensCommandInspectorOnSelection else { return }
-            project.opensCommandInspectorOnSelection = false
-            app.showCommandOutput(in: project)
-        }
         .onChange(of: app.selectedTask?.id, initial: true) { _, ref in
             app.hosts.setVisibleTask(ref)
         }
@@ -78,7 +73,6 @@ struct ContentView: View {
             app.hosts.pendingTask = nil
         }
         .focusedSceneValue(\.isMainWindow, true)
-        .onOpenURL { app.hosts.handle($0) }
         // Opened from the sidebar menu, which a hidden sidebar takes away.
         .sheet(isPresented: $app.showingProjects) { ProjectsSheet(hosts: app.hosts) }
         .alert(

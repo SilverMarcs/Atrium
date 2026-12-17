@@ -46,17 +46,10 @@ struct AtriumApp: App {
         .restorationBehavior(.disabled)
         .commandsRemoved()
 
-        // The Settings scene centers pane actions in a separate preferences
-        // toolbar. A regular window puts them beside the selected pane title.
-        Window("Settings", id: "settings") {
+        Settings {
             SettingsView()
                 .environment(updater)
                 .environment(app)
         }
-        .defaultSize(width: 760, height: 580)
-        .defaultLaunchBehavior(.suppressed)
-        .restorationBehavior(.disabled)
-        .windowToolbarStyle(.unified)
-        .commandsRemoved()
     }
 }

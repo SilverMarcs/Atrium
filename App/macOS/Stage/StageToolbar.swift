@@ -28,11 +28,12 @@ struct StageToolbar: ToolbarContent {
                     BrowserNavigationButtons(browser: browser)
                 }
             }
-            // Among the chat area's own items, centered between equal
-            // spacers: as the principal item, it's centered in the window,
-            // and left out when the chat area is narrow. The toolbar gives it
-            // its ideal width, so that's what fits a narrow chat area.
-            if !isCompact { ToolbarSpacer(.flexible) }
+            // Centered between equal spacers, which close up when there's no
+            // room: as the principal item, it's centered in the window, and
+            // left out when the chat area is narrow. The toolbar gives it its
+            // ideal width, so that's what fits a narrow chat area. The
+            // inspector's toolbar has the spacer after it already.
+            ToolbarSpacer(.flexible)
             ToolbarItem {
                 StageAddressBar(browser: browser)
                     .frame(idealWidth: isCompact ? 150 : 312)
@@ -70,6 +71,24 @@ struct StageToolbar: ToolbarContent {
             ToolbarSpacer(.fixed)
             ToolbarItem {
                 collapseAllButton(model.diffs)
+            }
+        } else if case .simulator(let simulator) = tab {
+            if isCompact {
+                // The inspector has no title to pick it from, so a picker
+                // takes its place, and the zoom fits in one menu.
+                ToolbarItem {
+                    SimulatorToolbarPicker(tab: simulator)
+                        .frame(idealWidth: 200)
+                }
+                ToolbarItem {
+                    Menu("Zoom", systemImage: "plus.magnifyingglass") { zoomControls(simulator) }
+                        .menuIndicator(.hidden)
+                        .help("Zoom")
+                }
+            } else {
+                // Which one is picked in the title's place; the zoom at the trailing edge.
+                ToolbarSpacer(.flexible)
+                ToolbarItemGroup { zoomControls(simulator) }
             }
         }
     }
@@ -172,6 +191,26 @@ struct StageToolbar: ToolbarContent {
         .help(diffs.foldsAll ? "Expand All Files" : "Collapse All Files")
     }
 
+    @ViewBuilder
+    private func zoomControls(_ simulator: SimulatorTab) -> some View {
+        Button("Zoom Out", systemImage: "minus.magnifyingglass", action: simulator.zoomOut)
+            .help("Zoom Out")
+        Toggle("Zoom to Fit", systemImage: "arrow.up.left.and.down.right.magnifyingglass", isOn: Binding {
+            simulator.zoom == .fit
+        } set: { _ in
+            simulator.zoom(.fit)
+        })
+        .help("Zoom to Fit")
+        Toggle("Actual Size", systemImage: "1.magnifyingglass", isOn: Binding {
+            simulator.zoom == .scale(1)
+        } set: { _ in
+            simulator.zoom(.scale(1))
+        })
+        .help("Actual Size")
+        Button("Zoom In", systemImage: "plus.magnifyingglass", action: simulator.zoomIn)
+            .help("Zoom In")
+    }
+
     @ToolbarContentBuilder
     private func fileItems(in editor: EditorTab) -> some ToolbarContent {
         let project = editor.project
@@ -226,11 +265,11 @@ extension StageTab {
     /// Whether the tab puts items of its own in the toolbar.
     var hasToolbarItems: Bool {
         switch self {
-        case .editor, .browser: true
+        case .editor, .browser, .simulator: true
         case .files(let files): files.editor != nil
         case .pullRequests(let pullRequests): pullRequests.shown != nil
         case .changes, .commands: true
-        case .subagents, .sideChat, .simulator: false
+        case .subagents, .sideChat: false
         }
     }
 

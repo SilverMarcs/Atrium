@@ -1,10 +1,11 @@
 import SwiftUI
 
 /// The title and status share the first line, with project, host, and provider below.
-struct TaskRowContent<ProjectIcon: View>: View {
+struct TaskRowContent: View {
     let title: String
     var snippet: String?
     let projectName: String
+    let projectIcon: WorkspaceIcon
     var hostName: String? = nil
     /// The symbol of the host it's on, shown with or instead of its name.
     let hostSymbol: String
@@ -18,7 +19,6 @@ struct TaskRowContent<ProjectIcon: View>: View {
     let snoozedUntil: Date?
     var pullRequests: [PullRequest] = []
     var isDictating = false
-    @ViewBuilder let projectIcon: ProjectIcon
 
     var body: some View {
         VStack(alignment: .leading, spacing: 5) {

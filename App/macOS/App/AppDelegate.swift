@@ -28,7 +28,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
     }
 
     func applicationDidBecomeActive(_ notification: Notification) {
-        NotificationRouting.shared.cameToFront(device: nil)
+        NotificationRouting.shared.onCameToFront()
     }
 
     // Show notifications even when the app is in the foreground
@@ -40,26 +40,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
         completionHandler([.banner, .sound])
     }
 
-    // Opens the task or command that raised the notification, on this Mac's own host.
+    // Opens the task that raised the notification, on this Mac's own host.
     func userNotificationCenter(
         _ center: UNUserNotificationCenter,
         didReceive response: UNNotificationResponse,
         withCompletionHandler completionHandler: @escaping () -> Void
     ) {
         let userInfo = response.notification.request.content.userInfo
-        if let app = AppModel.shared, let localHost = app.localHost {
-            if let threadID = userInfo["threadID"] as? String {
-                app.selection = TaskRef(hostID: localHost.id, taskID: threadID)
-            } else if let workspaceID = (userInfo["workspaceID"] as? String).flatMap(UUID.init(uuidString:)),
-                      let commandID = (userInfo["commandID"] as? String).flatMap(UUID.init(uuidString:)),
-                      let project = app.project(WorkspaceRef(hostID: localHost.id, workspaceID: workspaceID)) {
-                project.selectedCommand = commandID
-                if app.selectedProject === project {
-                    app.showCommandOutput(in: project)
-                } else {
-                    project.opensCommandInspectorOnSelection = true
-                }
-            }
+        if let app = AppModel.shared, let localHost = app.localHost,
+           let threadID = userInfo["threadID"] as? String {
+            app.selection = TaskRef(hostID: localHost.id, taskID: threadID)
         }
         clearBadge()
         completionHandler()
@@ -67,51 +57,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
 
     // MARK: - MacAlerts
 
-    func alert(commandID: UUID, commandName: String, workspaceID: UUID?, workspaceName: String?) {
-        bounceDockIcon()
-        if !NSApplication.shared.isActive { showBadge() }
-        guard let workspaceID, let workspaceName else { return }
-        let content = UNMutableNotificationContent()
-        content.title = workspaceName
-        content.body = "\(commandName) needs attention"
-        content.sound = .default
-        content.userInfo = [
-            "commandID": commandID.uuidString,
-            "workspaceID": workspaceID.uuidString,
-        ]
-
-        let request = UNNotificationRequest(
-            identifier: UUID().uuidString,
-            content: content,
-            trigger: nil
-        )
-        UNUserNotificationCenter.current().add(request)
-    }
-
-    func alert(taskID: String, title: String, projectName: String, body: String, projectIcon: Data?) {
+    func alert(taskID: String, title: String, projectName: String, body: String) {
         let content = UNMutableNotificationContent()
         content.title = projectName
         content.subtitle = title
         content.body = body
         content.sound = .default
         content.userInfo = ["threadID": taskID]
-        Task { @MainActor in
-            let notification: UNNotificationContent
-            if let projectIcon,
-               let updated = try? await ProjectNotificationContent.updating(
-                content: content, title: projectName, imageData: projectIcon, conversationID: taskID
-               ) {
-                notification = updated
-            } else {
-                notification = content
-            }
-            // Atrium may have come to the front while the avatar was made.
-            guard NotificationRouting.shared.shouldNotifyMac(taskID: taskID) else { return }
-            let request = UNNotificationRequest(identifier: "thread:\(taskID)", content: notification, trigger: nil)
-            try? await UNUserNotificationCenter.current().add(request)
-            bounceDockIcon()
-            if !NSApplication.shared.isActive { showBadge() }
-        }
+        let request = UNNotificationRequest(identifier: "thread:\(taskID)", content: content, trigger: nil)
+        UNUserNotificationCenter.current().add(request)
+        bounceDockIcon()
+        if !NSApplication.shared.isActive { showBadge() }
     }
 
     func clearAlerts() {
@@ -130,6 +86,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
     private func clearBadge() {
         NSApplication.shared.dockTile.badgeLabel = nil
     }
+
+    func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { false }
 
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
         let alert = NSAlert()

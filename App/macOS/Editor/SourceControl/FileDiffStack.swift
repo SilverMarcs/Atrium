@@ -65,13 +65,15 @@ struct FileDiffSections: View {
     private func diff(of item: FileDiffItem) -> some View {
         if !model.isCollapsed(item.reference) {
             FileDiffBody(project: project, item: item, model: model, layout: layout)
-                .stackRow()
+                // A plain macOS list still leaves 8pt on the left and 9pt on the right at zero row insets.
+                .listRowInsets(EdgeInsets(top: 0, leading: -8, bottom: 0, trailing: -9))
+                .listRowSeparator(.hidden)
         }
     }
 }
 
 extension View {
-    /// A row of a list of diffs: edge to edge, with no rule under it.
+    /// A header or label in the diff list, with no extra padding or separator.
     func stackRow() -> some View {
         listRowInsets(EdgeInsets())
             .listRowSeparator(.hidden)
@@ -187,7 +189,7 @@ private struct FileDiffBody: View {
                 .font(.callout)
                 .foregroundStyle(.secondary)
                 .frame(maxWidth: .infinity)
-                .padding(.vertical, 12)
+                .padding(12)
         }
     }
 }
@@ -206,7 +208,7 @@ private struct FoldedDiff: View {
         }
         .font(.callout)
         .frame(maxWidth: .infinity)
-        .padding(.vertical, 10)
+        .padding(10)
     }
 }
 

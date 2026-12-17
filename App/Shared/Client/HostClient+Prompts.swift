@@ -50,15 +50,6 @@ extension HostClient {
         }
     }
 
-    /// Takes a draft out of a project's scratchpad, to put in a composer.
-    /// - Returns: Its text and images as they were added.
-    func takeScratchpadDraft(_ id: UUID, from workspaceID: UUID) async throws -> (text: String, images: [Data]) {
-        guard case .queuedPrompt(let text, let images) = try await request(
-            .workspace(id: workspaceID, action: .removeScratchpadDraft(id: id))
-        ) else { throw HostClientError.unexpectedReply }
-        return (text, images)
-    }
-
     func interrupt(_ taskID: String) async throws {
         _ = try await request(.interrupt(taskID: taskID))
     }

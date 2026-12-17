@@ -252,10 +252,10 @@ test('pull request page failures propagate without exposing an incomplete file l
   await assert.rejects(workspaceRequest(api, request, shell), /Request rejected/)
 })
 
-test('linked projects rebind when main metadata arrives and keep a detached T3 checkout selected', async () => {
+test('T3 project folders key detached checkout selection on every device', async () => {
   const project = { id: workspaceID, workspaceRoot: '/linked' }
   const threads = [{ projectId: workspaceID, worktreePath: '/detached' }]
-  const scope = { workspaceID, worktrees: ['file:///main/', 'file:///detached/'] }
+  const scope = { workspaceID, worktrees: ['file:///linked/', 'file:///detached/'] }
   const mounts = [], events = []
   const api = {
     observeStatus(cwd, receive) {
@@ -269,17 +269,16 @@ test('linked projects rebind when main metadata arrives and keep a detached T3 c
   }
   const feeds = createGitFeeds(() => api, () => project, ({ git }) => events.push(git), () => threads)
   feeds.follow(scope)
-  feeds.follow({ ...scope, mainCheckouts: { '/linked': '/main' } })
   feeds.sync()
-  assert.deepEqual(mounts.map(m => m.cwd), ['/linked', '/detached'])
-  await mounts[1].receive({ isRepo: true, refName: null, workingTree: { files: [], insertions: 0, deletions: 0 } })
+  assert.deepEqual(mounts.map(m => m.cwd), ['/detached'])
+  await mounts[0].receive({ isRepo: true, refName: null, workingTree: { files: [], insertions: 0, deletions: 0 } })
   const [status] = events[0].repositories
   assert.equal(status.repositoryRootURL, 'file:///detached')
   assert.equal(status.projectFolder, '/linked')
   const git = { workspaceID, repository: status.repositoryRootURL, operation: { branches: {} } }
   const reply = await workspaceRequest(api, { git }, { threads, projects: [project] }, {}, feeds)
   const worktrees = reply.git._0.branches._0.worktrees
-  assert.equal(worktrees.find(w => w.isMain).path, 'file:///main')
+  assert.equal(worktrees.find(w => w.isMain).path, 'file:///linked')
   assert.equal(worktrees.find(w => w.isCurrent).path, 'file:///detached')
   feeds.unfollow(scope)
 })

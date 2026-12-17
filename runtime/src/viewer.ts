@@ -22,15 +22,7 @@ export async function viewer(origin: string, input: Viewer, service: (name: stri
         access,
         deviceId: input.deviceId,
         platform: input.platform,
-        colors: {
-          background,
-          foreground: '#fff',
-          muted: '#aaa',
-          buttonBackground: '#333',
-          buttonForeground: '#fff',
-          buttonBorder: '#777',
-        },
-        labels: { screen: 'Device', reconnectingControls: 'Reconnecting controls…' },
+        labels: { screen: 'Device screen' },
       }
     : {
         access,

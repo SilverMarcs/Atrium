@@ -21,9 +21,11 @@ import { buildMenuItems } from '../t3/packages/client-runtime/src/state/gitActio
 import { pullRequestDiff, reviewDiff, reviewPages } from './review.ts'
 import { fileURL, projectKey } from './runtime.ts'
 import { project as presentation } from './mapping.ts'
+import { resolveMarkdownFileLink } from '@t3tools/shared/markdownLinks'
 import { resolveProjectSettings, resolveSendEnvMode } from '@t3tools/shared/projectSettings'
 
 type Client = {
+  call(name: string, input: unknown): Promise<any>
   observeStatus(cwd: string, receive: (value: VcsStatusResult | null) => void): () => void
   command(name: string, input: unknown): Promise<any>
 }
@@ -242,10 +244,12 @@ async function git(api: Client, { repository, operation: op }, main: string, uui
   else if (op.commit || op.push) await stackedAction(api, cwd, op, uuid())
   else if (op.deleteWorktree) {
     const path = checkout(op.deleteWorktree._0)
-    if (cwd === path) throw Error('Switch to another worktree before deleting this one.')
+    if (same(cwd, path) || same(main, path)) throw Error('Switch to another worktree before deleting this one.')
     // T3 can remove an entire task folder. Diffs confirms a single checkout.
     const { taskFolder }: WorkspaceTaskFolderResult = await api.command('taskFolder', { worktreePath: path })
     if (taskFolder) throw Error('Manage this shared task folder in T3 Code.')
+    if (!(await linkedRoots(api, main)).some(root => same(root, path)))
+      throw Error('Select a linked worktree in this repository.')
     await api.command('removeWorktree', { cwd, path, force: false })
   } else if (op.pull) await api.command('pull', { cwd })
   else if (op.refreshStatus) {
@@ -362,8 +366,7 @@ async function pullRequest(api: Client, { url, action }, shell) {
 }
 
 // Swift encodes [URL: URL] as alternating keys and values in unspecified order.
-type Scope = { workspaceID: string, worktrees: string[], mainCheckouts?: Record<string, string> }
-const mainFor = (scope: Scope, folder: string) => scope.mainCheckouts?.[folder] ?? folder
+type Scope = { workspaceID: string, worktrees: string[] }
 function selection(scope: Scope) {
   const roots = new Map<string, string>()
   for (let i = 0; i < scope.worktrees.length; i += 2)
@@ -372,8 +375,8 @@ function selection(scope: Scope) {
 }
 const scopeKey = (scope: Scope) => JSON.stringify([scope.workspaceID.toLowerCase(), [...selection(scope)].sort()])
 
-async function linkedRoots(api: Client, folder: string, main = folder) {
-  const { worktrees } = await listRefs(api, folder, true, main)
+async function linkedRoots(api: Client, folder: string) {
+  const { worktrees } = await listRefs(api, folder, true)
   return worktrees.filter(w => !w.isMain).map(w => checkout(w.path))
 }
 
@@ -393,14 +396,13 @@ export function createGitFeeds(getAPI: () => Client, projectFor, emit, threads =
       emit({ git: { scope, repositories } })
     }
     async function observe(folder: string) {
-      const main = mainFor(scope, folder)
-      const selected = chosen.get(canonical(main)) ?? chosen.get(canonical(folder))
+      const selected = chosen.get(canonical(folder))
       // T3 refs omit detached checkouts. Its thread shell still identifies the
       // selected worktree by project and absolute path in that case.
       const project = projectFor(scope.workspaceID)
       const cwd = selected && (
         (folder === project.workspaceRoot && threadRoots(threads(), project).some(path => same(path, selected))) ||
-        (await linkedRoots(api, folder, main).catch(() => [])).some(path => same(path, selected))
+        (await linkedRoots(api, folder).catch(() => [])).some(path => same(path, selected))
       ) ? selected : folder
       if (disposed) return
       // An older review lookup must not replace a newer status or a closed scope.
@@ -409,9 +411,8 @@ export function createGitFeeds(getAPI: () => Client, projectFor, emit, threads =
         const revision = ++generation
         try {
           if (value === undefined) value = await readStatus(api, cwd, { localOnly: true })
-          const row = await status(api, cwd, main, value)
+          const row = await status(api, cwd, folder, value)
           if (revision !== generation || disposed) return
-          if (row) row.projectFolder = folder
           rows.set(folder, row)
         } catch {
           if (revision !== generation || disposed || rows.has(folder)) return
@@ -439,7 +440,7 @@ export function createGitFeeds(getAPI: () => Client, projectFor, emit, threads =
     const folders = !project || project.archivedAt ? [] : [...new Set(presentation(project).folders)]
     const current = active.get(key)
     if (current && current.folders.length === folders.length &&
-        folders.every((f, i) => f === current.folders[i] && mainFor(scope, f) === mainFor(current.scope, f))) {
+        folders.every((f, i) => f === current.folders[i])) {
       if (replay) current.publish()
       return
     }
@@ -456,14 +457,6 @@ export function createGitFeeds(getAPI: () => Client, projectFor, emit, threads =
     sync() {
       for (const { scope } of active.values()) follow(scope, false)
     },
-    main(workspaceID: string, folder: string) {
-      for (const feed of active.values()) {
-        if (feed.scope.workspaceID.toLowerCase() !== workspaceID.toLowerCase()) continue
-        const main = feed.scope.mainCheckouts?.[folder]
-        if (main) return main
-      }
-      return folder
-    },
     async refresh(cwd: string, value?: VcsStatusResult) {
       await Promise.all([...active.values()].map(feed => feed.readers.get(canonical(cwd))?.(value)))
     },
@@ -476,7 +469,7 @@ function threadRoots(threads, project): string[] {
   return threads.filter(t => t.projectId === project.id && !t.deletedAt && t.worktreePath).map(t => t.worktreePath)
 }
 
-async function resolveRoot(api: Client, project, path: string, git: boolean, threads = []) {
+export async function resolveRoot(api: Client, project, path: string, git: boolean, threads = []) {
   if (!path?.startsWith('/') || /\/\.{1,2}(\/|$)|\/\/|\0/.test(path)) throw Error('Invalid project path.')
   const roots = presentation(project).folders.sort((a, b) => b.length - a.length)
   const accepts = (folder: string) => git ? same(folder, path) : contains(folder, path)
@@ -491,18 +484,32 @@ async function resolveRoot(api: Client, project, path: string, git: boolean, thr
   throw Error('That path is outside this project.')
 }
 
-export async function workspaceRequest(api: Client, request, shell, platform?, feeds?) {
+export async function workspaceRequest(api: Client, request, shell, platform?, feeds?, origin?: string) {
   if (request.pullRequest) return pullRequest(api, request.pullRequest, shell)
-  const { workspaceID } = request.git ?? request.files
+  const { workspaceID } = request.git ?? request.files ?? request.previewImage
   const project = shell.projects.find(p => !p.archivedAt && projectKey(p.id) === workspaceID.toLowerCase())
   if (!project) throw Error('Project no longer available.')
   if (request.git) {
-    if (request.git.operation.deleteWorktree && !platform?.host) throw Error('Remove this worktree through the host.')
     const folder = await resolveRoot(api, project, checkout(request.git.repository), true, shell.threads)
-    const main = feeds?.main(workspaceID, folder) ?? folder
-    return { git: { _0: await git(api, request.git, main, platform?.uuid, feeds?.refresh) } }
+    return { git: { _0: await git(api, request.git, folder, platform?.uuid, feeds?.refresh) } }
+  }
+  if (request.previewImage) {
+    const { path } = request.previewImage
+    const cwd = await resolveRoot(api, project, path, false, shell.threads)
+    const { relativeUrl } = await api.call('assets.createUrl', {
+      resource: { _tag: 'draft-workspace-file', cwd, path },
+    })
+    return { asset: { url: origin + relativeUrl } }
   }
   const input = request.files.request
+  if (input.resolveLink) {
+    const { _0: link, directory } = input.resolveLink
+    const target = resolveMarkdownFileLink(link, project.workspaceRoot, directory ?? project.workspaceRoot)
+    if (!target) return { files: { _0: { notFound: {} } } }
+    const { path, line } = target.position
+    await resolveRoot(api, project, path, false, shell.threads)
+    return { files: { _0: { location: { path, line } } } }
+  }
   if (input.write && !platform?.host) throw Error('Edit files on the host Mac.')
   const path = input.list?.path ?? input.read?.path ?? input.write?.path ?? input.search?.root ?? input.find?.root
   const root = await resolveRoot(api, project, path, false, shell.threads)

@@ -54,9 +54,16 @@ struct T3WorkspaceView: View {
                 ProgressView()
             }
         }
-        .task(id: backend.version) { await pair() }
-        .onChange(of: attempt) { Task { await pair() } }
+        .task(id: PairRequest(version: backend.version, attempt: attempt)) { await pair() }
+        // SwiftUI can retain a closed Window. Drop its web client and pair
+        // again on reopen so a hidden page doesn't keep following the host.
+        .onDisappear { link = nil }
         .onChange(of: error) { if error != nil { link = nil } }
+    }
+
+    private struct PairRequest: Equatable {
+        let version: String?
+        let attempt: Int
     }
 
     private func pair() async {

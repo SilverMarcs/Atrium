@@ -1,5 +1,4 @@
-// Each device runs a fresh WebKit client. The client sees frames and
-// attachment data, while the transport alone holds the per-device credential.
+// Each device runs a fresh WebKit client with its own saved DPoP session.
 const test = require('node:test')
 const assert = require('node:assert/strict')
 const startHost = require('./host.cjs')
@@ -17,15 +16,18 @@ function endpoint(send) {
   const present = require('./presentation.cjs')()
   const replies = new Map()
   function receive(event) {
+    if (event.reconnecting) state.snapshot = undefined
     if (event.streamedMessages) state.streamed.push(...event.streamedMessages)
     if (event.page) state.baselines++
     present(event)
-    if (event.terminal) state.terminal = event.terminal
+    if (event.commandEvent) Object.assign(state, event.commandEvent)
     if (event.id) replies.set(event.id, event.reply)
+    if (event.previewList) state.previewList = event.previewList
+    if (event.devices) state.devices = event.devices
     if (event.git) state.git = event.git
     if (event.snapshot) Object.assign(state, { snapshot: event.snapshot, origin: event.origin })
     if (event.page) Object.assign(state, event.page, { thread: event.transcript })
-    if (event.failure || event.error) state.failed = true
+    if (event.failure || event.error) state.failed = event.failure || event.error
   }
   async function waitFor(predicate, timeout = 15000) {
     const deadline = Date.now() + timeout
@@ -57,8 +59,98 @@ async function hostProcess(t, home) {
   return host
 }
 
-async function connect(t, home, origin, token, environmentId) {
-  const Socket = require('ws')
+// Preserve the original Host header for T3's DPoP proofs. The test proxy only
+// observes traffic, injects upload/history errors and stubs cloud speech.
+// WebKit exchanges the one-use code and opens T3's ticketed socket itself.
+async function route(t, origin) {
+  const http = require('node:http')
+  const target = new URL(origin)
+  const connections = new Set()
+  const log = { uploads: 0, history: [] }
+  const proxy = http.createServer(async (req, res) => {
+    function reply(status, value = {}) {
+      req.resume()
+      res.writeHead(status, { 'access-control-allow-origin': '*', 'content-type': 'application/json' })
+      res.end(JSON.stringify(value))
+    }
+    try {
+      const url = new URL(req.url, origin)
+      if (req.method !== 'OPTIONS') {
+        if (url.pathname.startsWith('/api/assets/')) {
+          assert.equal(req.method, 'GET')
+          assert.ok(!req.headers.authorization && !req.headers.dpop, 'signed asset URLs carry no session credentials')
+        } else if (url.pathname === '/api/auth/websocket-ticket/rpc') {
+          assert.ok(req.headers.authorization?.startsWith('DPoP ') && req.headers.dpop, 'expected a signed RPC ticket request')
+        } else if (url.pathname.startsWith('/api/attachments/upload/')) {
+          assert.equal(req.method, 'POST')
+          assert.equal(req.headers['content-type'], 'image/png')
+          log.uploads++
+          await log.holdUpload
+          if (log.uploads === log.failUpload) return reply(503)
+        } else if (url.pathname === '/api/voice/cloud/keys') {
+          assert.equal(req.method, 'GET')
+          return reply(200, { openai: true, xai: false })
+        } else if (url.pathname === '/api/voice/cloud/openai/transcribe') {
+          assert.equal(req.method, 'POST')
+          assert.equal(req.headers['content-type'], 'application/octet-stream')
+          const length = Number(req.headers['content-length'])
+          assert.ok(length > 32000 && length < 33000)
+          return reply(200, { text: ' Companion voice ' })
+        } else if (url.pathname.endsWith('/bounded')) {
+          assert.equal(req.method, 'GET')
+          assert.equal(url.searchParams.get('deferWork'), '1')
+        } else if (url.pathname.endsWith('/history')) {
+          assert.equal(req.method, 'GET')
+          assert.ok(url.searchParams.get('cursor'))
+          log.history.push(url.searchParams)
+          if (log.failHistory && url.searchParams.get('view') === 'work') return reply(503)
+        }
+      }
+      const upstream = http.request({ hostname: target.hostname, port: target.port, method: req.method,
+        path: req.url, headers: req.headers }, response => {
+        if (req.method === 'POST' && url.pathname === '/api/auth/websocket-ticket/rpc') {
+          log.ticketStatus = response.statusCode
+        }
+        res.writeHead(response.statusCode, response.headers)
+        response.pipe(res)
+      })
+      upstream.on('error', () => res.destroy())
+      req.pipe(upstream)
+    } catch (error) {
+      log.error = error
+      reply(500)
+    }
+  })
+  proxy.on('upgrade', (req, socket, head) => {
+    const upstream = require('node:net').connect(target.port, target.hostname, () => {
+      const headers = Object.entries(req.headers).map(([k, v]) => k + ': ' + v)
+      upstream.write(['GET ' + req.url + ' HTTP/1.1', ...headers, '', ''].join('\r\n'))
+      upstream.write(head)
+      socket.pipe(upstream).pipe(socket)
+    })
+    connections.add(socket)
+    socket.on('close', () => { upstream.destroy(); connections.delete(socket) })
+    socket.on('error', () => upstream.destroy())
+    upstream.on('error', () => socket.destroy())
+    upstream.on('close', () => socket.destroy())
+  })
+  proxy.listen(0, '127.0.0.1')
+  await once(proxy, 'listening')
+  t.after(() => {
+    proxy.close()
+    proxy.closeAllConnections()
+    for (const socket of connections) socket.destroy()
+    if (log.error) throw log.error
+  })
+  return { origin: 'http://127.0.0.1:' + proxy.address().port, log,
+    drop() {
+      assert.ok(connections.size)
+      for (const socket of connections) socket.destroy()
+    },
+  }
+}
+
+async function connect(t, home, device, pairingCode) {
   const page = spawn(path.join(home, 'TestHost'), ['--companion'], {
     cwd: home, stdio: ['pipe', 'pipe', 'inherit'], env: { HOME: home, PATH: '/usr/bin:/bin' },
   })
@@ -67,87 +159,16 @@ async function connect(t, home, origin, token, environmentId) {
     if (!page.stdin.writableEnded) page.stdin.write(JSON.stringify(input) + '\n')
   }
   const client = endpoint(send)
-  client.uploads = 0
-  client.history = []
-  let socket, protocol
-  const fail = (error) => { client.state.failed ||= error || true }
-
-  async function handle(json) {
-    const event = JSON.parse(json)
-    if (event.open) {
-      protocol = event.open
-      const address = origin.replace(/^http/, 'ws') + '/ws?orchestrationProtocol=' + encodeURIComponent(event.open) + "&frameParts=1&ackWindow=4"
-      socket = new Socket(address, { headers: { Authorization: 'Bearer ' + token } })
-      socket.on('open', () => send({ open: environmentId }))
-      socket.on('message', (frame) => send({ frame: frame.toString() }))
-      socket.on('error', fail)
-      socket.on('close', fail)
-    } else if (event.frame != null) {
-      assert.doesNotMatch(event.frame, /data:image\/|iVBORw0KGgoAAAANSUhEU/)
-      socket.send(event.frame)
-    } else if (event.http) {
-      const { id, path, method, contentType, body } = JSON.parse(event.http)
-      const url = new URL(path, origin)
-      assert.equal(url.origin, origin)
-      assert.ok(!event.http.includes(token))
-      const headers = contentType ? { 'Content-Type': contentType } : {}
-      const data = body ? Buffer.from(body, 'base64') : undefined
-      function reply(status, bytes, contentType) {
-        send({ http: JSON.stringify({ id, status, contentType, body: bytes?.toString('base64') }) })
-      }
-      if (path.startsWith('/api/attachments/upload/')) {
-        assert.match(path, /^\/api\/attachments\/upload\/[\w.-]+$/)
-        assert.equal(method, 'POST')
-        assert.equal(contentType, 'image/png')
-        client.uploads++
-        await client.holdUpload
-        if (client.failUpload === client.uploads) return reply(0)
-      } else if (path.startsWith('/api/assets/')) {
-        assert.match(path, /^\/api\/assets\/[^/]+\/[^/?]+$/)
-        assert.equal(method, 'GET')
-      } else if (path === '/api/voice/cloud/keys') {
-        assert.equal(method, 'GET')
-        return reply(200, Buffer.from('{"openai":true,"xai":false}'), 'application/json')
-      } else if (path === '/api/voice/cloud/openai/transcribe') {
-        assert.equal(method, 'POST')
-        assert.equal(contentType, 'application/octet-stream')
-        assert.ok(data.length > 32000 && data.length < 33000, 'expected PCM16 upload')
-        return reply(200, Buffer.from('{"text":" Companion voice "}'), 'application/json')
-      } else {
-        if (url.pathname.endsWith('/bounded')) {
-          assert.match(url.pathname, /^\/api\/orchestration\/threads\/[^/]+\/bounded$/)
-          assert.equal(url.searchParams.get('deferWork'), '1')
-        } else if (path !== '/api/auth/session') {
-          assert.match(url.pathname, /^\/api\/orchestration\/threads\/[^/]+\/history$/)
-          assert.ok(url.searchParams.get('cursor'))
-          client.history.push(url.searchParams)
-          if (client.failHistory && url.searchParams.get('view') === 'work') return reply(503)
-        }
-        assert.equal(method, 'GET')
-        assert.equal(data, undefined)
-        Object.assign(headers, { Authorization: 'Bearer ' + token, 'x-t3-orchestration-protocol': protocol })
-      }
-      const response = await fetch(url, {
-        method, headers, body: data, redirect: 'error', signal: AbortSignal.timeout(10000),
-      })
-      assert.ok(response.ok)
-      const bytes = Buffer.from(await response.arrayBuffer())
-      if (path === '/api/auth/session') {
-        assert.ok(!bytes.includes(token))
-        client.sessionId = JSON.parse(bytes).sessionId
-      }
-      reply(response.status, bytes, response.headers.get('content-type'))
-    } else client.receive(event)
-  }
-  createInterface({ input: page.stdout }).on('line', json => handle(json).catch(fail))
-  page.on('error', fail)
+  createInterface({ input: page.stdout }).on('line', json => client.receive(JSON.parse(json)))
+  page.once('exit', () => { client.state.failed = true })
   client.close = async () => {
-    socket?.terminate()
-    page.stdin.end()
+    if (!page.stdin.writableEnded) page.stdin.end()
     await exited
   }
   t.after(client.close)
-  await client.waitFor((s) => s.snapshot)
+  send({ ...device.options, pairingCode })
+  await client.waitFor(s => s.snapshot)
+  client.traffic = device.log
   return client
 }
 
@@ -160,20 +181,49 @@ test('T3 companions pair independently, stream, load attachments, reconnect and 
   const host = await hostProcess(t, home)
   const origin = host.state.origin
   const environmentId = (await fs.readFile(path.join(home, 'userdata/environment-id'), 'utf8')).trim()
-  const pair = async (name) => (await host.call({ companion: { name } })).session
-  const first = await pair('Phone')
-  const second = await pair('Mac')
-  assert.ok(first.id !== second.id && first.token !== second.token)
-  const phone = await connect(t, home, origin, first.token, environmentId)
-  const mac = await connect(t, home, origin, second.token, environmentId)
+  // Pair in the host's existing page, then detach only that channel.
+  const extra = await route(t, origin)
+  const { pairingCode } = await host.call({ pairDevice: extra.origin })
+  const sharedClient = { origin: extra.origin, pairingCode, environmentId, label: 'Diffs shared', deviceType: 'desktop' }
+  assert.equal((await host.call({ sharedClient })).source, extra.origin)
+  assert.equal(host.state.origin, origin)
+  await host.call({ sharedClient: {} })
+  async function pair(label, deviceType) {
+    const device = await route(t, origin)
+    device.options = { label, deviceType, origin: device.origin, environmentId }
+    const { pairingCode } = await host.call({ pairDevice: device.origin })
+    const client = await connect(t, home, device, pairingCode)
+    const { sessions } = await host.call({ sessions: true })
+    const record = sessions.find(s => s.label === label)
+    assert.ok(record, 'expected T3 to register the device')
+    return { device, client, id: record.sessionId }
+  }
+  assert.ok((await host.call({ requireDeviceApproval: {} })).done)
+  const first = await pair('Diffs Phone • ABCDEF0123456789abcdef', 'mobile')
+  const second = await pair('Diffs Mac', 'desktop')
+  assert.notEqual(first.id, second.id)
+  const phone = first.client
+  const mac = second.client
+  await mac.waitFor(s => Array.isArray(s.devices?.sessions))
+  for (const fields of [{ threadId: 'test', tabId: 'tab' }, { deviceId: 'test', hostId: 'local', platform: 'ios' }]) {
+    const { page } = await mac.call({ stage: { method: 'viewer', fields } })
+    assert.equal(page.origin, second.device.origin)
+    assert.ok(page.html.includes(second.device.origin.replace(/^http/, 'ws')))
+    assert.ok(page.html.includes(fields.tabId ? 'T3PreviewStream.start(' : 'T3DeviceStream.start('))
+  }
+  await assert.rejects(phone.call({ requireDeviceApproval: {} }), /host Mac/)
   assert.ok((await phone.call({ dictation: {} })).done)
   const voice = await phone.call({ dictation: { pcm: Buffer.alloc(32000).toString('base64') } })
   assert.equal(voice.dictation.text, 'Companion voice')
   const { workspace: { id: workspaceID } } = await host.call({ addWorkspace: { paths: [workspace] } })
   await mac.waitFor((s) => s.snapshot.workspaces.some((p) => p.id === workspaceID))
   await companionWorkspace(host, mac, workspaceID, workspace, home)
-  assert.equal(mac.sessionId, second.id)
-  await require('./terminal.cjs').paired(host, phone, mac, workspaceID, home)
+  await require('./terminal.cjs').paired(host, phone, mac, workspaceID, workspace)
+  // The same WebKit client must recover without another code or Swift retry.
+  const beforeDrop = phone.state.snapshot
+  first.device.drop()
+  await phone.waitFor(s => s.snapshot && s.snapshot !== beforeDrop && s.snapshot.workspaces.some(p => p.id === workspaceID))
+  assert.ok((await phone.call({ dictation: {} })).done)
   const provider = mac.state.snapshot.providers.find((p) => p.provider.driver === 'codex').provider
   const pixel = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII='
   const messageID = randomUUID()
@@ -200,7 +250,7 @@ test('T3 companions pair independently, stream, load attachments, reconnect and 
   assert.equal(mac.state.snapshot.tasks.length, 0)
   const taskID = randomUUID()
   assert.equal((await mac.call(launch, taskID)).task.id, taskID)
-  assert.equal(mac.uploads, 1)
+  assert.equal(mac.traffic.uploads, 1)
   await phone.waitFor((s) => s.snapshot.tasks.some((task) => task.id === taskID))
   const launched = phone.state.snapshot.tasks.find(task => task.id === taskID)
   assert.equal(launched.model, draft._0.model)
@@ -210,11 +260,12 @@ test('T3 companions pair independently, stream, load attachments, reconnect and 
   assert.equal(launched.isFastMode, draft._0.isFastMode)
   assert.equal(launched.permissionMode, draft._0.permissionMode)
   await Promise.all([phone, mac].map((c) => c.call({ follow: { taskID } })))
+  await mac.waitFor(s => s.previewList?.threadId === taskID)
   const skills = await phone.call({ skills: { taskID, provider, workspaceID } })
   assert.ok(Array.isArray(skills.skills._0))
   await phone.waitFor((s) => s.messages?.at(-1)?.t3?.activity?.name?.includes('pwd'))
   assert.equal((await phone.call(launch, taskID)).task.id, taskID)
-  assert.equal(phone.uploads, 0, "replaying a delivered creation must not upload again")
+  assert.equal(phone.traffic.uploads, 0, "replaying a delivered creation must not upload again")
   assert.equal(phone.state.messages.filter(m => m.id === messageID).length, 1)
   const side = await phone.call({ task: { id: taskID, action: { startSideChat: {} } } })
   assert.ok(side.task.id)
@@ -227,23 +278,23 @@ test('T3 companions pair independently, stream, load attachments, reconnect and 
   const queue = () => mac.state.queue
   const prompt = images => phone.call({ prompt: { taskID, text: 'One', images, queue: queued } }, queued)
   await assert.rejects(prompt([pixel, 'iQ==']), /Choose a PNG/)
-  const before = phone.uploads
-  phone.failUpload = before + 2
+  const before = phone.traffic.uploads
+  phone.traffic.failUpload = before + 2
   await assert.rejects(prompt([pixel, pixel]), /Could not upload/)
-  assert.equal(phone.uploads, before + 2)
+  assert.equal(phone.traffic.uploads, before + 2)
   // Hold the image upload while a duplicate request and a later text-only
   // prompt reach the same client. The server should see two messages in order.
   const gate = Promise.withResolvers()
-  phone.holdUpload = gate.promise
+  phone.traffic.holdUpload = gate.promise
   const later = randomUUID()
   const sends = Promise.all([
     prompt([pixel]), prompt([pixel]),
     phone.call({ prompt: { taskID, text: 'Later', images: [], queue: later } }, later),
   ])
-  await phone.waitFor(() => phone.uploads > before + 2)
+  await phone.waitFor(() => phone.traffic.uploads > before + 2)
   gate.resolve()
   await sends
-  assert.equal(phone.uploads, before + 3)
+  assert.equal(phone.traffic.uploads, before + 3)
   await mac.waitFor(() => queue().length === 2)
   assert.deepEqual(queue().map(entry => entry.messageID), [queued, later])
   await mac.call({ task: { id: taskID, action: { cancelQueued: { runID: queue()[1].runID } } } })
@@ -253,7 +304,7 @@ test('T3 companions pair independently, stream, load attachments, reconnect and 
     runID: queue()[0].runID, text: 'One', images: [pixel],
   } } } })
   await phone.waitFor(s => s.queue[0]?.imageCount === 2)
-  assert.equal(mac.uploads, 2)
+  assert.equal(mac.traffic.uploads, 2)
   assert.ok(mac.state.acknowledged.includes(queued))
   assert.ok(!mac.state.messages.some(m => m.id === queued))
   await mac.call({ task: { id: taskID, action: { sendQueued: { runID: queue()[0].runID } } } })
@@ -261,21 +312,33 @@ test('T3 companions pair independently, stream, load attachments, reconnect and 
   assert.deepEqual(queue(), [])
   await phone.close()
   await mac.call({ prompt: { taskID, text: 'Two', images: [pixel] } })
-  assert.equal(mac.uploads, 3)
+  assert.equal(mac.traffic.uploads, 3)
   const complete = (s) => s.messages?.some((m) => m.blocks[0]?.text?.text === 'Both steers arrived.')
   await mac.waitFor(complete)
   await mac.waitFor((s) => s.messages.some((m) => m.t3?.folded))
-  const resumed = await connect(t, home, origin, first.token, environmentId)
+  const resumed = await connect(t, home, first.device)
   await resumed.call({ follow: { taskID } })
   await resumed.waitFor(complete)
-  // The host is not watching the thread. It must still be able to validate
-  // assistant media requests from the companion against T3's projection.
   const results = await resumed.call({ search: { query: 'steers', hostName: 'Test Mac' } })
   assert.match(results.search._0.find(row => row.id === taskID).snippet, /steers/i)
-  const media = async (id, history = false) =>
-    (await host.call({ assistantMarkdown: { taskID: id, history } })).assistantMarkdown
-  await assert.rejects(resumed.call({ assistantMarkdown: { taskID } }), /host Mac/)
-  assert.deepEqual((await media(taskID))._0, [])
+  // Even when the host is not watching the thread, both devices can
+  // request their own signed T3 asset URL without sharing credentials.
+  const imagePath = path.join(workspace, 'Result #1.png')
+  const bytes = Buffer.from(pixel, 'base64')
+  await fs.writeFile(imagePath, bytes)
+  for (const [client, expectedOrigin] of [[host, origin], [resumed, first.device.origin]]) {
+    for (const request of [{ media: { taskID, path: imagePath } }, { previewImage: { workspaceID, path: imagePath } }]) {
+      const { asset } = await client.call(request)
+      const url = new URL(asset.url)
+      assert.equal(url.origin, expectedOrigin)
+      assert.ok(url.pathname.startsWith('/api/assets/'))
+      const response = await fetch(url, { redirect: 'error' })
+      assert.equal(response.status, 200)
+      assert.deepEqual(Buffer.from(await response.arrayBuffer()), bytes)
+    }
+    await assert.rejects(client.call({ previewImage: { workspaceID, path: path.join(home, 'outside') } }),
+      /outside this project/)
+  }
   for (const id of [messageID, queued]) {
     assert.equal(resumed.state.messages.filter((m) => m.id === id).length, 1)
   }
@@ -288,31 +351,20 @@ test('T3 companions pair independently, stream, load attachments, reconnect and 
   const large = (await mac.call({ compose: { workspaceID, provider, checkout: 'current', initial } })).task.id
   await mac.call({ unfollow: { taskID } })
   await mac.waitFor(s => s.snapshot.tasks.find(t => t.id === large)?.status === 'Done')
-  // A cold host starts with a bounded snapshot. A partial, mounted host
-  // can validate an older link without scrolling its own timeline.
+  // Retrieve an older prompt image before loading the full transcript.
   const oldImage = await mac.call({ promptImage: { taskID: large, messageID: initial.id, index: 0, maxPixelSize: 256 } })
   assert.equal(oldImage.image.data, pixel)
-  const recent = await media(large)
-  assert.equal(recent.incomplete, true)
-  assert.deepEqual(recent._0, ['History ready. ![recent](recent.png)'])
   for (const client of [resumed, host]) {
     if (client === resumed) await client.call({ unfollow: { taskID } })
     await client.call({ follow: { taskID: large } })
     await client.waitFor(s => s.thread === large)
     assert.equal(client.state.hasEarlier, true)
-    if (client === host) {
-      assert.deepEqual(await media(large), recent)
-      const earlier = await media(large, true)
-      assert.ok(earlier._0.some(text => text.includes('![old](old.png)')))
-      assert.ok(!earlier._0.some(text => text.includes('private.png')))
-      assert.equal(client.state.hasEarlier, true)
-    }
     await client.call({ loadEarlier: { taskID: large } })
     await client.waitFor(s => !s.hasEarlier)
     if (client === resumed) {
-      assert.equal(client.history.at(-1).get('deferWork'), '1')
-      assert.equal(client.history.at(-1).get('deferTurns'), '1')
-      assert.equal(client.history.at(-1).get('compactItemBodies'), '1')
+      assert.equal(client.traffic.history.at(-1).get('deferWork'), '1')
+      assert.equal(client.traffic.history.at(-1).get('deferTurns'), '1')
+      assert.equal(client.traffic.history.at(-1).get('compactItemBodies'), '1')
     }
     assert.equal(client.state.messages.filter(m => m.id === initial.id).length, 1)
     await client.call({ unfollow: { taskID: large } })
@@ -340,11 +392,7 @@ test('T3 companions pair independently, stream, load attachments, reconnect and 
   const deferred = (await mac.call({ compose: { workspaceID, provider, checkout: 'current',
     initial: { id: randomUUID(), text: 'Exercise deferred work', images: [] } } })).task.id
   await mac.waitFor(s => s.snapshot.tasks.find(t => t.id === deferred)?.status === 'Done', 60000)
-  const foldedMedia = await media(deferred)
-  assert.equal(foldedMedia.incomplete, true)
-  assert.deepEqual(foldedMedia._0, [])
-  assert.deepEqual((await media(deferred, true))._0, ['![step](hidden.png)'])
-  const work = () => resumed.history.filter(query => query.get('view') === 'work')
+  const work = () => resumed.traffic.history.filter(query => query.get('view') === 'work')
   for (const client of [resumed, host]) {
     await client.call({ follow: { taskID: deferred } })
     await client.waitFor(s => s.thread === deferred && s.messages.at(-1)?.blocks[0]?.text?.text === 'Work ready.')
@@ -353,9 +401,9 @@ test('T3 companions pair independently, stream, load attachments, reconnect and 
     const open = () => client.call({ loadSteps: { taskID: deferred, foldID: fold.id } })
     if (client === resumed) {
       assert.equal(work().length, 0)
-      client.failHistory = true
+      client.traffic.failHistory = true
       await assert.rejects(open(), /loadSteps/)
-      client.failHistory = false
+      client.traffic.failHistory = false
       assert.ok(work().at(-1)?.get('throughEntryId'))
     }
     const steps = (await open()).steps._0
@@ -367,17 +415,14 @@ test('T3 companions pair independently, stream, load attachments, reconnect and 
     assert.equal(work().length, requests)
     await client.call({ unfollow: { taskID: deferred } })
   }
-  await host.call({ companion: { revoke: first.id } })
-  const authenticated = async (session) => {
-    const response = await fetch(origin + '/api/auth/session', {
-      headers: { Authorization: 'Bearer ' + session.token }, redirect: 'error', signal: AbortSignal.timeout(5000),
-    })
-    if (response.status === 401) return false
-    assert.ok(response.ok)
-    return (await response.json()).authenticated
-  }
-  assert.ok(!(await authenticated(first)))
-  assert.ok(await authenticated(second))
+  await resumed.close()
+  assert.equal(first.device.log.ticketStatus, 200)
+  await host.call({ revoke: first.id })
+  await assert.rejects(connect(t, home, first.device), /T3 connection failed/)
+  assert.equal(first.device.log.ticketStatus, 401, 'T3 must reject the revoked credential')
+  const { sessions: surviving } = await host.call({ sessions: true })
+  assert.ok(!surviving.some(s => s.sessionId === first.id))
+  assert.ok(surviving.some(s => s.sessionId === second.id))
   await mac.call({ task: { id: taskID, action: { rename: { title: 'Still connected' } } } })
   await host.waitFor((s) => s.snapshot.tasks.some((task) => task.title === 'Still connected'))
 })
@@ -397,6 +442,8 @@ async function companionWorkspace(host, client, workspaceID, workspace, home) {
   const files = async request => (await client.call({ files: { workspaceID, request } })).files._0
   assert.equal((await files({ read: { path: file } })).preview._0.text._0, 'Hello from the host')
   assert.equal((await files({ search: { root: workspace, query: 'Hello' } })).matches._0[0].path, file)
+  assert.deepEqual((await files({ resolveLink: { _0: 'readme.md:4', directory: workspace } })).location,
+    { path: path.join(workspace, 'readme.md'), line: 4 })
   await assert.rejects(files({ write: { path: file, text: 'blocked' } }), /host Mac/)
   await assert.rejects(files({ read: { path: path.join(home, 'other') } }), /outside this project/)
   const repository = require('node:url').pathToFileURL(workspace).href

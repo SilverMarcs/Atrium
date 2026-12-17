@@ -1,23 +1,19 @@
 import AppKit
 import Foundation
 
-/// Mac-only edits, binary previews and native link resolution.
+/// Mac-only edits and native link resolution.
 enum FileService {
-    static func handle(_ request: FileRequest, in workspace: Workspace, isLocal: Bool, t3: T3Backend) async -> HostReply {
+    static func handle(_ request: FileRequest, in workspace: WireWorkspace, t3: T3Backend) async -> HostReply {
         let access = workspace.access
         guard request.paths.allSatisfy(access.allows) else {
             return .failed(message: "That file isn’t part of this project.")
         }
-        if request.changesFiles, !isLocal { return .hostOnly }
         do {
             switch request {
-            case .list, .find, .search:
+            case .list, .find, .search, .read:
                 return .unsupported
             case .write:
                 return await t3.send(T3Action.files(workspaceID: workspace.id, request: request))
-            case .read(let path):
-                guard FileTypes.isImage(path) else { return .unsupported }
-                return await image(path)
             case .resolveLink(let link, let directory):
                 let roots = workspace.folders + (directory.map { [$0] } ?? [])
                 guard let location = resolve(link, relativeTo: roots, access: workspace.access) else {
@@ -50,16 +46,6 @@ enum FileService {
                 try FileManager.default.trashItem(at: URL(filePath: path), resultingItemURL: nil)
                 return .files(.done)
             }
-        } catch { return .failed(message: error.localizedDescription) }
-    }
-
-    // T3 serves text. Only image previews need binary file access on the host.
-    @concurrent
-    private static func image(_ path: String) async -> HostReply {
-        do {
-            let size = (try FileManager.default.attributesOfItem(atPath: path)[.size] as? NSNumber)?.int64Value ?? 0
-            guard size <= HostProtocol.maxPreviewImageBytes else { return .files(.preview(.tooLarge(bytes: size))) }
-            return .files(.preview(.image(try Data(contentsOf: URL(filePath: path)))))
         } catch { return .failed(message: error.localizedDescription) }
     }
 
@@ -132,13 +118,6 @@ private extension FileRequest {
             [folder]
         case .resolveLink(_, let directory):
             directory.map { [$0] } ?? []
-        }
-    }
-
-    var changesFiles: Bool {
-        switch self {
-        case .list, .find, .search, .read, .resolveLink: false
-        case .write, .create, .rename, .duplicate, .trash: true
         }
     }
 }

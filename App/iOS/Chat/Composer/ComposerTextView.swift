@@ -48,7 +48,7 @@ struct ComposerTextView: UIViewRepresentable {
         context.coordinator.isEditing = $isEditing
         editor.onReturn = onReturn
         editor.onSkillReturn = onSkillReturn
-        editor.onAddToScratchpad = context.environment.addToScratchpad
+        editor.onAddToStash = context.environment.addToStash
         editor.placeholder = placeholder
         editor.isEditable = isEditable
         editor.isExpanded = isExpanded
@@ -121,8 +121,8 @@ struct ComposerTextView: UIViewRepresentable {
 
         /// Selecting any of the draft offers to put all of it aside, images included.
         func textView(_ textView: UITextView, editMenuForTextIn range: NSRange, suggestedActions: [UIMenuElement]) -> UIMenu? {
-            guard range.length > 0, let addToScratchpad = (textView as? ComposerEditor)?.onAddToScratchpad else { return nil }
-            let action = UIAction(title: "Scratchpad", image: UIImage(systemName: "note.text")) { _ in addToScratchpad() }
+            guard range.length > 0, let addToStash = (textView as? ComposerEditor)?.onAddToStash else { return nil }
+            let action = UIAction(title: "Stash", image: UIImage(systemName: "note.text")) { _ in addToStash() }
             var actions = suggestedActions
             actions.insert(UIMenu(options: .displayInline, children: [action]), at: min(1, actions.count))
             return UIMenu(children: actions)
@@ -145,8 +145,8 @@ struct ComposerTextView: UIViewRepresentable {
 final class ComposerEditor: UITextView, ComposerTextInserting {
     var onReturn: (() -> Void)?
     var onSkillReturn: (() -> Bool)?
-    /// Puts the whole draft aside in the project's scratchpad, from the edit menu.
-    var onAddToScratchpad: (() -> Void)?
+    /// Puts the whole draft aside in the stash, from the edit menu.
+    var onAddToStash: (() -> Void)?
 
     func insertDictation(_ transcript: String, in draft: String) -> String? {
         guard text == draft, markedTextRange == nil, isEditable else { return nil }
@@ -418,6 +418,6 @@ final class ComposerEditor: UITextView, ComposerTextInserting {
 }
 
 extension EnvironmentValues {
-    /// Puts the composer's draft aside in its project's scratchpad, if it has one.
-    @Entry var addToScratchpad: (() -> Void)?
+    /// Puts the composer's draft aside in the stash.
+    @Entry var addToStash: (() -> Void)?
 }

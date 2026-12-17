@@ -3,7 +3,6 @@ import Foundation
 /// State a client wants pushed to it. Subscribing sends the current state;
 /// the host then sends changes until the client unsubscribes or disconnects.
 nonisolated enum HostTopic: Codable, Sendable, Hashable {
-    case workspaceMetadata
     /// A task's conversation.
     case transcript(taskID: String)
     case git(GitScope)
@@ -14,14 +13,6 @@ nonisolated enum HostTopic: Codable, Sendable, Hashable {
     case directory(workspaceID: UUID, path: String)
     /// Changes to one file, watched on the host.
     case file(workspaceID: UUID, path: String)
-    /// The host's remote access and paired devices, for its own Mac only.
-    case remoteAccess
-
-    // Keep existing companions' wire spelling for the native metadata feed.
-    private enum CodingKeys: String, CodingKey {
-        case workspaceMetadata = "tasks"
-        case transcript, git, commands, commandOutput, directory, file, remoteAccess
-    }
 }
 
 /// Which checkouts a project's Git status covers: each repository in the

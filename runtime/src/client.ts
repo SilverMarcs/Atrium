@@ -1,3 +1,4 @@
+import { htmlRenderFileName } from '@t3tools/shared/htmlRender'
 import { earlierMedia } from './attachments.ts'
 import { conversations } from './conversations.ts'
 export { createTimeline } from './conversations.ts'
@@ -6,6 +7,7 @@ import { buildProjectThreadStartTurnInput } from '../t3/apps/mobile/src/lib/proj
 import { resolveQueuedThreadSettings } from '../t3/apps/mobile/src/state/thread-outbox-model.ts'
 import { findProjectByPath, inferProjectTitleFromPath, resolveProjectPathForDispatch } from '../t3/packages/client-runtime/src/state/projects.ts'
 import { appendTrackedFolders } from '../t3/packages/client-runtime/src/state/projectTrackedFolders.ts'
+import { projectFaviconResource } from '../t3/packages/client-runtime/src/state/assets.ts'
 import { resolveTrackedFolderInput } from '../t3/apps/web/src/components/settings/trackedFolders.logic.ts'
 import { sidebar, searchRows, snoozeWake } from './sidebar.ts'
 export { sidebar, searchRows, snoozeChoices, snoozeWake } from './sidebar.ts'
@@ -16,7 +18,7 @@ import * as runtime from './runtime.ts'
 import { decode } from './http.ts'
 import * as map from './mapping.ts'
 import { resolveProvidersForCwd } from '../t3/packages/client-runtime/src/providerSkills.ts'
-import { createTerminals } from './terminal.ts'
+import { createProjectCommands } from './projectCommands.ts'
 import { createScriptWriter } from './projectScripts.ts'
 import { createGitFeeds, workspaceRequest, worktreeBootstrap } from './workspace.ts'
 export * from './runtime.ts'
@@ -35,7 +37,10 @@ export function start(connection, platform) {
   const lookup = (id) => shell.threads.find((t) => t.id === id)
   const projectFor = (id) => shell.projects.find((p) => map.projectKey(p.id) === id.toLowerCase())
   const writeScript = createScriptWriter(() => api, projectFor, waitFor, () => config.settings, () => shell.projects)
-  const terminals = createTerminals(() => api, emit, platform.installRunner)
+  const commands = createProjectCommands({
+    getAPI: () => api, projectFor, settings: () => config.settings, threads: () => shell.threads,
+    writeScript, emit, uuid, configPath: () => config.keybindingsConfigPath,
+  })
   const feeds = createGitFeeds(() => api, projectFor, emit, () => shell.threads)
   const notify = platform.host ? threadNotifications(attention => emit({ attention }), platform.signal) : undefined
   const instance = (id, cwd?) => resolveProvidersForCwd(config.providers, cwd).find(p => p.instanceId === id)
@@ -191,11 +196,30 @@ export function start(connection, platform) {
         throw Error('This action is unavailable for a T3 thread.')
     }
   }
+  // Preview events only report changes. A companion may join after the host
+  // opened a tab, or miss closes while asleep. Keep events newer than the list.
+  const listing = new Map<string, Map<string, number>>()
+  async function listPreviews(threadId: string) {
+    const changed = new Map<string, number>()
+    listing.set(threadId, changed)
+    try {
+      const { sessions, revision } = await api.call('preview.list', { threadId })
+      if (listing.get(threadId) !== changed) return
+      const newer = [...changed].filter(([, rev]) => rev > revision).map(([id]) => id)
+      emit({ previewList: { threadId, sessions, newer } })
+    } catch (error) {
+      if (!platform.signal.aborted) console.error('Preview list:', reason(error))
+    } finally {
+      if (listing.get(threadId) === changed) listing.delete(threadId)
+    }
+  }
+
   async function handle(request, key) {
-    const [method, input] = Object.entries(request)[0]
+    const [method, input] = request.stage ? [request.stage.method, request.stage.fields] : Object.entries(request)[0]
     switch (method) {
       case 'follow':
         chats.follow(input.taskID)
+        if (platform.desktop) void listPreviews(input.taskID)
         break
       case 'loadSteps':
         return { steps: { _0: await chats.loadSteps(input.taskID, input.foldID) } }
@@ -203,31 +227,37 @@ export function start(connection, platform) {
         await chats.loadEarlier(input.taskID)
         break
       case 'unfollow':
+        listing.delete(input.taskID)
         chats.unfollow(input.taskID)
         break
       case 'viewer':
-        if (!platform.host) throw Error('Use the host Mac to open a viewer.')
-        return { page: { html: await platform.viewer(input) } }
+        if (!platform.desktop) throw Error('Use a Mac to open a viewer.')
+        return { page: { html: await platform.viewer(input), origin: connection.origin } }
       case 'preview.open':
       case 'device.open':
       case 'device.list':
+      case 'device.detail':
+      case 'device.action':
         return { page: { html: JSON.stringify(await api.call(method, input)) } }
       case 'preview.close':
       case 'device.close':
+      case 'device.shutdown':
         await api.call(method, input)
         break
-      case 'projectScript':
-        return writeScript(input, key)
+      case 'command':
+      case 'subscribe':
+      case 'unsubscribe':
       case 'terminal':
-        return terminals(input)
+        return commands.handle(request, key)
       case 'followGit':
         return feeds.follow(input)
       case 'unfollowGit':
         return feeds.unfollow(input)
       case 'git':
+      case 'previewImage':
       case 'files':
       case 'pullRequest':
-        return (await workspaceRequest(api, request, shell, platform, feeds)) ?? { unknown: {} }
+        return (await workspaceRequest(api, request, shell, platform, feeds, connection.origin)) ?? { unknown: {} }
       case 'moreSettled':
         api.source.moreSettled()
         break
@@ -241,6 +271,10 @@ export function start(connection, platform) {
         if (result.failed && !hits.length) throw Error('Couldn’t search messages.')
         return { search: { _0: hits } }
       }
+      case 'requireDeviceApproval':
+        if (!platform.host) throw Error('Configure T3 Connect on the host Mac.')
+        await api.call('server.updateSettings', { patch: { requireConnectDeviceApproval: true } })
+        break
       case 'defaultPermission': {
         const mode = map.checkedMode(input)
         if (!platform.host) throw Error('Change permissions on the host Mac.')
@@ -250,6 +284,8 @@ export function start(connection, platform) {
       case 'addWorkspace':
       case 'workspace': {
         const action = input.action
+        if (action?.addCommand || action?.runInTerminal || action?.idleTerminal)
+          return commands.handle(request, key)
         if (!platform.host && !action?.rename) throw Error('Change project folders on the host Mac.')
         const current = input.id && projectFor(input.id)
         if (input.id && !current) throw Error('Project no longer available.')
@@ -357,18 +393,26 @@ export function start(connection, platform) {
           : instance(instanceId)
         return { skills: { _0: runtime.skillMenu(provider, cwd, input.query) } }
       }
-      case 'assistantMarkdown': {
-        if (!platform.host) throw Error('Media verification runs on the host Mac.')
-        const { taskID, history } = input
-        const page = await chats.current(taskID)
-        const items = page.projection.visibleTurnItems
-        const incomplete = !history && (!!page.historyCursor || items.some(row => row.item.deferredWork))
-        const links = rows => map.assistantMarkdown(rows).filter(text => text.includes('!['))
-        const markdown = links(items)
-        if (history) {
-          for await (const rows of earlierMedia(api, taskID, page)) markdown.push(...links(rows))
-        }
-        return { assistantMarkdown: { _0: markdown, incomplete } }
+      case 'projectIcon': {
+        const project = projectFor(input.workspaceID)
+        if (!project?.faviconPath || project.projectIcon) throw Error('Project image unavailable.')
+        const { relativeUrl } = await api.call('assets.createUrl', {
+          resource: projectFaviconResource(project.workspaceRoot, project.faviconPath),
+        })
+        return { asset: { url: connection.origin + relativeUrl } }
+      }
+      case 'htmlRender': {
+        const { relativeUrl } = await api.call('assets.createUrl', {
+          resource: { _tag: 'attachment', attachmentId: input.attachmentID,
+            fileName: htmlRenderFileName(input.title), mimeType: 'text/html', disposition: 'inline' },
+        })
+        return { asset: { url: connection.origin + relativeUrl } }
+      }
+      case 'media': {
+        const { relativeUrl } = await api.call('assets.createUrl', {
+          resource: { _tag: 'media-file', threadId: input.taskID, path: input.path },
+        })
+        return { asset: { url: connection.origin + relativeUrl } }
       }
       case 'dictation':
         return runtime.dictate(
@@ -403,10 +447,11 @@ export function start(connection, platform) {
     (client) => {
       api = client
       chats = conversations(api, platform, publish)
-      if (platform.host) api.watch(
+      if (platform.desktop) api.watch(
         'subscribePreviewEvents',
         {},
         (event) => {
+          listing.get(event.threadId)?.set(event.tabId, event.revision)
           if (event.snapshot) emit({ preview: event.snapshot })
           else if (event.type === 'closed')
             emit({ preview: { threadId: event.threadId, tabId: event.tabId, closed: true } })
@@ -417,10 +462,13 @@ export function start(connection, platform) {
         },
         (error) => console.error('Preview events:', reason(error)),
       )
+      if (platform.desktop) api.watch('subscribeDeviceState', {}, (devices) => emit({ devices }),
+        (error) => console.error('Device state:', reason(error)))
       api.subscribe((snapshot, settings, older) => {
         olderSettled = older
         shell = snapshot
         config = settings
+        commands.sync()
         feeds.sync()
         publish()
         for (const confirm of confirmations) confirm()
@@ -434,6 +482,5 @@ export function start(connection, platform) {
         }
       })
     },
-    () => fatal(Error('Disconnected from T3 Code.')),
   ).catch(fatal)
 }

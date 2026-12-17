@@ -14,7 +14,8 @@ struct TaskModelMenu: View {
         let detail = selection.reasoningEffort.map { id in model?.reasoningChoices.first { $0.id == id }?.label ?? id }
 
         Menu {
-            TaskModelMenuItems(provider: provider, selection: selection, models: models, perform: perform)
+            TaskModelMenuItems(provider: provider, selection: selection, models: models,
+                               selectedEffort: detail, perform: perform)
         } label: {
             #if os(iOS)
             ComposerControlLabel { gauge }

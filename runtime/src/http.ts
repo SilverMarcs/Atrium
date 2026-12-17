@@ -4,7 +4,6 @@ export const decode = (text: string) =>
 export const encode = (bytes: Uint8Array) =>
   typeof Buffer === 'undefined' ? bytes.toBase64() : Buffer.from(bytes).toString('base64')
 
-// Swift supplies authorization after checking the method, path and body.
 export function t3Http(origin: string, fetch: typeof globalThis.fetch) {
   return {
     async upload(path: string, mimeType: string, data: string, signal: AbortSignal) {

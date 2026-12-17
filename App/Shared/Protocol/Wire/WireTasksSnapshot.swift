@@ -7,7 +7,3 @@ nonisolated extension AgentProvider: Identifiable {
 nonisolated extension WireProvider: Identifiable {
     var id: String { provider.id }
 }
-
-nonisolated extension SnoozePreset {
-    var title: String { label.isEmpty ? whenLabel : "\(label) · \(whenLabel)" }
-}

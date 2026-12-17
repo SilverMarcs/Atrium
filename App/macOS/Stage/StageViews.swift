@@ -66,7 +66,7 @@ struct StageTabView: View {
                 } else if let failure = stream.failure {
                     VStack {
                         Text(failure)
-                        T3WorkspaceButton(backend: stream.backend)
+                        StreamSetup(host: stream.host)
                     }.padding()
                 } else if stream.opening {
                     ProgressView()
@@ -81,7 +81,7 @@ struct StageTabView: View {
                     ProgressView()
                 }
             case .simulator(let simulator):
-                T3DevicesView(stream: simulator).id(ObjectIdentifier(simulator))
+                SimulatorTabView(tab: simulator)
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -105,7 +105,10 @@ private struct OptionalSourceControlAlerts: ViewModifier {
 
 extension StageTab {
     var replacesTitle: Bool {
-        if case .browser = self { true } else { false }
+        switch self {
+        case .browser, .simulator: true
+        default: false
+        }
     }
 
     /// The window's title while the tab shows.
@@ -117,7 +120,7 @@ extension StageTab {
         case .editor(let editor): editor.fileURL.lastPathComponent
         case .browser(let browser): browser.tabTitle
         case .sideChat(let chat): chat.item?.task.title ?? NewTabKind.sideChat.title
-        case .simulator: NewTabKind.simulator.title
+        case .simulator(let simulator): simulator.device?.name ?? NewTabKind.simulator.title
         }
     }
 
@@ -126,8 +129,10 @@ extension StageTab {
         switch self {
         case .files(let files):
             return files.editor.map { StageTab.editor($0).subtitle } ?? ""
-        case .changes, .commands, .simulator:
+        case .changes, .commands:
             return ""
+        case .simulator(let simulator):
+            return simulator.device?.version ?? ""
         case .pullRequests(let tab):
             guard let pullRequest = tab.shown else { return "" }
             return [pullRequest.repository, pullRequest.base.map { "\(pullRequest.branch) → \($0)" }]
@@ -166,8 +171,9 @@ extension StageTab {
             let isWorking = chat.item?.task.status.isWorking == true
             return CapsuleTab(id: id, title: title, icon: Image(systemName: NewTabKind.sideChat.systemImage),
                               help: NewTabKind.sideChat.title, status: isWorking ? .loading : .none)
-        case .simulator:
-            return CapsuleTab(id: id, title: title, icon: Image(systemName: NewTabKind.simulator.systemImage), help: title)
+        case .simulator(let simulator):
+            return CapsuleTab(id: id, title: title, icon: Image(systemName: simulator.device?.symbol ?? NewTabKind.simulator.systemImage),
+                              help: [title, subtitle].filter { !$0.isEmpty }.joined(separator: " · "))
         }
     }
 }

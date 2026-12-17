@@ -230,7 +230,10 @@ final class PromptFlights: PromptSendAnimating {
   /// gone by the time they'd slide out. A picture of the timeline taken just
   /// before the send covers them, sliding with the content.
   func noteScroll(by delta: CGFloat) {
-    if abs(delta) > 0.5, case .scrolling = room { roomDidLand() }
+    // Only the initial jump should slide. A layout correction after landing
+    // must leave the prompt visually stationary.
+    guard case .scrolling = room, abs(delta) > 0.5 else { return }
+    roomDidLand()
     guard delta > 0.5, isSending, let scrollView, let layer = scrollView.documentView?.layer else { return }
     let flipped = layer.superlayer?.contentsAreFlipped() ?? true
     layer.add(slide(from: flipped ? delta : -delta), forKey: "promptSlide-\(CACurrentMediaTime())")

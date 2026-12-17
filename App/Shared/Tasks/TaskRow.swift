@@ -16,6 +16,7 @@ struct TaskRow: View {
             title: task.title,
             snippet: snippet,
             projectName: task.projectName,
+            projectIcon: WorkspaceIcon(item.workspace, on: item.host, size: 13, relativeTo: .subheadline),
             hostName: showsHost ? item.host.name : nil,
             hostSymbol: item.host.icon.symbolName,
             hostLabel: hostLabel,
@@ -27,8 +28,6 @@ struct TaskRow: View {
             snoozedUntil: task.isSettled ? nil : task.snoozedUntil,
             pullRequests: task.pullRequests,
             isDictating: isDictating
-        ) {
-            WorkspaceIcon(item.workspace, on: item.host, size: 13, relativeTo: .subheadline)
-        }
+        )
     }
 }

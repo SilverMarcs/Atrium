@@ -16,11 +16,12 @@
     "diff": "8.0.3",
     "effect": "4.2.0",
     "esbuild": "0.27.2",
+    "fast-text-encoding": "1.0.6",
     "get-east-asian-width": "1.6.0",
     "gt-i18n": "2.0.0-samsara.15",
     "remark-gfm": "4.0.1",
     "remark-parse": "11.0.0",
     "unified": "11.0.5",
-    "ws": "8.23.2"
+    "zustand": "5.0.14"
   }
 }

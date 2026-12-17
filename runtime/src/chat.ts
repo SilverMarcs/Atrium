@@ -3,6 +3,7 @@ import {
   buildThreadFeed,
   createThreadFeedCache,
   deriveThreadFeedPresentation,
+  threadFeedRunIsUnsettled,
 } from '../t3/packages/client-runtime/src/work-log/threadFeed.ts'
 import {
   deriveThreadActivityRun,
@@ -92,7 +93,18 @@ export function createChatFeed() {
     const rows = (runs: ReadonlySet<RunId>) => deriveThreadFeedPresentation(
       feed, latestRun, runs, new Set(), started, runless !== null, cache,
     )
-    return { collapsed: rows(new Set()), expand: rows }
+    // T3 mobile shows actions only on the last assistant message of a
+    // settled run. A progress update can finish streaming long before that.
+    const active = threadFeedRunIsUnsettled(latestRun) ? latestRun.runId : null
+    const replies = new Map<RunId, string>()
+    for (const entry of feed) {
+      if (entry.type !== 'message' || entry.message.role !== 'assistant') continue
+      const { runId, id, projectedItem } = entry.message
+      const item = projectedItem?.item
+      if (runId && runId !== active && !(item?.type === 'assistant_message' && item.delivery === 'async'))
+        replies.set(runId, id)
+    }
+    return { collapsed: rows(new Set()), expand: rows, replies }
   }
 }
 

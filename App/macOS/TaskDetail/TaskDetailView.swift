@@ -59,9 +59,10 @@ struct TaskDetailView: View {
         .onChange(of: chatHidden) { _, hidden in
             app.hosts.composer(for: item.id).isFocused = !hidden
         }
-        .onChange(of: BrowserTabsState(app.browsers.tabs(for: item.task.id), in: item, canBrowse: app.canBrowse), initial: true) {
+        .onChange(of: BrowserTabsState(item.host.browsers.tabs(for: item.task.id), in: item, canBrowse: app.canBrowse), initial: true) {
             app.syncStageBrowsers()
         }
+        .onChange(of: app.simulatorSessions, initial: true) { app.syncStageSimulators() }
         .task(id: chatHidden || composerOnly ? nil : item.id) {
             if !chatHidden && !composerOnly { await app.hosts.showTranscript(item.id) }
         }
@@ -146,7 +147,7 @@ private struct BrowserTabsState: Equatable {
 
     init(_ tabs: BrowserTabs?, in item: HostTask, canBrowse: Bool) {
         chat = item.id
-        self.tabs = item.host.isLocal ? tabs?.tabs.map(ObjectIdentifier.init) ?? [] : []
+        self.tabs = tabs?.tabs.map(ObjectIdentifier.init) ?? []
         self.canBrowse = canBrowse
     }
 }

@@ -179,7 +179,7 @@ struct ComposerBar<Accessory: View>: View {
                             .composerBarPart(.panel)
 
                         if showsAttach {
-                            ComposerAttachmentMenu(item: item) {
+                            ComposerAttachmentMenu {
                                 Label { Text("Attach") } icon: { ComposerAttachGlyph(composer: composer) }
                                     .labelStyle(.iconOnly)
                                     .font(attachFont)
@@ -281,9 +281,7 @@ struct ComposerBar<Accessory: View>: View {
                     )
                     #endif
                     #if os(iOS)
-                    .environment(\.addToScratchpad, item.flatMap { item in
-                        item.task.workspaceID == nil || composer.messageEdit != nil ? nil : { composer.addToScratchpad(of: item) }
-                    })
+                    .environment(\.addToStash, composer.messageEdit == nil ? { composer.addToStash() } : nil)
                     #endif
                     .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { editorFrame = $0 }
                     .composerBarPart(.editor)
@@ -373,16 +371,18 @@ struct ComposerBar<Accessory: View>: View {
         .padding(.bottom, ComposerBarLayout.expandedMargin)
         .composerFocusRequests()
         .toolbar {
-            if let item, item.task.workspaceID != nil {
-                ToolbarItem(placement: .keyboard) {
-                    Button("Scratchpad") { composer.addToScratchpadOrRestoreNewest(of: item) }
-                        .keyboardShortcut("s")
-                        // Leaves ⌘S to the file editor while it has focus.
-                        .disabled(!composer.isFocused)
-                }
+            ToolbarItem(placement: .keyboard) {
+                Button("Stash") { composer.stashOrRestoreNewest() }
+                    .keyboardShortcut("s")
+                    .disabled(!composer.isFocused || composer.messageEdit != nil)
             }
         }
         #endif
+        .alert("Couldn’t Update Stash", isPresented: Bindable(composer).stashError.isPresent()) {
+            Button("OK") { composer.stashError = nil }
+        } message: {
+            Text(composer.stashError ?? "")
+        }
         .animation(reduceMotion ? .easeInOut(duration: 0.2) : .smooth(duration: 0.4, extraBounce: 0.05), value: isExpanded)
         .animation(.smooth(duration: 0.25), value: composer.draft.isEmpty)
         // Each line the draft gains or loses grows or shrinks the panel

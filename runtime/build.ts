@@ -113,6 +113,28 @@ async function build() {
     format: 'iife', globalName: 'DiffsRuntime',
     footer: { js: 'if(typeof module!=="undefined")module.exports=DiffsRuntime;' },
   })
+  // The web stash needs its attachment schemas but none of the composer or React UI.
+  await bundle('src/stash.ts', join(shared, 'T3Stash.js'), {
+    platform: 'browser', target: 'safari26', globalName: 'T3Stash', define: { global: 'globalThis' },
+    plugins: [{ name: 't3-stash', setup(builder) {
+      builder.onLoad({ filter: /\/promptStashStore\.ts$/ }, ({ path }) => ({
+        loader: 'ts', contents: readFileSync(path, 'utf8')
+          .replace('import { create } from "zustand"', 'import { createStore as create } from "zustand/vanilla"'),
+      }))
+      builder.onLoad({ filter: /\/composerDraftStore\.ts$/ }, ({ path }) => {
+        const source = readFileSync(path, 'utf8')
+        const schemas = source.match(/export const PersistedComposer(?:Image|File)Attachment = Schema\.Struct\(\{[^}]+\}\);/g)
+        if (schemas?.length !== 2) throw Error('Review T3 stash attachment schemas.')
+        return { loader: 'ts', contents: [
+          'import * as Schema from "effect/Schema"',
+          'import { EnvironmentId, PastedTextAttachmentSource, SnapShotSource } from "@t3tools/contracts"',
+          ...schemas,
+        ].join('\n') }
+      })
+      builder.onResolve({ filter: /^@tanstack\/react-pacer$/ }, ({ path }) =>
+        ({ path, external: true, sideEffects: false }))
+    } }],
+  })
   // Expose the web client's private storage helpers at build time only.
   // Tree-shake React hooks and the web UI. A surviving import fails the build.
   await bundle('host/preferences.ts', join(generated, 'T3Preferences.js'), {
@@ -128,9 +150,22 @@ async function build() {
         ({ path, external: true, sideEffects: false }))
     } }],
   })
-  for (const [name, path] of [['T3PreviewStream', 'browser/preview-stream'], ['T3DeviceStream', 'devices/device-stream']]) {
-    await bundle('t3/apps/mobile/src/features/' + path + '.browser.ts', join(generated, name + '.js'), {
+  for (const [name, path] of [
+    ['T3PreviewStream', 't3/apps/mobile/src/features/browser/preview-stream.browser.ts'],
+    ['T3DeviceStream', 'host/deviceStream.ts'],
+  ]) {
+    await bundle(path, join(generated, name + '.js'), {
       platform: 'browser', target: 'safari26', globalName: name,
+      // Let the device host press buttons by HID usage, which T3 has no call for.
+      plugins: [{ name: 't3-device-buttons', setup(builder) {
+        builder.onLoad({ filter: /\/device\/stream\.ts$/ }, ({ path }) => {
+          const source = readFileSync(path, 'utf8')
+          const press = 'pressButton: (pressed) => {'
+          if (source.split(press).length !== 2) throw Error('Review T3 device buttons.')
+          return { loader: 'ts', contents: source.replace(press, press +
+            '\nif (typeof pressed === "object") return send(taggedJson(IOS_MSG_BUTTON, pressed));') }
+        })
+      } }],
     })
   }
 

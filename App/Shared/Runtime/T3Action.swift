@@ -1,16 +1,21 @@
 import Foundation
 
-/// Input to the shared JavaScript client on this device. These actions never
-/// enter the Diffs request channel, even while the T3 session is reconnecting.
+/// Input to this device’s T3 client.
 nonisolated enum T3Action: Encodable, Sendable {
     /// Nil checks OpenAI availability before recording. Audio is mono 16 kHz signed 16-bit PCM.
     case dictation(pcm: Data?)
+    case stage(method: String, fields: [String: String])
+    case htmlRender(attachmentID: String, title: String)
+    case media(taskID: String, path: String)
+    case projectIcon(workspaceID: UUID)
+    case previewImage(workspaceID: UUID, path: String)
+    case requireDeviceApproval
     case previewDraft(id: String, provider: AgentProvider?, workspaceID: UUID, settings: TaskStartSettings?, checkout: TaskStartCheckout)
     case loadEarlier(taskID: String)
     case loadSteps(taskID: String, foldID: String)
     case follow(taskID: String)
     case unfollow(taskID: String)
-    case followGit(workspaceID: UUID, worktrees: [URL: URL], mainCheckouts: [String: String])
+    case followGit(workspaceID: UUID, worktrees: [URL: URL])
     case unfollowGit(workspaceID: UUID, worktrees: [URL: URL])
     /// Fetches an image attached to a prompt in a task's transcript as it was
     /// sent, rather than the preview the transcript carries, by the prompt's
@@ -40,11 +45,7 @@ nonisolated enum T3Action: Encodable, Sendable {
     case workspace(id: UUID, action: ProjectEdit)
     case git(workspaceID: UUID, repository: URL, operation: GitOperation)
     case files(workspaceID: UUID, request: FileRequest)
-    case terminal(
-        action: TerminalAction, workspaceID: UUID, commandID: UUID, runID: UUID?,
-        directory: String? = nil, projectRoot: String? = nil, script: String? = nil,
-        data: String? = nil, pid: Int? = nil
-    )
+    case terminal(action: TerminalAction, workspaceID: UUID, commandID: UUID, runID: UUID, data: String? = nil)
 }
 
 nonisolated enum TaskAction: Codable, Sendable {

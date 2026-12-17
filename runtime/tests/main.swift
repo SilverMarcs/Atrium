@@ -1,7 +1,6 @@
 import AppKit
 
-// Exercise the same client as Diffs in a disposable T3 home. Only this test
-// executable translates the host's native pairing calls into fixture replies.
+// Exercise both Diffs WebKit paths in a disposable T3 home.
 func output(_ line: String) {
     FileHandle.standardOutput.write(Data((line + "\n").utf8))
 }
@@ -11,11 +10,16 @@ func emit(_ event: [String: Any]) {
     output(String(decoding: data, as: UTF8.self))
 }
 
+var companion: T3WebClient?
+
 func handle(_ line: String, client: T3LocalClient) async throws {
     struct Input: Decodable {
         struct Request: Decodable {
             let pair: Bool?
-            let companion: [String: String]?
+            let pairDevice: URL?
+            let sessions: Bool?
+            let sharedClient: [String: String]?
+            let revoke: String?
         }
         let id: String
         let request: Request
@@ -24,38 +28,50 @@ func handle(_ line: String, client: T3LocalClient) async throws {
     if input.request.pair == true {
         let link = try await client.server.pair()
         emit(["id": input.id, "reply": ["paired": ["token": link.absoluteString]]])
-    } else if let device = input.request.companion {
-        if let id = device["revoke"] {
-            try await client.server.revoke(id)
-            emit(["id": input.id, "reply": ["done": [:]]])
+    } else if let endpoint = input.request.pairDevice {
+        let code = try await client.server.pairingCode(for: endpoint)
+        let link = PairingLink(hostID: "test-id", origin: URL(string: "https://test.t3coderelay.com")!,
+                               secret: code, hostName: "M & M’s Mac", hostIcon: .macMini, pushKey: "a_-b")
+        guard let url = link.url, url.path == "/pair", url.query == nil, url.fragment?.hasPrefix("token=") == true,
+              let parsed = PairingLink(url: url), parsed == link,
+              PairingLink(url: URL(string: "https://test.t3coderelay.com/pair#token=plain")!)?.secret == "plain",
+              PairingLink(url: URL(string: "t3code://pair?pairingUrl=https%3A%2F%2Ftest.t3coderelay.com%2Fpair%23token%3Dwrapped")!)?.secret == "wrapped",
+              PairingLink(url: URL(string: "https://app.t3.codes/pair?host=https%3A%2F%2Ftest.t3coderelay.com#token=hosted")!)?.secret == "hosted",
+              PairingLink(url: URL(string: "https://app.t3.codes/pair?host=https%3A%2F%2Fexample.com#token=invalid")!) == nil,
+              PairingLink(url: URL(string: url.absoluteString.replacingOccurrences(of: ".t3coderelay.com", with: ".example.com"))!) == nil
+        else { fatalError("Could not validate the T3 pairing URL.") }
+        emit(["id": input.id, "reply": ["pairingCode": parsed.secret]])
+    } else if let options = input.request.sharedClient {
+        if let origin = options["origin"].flatMap(URL.init(string:)), let id = options["environmentId"] {
+            let bundle = Bundle(url: client.server.home.appending(path: "Resources"))!
+            companion = try T3WebClient(bundle: bundle, origin: origin, environmentID: id, options: options,
+                service: { method, _ in
+                    guard method == "saveCredential" else { throw CocoaError(.featureUnsupported) }
+                    return ""
+                }, output: { json in
+                    guard let event = try? JSONSerialization.jsonObject(with: Data(json.utf8)) as? [String: Any] else { return }
+                    if let failure = event["failure"] { emit(["failure": failure]) }
+                    if let source = event["origin"], event["snapshot"] != nil {
+                        emit(["id": input.id, "reply": ["source": source]])
+                    }
+                }, failed: { emit(["failure": $0]) })
         } else {
-            let session = try await client.server.pairCompanion(name: device["name"] ?? "")
-            emit(["id": input.id, "reply": ["session": ["token": session.token, "id": session.id]]])
+            companion?.stop()
+            companion = nil
+            emit(["id": input.id, "reply": ["done": true]])
         }
+    } else if input.request.sessions == true {
+        let devices = try await client.server.devices()
+        let list = devices.map { ["sessionId": $0.id, "label": $0.label] }
+        emit(["id": input.id, "reply": ["sessions": list]])
+    } else if let id = input.request.revoke {
+        try await client.server.revoke(id)
+        emit(["id": input.id, "reply": ["done": [:]]])
     } else {
         client.send(line)
     }
 }
 
-// The native tunnel is the sole allowlist for history query parameters.
-func checkHistoryQueries() {
-    func allows(_ query: String, resource: Substring = "history") -> Bool {
-        T3Tunnel.allowsThreadRead(resource, URLComponents(string: "/?" + query)?.queryItems)
-    }
-    precondition(allows("deferWork=1&compactTurnItems=1&pruneOffWindowMessages=1", resource: "bounded"))
-    precondition(!allows("cursor=c", resource: "bounded"))
-    precondition(!allows("cursor=c", resource: "transcript"))
-    precondition(allows("cursor=page%2B%2F%3D"))
-    precondition(allows("cursor=c&deferWork=1&deferTurns=1&dedupeBodies=1&compactIds=1&compactItemBodies=1"))
-    precondition(allows("cursor=c&view=work&throughEntryId=tool%2B2"))
-    for invalid in ["cursor=", "cursor=a&cursor=b", "view=work", "cursor=c&view=work",
-                    "cursor=c&throughEntryId=a", "cursor=c&view=work&throughEntryId=a&deferWork=1",
-                    "cursor=c&compactIds=0", "cursor=c&unexpected=1"] {
-        precondition(!allows(invalid))
-    }
-}
-
-checkHistoryQueries()
 checkConversationStore()
 let app = NSApplication.shared
 app.setActivationPolicy(.prohibited)
@@ -64,11 +80,28 @@ Task {
     let resources = Bundle(url: home.appending(path: "Resources"))!
     if CommandLine.arguments.contains("--companion") {
         do {
-            let page = try T3WebClient(bundle: resources, transport: { packet in
-                let key = packet.first == T3Frame.open ? "open" : packet.first == T3Frame.http ? "http" : "frame"
-                emit([key: String(decoding: packet.dropFirst(), as: UTF8.self)])
-            }, output: output, failed: { emit(["failure": $0]) })
-            for try await line in FileHandle.standardInput.bytes.lines { page.send(line) }
+            var lines = FileHandle.standardInput.bytes.lines.makeAsyncIterator()
+            guard let setup = try await lines.next() else { exit(1) }
+            var options = try JSONDecoder().decode([String: String].self, from: Data(setup.utf8))
+            guard let origin = options["origin"].flatMap(URL.init(string:)), let id = options["environmentId"],
+                  let type = options["deviceType"], ["mobile", "desktop"].contains(type) else { exit(1) }
+            // This fixture uses a private file in place of a signed app's Keychain.
+            let credential = home.appending(path: "test-credential-" + type)
+            if options["pairingCode"] == nil {
+                options["saved"] = try String(contentsOf: credential, encoding: .utf8)
+            }
+            let page = try T3WebClient(bundle: resources, origin: origin, environmentID: id, options: options,
+                service: { method, value in
+                    switch method {
+                    case "saveCredential":
+                        guard let value else { throw CocoaError(.fileWriteUnknown) }
+                        try Data(value.utf8).write(to: credential, options: .atomic)
+                    case "disconnected": emit(["failure": "disconnected"])
+                    default: throw CocoaError(.featureUnsupported)
+                    }
+                    return ""
+                }, output: output, failed: { emit(["failure": $0]) })
+            while let line = try await lines.next() { page.send(line) }
             page.stop()
             exit(0)
         } catch {
@@ -78,6 +111,7 @@ Task {
     }
     let client = T3LocalClient(home: home, environment: ProcessInfo.processInfo.environment, bundle: resources)
     do {
+        try checkPromptStash(home: home, resources: resources)
         try await client.start(
             status: { emit(["status": $0]) },
             output: output,

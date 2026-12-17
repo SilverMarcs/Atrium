@@ -21,33 +21,17 @@ final class HostClient: Identifiable {
         case offline(String)
     }
 
-    /// How a paired host is reached.
-    nonisolated enum Route: Sendable {
-        case localNetwork
-        case relay
-    }
-
-    enum Authentication {
-        /// The Mac's own host, in process.
-        case none
-        case pair(secret: String)
-        case token(String)
-    }
-
     let id: String
     /// Whether this is the host running in this app.
     let isLocal: Bool
-    private(set) var pairedHost: PairedHost?
+    let pairedHost: PairedHost?
     private(set) var state: State = .connecting
-    /// How the connection in use reaches a paired host.
-    private(set) var route: Route?
     private(set) var hello: HostHello?
     /// The latest failed action, shown as an alert.
     var actionError: String?
 
     /// T3's shell already includes pending lifecycle changes.
     private(set) var tasks: WireTasksSnapshot?
-    @ObservationIgnored private var workspaceMetadata: [UUID: WorkspaceMetadata] = [:]
     private(set) var gitStatuses: [GitScope: [GitRepositoryStatus]] = [:]
     private(set) var commands: [UUID: [WireCommand]] = [:]
     /// What followed commands printed, by command. Kept after they're no longer
@@ -56,14 +40,16 @@ final class HostClient: Identifiable {
     /// Entries of followed folders, by their `.directory` topic.
     private(set) var directories: [HostTopic: [FileEntry]] = [:]
     @ObservationIgnored private var listings: [HostTopic: Task<Void, Never>] = [:]
-    /// The host's remote access, while its own Mac UI follows it.
-    private(set) var remoteAccess: WireRemoteAccess?
     /// Bumped each time a followed file changes on the host, by its `.file` topic.
     private(set) var fileRevisions: [HostTopic: Int] = [:]
     /// The skills each checkout's provider can use, as the host last listed them
     /// for its composer, so the skill menu opens with them at once and
     /// prompts can tint them.
     var listedSkills: [SkillScope: [AgentSkill]] = [:]
+    #if os(macOS)
+    let browsers = AgentBrowsers()
+    private(set) var devices: T3DeviceList?
+    #endif
     let conversations = ConversationStore()
     /// Why a followed conversation couldn't be loaded, by task.
     private(set) var transcriptErrors: [String: String] = [:]
@@ -79,9 +65,7 @@ final class HostClient: Identifiable {
 
     private let link: HostLink
     @ObservationIgnored private var activity = ClientActivity(isActive: false, taskID: nil)
-    /// Every device overlays the same native metadata on its own T3 projects.
-    @ObservationIgnored private var topicCounts: [HostTopic: Int] = [.workspaceMetadata: 1]
-    @ObservationIgnored private var icons: [String: Data] = [:]
+    @ObservationIgnored private var topicCounts: [HostTopic: Int] = [:]
     /// The checkouts this device shows, by project. See `scope(for:)`.
     @ObservationIgnored var scopes: [UUID: ProjectScope] = [:]
     /// Pages and images agents showed, kept so scrolling back past one doesn't fetch it again.
@@ -98,40 +82,32 @@ final class HostClient: Identifiable {
     ) {
         id = localID
         isLocal = true
+        pairedHost = nil
         localName = name
         localIcon = icon
-        link = HostLink(authentication: .none, loopback: connection)
+        link = HostLink(loopback: connection)
         link.client = self
     }
 
-    /// A host reached through the relay.
-    init(paired host: PairedHost, authentication: Authentication) {
+    init(paired host: PairedHost, pairingCode: String? = nil) {
         id = host.id
         isLocal = false
         pairedHost = host
         localName = host.hostName
         localIcon = host.hostIcon
-        link = HostLink(authentication: authentication)
+        link = HostLink(pairingCode: pairingCode)
         link.client = self
     }
 
-    var name: String { hello?.hostName ?? pairedHost?.hostName ?? localName }
-    var icon: HostIcon { hello?.hostIcon ?? pairedHost?.hostIcon ?? localIcon }
+    var name: String { hello?.hostName ?? localName }
+    var icon: HostIcon { hello?.hostIcon ?? localIcon }
     var isConnected: Bool { state == .connected }
-    var isPairing: Bool { link.isPairing }
     var hasLiveTasks: Bool { link.hasLiveTasks }
-    var needsAppUpdate: Bool { (hello?.protocolVersion ?? 0) > HostProtocol.version }
-
     func start() { link.start() }
     func retryNow() { link.retryNow() }
-    func stop() {
-        link.stop()
-        route = nil
-    }
-    func localNetworkChanged() { link.localNetworkChanged() }
+    func stop() { link.stop() }
 
-    func linkChanged(_ state: State, route: Route? = nil) {
-        self.route = route
+    func linkChanged(_ state: State) {
         self.state = state
         guard state == .connected else { return }
         if activity.isActive || activity.taskID != nil || activity.viewing != nil { send(.activity(activity)) }
@@ -197,23 +173,14 @@ final class HostClient: Identifiable {
         case .transcript(let id):
             action = active ? .follow(taskID: id) : .unfollow(taskID: id)
         case .git(let scope):
-            let roots = workspace(scope.workspaceID)?.metadata?.mainCheckouts ?? [:]
             action = active
-                ? .followGit(workspaceID: scope.workspaceID, worktrees: scope.worktrees, mainCheckouts: roots)
+                ? .followGit(workspaceID: scope.workspaceID, worktrees: scope.worktrees)
                 : .unfollowGit(workspaceID: scope.workspaceID, worktrees: scope.worktrees)
         default:
             _ = try? await request(active ? HostRequest.subscribe(topic) : .unsubscribe(topic))
             return
         }
         _ = try? await request(action)
-    }
-
-    private func updateCheckoutIdentities(from previous: WireTasksSnapshot?) {
-        for case .git(let scope) in topicCounts.keys {
-            let before = previous?.workspaces.first { $0.id == scope.workspaceID }?.metadata?.mainCheckouts
-            let after = workspace(scope.workspaceID)?.metadata?.mainCheckouts
-            if (before ?? [:]) != (after ?? [:]) { subscribe(.git(scope)) }
-        }
     }
 
     // MARK: - Requests
@@ -301,29 +268,32 @@ final class HostClient: Identifiable {
         providers(at: task.path).first { $0.id == task.provider.id }?.models ?? []
     }
 
-    /// A custom project icon, fetched once and cached for the session.
-    func icon(forKey key: String) async -> Data? {
-        if let data = icons[key] { return data }
-        guard case .icon(let data) = try? await request(.icon(key: key)) else { return nil }
-        icons[key] = data
-        return data
-    }
-
     /// An image an agent showed in a task's transcript, by the path it wrote,
     /// scaled to fit `maxPixelSize`, or nil if the host can't provide it.
     func image(taskID: String, path: String, maxPixelSize: Int) async -> Data? {
-        return await media.value(for: "image/\(taskID)/\(maxPixelSize)/\(path)") { [weak self] in
-            guard case .image(let data) = await self?.fetchMedia(.image(taskID: taskID, path: path, maxPixelSize: maxPixelSize)) else { return nil }
-            return data
+        await cachedImage(.media(taskID: taskID, path: path), key: "image/\(taskID)/\(path)", maxPixelSize: maxPixelSize)
+    }
+
+    func projectIcon(workspaceID: UUID, faviconPath: String) async -> Data? {
+        await cachedImage(.projectIcon(workspaceID: workspaceID), key: "project/\(workspaceID)/\(faviconPath)", maxPixelSize: 96)
+    }
+
+    private func cachedImage(_ action: T3Action, key: String, maxPixelSize: Int) async -> Data? {
+        await media.value(for: "\(maxPixelSize)/\(key)") { [weak self] in
+            guard let self, case .asset(let url) = try? await retryOnReconnect({ try await self.request(action) }),
+                  let (file, response) = try? await URLSession.shared.download(from: url) else { return nil }
+            defer { try? FileManager.default.removeItem(at: file) }
+            guard (response as? HTTPURLResponse)?.statusCode == 200 else { return nil }
+            return await TranscriptImage.display(at: file, maxPixelSize: maxPixelSize)
         }
     }
 
-    /// Part of an audio or video file an agent showed in a task's transcript,
-    /// by the path it wrote, for streaming it. Never cached.
-    func mediaRange(taskID: String, path: String, offset: Int64, length: Int) async throws -> MediaRange {
-        let reply = try await requestMedia(.mediaRange(taskID: taskID, path: path, offset: offset, length: length))
-        guard case .mediaRange(let data, let totalLength, let contentType) = reply else { throw HostClientError.unexpectedReply }
-        return MediaRange(data: data, totalLength: totalLength, contentType: contentType)
+    /// T3 signs a fresh URL for each playback so AVFoundation can seek directly.
+    func mediaURL(taskID: String, path: String) async -> URL? {
+        guard case .asset(let url) = try? await retryOnReconnect({
+            try await self.request(.media(taskID: taskID, path: path))
+        }) else { return nil }
+        return url
     }
 
     /// An image attached to a prompt in a task's transcript as it was sent,
@@ -334,27 +304,6 @@ final class HostClient: Identifiable {
             guard let self, case .image(let data) = try? await retryOnReconnect({ try await self.request(action) }) else { return nil }
             return await TranscriptImage.display(data, maxPixelSize: maxPixelSize)
         }
-    }
-
-    /// An image of a draft in a project's scratchpad, scaled to fit
-    /// `maxPixelSize`, or nil if the host can't provide it.
-    func scratchpadImage(key: String, maxPixelSize: Int) async -> Data? {
-        await media.value(for: "scratchpad-image/\(maxPixelSize)/\(key)") { [weak self] in
-            guard case .image(let data) = await self?.fetchMedia(.scratchpadImage(key: key, maxPixelSize: maxPixelSize)) else { return nil }
-            return data
-        }
-    }
-
-    /// `requestMedia`, with any failure as nil.
-    private func fetchMedia(_ request: HostRequest) async -> HostReply? {
-        try? await requestMedia(request)
-    }
-
-    /// A chat asks for its media as soon as it shows, which can be while its
-    /// host is still connecting or while a direct connection takes over from
-    /// the relay, so a request that couldn't reach the host waits to try once more.
-    private func requestMedia(_ request: HostRequest) async throws -> HostReply {
-        try await retryOnReconnect { try await self.request(request) }
     }
 
     private func retryOnReconnect(_ operation: () async throws -> HostReply) async throws -> HostReply {
@@ -389,18 +338,24 @@ final class HostClient: Identifiable {
 
     func apply(_ event: T3Event) {
         switch event {
+        #if os(macOS)
+        case .devices(let list): devices = list
+        case .previewList(let list): browsers.receive(list, on: self)
+        case .preview(let preview): browsers.receive(preview, on: self)
+        #endif
         case .runtimeReady:
             for topic in topicCounts.keys {
                 switch topic {
-                case .git, .transcript: subscribe(topic)
+                case .git, .transcript, .commands, .commandOutput: subscribe(topic)
                 default: break
                 }
             }
-        case .tasks(var snapshot):
-            snapshot.decorate(with: workspaceMetadata)
+        case .tasks(let snapshot):
             let previous = tasks
+            #if os(macOS)
+            browsers.closeSettled(previous: previous?.tasks, current: snapshot.tasks)
+            #endif
             tasks = snapshot
-            updateCheckoutIdentities(from: previous)
             if !drafts.isEmpty, previous?.providers != snapshot.providers ||
                 previous?.providerOverrides != snapshot.providerOverrides || previous?.workspaces != snapshot.workspaces {
                 for draft in drafts.values { previewDraft(draft) }
@@ -408,6 +363,9 @@ final class HostClient: Identifiable {
             dropListedDrafts()
             connections?.delegate?.hostDidLoadTasks(self)
         case .sidebar(let sidebar):
+            #if os(macOS)
+            browsers.closeSettled(previous: tasks?.tasks, current: sidebar.tasks)
+            #endif
             tasks?.apply(sidebar)
             dropListedDrafts()
             connections?.delegate?.hostDidLoadTasks(self)
@@ -431,17 +389,6 @@ final class HostClient: Identifiable {
         switch event {
         case .hello(let hello):
             self.hello = hello
-            if var host = pairedHost, host.hostName != hello.hostName || host.hostIcon != hello.hostIcon {
-                host.hostName = hello.hostName
-                host.hostIcon = hello.hostIcon
-                pairedHost = host
-                if !isPairing { connections?.credentials.update(host) }
-            }
-        case .workspaceMetadata(let metadata):
-            let previous = tasks
-            workspaceMetadata = metadata
-            tasks?.decorate(with: metadata)
-            updateCheckoutIdentities(from: previous)
         case .commands(let workspaceID, let commands):
             self.commands[workspaceID] = commands
         case .commandOutput(let workspaceID, let commandID, let output):
@@ -459,8 +406,6 @@ final class HostClient: Identifiable {
             }
         case .fileChanged(let workspaceID, let path):
             fileRevisions[.file(workspaceID: workspaceID, path: path), default: 0] += 1
-        case .remoteAccess(let remoteAccess):
-            self.remoteAccess = remoteAccess
         case .unknown:
             break
         }
@@ -472,7 +417,7 @@ private extension HostRequest {
     /// Losing that connection isn't a failed user action.
     var isAutomatic: Bool {
         switch self {
-        case .activity, .registerPush, .subscribe, .unsubscribe: true
+        case .activity, .subscribe, .unsubscribe: true
         default: false
         }
     }

@@ -1,22 +1,22 @@
 import SwiftUI
 
-/// The attachment button's +, which turns into the scratchpad's note for a
+/// The attachment button's +, which turns into the stash's note for a
 /// moment when a draft is put aside, to show where it went.
 struct ComposerAttachGlyph: View {
     let composer: TaskComposer
-    @State private var showsScratchpad = false
+    @State private var showsStash = false
 
     var body: some View {
-        Image(systemName: showsScratchpad ? "note.text" : "plus")
+        Image(systemName: showsStash ? "note.text" : "plus")
             .contentTransition(.symbolEffect(.replace))
-            .symbolEffect(.bounce, value: showsScratchpad)
+            .symbolEffect(.bounce, value: showsStash)
             .onChange(of: composer.feedback) { _, feedback in
-                if feedback?.kind == .scratchpad { showsScratchpad = true }
+                if feedback?.kind == .stash { showsStash = true }
             }
-            .task(id: showsScratchpad) {
-                guard showsScratchpad else { return }
+            .task(id: showsStash) {
+                guard showsStash else { return }
                 try? await Task.sleep(for: .seconds(1.2))
-                showsScratchpad = false
+                showsStash = false
             }
     }
 }

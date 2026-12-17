@@ -14,53 +14,44 @@ struct UpdatesSettingsView: View {
     var body: some View {
         @Bindable var updater = updater
 
-        Group {
-            if updater.isConfigured {
-                Form {
-                    Section {
-                        Picker("Update channel", selection: $updater.channel) {
-                            ForEach(UpdateChannel.allCases) { channel in
-                                Text(channel.label).tag(channel)
-                            }
+        if updater.isConfigured {
+            Form {
+                Section {
+                    Picker("Update channel", selection: $updater.channel) {
+                        ForEach(UpdateChannel.allCases) { channel in
+                            Text(channel.label).tag(channel)
                         }
-                    } footer: {
-                        Text("Nightly gets new features as soon as they're built. Stable releases always work with the iPhone app on the App Store.")
-                            .foregroundStyle(.secondary)
                     }
-
-                    Section {
-                        Toggle("Automatically check for updates", isOn: $updater.automaticallyChecksForUpdates)
-
-                        Picker("Check frequency", selection: $updater.updateCheckInterval) {
-                            ForEach(intervals, id: \.seconds) { interval in
-                                Text(interval.label).tag(interval.seconds)
-                            }
-                        }
-                        .disabled(!updater.automaticallyChecksForUpdates)
-                    }
+                } footer: {
+                    Text("Nightly gets new features as soon as they're built. Stable releases always work with the iPhone app on the App Store.")
+                        .foregroundStyle(.secondary)
                 }
-                .formStyle(.grouped)
-            } else {
-                ContentUnavailableView(
-                    "Automatic Updates Unavailable",
-                    systemImage: "arrow.down.circle",
-                    description: Text("This build of Diffs does not support automatic updates.")
-                )
-            }
-        }
-        .navigationTitle("Updates")
-        .toolbar {
-            if updater.isConfigured {
-                ToolbarItem(placement: .primaryAction) {
-                    Button {
+
+                Section {
+                    Toggle("Automatically check for updates", isOn: $updater.automaticallyChecksForUpdates)
+
+                    Picker("Check frequency", selection: $updater.updateCheckInterval) {
+                        ForEach(intervals, id: \.seconds) { interval in
+                            Text(interval.label).tag(interval.seconds)
+                        }
+                    }
+                    .disabled(!updater.automaticallyChecksForUpdates)
+                }
+
+                Section {
+                    Button("Check for Updates…", systemImage: "arrow.clockwise") {
                         updater.checkForUpdates()
-                    } label: {
-                        Label("Check for Updates…", systemImage: "arrow.clockwise")
                     }
                     .disabled(!updater.canCheckForUpdates)
-                    .help("Check for Diffs updates now")
                 }
             }
+            .formStyle(.grouped)
+        } else {
+            ContentUnavailableView(
+                "Automatic Updates Unavailable",
+                systemImage: "arrow.down.circle",
+                description: Text("This build of Diffs does not support automatic updates.")
+            )
         }
     }
 }

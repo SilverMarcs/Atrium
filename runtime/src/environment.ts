@@ -1,23 +1,20 @@
+import { ManagedRelayDpopSigner } from '../t3/packages/client-runtime/src/relay/managedRelay.ts'
+import { RemoteEnvironmentAuthorization } from '../t3/packages/client-runtime/src/authorization/service.ts'
+import { subscription } from './access.ts'
 import { threadSource } from './threadSource.ts'
 import { sidebarSource, threadShells, trackVisits } from './sidebarSource.ts'
 import { workspaceCommands } from './workspaceCommands.ts'
 import { imageUploader } from './attachments.ts'
 import { layerRemoteHttpClient } from '../t3/packages/client-runtime/src/rpc/http.ts'
-// One supervisor per authenticated Diffs channel. Swift owns routing, credentials
-// and replacing a lost channel. T3 owns protocol negotiation, pings and state.
+// A native view follows a single authenticated T3 environment.
 import { EnvironmentId, ORCHESTRATION_PROTOCOL_VERSION } from '@t3tools/contracts'
 import * as Effect from 'effect/Effect'
 import * as Option from 'effect/Option'
 import * as Stream from 'effect/Stream'
 import * as SubscriptionRef from 'effect/SubscriptionRef'
-import * as Socket from 'effect/socket/Socket'
 import * as Schema from 'effect/Schema'
-import { Connectivity } from '../t3/packages/client-runtime/src/connection/connectivity.ts'
-import { ConnectionWakeups } from '../t3/packages/client-runtime/src/connection/wakeups.ts'
-import { ConnectionDriver } from '../t3/packages/client-runtime/src/connection/driver.ts'
 import { PrimaryConnectionTarget } from '../t3/packages/client-runtime/src/connection/model.ts'
-import { EnvironmentSupervisor, make as makeSupervisor } from '../t3/packages/client-runtime/src/connection/supervisor.ts'
-import { make as makeSessions } from '../t3/packages/client-runtime/src/rpc/session.ts'
+import { EnvironmentSupervisor } from '../t3/packages/client-runtime/src/connection/supervisor.ts'
 import { createProviderWorkspaceSnapshotRefreshAtomFamily, isProviderWorkspaceSnapshotScanning } from '../t3/packages/client-runtime/src/providerSkills.ts'
 import { createServerEnvironmentAtoms } from '../t3/packages/client-runtime/src/state/server.ts'
 import { makeEnvironmentShellState } from '../t3/packages/client-runtime/src/state/shell.ts'
@@ -35,7 +32,7 @@ import { createOutbox } from './outbox.ts'
 import { layer as pullRequestDiffLayer } from '../t3/packages/client-runtime/src/state/pullRequestDiffHttp.ts'
 import { createThreadEnvironmentAtoms } from '../t3/packages/client-runtime/src/state/threadCommands.ts'
 
-function environmentCache(storage) {
+export function environmentCache(storage) {
   const encode = makeStoredShellSnapshotEncoder()
   const decode = Schema.decodeUnknownEffect(Schema.fromJsonString(StoredOrchestrationShellSnapshot))
   return {
@@ -63,76 +60,39 @@ function environmentCache(storage) {
   }
 }
 
-export function prepareConnection(connection: { environmentId: string; origin: string }) {
+export function prepareConnection(connection: { environmentId: string; origin: string; socketUrl?: string }) {
   const environmentId = EnvironmentId.make(connection.environmentId)
   const httpBaseUrl = connection.origin
-  const wsBaseUrl = httpBaseUrl.replace(/^http:/, 'ws:')
+  const wsBaseUrl = httpBaseUrl.replace(/^http/, 'ws')
   const target = new PrimaryConnectionTarget({ environmentId, label: 'T3 Code', httpBaseUrl, wsBaseUrl })
   return {
     target, environmentId, httpBaseUrl, label: target.label,
     httpAuthorization: null,
-    socketUrl: wsBaseUrl + '/ws?orchestrationProtocol=' + ORCHESTRATION_PROTOCOL_VERSION,
+    socketUrl: connection.socketUrl ?? wsBaseUrl + '/ws?orchestrationProtocol=' + ORCHESTRATION_PROTOCOL_VERSION,
   }
 }
 
-export function connect(connection, platform, ready, closed) {
+export function connect(connection, platform, ready) {
   const prepared = prepareConnection(connection)
-  const { target, environmentId } = prepared
+  const { environmentId } = prepared
   const run = Effect.gen(function* () {
-    const subscription = {
-      omitKeybindings: true, sparseSettings: true, providerStatusDeltas: true, modelCapabilityProfiles: true,
-    }
-    const sessions = yield* makeSessions(subscription).pipe(
-      Effect.provideService(Socket.WebSocketConstructor, (address) => {
-        const socket = platform.openSocket(address)
-        socket.addEventListener('close', closed, { once: true })
-        return socket
-      }),
-    )
-    const driver = ConnectionDriver.of({
-      preflight: () => Effect.succeed('unchecked'),
-      checkHost: () => Effect.succeed('unchecked'),
-      connect: (_, report) => Effect.gen(function* () {
-        yield* report({ stage: 'opening', prepared })
-        const session = yield* sessions.connect(prepared)
-        yield* report({ stage: 'synchronizing', prepared, session })
-        yield* session.ready
-        return { prepared, session, refusedRouteIds: [] }
-      }),
-    })
-    const entry = { target, profile: Option.none(), enabled: true }
-    const supervisor = yield* makeSupervisor(entry, { initiallyDesired: true }).pipe(
-      Effect.provideService(ConnectionDriver, driver),
-      Effect.provideService(Connectivity, { status: Effect.succeed('online'), changes: Stream.never }),
-      Effect.provideService(ConnectionWakeups, { changes: Stream.never }),
-    )
-    const services = Layer.merge(
+    const { supervisor, registry: environments, session } = platform
+    const services = Layer.mergeAll(
       Layer.succeed(EnvironmentSupervisor, supervisor),
+      Layer.succeed(ManagedRelayDpopSigner, platform.signer),
+      Layer.succeed(RemoteEnvironmentAuthorization, platform.auth),
       Layer.succeed(EnvironmentCacheStore, environmentCache(platform.shellCache)),
     )
     const shell = yield* makeEnvironmentShellState().pipe(
       Effect.provide(services),
-      // The companion has no direct HTTP origin. T3 falls back to the same RPC stream.
       Effect.provideService(ShellSnapshotLoader, { load: () => Effect.succeedNone }),
-    )
-    const session = yield* SubscriptionRef.changes(supervisor.session).pipe(
-      Stream.filter(Option.isSome), Stream.runHead, Effect.map((s) => Option.getOrThrow(Option.getOrThrow(s))),
-      Effect.timeout('30 seconds'),
     )
     const api = session.client
     // Each native connection holds one environment. The command scheduler,
     // optimistic lifecycle, triage queue and authoritative shell share it.
     const registry = AtomRegistry.make()
     yield* Effect.addFinalizer(() => Effect.sync(() => registry.dispose()))
-    // This registry lasts for one supervisor. Git action streams run once,
-    // while subscriptions follow that same supervisor until the channel closes.
-    const runStream = (_, stream) => Stream.provideService(stream, EnvironmentSupervisor, supervisor)
-    const environment = Layer.merge(services, Layer.succeed(EnvironmentRegistry, {
-      entries: yield* SubscriptionRef.make(new Map([[environmentId, entry]])),
-      run: (_, effect) => Effect.provideService(effect, EnvironmentSupervisor, supervisor),
-      runStream,
-      followStream: runStream,
-    }))
+    const environment = Layer.merge(services, Layer.succeed(EnvironmentRegistry, environments))
     const http = layerRemoteHttpClient(platform.fetch)
     const runtime = Atom.runtime(Layer.mergeAll(
       environment,
@@ -198,7 +158,7 @@ export function connect(connection, platform, ready, closed) {
       watch: (name, payload, next, fail) => {
         const controller = new AbortController()
         const listen = Stream.runForEach(api[name](payload), (value) => Effect.sync(() => next(value)))
-        Effect.runPromise(listen, { signal: controller.signal }).catch((e) => {
+        Effect.runPromise(listen, { signal: AbortSignal.any([controller.signal, platform.signal]) }).catch((e) => {
           if (!controller.signal.aborted && !platform.signal?.aborted) fail(e)
         })
         return () => controller.abort()
@@ -218,13 +178,10 @@ export function connect(connection, platform, ready, closed) {
     registry.subscribe(config, update)
     registry.subscribe(visible, update)
     registry.subscribe(source.status, update)
-    yield* Effect.all([
-      session.closed,
-      Stream.runForEach(SubscriptionRef.changes(shell), (next) => Effect.sync(() => {
-        registry.set(current, next)
-        update()
-      })),
-    ], { concurrency: 'unbounded' })
+    yield* Stream.runForEach(SubscriptionRef.changes(shell), next => Effect.sync(() => {
+      registry.set(current, next)
+      update()
+    }))
   })
   return Effect.runPromise(run.pipe(Effect.scoped), { signal: platform.signal })
 }

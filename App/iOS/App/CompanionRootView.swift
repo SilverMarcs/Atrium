@@ -50,7 +50,6 @@ struct CompanionRootView: View {
                 }
             }
         }
-        .onOpenURL { url in hosts.handle(url) }
         .onChange(of: selectedTask) { _, ref in
             if let ref { lastSelectedTask = ref }
             detailPath = []

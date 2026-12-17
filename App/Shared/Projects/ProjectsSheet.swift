@@ -1,16 +1,13 @@
 import SwiftUI
 import UniformTypeIdentifiers
 
-/// A host's projects, to rename, reorder and tidy up. Adding and removing
-/// projects, and choosing their icons from files, stay with the host itself.
+/// T3 projects, in the order received from the selected host.
 struct ProjectsSheet: View {
     let hosts: HostDirectory
     @Environment(\.dismiss) private var dismiss
     @State private var hostID: String?
     @State private var renaming: WireWorkspace?
     @State private var name = ""
-    @State private var iconWorkspace: WireWorkspace?
-    @State private var showingIconImporter = false
     @State private var showingFolderImporter = false
     @State private var foldersWorkspace: WireWorkspace?
 
@@ -31,18 +28,10 @@ struct ProjectsSheet: View {
                             ProjectMenu(workspace: workspace, host: host) {
                                 name = workspace.name
                                 renaming = workspace
-                            } chooseIcon: {
-                                iconWorkspace = workspace
-                                showingIconImporter = true
                             } editFolders: {
                                 foldersWorkspace = workspace
                             }
                         }
-                    }
-                    .onMove { source, destination in
-                        guard let index = source.first else { return }
-                        let target = destination > index ? destination - 1 : destination
-                        withAnimation { send(.move(toIndex: target), to: workspaces[index]) }
                     }
                 }
             }
@@ -57,11 +46,6 @@ struct ProjectsSheet: View {
                     )
                 }
             }
-            .fileImporter(isPresented: $showingIconImporter, allowedContentTypes: [.png, .jpeg, .icns]) { result in
-                defer { iconWorkspace = nil }
-                guard let workspace = iconWorkspace, case .success(let url) = result else { return }
-                send(.setIcon(path: url.path(percentEncoded: false)), to: workspace)
-            }
             .navigationTitle("Projects")
             #if os(iOS)
             // The title menu switches hosts, as it filters them in the task list.
@@ -73,9 +57,6 @@ struct ProjectsSheet: View {
             #endif
             .toolbar {
                 #if os(iOS)
-                ToolbarItem(placement: .cancellationAction) {
-                    EditButton()
-                }
                 ToolbarItem(placement: .confirmationAction) {
                     Button("Done", role: .confirm) { dismiss() }
                 }
@@ -135,30 +116,15 @@ struct ProjectsSheet: View {
             hostID = hosts.visibleTask?.hostID ?? hosts.visibleHosts.first(where: \.isConnected)?.id
         }
     }
-
-    private func send(_ action: WorkspaceAction, to workspace: WireWorkspace) {
-        host?.send(.workspace(id: workspace.id, action: action))
-    }
 }
 
-/// A project row that starts a new chat in the project, except while the
-/// list is being edited on iPhone and iPad.
 private struct ProjectNewChatButton: View {
     let workspace: WireWorkspace
     let host: HostClient
     let action: () -> Void
-    #if os(iOS)
-    @Environment(\.editMode) private var editMode
-    #endif
 
     var body: some View {
-        Button {
-            #if os(iOS)
-            // Rows are only reordered while editing.
-            guard editMode?.wrappedValue.isEditing != true else { return }
-            #endif
-            action()
-        } label: {
+        Button(action: action) {
             ProjectRow(workspace: workspace, host: host)
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .contentShape(.rect)
@@ -188,63 +154,21 @@ private struct ProjectsHostPicker: View {
     }
 }
 
-/// What can be changed about a project from another device, and on its own
-/// host, its icon file and whether it's listed at all.
 private struct ProjectMenu: View {
     let workspace: WireWorkspace
     let host: HostClient
     let rename: () -> Void
-    let chooseIcon: () -> Void
     let editFolders: () -> Void
 
     var body: some View {
         Button("Rename…", systemImage: "pencil", action: rename)
         Button("Folders…", systemImage: "folder", action: editFolders)
 
-        Menu {
-            Picker("Project Type", selection: Binding(
-                get: { ProjectType(rawValue: workspace.projectType) ?? .unknown },
-                set: { send(.setProjectType($0.rawValue)) }
-            )) {
-                ForEach(ProjectType.allCases, id: \.self) { type in
-                    Label {
-                        Text(type.displayName)
-                    } icon: {
-                        if !type.iconName.isEmpty {
-                            Image(type.iconName)
-                                .resizable()
-                                .aspectRatio(contentMode: .fit)
-                                .frame(width: 18, height: 18)
-                        }
-                    }
-                    .tag(type)
-                }
+        if host.isLocal {
+            Divider()
+            Button("Delete", systemImage: "trash", role: .destructive) {
+                host.send(.workspace(id: workspace.id, action: .remove))
             }
-            .pickerStyle(.inline)
-            .labelsHidden()
-
-            Divider()
-
-            Button("Auto-Detect") { send(.detectProjectType) }
-        } label: {
-            Label("Project Type", systemImage: "shippingbox")
         }
-
-        if host.isLocal {
-            Button("Choose Icon…", systemImage: "photo", action: chooseIcon)
-        }
-
-        if workspace.customIconKey != nil {
-            Button("Reset Icon", systemImage: "arrow.uturn.backward") { send(.clearIcon) }
-        }
-
-        if host.isLocal {
-            Divider()
-            Button("Delete", systemImage: "trash", role: .destructive) { send(.remove) }
-        }
-    }
-
-    private func send(_ action: WorkspaceAction) {
-        host.send(.workspace(id: workspace.id, action: action))
     }
 }

@@ -181,6 +181,14 @@ test('streaming sends one complete replacement, with atomic baselines on writes 
   assert.deepEqual(timeline.render(state, assert.fail).page, first)
 })
 
+test('live command footer separates the T3 label and first-line arguments even in a group', () => {
+  const active = { ...tool, input: 'rg -n needle src\necho another', status: 'running', completedAt: null, exitCode: null }
+  for (const prior of [[], [tool]]) {
+    const rows = map.transcript(projection([user, ...prior, active], true))
+    assert.deepEqual(rows.at(-1).t3.activity, { name: 'Running rg', argument: '-n needle src', isCommand: true })
+  }
+})
+
 test('T3 settles live activity into a disclosure and retains the final answer', async () => {
   const present = runtime.createChatFeed()
   const active = map.transcript(
@@ -189,6 +197,8 @@ test('T3 settles live activity into a disclosure and retains the final answer', 
   )
   assert.ok(active.at(-1).t3.activity?.name)
   assert.equal(active[1].blocks[0].text.text, note.text)
+  assert.equal(active[1].t3.showReplyActions, false)
+  assert.equal(active[1].t3.forkRunID, undefined)
   const p = projection([user, note, tool, tool, answer])
   const rows = map.transcript(p, present)
   assert.equal(rows.length, 3)
@@ -197,9 +207,9 @@ test('T3 settles live activity into a disclosure and retains the final answer', 
   const steps = await map.loadSteps(rows[1].id, () => p, assert.fail, present)
   assert.equal(steps[0].text.text, note.text)
   assert.equal(steps[1].tools.count, 2)
-  assert.ok(map.assistantMarkdown(p.visibleTurnItems).includes(note.text))
   await assert.rejects(map.loadSteps('gone', () => p, assert.fail), /changed/)
   assert.equal(rows[2].blocks[0].text.text, answer.text)
+  assert.equal(rows[2].t3.showReplyActions, true)
   assert.equal(rows.at(-1).t3.activity, undefined)
 })
 
@@ -226,24 +236,6 @@ test('T3 separates work around a steer and omits queued inputs', async () => {
     assert.equal(rows[2].role, 'user')
     assert.equal(new Set(rows.map((m) => m.id)).size, rows.length)
   }
-})
-
-test('T3 queue follows queue position, provider capability and stop state', () => {
-  const p = projection([user], true)
-  for (const id of ['A', 'B']) {
-    p.runs.push({ id, status: 'queued', userMessageId: id, queuePosition: id === 'A' ? 2 : 1 })
-    p.messages.push({ id, role: 'user', text: id, attachments: [] })
-  }
-  assert.deepEqual(
-    map.queue(p).map((q) => q.text),
-    ['B', 'A'],
-  )
-  assert.equal(map.queue(p)[0].canSendNow, false)
-  p.providerTurns.push({ runAttemptId: 'attempt', status: 'running' })
-  p.providerSessions.push({ capabilities: { turns: { supportsActiveSteering: true } } })
-  assert.equal(map.queue(p)[0].canSendNow, true)
-  p.turnItems.push({ type: 'run_interrupt_request', runId: 'run', status: 'pending' })
-  assert.equal(map.queue(p)[0].canSendNow, false)
 })
 
 test('composer resolves start, steer, queue and provider startup through T3', () => {
@@ -285,6 +277,7 @@ test('T3 groups consecutive personal messages and preserves an actively streamin
   assert.equal(rows[0].t3.grouped, false)
   assert.equal(rows[1].t3.grouped, true)
   assert.equal(rows.at(-1).t3.streaming, true)
+  assert.equal(rows.at(-1).t3.showReplyActions, false)
   assert.equal(rows.at(-1).t3.activity, undefined)
 })
 
@@ -349,7 +342,7 @@ test('provider identities survive duplicate drivers, unknown drivers, and unavai
     rows[2].provider)
 })
 
-test('T3 owns unread completions, interruptibility, and row status', () => {
+test('native task rows expose read actions, interrupts and status labels', () => {
   const task = (changes) => map.task({
     ...thread, status: 'completed', latestRunId: 'r',
     lastVisitedAt: runtime.utc('2026-06-19T00:00:00Z'), latestRunCompletedAt: now, ...changes,
@@ -357,11 +350,6 @@ test('T3 owns unread completions, interruptibility, and row status', () => {
   assert.equal(task({}).hasUnreadResult, true)
   assert.ok(task({}).actions.includes('markRead'))
   assert.ok(task({ lastVisitedAt: now }).actions.includes('markUnread'))
-  assert.ok(!task({ status: 'cancelled' }).actions.includes('markUnread'))
-  assert.ok(!task({ status: 'interrupted' }).actions.includes('markUnread'))
-  assert.ok(!task({ status: 'running', activeRunId: 'r', lastVisitedAt: now }).actions.includes('markUnread'))
-  assert.equal(task({ status: 'cancelled' }).hasUnreadResult, false)
-  assert.equal(task({ status: 'interrupted' }).hasUnreadResult, false)
   assert.equal(task({ status: 'failed', lastVisitedAt: now }).status, 'Ready')
   assert.equal(task({ status: 'failed' }).status, 'Failed')
   assert.equal(task({ status: 'running', activeRunId: 'r' }).actions.includes('interrupt'), true)
@@ -403,20 +391,6 @@ test('T3 notification and sidebar roll a user-only child question up to the visi
   assert.deepEqual(alerts, [{ id: parent.id, body: 'Needs your input' }])
 })
 
-test('T3 offers forks on individual completed replies when their providers support them', () => {
-  const p = projection([user, { ...answer, providerThreadId: 'p' }])
-  const reply = () => map.transcript(p).at(-1).t3
-  assert.equal(reply().forkRunID, 'run')
-  p.providerThreads.push({ id: 'p', providerSessionId: 's' })
-  const capabilities = { threads: {}, identity: {}, context: { supportsFullThreadHandoff: false } }
-  p.providerSessions.push({ id: 's', capabilities })
-  assert.equal(reply().forkRunID, undefined)
-  capabilities.context.supportsFullThreadHandoff = true
-  assert.equal(reply().forkRunID, 'run')
-  p.turnItems[1].status = 'running'
-  assert.equal(reply().forkRunID, undefined)
-})
-
 test('T3 hides prompt-only model traits and uses workspace-scoped invocation filters', () => {
   const p = {
     ...provider,
@@ -435,59 +409,20 @@ test('T3 hides prompt-only model traits and uses workspace-scoped invocation fil
   assert.deepEqual(runtime.skillMenu(p, '/repo').map(s => s.name), ['project'])
 })
 
-test('T3 mobile ranks exact skill names ahead of descriptions and respects invocation rules', () => {
-  const provider = { skills: [
-    { name: 'tests', enabled: true, description: 'build and test' },
-    { name: 'build', enabled: true }, { name: 'build-only', userInvocable: false, enabled: true },
-  ] }
-  assert.deepEqual(runtime.skillMenu(provider, null, 'BUILD').map(s => s.name), ['build', 'tests'])
-  assert.deepEqual(runtime.skillMenu(provider, null, 'unknown'), [])
-})
-
-test('T3 preserves provider values, initial answers, and minimum selection counts', () => {
-  const questions = [
-    { id: 'ids', options: [{ label: 'A', value: ' a ' }, { label: 'B', value: 'b' }],
-      multiSelect: true, required: true, minSelections: 2, allowCustomAnswer: false },
-    { id: 'text', options: [], initialAnswer: '  seeded  ' },
-  ]
-  const drafts = runtime.seedUserInputDraftAnswers(questions, { ids: { selectedOptionValues: [' a '] } })
-  assert.equal(runtime.buildPendingUserInputAnswers(questions, drafts), null)
-  drafts.ids.selectedOptionValues.push('b')
-  assert.deepEqual(runtime.buildPendingUserInputAnswers(questions, drafts), { ids: [' a ', 'b'], text: '  seeded  ' })
-})
-
-test('T3 ranks pinned, active, snoozed and settled rows and decides when snoozes expire', () => {
+test('sidebar search maps snippets only for listed threads on this host', () => {
   const id = 'local'
-  const make = (key, extra = {}) => ({
-    ...thread, id: key, title: key, projectId: project.id, status: 'idle', ...extra,
-  })
-  const wake = runtime.utc('2026-06-20T12:00:00Z')
-  const threads = [
-    make('settled', { settledAt: now, settledOverride: 'settled' }),
-    make('later', { snoozedAt: now, snoozedUntil: wake }),
-    make('active'), make('pinned', { pinnedAt: now }),
-    make('hidden', { archivedAt: now }),
-  ]
-  const show = at => sidebar(threads, id, new Date(at))
-  const { rows, nextWake } = show('2026-06-20T11:59:00Z')
-  assert.deepEqual(rows.filter(r => r.listed).map(r => r.thread.id), ['pinned', 'active', 'later', 'settled'])
-  assert.equal(Date.parse(nextWake), Date.parse('2026-06-20T12:00:00Z'))
-  assert.equal(show('2026-06-20T12:01:00Z').nextWake, null)
-  const projects = new Map([[project.id, project]])
-  const hits = runtime.searchRows(rows, projects, 'pinned', [
-    {environmentId: id, threadId: 'later', snippet: 'content'},
+  const threads = ['title', 'body', 'hidden', 'other'].map(key => ({
+    ...thread, id: key, title: key, projectId: project.id, status: 'idle',
+    archivedAt: key === 'hidden' ? now : null,
+  }))
+  const { rows } = sidebar(threads, id, new Date('2026-06-20T00:00:00Z'))
+  const hits = runtime.searchRows(rows, new Map([[project.id, project]]), 'title', [
+    {environmentId: id, threadId: 'body', snippet: 'content'},
     {environmentId: id, threadId: 'hidden', snippet: 'archived'},
-    {environmentId: 'other', threadId: 'active', snippet: 'other host'},
-    {environmentId: id, threadId: 'pinned', snippet: 'also in body'},
+    {environmentId: 'other', threadId: 'other', snippet: 'other host'},
+    {environmentId: id, threadId: 'title', snippet: 'also in body'},
   ], 'Mac')
-  assert.deepEqual(hits, [{ id: 'pinned', snippet: 'also in body' }, { id: 'later', snippet: 'content' }])
-})
-
-test('T3 snooze presets resolve durations at selection, respecting custom settings', () => {
-  const settings = { snoozePresets: [{kind:'after', minutes:45}] }
-  const [preset] = runtime.snoozeChoices(settings, new Date('2026-06-20T08:00:00Z'))
-  assert.equal(preset.id, 'after:45')
-  assert.equal(runtime.snoozeWake(settings, preset, new Date('2026-06-20T08:10:00Z')), '2026-06-20T08:55:00.000Z')
+  assert.deepEqual(hits, [{ id: 'title', snippet: 'also in body' }, { id: 'body', snippet: 'content' }])
 })
 
 function composerConfig() {
@@ -591,23 +526,6 @@ test('T3 scopes models to each checkout and shares the project default across pr
   assert.throws(() => map.newThreadSettings(project, config, { settings: { model: 'linked' } }), /no longer available/)
   delete config.settings.projectSettingsOverrides[project.id]
   assert.deepEqual(map.newThreadSettings(project, config, {}, carry).modelSelection, carry)
-})
-
-test('T3 limits trigger fallback for implicit selections only and disabled project accounts cannot launch', () => {
-  const config = composerConfig()
-  const work = config.providers[1]
-  work.usageLimits = { windows: [{ usedPercent: 100, modelIds: ['project'] }] }
-  config.settings.fallbackModelSelection = { instanceId: 'personal', model: 'machine' }
-  assert.equal(map.newThreadSettings(project, config, {}).provider.instanceId, 'personal')
-  const explicit = { provider: { instanceId: 'work' } }
-  const selected = map.newThreadSettings(project, config, explicit)
-  assert.equal(selected.provider.instanceId, 'work')
-  assert.equal(selected.modelSelection.model, 'project')
-  config.settings.projectSettingsOverrides[project.id].providerInstances = { work: { enabled: false } }
-  assert.throws(() => map.newThreadSettings(project, config, explicit), /available provider/)
-  const snapshot = composerSnapshot(config)
-  assert.equal(snapshot.providerOverrides[project.workspaceRoot][0].isAvailable, false)
-  assert.equal(snapshot.workspaces[0].defaultDraft.provider.instanceId, 'personal')
 })
 
 test('workspace drafts are stable across snapshots and unavailable providers do not block the sidebar', () => {

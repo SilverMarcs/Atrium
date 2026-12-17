@@ -32,6 +32,7 @@ struct CommandsInspectorView: View {
         }) {
             ForEach(project.commands) { command in
                 CommandEntryRow(command: command, project: project) { tab.editing = .edit(command) }
+                    .moveDisabled(!command.canRun)
                     .tag(command.id)
                     .listRowSeparator(.hidden)
             }

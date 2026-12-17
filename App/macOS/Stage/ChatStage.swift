@@ -4,7 +4,7 @@ import Observation
 /// A tab of what a chat shows beside itself, in its inspector or, expanded,
 /// in the chat's place: the project's files, changes or commands, the
 /// chat's pull requests or subagents, a file, a page of the chat's browser,
-/// its side chat, or the chat's simulator.
+/// its side chat, or one of the chat's simulators.
 enum StageTab: Identifiable, Equatable {
     case files(FilesTab)
     case changes(ChangesTab)
@@ -14,7 +14,7 @@ enum StageTab: Identifiable, Equatable {
     case editor(EditorTab)
     case browser(BrowserTab)
     case sideChat(SideChatTab)
-    case simulator(T3Stream)
+    case simulator(SimulatorTab)
 
     var id: ObjectIdentifier {
         switch self {
@@ -196,9 +196,8 @@ final class SubagentsTab {
     let parentID: String
     /// The subagent picked, by task ID; nil until one is.
     private(set) var selection: String?
-    /// In the inspector, whether the chat shows in the list's place; it
-    /// opens on a chat rather than the list.
-    var showsDetail = true
+    /// Whether the inspector shows the selected chat in place of the list.
+    var showsDetail = false
 
     init(host: HostClient, parentID: String) {
         self.host = host
@@ -371,11 +370,15 @@ final class ChatStage {
         }
     }
 
-    func openSimulator(backend: T3Backend, taskID: String) {
-        let existing = tabs.first { if case .simulator = $0 { true } else { false } }
-        let tab = existing ?? .simulator(T3Stream(backend, taskID))
-        if existing == nil { insert(tab) }
-        select(tab)
+    /// The chat's simulator tabs, in the strip's order.
+    var simulators: [SimulatorTab] {
+        tabs.compactMap { if case .simulator(let tab) = $0 { tab } else { nil } }
+    }
+
+    /// Opens a tab to choose a simulator in, after the tab shown.
+    func openSimulator(_ tab: SimulatorTab) {
+        insert(.simulator(tab))
+        select(.simulator(tab))
     }
 
     /// Shows a chat's side chat: the tab that already has it, or a new one after the tab shown.
@@ -386,12 +389,12 @@ final class ChatStage {
         select(tab)
     }
 
-    /// Shows a subagent in the Subagents tab, or in a new one after the tab shown.
-    func openSubagent(_ id: String, of parentID: String, on host: HostClient) {
+    /// Opens the chat's Subagents tab on the list or a specific subagent.
+    func openSubagents(of parentID: String, on host: HostClient, showing id: String?) {
         let existing = tabs.lazy.compactMap { if case .subagents(let tab) = $0 { tab } else { nil } }.first
         let tab = existing ?? SubagentsTab(host: host, parentID: parentID)
         if existing == nil { insert(.subagents(tab)) }
-        tab.show(id)
+        if let id { tab.show(id) } else { tab.showsDetail = false }
         select(.subagents(tab))
     }
 
@@ -425,6 +428,31 @@ final class ChatStage {
         for browser in open where !tabs.contains(.browser(browser)) {
             insert(.browser(browser), after: anchor)
             anchor = .browser(browser)
+        }
+        if !isExpanded, anchor != selected { select(anchor) }
+    }
+
+    /// Takes in the chat's simulators as T3 opens and closes them, such as
+    /// the agent's, as its pages do. A tab still choosing or opening its
+    /// simulator stays, and so does one whose simulator shut down.
+    func sync(simulators sessions: [T3DeviceSession], host: HostClient, taskID: String) {
+        let open = Set(sessions.map { T3Device.key($0.hostId, $0.deviceId) })
+        for tab in simulators where tab.isStreaming {
+            guard let device = tab.device, !open.contains(device.key) else { continue }
+            if device.booted { remove(.simulator(tab)) } else { tab.detach() }
+        }
+        var anchor = selected
+        for session in sessions {
+            let key = T3Device.key(session.hostId, session.deviceId)
+            guard let device = host.devices?.devices.first(where: { $0.key == key }) else { continue }
+            if let tab = simulators.first(where: { $0.device?.key == key }) {
+                if !tab.isStreaming, !tab.isChangingPower { tab.attach(session, device: device) }
+                continue
+            }
+            let tab = SimulatorTab(host, taskID: taskID)
+            tab.attach(session, device: device)
+            insert(.simulator(tab), after: anchor)
+            anchor = .simulator(tab)
         }
         if !isExpanded, anchor != selected { select(anchor) }
     }

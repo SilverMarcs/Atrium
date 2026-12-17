@@ -21,7 +21,8 @@ struct HostTask: Identifiable {
 
     var id: TaskRef { TaskRef(hostID: host.id, taskID: task.id) }
     var workspace: WireWorkspace? { host.workspace(task.workspaceID) }
-    /// The drafts in its project's scratchpad, newest first.
-    var scratchpad: [ScratchpadDraft] { workspace?.scratchpad ?? [] }
-    var runningCount: Int { workspace?.runningCommandCount ?? 0 }
+    var runningCount: Int {
+        guard let id = task.workspaceID else { return 0 }
+        return host.commands[id]?.count(where: \.isRunning) ?? 0
+    }
 }

@@ -43,13 +43,13 @@ extension AppModel {
         set { chatStage?.setExpanded(newValue) }
     }
 
-    /// T3 previews and devices need a thread on the local server.
+    /// T3 previews and devices need a thread on the selected server.
     var canBrowse: Bool {
         selectedTask.map(canBrowse(in:)) == true
     }
 
     private func canBrowse(in item: HostTask) -> Bool {
-        item.host.isLocal && item.task.workspaceID != nil && !TaskDraft.isDraftID(item.task.id)
+        item.task.workspaceID != nil && !TaskDraft.isDraftID(item.task.id)
     }
 
     /// The chat in a card over the tab shown, with its timeline and composer
@@ -102,7 +102,7 @@ extension AppModel {
             stageOpening()?.openPullRequests(of: item.task.id, on: item.host)
         case .browser: newBrowserTab()
         case .sideChat: openSideChat()
-        case .simulator: showSimulatorTab()
+        case .simulator: newSimulatorTab()
         }
     }
 
@@ -135,15 +135,57 @@ extension AppModel {
         stageOpening()?.openPullRequests(of: item.task.id, on: item.host, showing: pullRequest.url)
     }
 
-    func showSimulatorTab() {
+    // MARK: - Simulators
+
+    /// Opens a tab to choose a simulator in, after the tab shown.
+    func newSimulatorTab() {
         guard canBrowse, let item = selectedTask else { return }
-        stageOpening()?.openSimulator(backend: t3, taskID: item.task.id)
+        stageOpening()?.openSimulator(SimulatorTab(item.host, taskID: item.task.id))
+    }
+
+    /// Shows the chat's simulator: the tab selected, or the last one in the
+    /// strip, or a new one to choose it in.
+    func showSimulatorTab() {
+        if case .simulator(let tab) = chatStage?.selected {
+            chatStage?.select(.simulator(tab))
+        } else if let tab = chatStage?.simulators.last {
+            chatStage?.select(.simulator(tab))
+        } else {
+            newSimulatorTab()
+        }
+    }
+
+    /// Shows a simulator in a tab: in place of the one it showed, or the
+    /// tab that already shows it.
+    func show(_ device: T3Device, in tab: SimulatorTab) {
+        guard tab.device?.key != device.key else { return }
+        if let stage = chatStage, let other = stage.simulators.first(where: { $0.device?.key == device.key }) {
+            stage.close(.simulator(tab))
+            stage.select(.simulator(other))
+        } else {
+            tab.show(device)
+        }
+    }
+
+    /// The simulators T3 has open in the chat on screen.
+    var simulatorSessions: [T3DeviceSession] {
+        guard canBrowse, let item = selectedTask else { return [] }
+        return item.host.devices?.sessions.filter { $0.threadId == item.task.id } ?? []
+    }
+
+    /// Follows the chat's simulators as they join and leave it, such as the
+    /// agent's, which join the strip without taking the place of the tab shown.
+    func syncStageSimulators() {
+        guard let item = selectedTask else { return }
+        let sessions = simulatorSessions
+        guard let stage = sessions.isEmpty ? chatStage : stageOpening() else { return }
+        stage.sync(simulators: sessions, host: item.host, taskID: item.task.id)
     }
 
     /// Opens an empty page after the tab shown, with the cursor in its address.
     func newBrowserTab() {
         guard canBrowse, let item = selectedTask else { return }
-        let browser = browsers.newTab(for: item.task.id)
+        let browser = item.host.browsers.newTab(for: item.task.id, on: item.host)
         show(browser)
         chatStage?.focusAddress(of: browser)
     }
@@ -166,6 +208,14 @@ extension AppModel {
         }
     }
 
+    /// Select a lone subagent so its chat stays visible if another starts.
+    func openSubagents() {
+        guard let item = selectedTask else { return }
+        let agents = item.subagents
+        guard let first = agents.first else { return }
+        stageOpening()?.openSubagents(of: item.task.id, on: item.host, showing: agents.count == 1 ? first.id : nil)
+    }
+
     /// Shows a side chat in its tab, or a subagent in the Subagents tab, of
     /// the chat on screen, the one it works for: they never show on their own.
     func showInTab(_ child: HostTask) {
@@ -173,12 +223,12 @@ extension AppModel {
         if child.task.isSideChat {
             stage.openSideChat(of: parent.id, on: child.host)
         } else {
-            stage.openSubagent(child.task.id, of: parent.id, on: child.host)
+            stage.openSubagents(of: parent.id, on: child.host, showing: child.task.id)
         }
     }
 
     func browse(in item: HostTask?) -> ((URL) -> Void)? {
-        guard let item, item.host.isLocal, item.task.workspaceID != nil else { return nil }
+        guard let item, item.task.workspaceID != nil else { return nil }
         return { [weak self] url in
             guard let self else { return }
             guard canBrowse(in: item) else {
@@ -186,7 +236,7 @@ extension AppModel {
                 return
             }
             // A tab of its own, so a page the agent is on stays put.
-            let browser = browsers.newTab(for: item.task.id)
+            let browser = item.host.browsers.newTab(for: item.task.id, on: item.host)
             if selectedTask?.id == item.id { show(browser) }
             browser.open(url)
         }
@@ -196,7 +246,7 @@ extension AppModel {
     /// agent's, which join the strip without taking the place of the tab shown.
     func syncStageBrowsers() {
         guard let item = selectedTask else { return }
-        let tabs = canBrowse(in: item) ? browsers.tabs(for: item.task.id) : nil
+        let tabs = canBrowse(in: item) ? item.host.browsers.tabs(for: item.task.id) : nil
         guard let stage = tabs == nil ? chatStage : stageOpening() else { return }
         stage.sync(tabs)
     }
@@ -204,7 +254,7 @@ extension AppModel {
     /// Shows a page the user just opened.
     private func show(_ browser: BrowserTab) {
         guard let item = selectedTask, let stage = stageOpening() else { return }
-        stage.sync(browsers.tabs(for: item.task.id))
+        stage.sync(item.host.browsers.tabs(for: item.task.id))
         stage.select(.browser(browser))
     }
 

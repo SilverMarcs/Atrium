@@ -12,15 +12,14 @@ type Script = Draft & { id: string; primary?: boolean }
 type Change = {
   workspaceID: string
   create?: Draft
-  add?: Script[]
-  primary?: string
+  promote?: Script
   edit?: Script
   remove?: string
   move?: { id: string; index: number }
 }
 
 // New T3 ids allow 24 base-36 digits. Encode the 124 bits outside
-// the fixed UUIDv4 version digit so imported consoles keep their identity.
+// the fixed UUIDv4 version digit so saving a console preserves its identity.
 function scriptId(uuid: string) {
   const hex = uuid.replaceAll('-', '')
   return BigInt('0x' + hex.slice(0, 12) + hex.slice(13)).toString(36).padStart(24, '0')
@@ -54,20 +53,10 @@ function newScript(id: string, draft: Draft) {
 function changeScripts(current: readonly ProjectScript[], change: Change) {
   const scripts = [...current]
   const find = (id: string) => scripts.findIndex((s) => consoleId(s.id) === id.toLowerCase())
-  if (change.add || change.primary) {
-    // Old Diffs saves and promoted consoles keep their UUID across retries.
-    for (const draft of change.add ?? []) {
-      if (find(draft.id) === -1) scripts.push(newScript(scriptId(draft.id), draft))
-    }
-    if (change.primary) {
-      const index = find(change.primary)
-      if (index >= 0 && primaryProjectScript(scripts) !== scripts[index]) {
-        const reordered = [...scripts]
-        reordered.unshift(...reordered.splice(index, 1))
-        if (primaryProjectScript(reordered) === reordered[0]) return reordered
-      }
-    }
-    return scripts.length === current.length ? null : scripts
+  if (change.promote) {
+    const draft = change.promote
+    if (find(draft.id) !== -1) return null
+    return [...scripts, newScript(scriptId(draft.id), draft)]
   }
   const id = change.edit?.id ?? change.remove ?? change.move?.id
   const index = id ? find(id) : -1
@@ -82,7 +71,7 @@ function changeScripts(current: readonly ProjectScript[], change: Change) {
 }
 
 // Project mutation replaces the full script array. Serialize concurrent edits
-// from Diffs windows and companions, reading the effective list on each turn.
+// within this client, reading the effective list on each turn.
 export function createScriptWriter(getAPI, projectFor, waitFor, getSettings, getProjects) {
   let pending = Promise.resolve()
   async function write(change: Change, commandId: string) {

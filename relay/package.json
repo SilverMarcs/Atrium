@@ -1,10 +1,11 @@
 {
-  "name": "atrium-relay",
+  "name": "diffs-t3-push",
   "private": true,
   "type": "module",
   "scripts": {
     "dev": "wrangler dev",
     "deploy": "wrangler deploy",
+    "test": "node --test test/*.test.mjs",
     "check": "tsc --noEmit"
   },
   "devDependencies": {

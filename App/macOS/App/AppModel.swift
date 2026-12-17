@@ -36,15 +36,13 @@ final class AppModel {
     /// The bottom corner of the chat area the chat's button and card sit in,
     /// dragged across to either side: one for every chat, kept while the app runs.
     var chatCorner: HorizontalEdge = .trailing
-    /// The browser each of this Mac's chats has open, as tabs of the chat.
-    let browsers: AgentBrowsers
     /// Bumped to put the cursor in the sidebar's filter field.
     var sidebarSearchFocusRequest = 0
     /// A running command the user asked to run again, awaiting confirmation.
     var pendingRunReplacement: (project: Project, command: WireCommand)?
 
     @ObservationIgnored private var projects: [WorkspaceRef: Project] = [:]
-    @ObservationIgnored private let server: HostServer
+    @ObservationIgnored let server: HostServer
 
     /// The app delegate reaches the app through this for notification taps.
     static private(set) weak var shared: AppModel?
@@ -52,12 +50,12 @@ final class AppModel {
     init() {
         let server = HostServer()
         self.server = server
-        browsers = server.browsers
         let localHost = HostClient(localID: server.hello.hostID, name: server.hostName, icon: server.hostIcon) {
             LoopbackConnection(server: server)
         }
         let hosts = HostDirectory(localHost: localHost)
         self.hosts = hosts
+        hosts.connections.localEnvironmentID = { [weak server] in server?.t3.environmentID }
         hosts.onDraftResolved = { [weak self] draft, task in self?.transferInspector(from: draft, to: task) }
         hosts.start()
         Self.shared = self

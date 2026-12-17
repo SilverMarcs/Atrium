@@ -141,17 +141,15 @@ struct TaskDetailScreen: View {
         .composerDictationLifecycle(composer)
         .environment(composer)
         .environment(sendAnimator)
-        .sheet(isPresented: Bindable(composer).isShowingScratchpad) {
-            if let item {
-                ScratchpadSheet(item: item, composer: composer)
-            }
+        .sheet(isPresented: Bindable(composer).isShowingStash) {
+            StashSheet(composer: composer)
         }
         .modifier(AgentInteractionPresentation(
             requests: item?.pendingRequests ?? [],
             respond: { interaction, decision in
                 _ = try await host?.request(.task(id: interaction.taskID, action: .respond(interactionID: interaction.id, decision: decision)))
             },
-            canPresent: scenePhase == .active && !composer.isShowingScratchpad
+            canPresent: scenePhase == .active && !composer.isShowingStash
                 && !composer.isPickingPhotos && !composer.isTakingPhoto
                 && composer.dictation.error == nil,
             prepareToPresent: { composer.isFocused = false }

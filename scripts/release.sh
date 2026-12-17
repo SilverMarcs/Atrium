@@ -492,7 +492,6 @@ assert info["CFBundleShortVersionString"] == version and info["CFBundleVersion"]
 assert info["CFBundleIdentifier"] == "com.SilverMarcs.Atrium"
 assert info["SUFeedURL"] == "https://raw.githubusercontent.com/SilverMarcs/Atrium/main/appcast.xml"
 assert profile["UUID"] == profile_id and profile["ProvisionsAllDevices"] and not profile.get("ProvisionedDevices")
-assert entitlements["com.apple.developer.usernotifications.communication"]
 # The data protection keychain, which holds every secret, needs the app identifier.
 assert entitlements["com.apple.application-identifier"] == "J52QUTREBS.com.SilverMarcs.Atrium"
 PYVERIFY

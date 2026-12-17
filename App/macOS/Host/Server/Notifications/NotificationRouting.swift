@@ -1,68 +1,15 @@
 import AppKit
 import CoreGraphics
 
-/// One decision shared by Mac alerts and companion pushes: alerts go to the
-/// device in the foreground that was used last, unless it's already showing the
-/// task, and to every device when none is in the foreground.
-///
-/// Nothing is recorded per event. The Mac's last input is read from the system
-/// when an alert is routed, and the Mac counts as in the foreground only while
-/// that input is recent. A companion counts as used when it comes to the
-/// foreground, opens a task, or sends any request.
 @MainActor
 final class NotificationRouting {
     static let shared = NotificationRouting()
-
-    private init() {}
-
-    /// Shows this Mac's alerts; the app the host runs in sets it.
     weak var mac: (any MacAlerts)?
-
-    /// Companions in the foreground, by connection.
-    private var companions: [UUID: NotificationPresence] = [:]
     var macVisibleTasks: [String] = []
-    /// Atrium came to the front on a companion, or on this Mac when nil, so
-    /// everything counts as seen and the other devices drop their alerts.
-    var onCameToFront: (_ device: UUID?) -> Void = { _ in }
-
-    func update(_ activity: ClientActivity, deviceID: UUID, connectionID: UUID) {
-        let cameToFront = activity.isActive && companions[connectionID] == nil
-        companions[connectionID] = activity.isActive
-            ? NotificationPresence(deviceID: deviceID, visibleTasks: activity.visibleTasks, usedAt: .now)
-            : nil
-        if cameToFront { onCameToFront(deviceID) }
-    }
-
-    func cameToFront(device: UUID?) {
-        onCameToFront(device)
-    }
-
-    /// Marks a companion in the foreground as just used.
-    func used(connectionID: UUID) {
-        companions[connectionID]?.usedAt = .now
-    }
-
-    func remove(connectionID: UUID) {
-        companions[connectionID] = nil
-    }
+    var onCameToFront: () -> Void = {}
 
     func shouldNotifyMac(taskID: String) -> Bool {
-        guard let active = activeDevice() else { return true }
-        return active.deviceID == nil && !active.visibleTasks.contains(taskID)
-    }
-
-    func shouldNotify(_ deviceID: UUID, taskID: String) -> Bool {
-        guard let active = activeDevice() else { return true }
-        return active.deviceID == deviceID && !active.visibleTasks.contains(taskID)
-    }
-
-    private func activeDevice() -> (deviceID: UUID?, visibleTasks: [String])? {
-        let companion = companions.values.max { $0.usedAt < $1.usedAt }
-        if let macUsedAt, macUsedAt >= companion?.usedAt ?? .distantPast {
-            return (nil, macVisibleTasks)
-        }
-        if let companion { return (companion.deviceID, companion.visibleTasks) }
-        return nil
+        macUsedAt == nil || !macVisibleTasks.contains(taskID)
     }
 
     /// How long the Mac goes without input before it stops counting as in use,

@@ -78,11 +78,9 @@ const catalog = named('WireProvider', struct({
   provider, isAvailable: bool, error: opt(text), models: opt(list(model)), draftTemplate: opt(task),
   deletionMessage: text,
 }))
-const script = named('WireProjectScript', struct({ id: uuid, title: text, script: text, primary: opt(bool) }))
 const workspace = named('WireWorkspace', struct({
-  id: uuid, name: text, folders: list(text), scripts: opt(list(script)),
+  id: uuid, name: text, folders: list(text), faviconPath: opt(text),
   defaultDraft: opt(task), defaultCheckout: opt(named('TaskStartCheckout', TaskStartCheckout)),
-  metadata: opt(named('WorkspaceMetadata', struct({}))),
 }))
 const preset = named('SnoozePreset', struct({ id: text, label: text, whenLabel: text, snoozedUntil: text }))
 const sidebarFields = {
@@ -94,14 +92,18 @@ export const snapshot = named('WireTasksSnapshot', struct({
   providerOverrides: opt(S.Record(text, list(catalog))), snoozePresets: sidebarFields.snoozePresets,
   olderSettled: sidebarFields.olderSettled, defaultPermissionMode: opt(mode),
 }))
-const tool = named('TranscriptToolCall', struct({ name: text, summary: opt(text) }))
+const tool = named('TranscriptToolCall', struct({
+  name: text, argument: opt(text), summary: opt(text), isCommand: opt(bool),
+}))
 // Swift's tagged enum is also used by the local pending-message animation.
 const block = named('TranscriptBlock', S.Union([
   struct({ text: struct({ text, id: text }) }),
   struct({ tools: struct({ count: S.Int, latest: opt(tool), id: text }) }),
 ]))
+const htmlRender = named('T3HTMLRender', struct({ attachmentId: text, title: text, height: S.Int, compactHeight: S.Int }))
 const presentation = named('T3Presentation', struct({
-  streaming: opt(bool), forkRunID: opt(text), folded: opt(bool), label: opt(text),
+  html: opt(htmlRender),
+  streaming: opt(bool), showReplyActions: opt(bool), forkRunID: opt(text), folded: opt(bool), label: opt(text),
   activity: opt(tool), attribution: opt(text), grouped: opt(bool),
 }))
 const message = named('TranscriptMessage', struct({
@@ -116,14 +118,16 @@ export const page = named('T3TranscriptPage', struct({
   messages: list(message), queue: list(queued), acknowledged: list(text), hasEarlier: bool,
 }))
 
-// Use T3's actual device records. The device picker only needs two of the
+// Use T3's actual device records. The device picker only needs three of the
 // service's other fields, so leave tool versions and host setup data in T3.
 const devices = DeviceServiceState.from.fields
 const device = named('T3Device', devices.devices.value)
 const session = named('T3DeviceSession', devices.sessions.value)
+const deviceSettings = named('T3DeviceSettings', struct({ appearance: opt(text) }))
+const deviceDetail = named('T3DeviceDetail', struct({ settings: deviceSettings }))
 const deviceList = named('T3DeviceList', struct({
   devices: list(device), sessions: list(session),
-  hostStatusDetail: devices.hostStatusDetail, onboardingCompleted: devices.onboardingCompleted,
+  hostStatus: text, hostStatusDetail: devices.hostStatusDetail, onboardingCompleted: devices.onboardingCompleted,
 }))
 // Besides full preview snapshots, client.ts sends partial close and failure events.
 const tab = PreviewSessionSnapshot.fields
@@ -139,6 +143,6 @@ const preview = named('T3Preview', struct({
 }))
 export const records = [
   choice, usage, approval, option, question, lineage, hit, interaction, provider, skill, model, checkout, pullRequest,
-  task, catalog, script, workspace, preset, snapshot, sidebar, tool, presentation, message, queued, page,
-  device, session, deviceList, navigation, preview,
+  task, catalog, workspace, preset, snapshot, sidebar, tool, htmlRender, presentation, message, queued, page,
+  device, session, deviceList, deviceSettings, deviceDetail, navigation, preview,
 ]

@@ -42,36 +42,9 @@ nonisolated enum MediaSource: Hashable, Sendable {
         }
     }
 
-    /// The image sources in Markdown, such as `![chart](</tmp/a b.png>)`, in order.
-    /// A path with spaces may also go without angle brackets when its image
-    /// ends the line or comes before another, as SwiftMarkdownView shows it.
-    static func markdownImages(in markdown: String) -> [String] {
-        markdown.matches(of: markdownImage).compactMap { match in
-            guard let destination = (match.output.1 ?? match.output.2).map(String.init) else { return nil }
-            return destination.hasPrefix("<") && destination.hasSuffix(">")
-                ? String(destination.dropFirst().dropLast()).replacing("\\<", with: "<").replacing("\\>", with: ">")
-                : destination
-        }
-    }
-
-    // `![alt](destination "title")` as SwiftMarkdownView reads it, which draws
-    // the images clients fetch: a destination in angle brackets, or one without
-    // spaces whose parentheses balance, with an optional title; or else a path
-    // with spaces that ends its line or comes before another image.
-    nonisolated(unsafe) private static let markdownImage = #/
-        (?m)
-        !\[ (?: [^\]\\] | \\. )* \] \(
-        (?:
-            \s* ( < (?: [^>\\\n] | \\. )* > | (?: [^\s()\\] | \\. | \( [^\s()]* \) )+ )
-            (?: \s+ (?: "[^"]*" | '[^']*' ) )? \s* \)
-          | \h* ( [^<\s] .*? ) \h* \) (?= \h* (?: $ | !\[ ) )
-        )
-        /#
 }
 
-/// Audio and video an agent shows the way it shows an image, which clients
-/// play: from the web as it is, or streamed from the task's host with
-/// `HostRequest.mediaRange`. Only formats every client plays count.
+/// Formats AVFoundation can play from a web URL or a T3 asset.
 nonisolated enum MediaPlayback: Sendable, Hashable {
     case video
     case audio

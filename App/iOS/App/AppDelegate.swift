@@ -12,15 +12,7 @@ final class AppDelegate: NSObject, UIApplicationDelegate {
     }
 
     func application(_ application: UIApplication, didRegisterForRemoteNotificationsWithDeviceToken deviceToken: Data) {
-        #if DEBUG
-        let environment = PushRegistration.Environment.sandbox
-        #else
-        let environment = PushRegistration.Environment.production
-        #endif
-        hosts.didRegisterForPush(PushRegistration(
-            token: deviceToken.map { ($0 < 16 ? "0" : "") + String($0, radix: 16) }.joined(),
-            environment: environment
-        ))
+        PushSubscriptions.shared.registered(deviceToken, hosts: hosts.remoteHosts)
     }
 
     /// Atrium came to the front on another device, whose push already cleared

@@ -25,6 +25,6 @@ extension EnvironmentValues {
 
 extension FocusedValues {
     @Entry var isMainWindow: Bool?
-    /// Opens the scratchpad sheet of the chat on screen's project.
-    @Entry var showScratchpad: (() -> Void)?
+    /// Opens the prompt stash.
+    @Entry var showStash: (() -> Void)?
 }

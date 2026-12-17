@@ -5,24 +5,32 @@ import WebKit
 /// moves between the side of the chat and the main stage.
 @MainActor @Observable
 final class T3Stream {
-    let backend: T3Backend
+    private(set) weak var host: HostClient?
     let threadID: String
     var target: [String: String] = [:]
     var failure: String?
     var needsControl = false
+    /// A device's screen as it shows now.
+    private(set) var screen: DeviceScreen?
     var opening = false
     private var closed = false
     @ObservationIgnored weak var view: WKWebView?
 
-    init(_ backend: T3Backend, _ threadID: String) {
-        self.backend = backend
+    init(_ host: HostClient, _ threadID: String) {
+        self.host = host
         self.threadID = threadID
+    }
+
+    func send(_ method: String, _ fields: [String: String]) async -> HostReply {
+        guard let host else { return .failed(message: "Host disconnected.") }
+        do { return try await host.request(.stage(method: method, fields: fields)) }
+        catch { return .failed(message: error.localizedDescription) }
     }
 
     func request<T: Decodable>(_ method: String, _ fields: [String: String]) async -> T? {
         failure = nil
-        switch await backend.send([method: fields]) {
-        case .page(let json):
+        switch await send(method, fields) {
+        case .page(let json, _):
             do { return try JSONDecoder().decode(T.self, from: Data(json.utf8)) }
             catch { failure = error.localizedDescription }
         case .failed(let message): failure = message
@@ -54,6 +62,29 @@ final class T3Stream {
         Task { _ = try? await view?.callAsyncJavaScript("\(name).command(input)", arguments: ["input": input], in: nil, contentWorld: .page) }
     }
 
+    /// The device's screen as PNG, turned the way the device is.
+    func screenshot() async throws -> Data {
+        let image = try await view?.callAsyncJavaScript("return await T3DeviceStream.screenshot()", contentWorld: .page)
+        guard let image = image as? String, let png = Data(base64Encoded: image) else { throw CocoaError(.fileReadUnknown) }
+        return png
+    }
+
+    struct DeviceScreen: Decodable, Equatable {
+        /// In pixels, as the device stores it.
+        let width: CGFloat
+        let height: CGFloat
+        /// How far it's turned clockwise.
+        let quarterTurns: Int
+        let isFoldable: Bool
+        /// A foldable shows the screen inside rather than its cover.
+        let isInner: Bool
+    }
+
+    fileprivate func show(_ event: [String: Any]) {
+        guard let data = try? JSONSerialization.data(withJSONObject: event) else { return }
+        screen = try? JSONDecoder().decode(DeviceScreen.self, from: data)
+    }
+
     func close() {
         closed = true
         guard !target.isEmpty else { return }
@@ -61,26 +92,39 @@ final class T3Stream {
         fields["platform"] = nil
         let method = fields["tabId"] != nil ? "preview.close" : "device.close"
         target = [:]
-        Task { [backend] in _ = await backend.send([method: fields]) }
+        Task { _ = await send(method, fields) }
+    }
+}
+
+struct StreamSetup: View {
+    let host: HostClient?
+    @Environment(AppModel.self) private var app
+
+    var body: some View {
+        if host?.isLocal == true {
+            T3WorkspaceButton(backend: app.t3)
+        } else if let host {
+            Text("Check T3 Code on \(host.name).").foregroundStyle(.secondary)
+        }
     }
 }
 
 struct T3StreamView: View {
     let stream: T3Stream
     @State private var loadID = UUID()
-    @State private var html: String?
+    @State private var document: (html: String, origin: URL)?
     @State private var loading = true
 
     var body: some View {
         ZStack {
-            if let html, let origin = stream.backend.origin {
-                Viewer(html: html, origin: origin, stream: stream, receive: receive).id(loadID)
+            if let document {
+                Viewer(html: document.html, origin: document.origin, stream: stream, receive: receive).id(loadID)
             }
             if let error = stream.failure {
                 VStack {
                     Text(error).multilineTextAlignment(.center).textSelection(.enabled)
                     Button("Reconnect") { reconnect() }
-                    T3WorkspaceButton(backend: stream.backend)
+                    StreamSetup(host: stream.host)
                 }
                 .padding()
                 .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 12))
@@ -94,15 +138,18 @@ struct T3StreamView: View {
         .task(id: loadID) {
             guard !stream.target.isEmpty else { return }
             stream.failure = nil
-            let reply = await stream.backend.send(["viewer": stream.target])
+            let reply = await stream.send("viewer", stream.target)
             guard !Task.isCancelled else { return }
-            if case .page(let document) = reply { html = document }
-            if case .failed(let error) = reply { stream.failure = error }
+            switch reply {
+            case .page(let html, let origin?): document = (html, origin)
+            case .failed(let error): stream.failure = error
+            default: stream.failure = "T3 Code did not return a viewer."
+            }
         }
     }
 
     private func reconnect() {
-        html = nil
+        document = nil
         loading = true
         loadID = UUID()
     }
@@ -112,6 +159,7 @@ struct T3StreamView: View {
         case "control":
             stream.needsControl = event["controller"] as? String != "you" && event["canOperate"] as? Bool == true
         case "unauthorized", "retry": reconnect()
+        case "screen": stream.show(event)
         case "gone": stream.failure = "This tab has closed."
         case "hostSetup": stream.failure = "Finish browser setup in T3 Code."
         case "status":

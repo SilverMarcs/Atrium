@@ -3,7 +3,8 @@ import Foundation
 extension TranscriptBlock {
     var symbolName: String {
         if text != nil { return "text.bubble" }
-        return "wrench.and.screwdriver"
+        if latestToolCall?.isCommand == true { return "terminal" }
+        return "gearshape"
     }
 
     /// What a step reads as.

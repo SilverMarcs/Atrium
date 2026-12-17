@@ -1,12 +1,9 @@
 import SwiftUI
 
-/// Attaches images to the prompt, beside the composer, and brings back
-/// drafts from the project's scratchpad, the only way to its sheet. The pickers it opens are presented
-/// by `ComposerAttachmentPickers`.
+/// Attach an image or move a prompt between the composer and T3's stash.
 struct ComposerAttachmentMenu<MenuLabel: View>: View {
     @Environment(TaskComposer.self) private var composer
 
-    let item: HostTask?
     @ViewBuilder let label: MenuLabel
 
     var body: some View {
@@ -28,15 +25,14 @@ struct ComposerAttachmentMenu<MenuLabel: View>: View {
                 #endif
             }
             .disabled(composer.remainingImageSlots == 0)
-            if let item, item.task.workspaceID != nil {
-                Divider()
-                if item.scratchpad.isEmpty {
-                    Button("Scratchpad", systemImage: "note.text") {
-                        composer.isShowingScratchpad = true
-                    }
-                } else {
-                    scratchpadMenu(item)
-                }
+            Divider()
+            if composer.hasContent && composer.messageEdit == nil {
+                Button("Stash Prompt", systemImage: "tray.and.arrow.down") { composer.addToStash() }
+            }
+            if PromptStash.shared.entries.isEmpty {
+                Button("Stash", systemImage: "note.text") { composer.isShowingStash = true }
+            } else {
+                stashMenu
             }
         } label: {
             label
@@ -48,23 +44,24 @@ struct ComposerAttachmentMenu<MenuLabel: View>: View {
     }
 
     /// The newest drafts to restore, then Show All for the sheet.
-    private func scratchpadMenu(_ item: HostTask) -> some View {
+    private var stashMenu: some View {
         Menu {
-            ForEach(item.scratchpad.prefix(Self.menuDraftLimit)) { draft in
+            ForEach(PromptStash.shared.entries.prefix(Self.menuDraftLimit)) { draft in
                 Button {
-                    composer.restore(draft, from: item)
+                    composer.restore(draft)
                 } label: {
                     // Its text, then its images.
                     MenuItemLabel(text: draft.title, detail: draft.imageSummary,
                                   icon: Image(systemName: draft.hasText ? "text.alignleft" : "photo"))
                 }
+                .disabled(composer.messageEdit != nil)
             }
             Divider()
             Button("Show All", systemImage: "list.bullet") {
-                composer.isShowingScratchpad = true
+                composer.isShowingStash = true
             }
         } label: {
-            Label("Scratchpad", systemImage: "note.text")
+            Label("Stash", systemImage: "note.text")
         }
     }
 

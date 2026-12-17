@@ -13,8 +13,8 @@ final class BrowserTab {
     private(set) var device: Device?
     private(set) var landscape = false
 
-    init(_ backend: T3Backend, _ taskID: String) {
-        stream = T3Stream(backend, taskID)
+    init(_ host: HostClient, _ taskID: String) {
+        stream = T3Stream(host, taskID)
     }
 
     func receive(_ preview: T3Preview) {
@@ -120,26 +120,42 @@ final class BrowserTabs {
 /// Keeps tabs opened by T3 and by the user together in their chat's stage.
 @MainActor @Observable
 final class AgentBrowsers {
-    private let backend: T3Backend
     private var chats: [String: BrowserTabs] = [:]
 
-    init(backend: T3Backend) {
-        self.backend = backend
+    func closeSettled(previous: [WireTask]?, current: [WireTask]) {
+        guard !chats.isEmpty, let previous else { return }
+        let active = Set(current.filter { !$0.isSettled }.map(\.id))
+        for task in previous where !task.isSettled && !active.contains(task.id) {
+            close(task.id)
+        }
     }
 
     func tabs(for taskID: String) -> BrowserTabs? {
         chats[taskID]
     }
 
-    func newTab(for taskID: String) -> BrowserTab {
-        let tab = BrowserTab(backend, taskID)
+    func newTab(for taskID: String, on host: HostClient) -> BrowserTab {
+        let tab = BrowserTab(host, taskID)
         let group = chats[taskID] ?? BrowserTabs()
         group.tabs.append(tab)
         chats[taskID] = group
         return tab
     }
 
-    func receive(_ preview: T3Preview) {
+    func receive(_ list: T3Update.PreviewList, on host: HostClient) {
+        let active = list.newer.union(list.sessions.map(\.tabId))
+        if let group = chats[list.threadId] {
+            group.tabs.removeAll { tab in
+                guard let id = tab.stream.target["tabId"] else { return false }
+                return !active.contains(id)
+            }
+        }
+        for preview in list.sessions where !list.newer.contains(preview.tabId) {
+            receive(preview, on: host, fromList: true)
+        }
+    }
+
+    func receive(_ preview: T3Preview, on host: HostClient, fromList: Bool = false) {
         guard preview.runtime != "desktop" else { return }
         let tabs = tabs(for: preview.threadId)
         let existing = tabs?.tabs.first { $0.stream.target["tabId"] == preview.tabId }
@@ -149,8 +165,8 @@ final class AgentBrowsers {
             tabs?.close(existing)
             return
         }
-        let opening = tabs?.tabs.first { $0.stream.opening && $0.stream.target.isEmpty }
-        let tab = existing ?? opening ?? newTab(for: preview.threadId)
+        let opening = fromList ? nil : tabs?.tabs.first { $0.stream.opening && $0.stream.target.isEmpty }
+        let tab = existing ?? opening ?? newTab(for: preview.threadId, on: host)
         tab.receive(preview)
     }
 

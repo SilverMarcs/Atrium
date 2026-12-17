@@ -18,17 +18,24 @@ struct AssistantMessageView: View {
 
     var body: some View {
         let foldID = message.t3?.folded == true ? message.id : nil
-        let steps = message.blocks.filter { $0.text == nil }
         let text = message.replyText
-        let isStreaming = message.t3?.streaming == true
+        let showReplyActions = message.t3?.showReplyActions == true
         VStack(alignment: .leading, spacing: 10) {
-            if foldID != nil || !steps.isEmpty {
-                AssistantStepsButton(steps: steps, summary: message.t3?.label, foldID: foldID)
+            if let render = message.t3?.html {
+                HTMLRenderView(render: render)
+            } else if let foldID {
+                AssistantStepsButton(summary: message.t3?.label, foldID: foldID)
+            } else {
+                ForEach(message.blocks.filter { $0.text == nil }) { step in
+                    AssistantStepRow(step: step)
+                        .font(.body)
+                        .lineLimit(1)
+                }
             }
             if let text {
                 MarkdownText(text: text)
             }
-            if !isStreaming, text != nil || fork != nil {
+            if showReplyActions, text != nil || fork != nil {
                 #if os(macOS)
                 ReplyActions(text: text, fork: fork, hover: hover)
                 #else
@@ -42,7 +49,7 @@ struct AssistantMessageView: View {
         .onHover { [hover] in hover.isHovered = $0 }
         #endif
         #if os(iOS)
-        .animation(.default, value: isStreaming)
+        .animation(.default, value: showReplyActions)
         #endif
     }
 }

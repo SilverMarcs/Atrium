@@ -1,6 +1,8 @@
 import SwiftUI
 
 struct GeneralSettingsView: View {
+    @Environment(AppModel.self) private var app
+    @Environment(\.openWindow) private var openWindow
     @AppStorage(EditorWrapLines.key) private var editorWrapLines = EditorWrapLines.default
     @AppStorage(ChatFontSize.key) private var chatFontSize = ChatFontSize.default
 
@@ -31,8 +33,18 @@ struct GeneralSettingsView: View {
                 Toggle("Wrap long lines", isOn: $editorWrapLines)
                 DiffLayoutPicker()
             }
+
+            Section {
+                if let failure = app.t3.failure {
+                    LabeledContent(failure) {
+                        Button("Try Again") { app.t3.connect() }
+                    }
+                } else {
+                    Button("Open T3 Settings…") { openWindow(id: "t3-settings") }
+                        .disabled(app.t3.version == nil)
+                }
+            }
         }
         .formStyle(.grouped)
-        .navigationTitle("General")
     }
 }

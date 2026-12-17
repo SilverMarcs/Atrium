@@ -5,7 +5,7 @@ struct PairingStatusSection: View {
     @Environment(HostDirectory.self) private var hosts
 
     var body: some View {
-        if hosts.pairing != nil {
+        if hosts.isPairing {
             Section {
                 Label {
                     Text("Pairing…")

@@ -1,8 +1,6 @@
 import Foundation
 
-/// How a client reaches one host: in process for a Mac's own host, otherwise
-/// directly on the local network or through the relay. A client neither knows
-/// nor cares which.
+/// Local UI services or one direct T3 environment session.
 @MainActor
 protocol HostConnection: AnyObject {
     /// Called once the connection can carry requests.

@@ -36,8 +36,7 @@ Sparkle key and Developer ID identity so installed copies can verify updates.
 | `DIFFS_NOTARY_ISSUER_ID` | Notarization API issuer ID |
 | `DIFFS_SPARKLE_PRIVATE_KEY` | Exported Sparkle key for `com.SilverMarcs.Atrium.sparkle` |
 
-Use a manual `MAC_APP_DIRECT` profile for `com.SilverMarcs.Atrium` with the
-communication notifications entitlement. Runner credentials live in a
+Use a manual `MAC_APP_DIRECT` profile for `com.SilverMarcs.Atrium` for the signed app’s Keychain access. Runner credentials live in a
 temporary Keychain and protected files. The cleanup step removes both.
 
 ## Monitor and retry

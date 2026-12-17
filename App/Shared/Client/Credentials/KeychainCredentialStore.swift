@@ -1,16 +1,15 @@
 import Foundation
 import Security
 
-/// The apps' credentials. Tokens live in the Keychain; the hosts' relay IDs
-/// and public keys and this install's device id are not secret, so they live
-/// in user defaults.
-final class KeychainCredentialStore: CredentialStore {
-    private let deviceName: String
+/// T3 session credentials and the signing key live in Keychain. Only the
+/// environment directory and the public registration identifiers go in defaults.
+@MainActor
+final class KeychainCredentialStore {
+    let deviceName: String
     private let defaults: UserDefaults
     private let keychainService: String
 
-    private static let pairedHostsKey = "pairedHosts"
-    private static let deviceIDKey = "clientDeviceID"
+    private static let pairedHostsKey = "t3.pairedEnvironments"
 
     /// - Parameter deviceName: What paired hosts list this device as.
     init(
@@ -21,10 +20,6 @@ final class KeychainCredentialStore: CredentialStore {
         self.deviceName = deviceName
         self.defaults = defaults
         self.keychainService = keychainService
-    }
-
-    var device: ClientDevice {
-        ClientDevice(id: deviceID, name: deviceName)
     }
 
     var pairedHosts: [PairedHost] {
@@ -40,11 +35,11 @@ final class KeychainCredentialStore: CredentialStore {
         guard keychainItem(for: host).save(Data(token.utf8)) == errSecSuccess else {
             throw HostClientError.rejected("Couldn’t save this pairing in Keychain. Unlock this device and pair again with a fresh link.")
         }
-        store(pairedHosts.adding(host))
-    }
-
-    func update(_ host: PairedHost) {
-        store(pairedHosts.updating(host))
+        var hosts = pairedHosts
+        if let index = hosts.firstIndex(where: { $0.id == host.id }) {
+            hosts[index] = host
+        } else { hosts.append(host) }
+        store(hosts)
     }
 
     func forget(_ host: PairedHost) {
@@ -59,15 +54,6 @@ final class KeychainCredentialStore: CredentialStore {
     }
 
     private func keychainItem(for host: PairedHost) -> KeychainItem {
-        KeychainItem(service: keychainService, account: "deviceToken.\(host.id)")
-    }
-
-    private var deviceID: UUID {
-        if let stored = defaults.string(forKey: Self.deviceIDKey).flatMap(UUID.init(uuidString:)) {
-            return stored
-        }
-        let id = UUID()
-        defaults.set(id.uuidString, forKey: Self.deviceIDKey)
-        return id
+        KeychainItem(service: keychainService, account: "t3.session.\(host.id)")
     }
 }

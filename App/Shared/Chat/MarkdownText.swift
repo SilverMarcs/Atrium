@@ -12,6 +12,10 @@ struct MarkdownText: View {
     private static let imagePixelSize = 1600
 
     let text: String
+    var usesChatFont = true
+    #if os(macOS)
+    @AppStorage(ChatFontSize.key) private var chatSize = ChatFontSize.default
+    #endif
     @Environment(\.chatMedia) private var media
     @Environment(\.displayScale) private var displayScale
     @State private var viewedImage: ViewedImages?
@@ -19,7 +23,12 @@ struct MarkdownText: View {
 
     var body: some View {
         SwiftMarkdownView(text)
-            .chatMarkdownStyle()
+            #if os(macOS)
+            .markdownFontSize(usesChatFont ? chatSize : ChatFontSize.default)
+            #else
+            .markdownFontSize(17.5)
+            #endif
+            .markdownCodeTheme(light: "atom-one-light", dark: "atom-one-dark")
             // The same path means a different file in another chat or on another
             // host, and audio cards are drawn for the screen's scale.
             .markdownImageLoader(
@@ -39,39 +48,13 @@ struct MarkdownText: View {
             }
             .onMarkdownImageTap { tap in
                 if let source = MediaSource(tap.image.source), source.playback != nil {
-                    MediaPlayer.play(source, from: tap.sourceView, in: media)
+                    Task { await MediaPlayer.play(source, from: tap.sourceView, in: media) }
                 } else {
                     viewedImage = ViewedImages(tap, in: media)
                 }
             }
             .transaction { $0.animation = nil }
             .imageViewer($viewedImage, namespace: namespace)
-    }
-}
-
-extension View {
-    /// The font size and code theme chat Markdown shows in.
-    func chatMarkdownStyle() -> some View {
-        modifier(ChatMarkdownStyle())
-    }
-}
-
-private struct ChatMarkdownStyle: ViewModifier {
-    /// Matches LynkChat's default iOS body size so replies read identically.
-    #if os(iOS)
-    private static let fontSize: CGFloat = 17.5
-    #else
-    @AppStorage(ChatFontSize.key) private var fontSize = ChatFontSize.default
-    #endif
-
-    func body(content: Content) -> some View {
-        content
-            #if os(iOS)
-            .markdownFontSize(Self.fontSize)
-            #else
-            .markdownFontSize(fontSize)
-            #endif
-            .markdownCodeTheme(light: "atom-one-light", dark: "atom-one-dark")
     }
 }
 

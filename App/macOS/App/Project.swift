@@ -9,7 +9,6 @@ import Observation
 final class Project: Identifiable {
     let host: HostClient
     let workspaceID: UUID
-    var opensCommandInspectorOnSelection = false
     var selectedCommand: UUID?
     let editor = ProjectEditor()
     @ObservationIgnored private(set) lazy var fileTree = FileTreeModel(project: self)

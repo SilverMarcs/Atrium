@@ -10,12 +10,12 @@ enum MediaPoster {
     /// The poster, or nil once the file is gone, which shows its caption as
     /// an image that couldn't load.
     nonisolated static func data(for source: MediaSource, in media: ChatMedia?, maxPixelSize: Int, displayScale: CGFloat) async -> Data? {
+        guard let url = await source.playbackURL(in: media) else { return nil }
         switch source.playback {
         case .video:
-            guard let frame = await frame(of: source, in: media, maxPixelSize: maxPixelSize) else { return nil }
+            guard let frame = await AVURLAsset(url: url).posterFrame(maxPixelSize: maxPixelSize) else { return nil }
             return await withPlayButton(frame)
         case .audio:
-            guard await isAvailable(source, in: media) else { return nil }
             return await audioCard(named: source.fileName, scale: displayScale)
         case nil:
             return nil
@@ -30,7 +30,6 @@ enum MediaPoster {
             let scale = max(displayScale, 1)
             return CGSize(width: audioCardSize.width * scale, height: audioCardSize.height * scale)
         case .video:
-            // The host scales frames down to fit `maxPixelSize`, never up.
             guard let size = MediaPlayback.size(fromTitle: title) else { return nil }
             let scale = min(1, CGFloat(maxPixelSize) / max(size.width, size.height))
             return CGSize(width: (size.width * scale).rounded(), height: (size.height * scale).rounded())
@@ -40,28 +39,6 @@ enum MediaPoster {
     }
 
     private nonisolated static let audioCardSize = CGSize(width: 300, height: 68)
-
-    /// The host draws a frame of its own files; a video on the web is read here.
-    private nonisolated static func frame(of source: MediaSource, in media: ChatMedia?, maxPixelSize: Int) async -> CGImage? {
-        switch source {
-        case .host(let path):
-            guard let data = await media?.image(atPath: path, maxPixelSize: maxPixelSize),
-                  let image = CGImageSourceCreateWithData(data as CFData, nil) else { return nil }
-            return CGImageSourceCreateImageAtIndex(image, 0, nil)
-        case .web(let url):
-            return await AVURLAsset(url: url).posterFrame(maxPixelSize: maxPixelSize)
-        }
-    }
-
-    private nonisolated static func isAvailable(_ source: MediaSource, in media: ChatMedia?) async -> Bool {
-        switch source {
-        case .host(let path):
-            guard let media else { return false }
-            return (try? await media.mediaRange(path: path, offset: 0, length: 1)) != nil
-        case .web:
-            return true
-        }
-    }
 
     @MainActor private static func withPlayButton(_ frame: CGImage) -> Data? {
         let side = CGFloat(min(frame.width, frame.height))

@@ -12,11 +12,6 @@ nonisolated struct ChatMedia: Equatable, Sendable {
         await host.image(taskID: taskID, path: path, maxPixelSize: maxPixelSize)
     }
 
-    /// Part of an audio or video file on the host, for streaming it.
-    func mediaRange(path: String, offset: Int64, length: Int) async throws -> MediaRange {
-        try await host.mediaRange(taskID: taskID, path: path, offset: offset, length: length)
-    }
-
     /// An image on the host as a URL, for views that load images by URL.
     @MainActor func url(of image: HostImageURL.Image) -> URL? {
         HostImageURL(hostID: host.id, taskID: taskID, image: image).url
@@ -28,6 +23,15 @@ nonisolated struct ChatMedia: Equatable, Sendable {
 }
 
 extension MediaSource {
+    func playbackURL(in media: ChatMedia?) async -> URL? {
+        switch self {
+        case .web(let url): return url
+        case .host(let path):
+            guard let media else { return nil }
+            return await media.host.mediaURL(taskID: media.taskID, path: path)
+        }
+    }
+
     /// The image as a URL, for views that load images by URL: as it is from
     /// the web, or in `HostImageURL`'s scheme from the task's host.
     @MainActor func url(in media: ChatMedia?) -> URL? {
@@ -54,12 +58,4 @@ extension MediaSource {
 
 extension EnvironmentValues {
     @Entry var chatMedia: ChatMedia?
-}
-
-/// Part of an audio or video file a host sent: the bytes, the whole file's
-/// length, and its type as a uniform type identifier.
-nonisolated struct MediaRange: Sendable {
-    let data: Data
-    let totalLength: Int64
-    let contentType: String
 }

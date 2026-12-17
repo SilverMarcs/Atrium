@@ -19,18 +19,5 @@ extension CommandKey {
 }
 
 nonisolated enum TerminalAction: String, Encodable, Sendable {
-    case run, resume, detach, input, clear, close
-}
-
-nonisolated struct TerminalUpdate: Decodable {
-    let workspaceID: UUID
-    let commandID: UUID
-    let runID: UUID
-    let pid: Int?
-    let history: String?
-    let applicationCursorKeys: Bool?
-    let bell: Bool?
-    let cleared: Bool?
-    let error: String?
-    let exitCode: Int32?
+    case input, clear
 }

@@ -5,7 +5,7 @@ struct AppCommands: Commands {
     let updater: UpdaterManager
     @Environment(\.openWindow) private var openWindow
     @FocusedValue(\.isMainWindow) private var isMainWindow
-    @FocusedValue(\.showScratchpad) private var showScratchpad
+    @FocusedValue(\.showStash) private var showStash
     @AppStorage("showHiddenFiles") var showHiddenFiles = false
     @AppStorage(ChatFontSize.key) private var chatFontSize = ChatFontSize.default
 
@@ -29,11 +29,6 @@ struct AppCommands: Commands {
                 updater.checkForUpdates()
             }
             .disabled(!updater.canCheckForUpdates)
-        }
-
-        CommandGroup(replacing: .appSettings) {
-            Button("Settings…", systemImage: "gearshape") { openWindow(id: "settings") }
-                .keyboardShortcut(",", modifiers: .command)
         }
 
         // Outside the main window's gate: with no window group, the File
@@ -133,12 +128,12 @@ struct AppCommands: Commands {
                     .disabled(app.stageTabs.isEmpty)
 
                 Button {
-                    showScratchpad?()
+                    showStash?()
                 } label: {
-                    Label("Scratchpad", systemImage: "note.text")
+                    Label("Stash", systemImage: "note.text")
                 }
                 .keyboardShortcut(".", modifiers: .command)
-                .disabled(showScratchpad == nil)
+                .disabled(showStash == nil)
 
                 Divider()
 

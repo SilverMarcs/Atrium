@@ -71,6 +71,13 @@ final class T3Session {
 
     private func consume(_ event: T3Update) {
         guard let failed else { return }
+        if event.reconnecting == true {
+            // A dropped write may already have committed. Never replay it.
+            ready = false
+            for continuation in waiting.values { continuation.resume(throwing: HostClientError.disconnected) }
+            waiting.removeAll()
+            queued.removeAll()
+        }
         if let error = event.failure { failed(error); return }
         if let id = event.id, let reply = event.reply {
             waiting.removeValue(forKey: id)?.resume(returning: reply)

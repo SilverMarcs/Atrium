@@ -14,6 +14,8 @@ struct TaskDetailToolbar: ToolbarContent {
         ToolbarItem(placement: .navigation) {
             if case .browser(let browser)? = shown {
                 BrowserNavigationButtons(browser: browser)
+            } else if case .simulator(let simulator)? = shown {
+                SimulatorToolbarPicker(tab: simulator)
             } else if shown == nil {
                 TaskLeadingButton(item: item)
             }

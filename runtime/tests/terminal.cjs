@@ -1,107 +1,109 @@
 const assert = require('node:assert/strict')
-const { randomUUID } = require('node:crypto')
 
-// A project console doesn't need a chat. Re-observing the same PTY must
-// recover output without executing the script again.
-module.exports = async function exerciseTerminal(call, until, events, workspaceID, directory, snapshot) {
-  const change = (fields) => call({ projectScript: { workspaceID, ...fields } })
-  const effective = () => snapshot().workspaces.find((p) => p.id === workspaceID)?.scripts ?? []
-  const scripts = () => effective().map(({ id, title, script }) => ({ id, title, script }))
-  const before = scripts()
-  const first = { id: randomUUID(), title: 'Build', script: 'make' }
-  const second = { id: randomUUID(), title: 'Test', script: 'make test' }
-  await Promise.all([change({ add: [first] }), change({ add: [second] })])
-  await change({ add: [first, second], primary: first.id.toUpperCase() })
-  await until(() => effective().find((s) => s.primary)?.id === first.id)
-  await change({ add: [first, second], primary: first.id }) // retry after disconnect
-  assert.deepEqual(scripts(), [first, ...before, second])
-  await change({ move: { id: first.id, index: before.length } })
-  await change({ move: { id: second.id.toUpperCase(), index: 0 } })
-  const edit = { ...first, title: 'Build everything', script: 'make all' }
-  await change({ edit })
-  await until(() => scripts().at(-1)?.title === edit.title)
-  assert.deepEqual(scripts(), [second, ...before, edit])
-  assert.equal(effective().find((s) => s.primary)?.id, second.id)
-  await change({ remove: edit.id })
-  await change({ remove: second.id })
-  await until(() => scripts().length === before.length)
-  assert.deepEqual(scripts(), before)
-
-  // Newly created scripts follow T3 shortcut naming, including collisions.
-  const create = { title: 'Diffs Test', script: 'echo test' }
-  const replies = await Promise.all([change({ create }), change({ create })])
-  const ids = replies.map(reply => reply.command.id)
-  assert.notEqual(ids[0], ids[1])
-  await until(() => scripts().length === before.length + 2)
-  assert.deepEqual(scripts().slice(-2), ids.map(id => ({ id, ...create })))
-  for (const id of ids) await change({ remove: id })
-  await until(() => scripts().length === before.length)
-  assert.deepEqual(scripts(), before)
-
-  const commandID = randomUUID()
-  let runID = randomUUID()
-  const send = (action, fields) =>
-    call({ terminal: { action, workspaceID, commandID, runID, directory, ...fields } })
-  const updates = () => events.filter((e) => e.commandID === commandID && e.runID === runID)
-  const output = () => updates().at(-1)?.history ?? ''
-
-  // The Unicode scalar crosses the per-variable length limit.
-  const script = '#' + 'x'.repeat(8190) + '🎨\n' +
-    'echo once >> .terminal-runs\necho "$T3CODE_PROJECT_ROOT"\necho ready\nread answer\necho "received: $answer"\nexit 7'
-  await send('run', { script })
-  await until(() => output().includes('ready'))
-  assert.ok(output().includes(directory))
-  const count = updates().length
-  await send('resume')
-  await until(() => updates().length > count && output().includes('ready'))
-  await send('input', { data: 'hello\r' })
-  await until(() => updates().some((e) => e.exitCode === 7))
-  assert.match(output(), /received: hello/)
-
-  runID = randomUUID()
-  await send('run', { script: 'cat .terminal-runs; echo waiting; read answer' })
-  await until(() => output().includes('waiting'))
-  assert.equal(output().match(/once/g)?.length, 1)
-  await send('clear')
-  await until(() => updates().some((e) => e.cleared))
-  await send('input', { data: '\x03' })
-  await until(() => updates().some((e) => e.exitCode != null))
-  assert.equal(updates().at(-1).exitCode, 130)
-
-  runID = randomUUID()
-  await send('run', { script: 'printf "\\033[31mbusy\\033[0m\\rlive\\033[K\\033[?1h"; read answer' })
-  await until(() => output().includes('live'))
-  assert.doesNotMatch(output(), /busy|\x1b/)
-  assert.equal(updates().at(-1).applicationCursorKeys, true)
-  await send('close')
-  await until(() => updates().some((e) => e.exitCode != null))
+// Use the same requests and subscription shape as the native command views.
+function commands(call, workspaceID) {
+  const project = action => call({ workspace: { id: workspaceID, action } })
+  const change = (commandID, action) => call({ command: { workspaceID, commandID, action } })
+  const follow = (commandID, active = true) => call({
+    [active ? 'subscribe' : 'unsubscribe']: { _0: commandID
+      ? { commandOutput: { workspaceID, commandID } } : { commands: { workspaceID } } },
+  })
+  const type = (commandID, runID, data) => call({
+    terminal: { workspaceID, commandID, runID: runID.toUpperCase(), action: data ? 'input' : 'clear', data },
+  })
+  return { project, change, follow, type }
 }
 
-// Both devices attach over their own T3 socket. Detaching must never stop
-// the command, and a stale observation cannot write to a different PID.
+module.exports = async function exerciseTerminal(call, until, events, workspaceID, directory) {
+  const { project, change, follow, type } = commands(call, workspaceID.toUpperCase())
+  const rows = () => events.findLast(e => e.commands)?.commands.commands
+  await follow()
+  await until(() => rows())
+  const before = rows()
+  const addCommand = { title: 'Diffs Test', script: 'echo test' }
+  const replies = await Promise.all([project({ addCommand }), project({ addCommand })])
+  const [first, second] = replies.map(reply => reply.command.id)
+  assert.notEqual(first, second)
+  await until(() => rows().length === before.length + 2)
+  await change(second.toUpperCase(), { move: { toIndex: 0 } })
+  await change(first, { update: { title: 'Build everything', script: 'make all' } })
+  await until(() => rows().at(-1)?.title === 'Build everything')
+  assert.equal(rows().find(c => c.isDefault)?.id, second)
+  await change(first, { remove: {} })
+  await change(second, { remove: {} })
+  await until(() => rows().length === before.length)
+  assert.deepEqual(rows(), before)
+
+  const { command: { id } } = await project({ idleTerminal: {} })
+  const row = () => rows().find(c => c.id === id)
+  const output = () => events.findLast(e => e.commandOutput?.commandID === id)?.commandOutput.output
+  const text = () => output()?.lines.join('\n') ?? ''
+  await follow(id)
+  await change(id, { update: { title: 'Saved', script: 'echo saved' } })
+  await until(() => row()?.script === 'echo saved')
+  await assert.rejects(change(id, { run: { directory: '/' } }), /outside this project/)
+
+  // The Unicode scalar crosses the per-variable limit. Reattaching must
+  // recover output without executing the command a second time.
+  const script = '#' + 'x'.repeat(8190) + '🎨\n' +
+    'echo once >> .terminal-runs\necho "$T3CODE_PROJECT_ROOT"\necho ready\nread answer\necho "received: $answer"\nexit 7'
+  await change(id, { run: { directory, script } })
+  await until(() => text().includes('ready') && output()?.live)
+  assert.ok(text().includes(directory))
+  const old = output().live.runID
+  await follow(id, false)
+  await follow(id)
+  await until(() => text().includes('ready') && output()?.live?.runID !== old)
+  await assert.rejects(type(id, old, 'stale\r'), /no longer running/)
+  await type(id, output().live.runID, 'hello\r')
+  await until(() => row()?.exitCode === 7 && text().includes('received: hello'))
+
+  await change(id, { run: { directory, script: 'cat .terminal-runs; echo waiting; read answer' } })
+  await until(() => text().includes('waiting') && output()?.live)
+  assert.equal(text().match(/once/g)?.length, 1)
+  await type(id, output().live.runID)
+  await until(() => !text().includes('waiting'))
+  await change(id, { stop: {} })
+  await until(() => row()?.exitCode === 130)
+  await change(id, { run: { directory, script: 'printf "\\033[31mbusy\\033[0m\\rlive\\033[K\\033[?1h"; read answer' } })
+  await until(() => text().includes('live'))
+  assert.doesNotMatch(text(), /busy|\x1b/)
+  assert.equal(output().usesApplicationCursorKeys, true)
+  await change(id, { remove: {} })
+  await until(() => !row())
+  await follow(id, false)
+  await follow(null, false)
+}
+
+// A remote start, another device detaching, and input from the phone all
+// travel over each device's authenticated T3 socket.
 module.exports.paired = async (host, phone, mac, workspaceID, directory) => {
-  const session = { workspaceID, commandID: randomUUID(), runID: randomUUID() }
-  const send = (client, action, fields) => client.call({ terminal: { ...session, action, ...fields } })
-  await send(host, 'run', { directory, script: 'echo started; read answer; echo "got $answer"; exit 9' })
-  const ready = s => s.terminal?.history?.includes('started')
-  await host.waitFor(ready)
-  const pid = host.state.terminal.pid
-  assert.ok(pid > 0)
-  await send(phone, 'resume', { pid: pid + 1 })
-  await phone.waitFor(s => s.terminal?.error?.includes('restarted'))
-  await assert.rejects(send(phone, 'input', { data: 'stale\r' }), /no longer running/)
-  await Promise.all([phone, mac].map(async client => {
-    await send(client, 'resume', { pid })
-    await client.waitFor(ready)
+  const devices = [host, phone, mac].map(client => ({
+    ...client, ...commands(client.call, workspaceID),
   }))
-  await send(mac, 'detach')
-  await send(phone, 'clear')
-  await host.waitFor(s => s.terminal?.cleared)
-  await send(phone, 'input', { data: 'from phone\r' })
-  for (const client of [phone, host]) {
-    await client.waitFor(s => s.terminal?.exitCode === 9)
-    assert.match(client.state.terminal.history, /got from phone/)
-    assert.doesNotMatch(client.state.terminal.history, /started/)
+  const [local, mobile, other] = devices
+  for (const client of devices) await client.follow()
+  const script = 'echo started; read answer; echo "got $answer"; exit 9'
+  const { command: { id } } = await mobile.project({ runInTerminal: { directory, script } })
+  const row = s => s.commands?.commands.find(c => c.id === id)
+  const output = s => s.commandOutput?.output
+  const text = s => output(s)?.lines.join('\n') ?? ''
+  await Promise.all(devices.map(async client => {
+    await client.waitFor(s => row(s)?.isRunning)
+    await client.follow(id)
+    await client.waitFor(s => output(s)?.live && text(s).includes('started'))
+  }))
+  await other.follow(id, false)
+  const { runID } = output(mobile.state).live
+  await mobile.type(id, runID)
+  await local.waitFor(s => !text(s).includes('started'))
+  await mobile.type(id, runID, 'from phone\r')
+  for (const client of [mobile, local]) {
+    await client.waitFor(s => row(s)?.exitCode === 9 && text(s).includes('got from phone'))
+    assert.doesNotMatch(text(client.state), /started/)
+    await client.follow(id, false)
   }
-  assert.equal(mac.state.terminal.exitCode, undefined)
+  assert.match(text(other.state), /started/)
+  await mobile.change(id, { remove: {} })
+  for (const client of devices) await client.follow(null, false)
 }

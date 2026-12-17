@@ -5,6 +5,7 @@ struct TaskModelMenuItems: View {
     let provider: AgentProvider
     let selection: TaskModelSelection
     let models: [AgentModel]
+    let selectedEffort: String?
     let perform: (TaskAction) -> Void
 
     private var currentModel: AgentModel? { models.model(running: selection.model) }
@@ -58,7 +59,12 @@ struct TaskModelMenuItems: View {
                 .labelsHidden()
                 .pickerStyle(.inline)
             } label: {
+                #if os(macOS)
+                // AppKit can omit the checkmark image on submenu rows.
+                Text(selected ? "\(model.name) · \(selectedEffort ?? "Current")" : model.name)
+                #else
                 label
+                #endif
             }
             .accessibilityAddTraits(selected ? .isSelected : [])
         }
