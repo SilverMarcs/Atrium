@@ -1,0 +1,85 @@
+import AVFoundation
+import Foundation
+import ImageIO
+import UniformTypeIdentifiers
+
+/// Images in chats: thumbnails of what a prompt attached, and the files agents
+/// show and prompts' originals, read each time a client asks.
+nonisolated enum TranscriptImage {
+    /// The sizes clients may ask for, in pixels on the longer side.
+    static let displaySizes = 64...4096
+
+    /// Formats every client shows as they are, so a file in one that already
+    /// fits is sent untouched, keeping animation and transparency.
+    private static let clientTypes = Set([UTType.png, .jpeg, .gif, .heic, .webP].map(\.identifier))
+
+    /// The image file for a client to show, no larger than `maxPixelSize` on
+    /// its longer side: the file itself when it fits in a format clients show,
+    /// or else a scaled copy. Nil for a file that isn't an image or is too large.
+    @concurrent
+    static func display(at url: URL, maxPixelSize: Int) async -> Data? {
+        guard let source = source(at: url) else { return nil }
+        let bytes = try? url.resourceValues(forKeys: [.fileSizeKey]).fileSize
+        return display(source, bytes: bytes, maxPixelSize: maxPixelSize) { try? Data(contentsOf: url) }
+    }
+
+    /// The image for a client to show, as `display(at:maxPixelSize:)` makes it from a file.
+    @concurrent
+    static func display(_ data: Data, maxPixelSize: Int) async -> Data? {
+        guard let source = CGImageSourceCreateWithData(data as CFData, nil) else { return nil }
+        return display(source, bytes: data.count, maxPixelSize: maxPixelSize) { data }
+    }
+
+    /// `original` when it fits, at `bytes` long, in a format clients show, or else a scaled copy.
+    private static func display(_ source: CGImageSource, bytes: Int?, maxPixelSize: Int, original: () -> Data?) -> Data? {
+        guard let (type, size) = properties(of: source) else { return nil }
+        let limit = min(max(maxPixelSize, displaySizes.lowerBound), displaySizes.upperBound)
+        let maximumBytes = Int(HostProtocol.maxPreviewImageBytes)
+        if size <= limit, clientTypes.contains(type), let bytes, bytes <= maximumBytes { return original() }
+        guard let image = scaled(source, to: min(size, limit)) else { return nil }
+        let isOpaque = [.none, .noneSkipFirst, .noneSkipLast].contains(image.alphaInfo)
+        guard let data = encode(image, as: isOpaque ? .jpeg : .png, quality: 0.85), data.count <= maximumBytes else { return nil }
+        return data
+    }
+
+    private static func source(at url: URL) -> CGImageSource? {
+        guard url.isFileURL else { return nil }
+        return CGImageSourceCreateWithURL(url as CFURL, nil)
+    }
+
+    /// The image's type and longer side in pixels, if the source holds one.
+    private static func properties(of source: CGImageSource) -> (String, Int)? {
+        guard CGImageSourceGetCount(source) > 0, let type = CGImageSourceGetType(source) as String?,
+              let properties = CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [CFString: Any],
+              let width = properties[kCGImagePropertyPixelWidth] as? Int,
+              let height = properties[kCGImagePropertyPixelHeight] as? Int, width > 0, height > 0 else { return nil }
+        return (type, max(width, height))
+    }
+
+    /// The first frame, upright and scaled to fit `maxPixelSize`.
+    private static func scaled(_ source: CGImageSource, to maxPixelSize: Int) -> CGImage? {
+        let options: [CFString: Any] = [kCGImageSourceCreateThumbnailFromImageAlways: true,
+                                       kCGImageSourceThumbnailMaxPixelSize: maxPixelSize,
+                                       kCGImageSourceCreateThumbnailWithTransform: true]
+        return CGImageSourceCreateThumbnailAtIndex(source, 0, options as CFDictionary)
+    }
+
+    private static func encode(_ image: CGImage, as type: UTType, quality: Double) -> Data? {
+        let output = NSMutableData()
+        guard let destination = CGImageDestinationCreateWithData(output, type.identifier as CFString, 1, nil) else { return nil }
+        CGImageDestinationAddImage(destination, image, [kCGImageDestinationLossyCompressionQuality: quality] as CFDictionary)
+        guard CGImageDestinationFinalize(destination) else { return nil }
+        return output as Data
+    }
+}
+
+extension TranscriptImage {
+    /// A frame from early in a video, upright and scaled to fit `maxPixelSize`,
+    /// for a client to show before it plays. Nil for a file that isn't a video.
+    @concurrent
+    static func poster(ofVideoAt url: URL, maxPixelSize: Int) async -> Data? {
+        let limit = min(max(maxPixelSize, displaySizes.lowerBound), displaySizes.upperBound)
+        guard let image = await AVURLAsset(url: url).posterFrame(maxPixelSize: limit) else { return nil }
+        return encode(image, as: .jpeg, quality: 0.85)
+    }
+}

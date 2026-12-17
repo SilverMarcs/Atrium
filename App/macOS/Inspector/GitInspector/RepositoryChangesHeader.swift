@@ -7,7 +7,7 @@ import SwiftUI
 struct RepositoryChangesHeader: View {
     let state: GitInspectorState
     let status: GitRepositoryStatus
-    @State private var showsCommit = false
+    @State private var commitSnapshot: GitRepositoryStatus?
 
     var body: some View {
         let summary = state.summary(of: status)
@@ -40,12 +40,13 @@ struct RepositoryChangesHeader: View {
                     .fixedSize()
             }
             SyncCountsButton(model: state.model, status: status)
-            if status.isDirty {
-                Button("Commit…") { showsCommit = true }
+            if !status.files.isEmpty {
+                Button("Commit…") { commitSnapshot = status }
                     .controlSize(.small)
                     .fixedSize()
-                    .popover(isPresented: $showsCommit, arrowEdge: .bottom) {
-                        GitCommitPopover(state: state, status: status, isPresented: $showsCommit)
+                    .disabled(!status.canCommit || state.model.isBusy)
+                    .popover(item: $commitSnapshot, arrowEdge: .bottom) { snapshot in
+                        CommitChangesView(source: state.model, status: snapshot)
                     }
             }
             GitRepositoryMenu(state: state, status: status)
@@ -66,7 +67,7 @@ struct RepositoryChangesHeader: View {
         .menuStyle(.button)
         .buttonStyle(.borderless)
         .foregroundStyle(.secondary)
-        .disabled(isLocked)
+        .disabled(isLocked || state.model.isBusy)
         .help(isLocked ? "This chat’s worktree keeps its branch" : "Switch Branch")
     }
 }
@@ -78,7 +79,7 @@ private struct SyncCountsButton: View {
     let status: GitRepositoryStatus
 
     var body: some View {
-        let ahead = status.unpushedCommits.count
+        let ahead = status.aheadCount
         let behind = status.remoteAheadCount
         if !status.isSynced {
             Button {
@@ -96,12 +97,13 @@ private struct SyncCountsButton: View {
             .buttonStyle(.borderless)
             .foregroundStyle(.secondary)
             .help(ahead > 0 ? status.pushTitle : status.pullTitle)
+            .disabled(model.isBusy || (ahead > 0 ? !status.canPush : !status.hasTrackingBranch))
         }
     }
 }
 
 private extension GitRepositoryStatus {
-    var pushTitle: String { Self.title("Push", unpushedCommits.count) }
+    var pushTitle: String { hasTrackingBranch ? Self.title("Push", aheadCount) : "Publish Branch…" }
     var pullTitle: String { Self.title("Pull", remoteAheadCount) }
 
     /// "Push 2 Commits", or just "Push" when there's none.
@@ -117,15 +119,13 @@ private struct BranchItems: View {
     let repository: GitRepositoryStatus
 
     var body: some View {
-        let worktrees = repository.worktrees.filter { !$0.isMain && !$0.isBare }
-        // A branch checked out in a linked worktree is listed as that worktree.
-        let branches = repository.localBranches.filter { branch in !worktrees.contains { $0.branch == branch } }
-        let current = repository.worktrees.first { $0.isCurrent && !$0.isMain }
+        let worktrees = repository.selectableWorktrees
+        let branches = repository.selectableBranches
 
         Section("Branches") {
             ForEach(branches, id: \.self) { branch in
                 Toggle(branch, isOn: Binding(
-                    get: { current == nil && repository.branchName == branch },
+                    get: { repository.branchName == branch },
                     set: { _ in Task { await project.git.model.selectBranch(branch, in: repository) } }
                 ))
             }
@@ -133,9 +133,9 @@ private struct BranchItems: View {
         if !worktrees.isEmpty {
             Section("Worktrees") {
                 ForEach(worktrees, id: \.path) { worktree in
-                    Toggle(worktree.branch ?? "(detached)", isOn: Binding(
-                        get: { current?.path == worktree.path },
-                        set: { _ in if !worktree.isCurrent { project.git.activateWorktree(worktree, in: repository) } }
+                    Toggle(worktree.branch ?? worktree.displayName, isOn: Binding(
+                        get: { worktree.isCurrent },
+                        set: { _ in if !worktree.isCurrent { project.git.model.selectWorktree(worktree, in: repository) } }
                     ))
                 }
             }
@@ -143,8 +143,6 @@ private struct BranchItems: View {
     }
 }
 
-/// A repository's other actions: its branches and history, syncing with its
-/// remote, staging or discarding every change, and changing its latest commit.
 private struct GitRepositoryMenu: View {
     let state: GitInspectorState
     let status: GitRepositoryStatus
@@ -163,6 +161,7 @@ private struct GitRepositoryMenu: View {
         .menuIndicator(.hidden)
         .fixedSize()
         .help("More")
+        .disabled(model.isBusy)
     }
 
     @ViewBuilder
@@ -177,7 +176,7 @@ private struct GitRepositoryMenu: View {
                 state.branchListSnapshot = status
             }
         }
-        Button("History…", systemImage: "clock.arrow.circlepath") {
+        Button("Branch Commits…", systemImage: "clock.arrow.circlepath") {
             state.commitLogRepository = status
         }
 
@@ -185,99 +184,10 @@ private struct GitRepositoryMenu: View {
         Button(status.pushTitle, systemImage: "arrow.up") {
             Task { await model.push(status) }
         }
-        .disabled(status.branchName == nil || (status.unpushedCommits.isEmpty && status.hasTrackingBranch))
+        .disabled(!status.canPush)
         Button(status.pullTitle, systemImage: "arrow.down") {
             Task { await model.pull(status) }
         }
-        .disabled(status.remoteAheadCount == 0)
-        Button("Fetch", systemImage: "arrow.clockwise") {
-            Task { await model.fetch(status) }
-        }
-
-        Divider()
-        Button("Stage All", systemImage: "tray.and.arrow.down") {
-            Task { await model.stage(status.unstagedFiles, in: status) }
-        }
-        .disabled(status.unstagedFiles.isEmpty)
-        Button("Unstage All", systemImage: "tray.and.arrow.up") {
-            Task { await model.unstage(status.stagedFiles, in: status) }
-        }
-        .disabled(status.stagedFiles.isEmpty)
-        Button("Discard All…", systemImage: "arrow.uturn.backward", role: .destructive) {
-            model.prompt = .discard(nil, status)
-        }
-        .disabled(!status.isDirty)
-
-        if let latest = status.unpushedCommits.first {
-            Divider()
-            Button("Rename Last Commit…", systemImage: "pencil") {
-                state.renameCommitMessage = latest.message
-                state.renameCommitRepository = status
-            }
-            Button("Undo Last Commit", systemImage: "arrow.uturn.backward") {
-                state.undoCommitRepository = status
-            }
-            .disabled(status.isDirty)
-        }
-    }
-}
-
-/// Commits a repository's changes: its staged files, or every change when
-/// none are staged, which the popover says before it commits.
-private struct GitCommitPopover: View {
-    let state: GitInspectorState
-    let status: GitRepositoryStatus
-    @Binding var isPresented: Bool
-    @State private var isCommitting = false
-
-    private var checkout: URL { status.repositoryRootURL }
-
-    private var message: Binding<String> {
-        Binding { state.commitMessages[checkout] ?? "" } set: { state.commitMessages[checkout] = $0 }
-    }
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            TextField("Commit message", text: message, axis: .vertical)
-                .lineLimit(3...8)
-                .textFieldStyle(.roundedBorder)
-            Text(summary)
-                .font(.caption)
-                .foregroundStyle(.secondary)
-                .fixedSize(horizontal: false, vertical: true)
-            HStack {
-                Spacer()
-                Button("Cancel", role: .cancel) { isPresented = false }
-                    .keyboardShortcut(.cancelAction)
-                Button("Commit", action: commit)
-                    .keyboardShortcut(.defaultAction)
-                    .disabled(isCommitting || message.wrappedValue.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
-            }
-        }
-        .padding()
-        .frame(width: 320)
-    }
-
-    /// What committing takes.
-    private var summary: String {
-        let staged = status.stagedFiles.count
-        if staged > 0 {
-            return "Commits the \(staged) staged \(staged == 1 ? "file" : "files")."
-        }
-        let changed = status.unstagedFiles.count
-        return "Nothing is staged, so this commits all \(changed) changed \(changed == 1 ? "file" : "files")."
-    }
-
-    private func commit() {
-        let text = message.wrappedValue
-        isCommitting = true
-        Task {
-            let committed = await state.commit(message: text, in: state.status(at: checkout) ?? status)
-            isCommitting = false
-            guard committed else { return }
-            // Keep a message edited meanwhile.
-            if state.commitMessages[checkout] == text { state.commitMessages[checkout] = nil }
-            isPresented = false
-        }
+        .disabled(!status.hasTrackingBranch)
     }
 }

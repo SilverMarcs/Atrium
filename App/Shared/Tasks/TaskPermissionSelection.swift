@@ -4,8 +4,6 @@ nonisolated struct TaskPermissionSelection: Equatable, Sendable {
     var mode: PermissionMode?
     /// The modes the agent can use with its model, as its host allows.
     var available: [PermissionMode]
-    /// The modes the chat switches to only by restarting.
-    var needingRestart: [PermissionMode]
     var canSelect: Bool
 }
 
@@ -16,7 +14,6 @@ extension WireTask {
         return TaskPermissionSelection(
             mode: permissionMode,
             available: available,
-            needingRestart: permissionModesNeedingRestart ?? [],
             canSelect: actions.contains(.selectModel)
         )
     }

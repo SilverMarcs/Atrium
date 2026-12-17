@@ -27,8 +27,7 @@ final class PullRequestPageModel {
 
     private(set) var details: PullRequestDetails?
     private(set) var detailsError: String?
-    /// Its changes as GitHub shows them, compared in its repository's
-    /// checkout on the host.
+    /// T3 reads the linked PR directly, even when the host has no local branch.
     private(set) var files: [GitChangedFile] = []
     /// What the files' diffs are taken between, once they've loaded.
     private(set) var stage: GitDiffStage?
@@ -40,21 +39,15 @@ final class PullRequestPageModel {
     /// Whether a change is being made on GitHub.
     private(set) var isUpdating = false
     var actionError: String?
-    /// Whether a merge deletes the branch on GitHub; the repository's own
-    /// setting until it's changed.
+    /// Ask T3 to delete the source branch after a successful merge.
     var deletesBranch = false
     /// Goes up with each refresh the user asks for, which fetches again.
     private(set) var refreshes = 0
 
-    @ObservationIgnored private var tookBranchSetting = false
-    @ObservationIgnored private var fetchedRefreshes = 0
-
-    /// Opens on its files, or on its overview when its repository isn't
-    /// checked out, since then its files can't be shown.
     init(host: HostClient, pullRequest: PullRequest) {
         self.host = host
         url = pullRequest.url
-        segment = pullRequest.local == nil ? .overview : .files
+        segment = .files
     }
 
     func refresh() {
@@ -66,15 +59,10 @@ final class PullRequestPageModel {
         Task { await perform(action) }
     }
 
-    /// Reads it from GitHub, and its changes in the project `workspaceID`;
-    /// the repository is fetched first after a refresh, else unless it was
-    /// a few minutes ago.
-    func load(_ pullRequest: PullRequest, workspaceID: UUID?) async {
-        let fetching = refreshes != fetchedRefreshes
-        fetchedRefreshes = refreshes
+    func load() async {
         async let read: Void = loadDetails()
-        async let compared: Void = loadFiles(of: pullRequest, workspaceID: workspaceID, fetching: fetching)
-        _ = await (read, compared)
+        async let patches: Void = loadFiles()
+        _ = await (read, patches)
     }
 
     /// Changes it on GitHub, taking how it is after when the host could
@@ -106,44 +94,21 @@ final class PullRequestPageModel {
     private func take(_ details: PullRequestDetails) {
         self.details = details
         detailsError = nil
-        if !tookBranchSetting {
-            tookBranchSetting = true
-            deletesBranch = details.deletesBranchOnMerge
-        }
+        if !details.canDeleteBranch { deletesBranch = false }
     }
 
-    /// What GitHub shows: its copies of both branches, however far the
-    /// local ones are behind; the local branch only once the remote one is
-    /// gone, as after merging. Offline, the remote's branches as last fetched.
-    private func loadFiles(of pullRequest: PullRequest, workspaceID: UUID?, fetching: Bool) async {
-        guard let workspaceID, let local = pullRequest.local else {
-            files = []
-            stage = nil
-            filesError = "Its repository isn’t checked out on \(host.isLocal ? "this Mac" : host.name)."
-            return
-        }
-        let root = local.repository
-        let host = host
-        func git(_ operation: GitOperation) async throws -> GitReply {
-            try await host.git(operation, in: root, workspace: workspaceID)
-        }
+    private func loadFiles() async {
         do {
-            _ = try? await git(fetching ? .fetch : .fetchIfStale)
-            guard case .branches(let listing) = try await git(.branches) else {
+            guard case .git(.files(let updated)) = try await host.request(.pullRequest(url: url, action: .files)) else {
                 throw HostClientError.unexpectedReply
             }
-            let base = pullRequest.base.map { "\(local.remote)/\($0)" }
-            let remoteHead = "\(local.remote)/\(pullRequest.branch)"
-            let head = listing.remoteBranches.contains { $0.name == remoteHead } ? remoteHead : pullRequest.branch
-            guard case .comparison(let comparison) = try await git(.compare(base: base, head: head)) else {
-                throw HostClientError.unexpectedReply
-            }
+            try Task.checkCancellation()
             #if os(macOS)
-            // The branch's name stays as its head moves, so its diffs are read again.
-            if comparison.files != files { diffs.reload(root) }
+            // Another push can change the patch without changing its line counts.
+            diffs.reload(url)
             #endif
-            files = comparison.files
-            stage = .comparison(mergeBase: comparison.mergeBase, head: head)
+            files = updated
+            stage = .pullRequest(url: url)
             filesError = nil
         } catch is CancellationError {
         } catch {

@@ -22,7 +22,7 @@ struct TaskActionButton: View {
         case .snooze: .indigo
         case .markRead, .markUnread: .blue
         case .delete: .red
-        case .restore, .unsnooze, .fork, .forkInto, .rename: nil
+        case .restore, .unsnooze, .fork, .rename: nil
         }
     }
 }
@@ -35,7 +35,6 @@ extension TaskMenuAction {
         case .snooze: "Snooze"
         case .unsnooze: "Unsnooze Thread"
         case .fork: "Fork"
-        case .forkInto(let provider): provider.name
         case .rename: "Rename Chat"
         case .markRead: "Mark as Read"
         case .markUnread: "Mark as Unread"
@@ -49,7 +48,7 @@ extension TaskMenuAction {
         case .restore: "arrow.uturn.backward"
         case .snooze: "moon.zzz"
         case .unsnooze: "bell"
-        case .fork, .forkInto: "arrow.triangle.branch"
+        case .fork: "arrow.triangle.branch"
         case .rename: "pencil"
         case .markRead: "envelope.open"
         case .markUnread: "envelope.badge"

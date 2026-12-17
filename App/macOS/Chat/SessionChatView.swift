@@ -7,7 +7,7 @@ struct SessionChatView: View {
   let project: Project?
   @Environment(AppModel.self) private var app
   @AppStorage(ChatFontSize.key) private var chatFontSize = ChatFontSize.default
-  @AppStorage(SendMode.key) private var sendMode = SendMode.steer
+  @AppStorage(SendMode.key) private var sendMode = T3ComposerDefaults.followUpBehavior
   @State private var pin = TimelinePin()
   @State private var anchorSpace = TimelineAnchorSpace()
   @State private var turnFill = TurnFill()
@@ -40,23 +40,15 @@ struct SessionChatView: View {
   var body: some View {
     let composer = app.hosts.composer(for: item.id)
     let actions = promptActions(composer)
-    let transcript = conversation.transcripts[task.id]
+    let transcript = conversation.pages[task.id]?.messages
     let prompts = conversation.pendingPrompts[task.id] ?? []
-    let turns = ConversationTurns(
-      messages: conversation.displayMessages(for: task.id), pendingPrompts: prompts, status: task.status)
-    let rows = conversation.rows(for: task.id, turns: turns, queued: task.queuedPrompt)
+    let rows = conversation.rows(for: task.id, messages: transcript ?? [], queued: conversation.pages[task.id]?.queue ?? [])
     let footerStatus = conversation.footerStatus(for: task.id, status: item.progressStatus)
-    let replyForks = task.actions.contains(.fork)
-      ? ReplyForkPoint.points(in: rows.map(\.message), liveIDs: turns.liveIDs) : [:]
     // A queued prompt hasn't started a turn yet.
     let queuedRowID = rows.last?.queuedPrompt == nil ? nil : rows.last?.id
     let newestPromptID = rows.last { $0.message.role == .user && $0.queuedPrompt == nil }?.id
-    // A prompt sent from here starts the latest turn, held at the top of the
-    // timeline. A host can give the held prompt a new ID, as Claude does once
-    // it saves the turn; the prompt that starts the latest turn stays held instead.
     let anchorID = anchorSpace.anchorID.flatMap { id in
-      rows.contains { $0.id == id } ? id
-        : rows.last { $0.message.role == .user && !$0.message.isSteer && $0.queuedPrompt == nil }?.id
+      rows.contains { $0.id == id && $0.queuedPrompt == nil } ? id : nil
     }
     ScrollViewReader { proxy in
       ScrollView {
@@ -69,20 +61,17 @@ struct SessionChatView: View {
             .frame(height: 4)
             .id(Self.topID)
             .accessibilityHidden(true)
+          EarlierMessagesButton(item: item)
           ForEach(rows.enumerated(), id: \.element.id) { index, row in
             SessionChatMessageRow(
               message: row.message,
-              isStreaming: turns.liveIDs.contains(row.id),
-              progressIDs: turns.progressIDs(in: row.message),
-              isRewindable: row.pendingPrompt == nil && row.message.editTarget != nil,
               pendingPrompt: row.pendingPrompt,
-              queuedPrompt: row.queuedPrompt,
-              replyFork: replyForks[row.id]
+              queuedPrompt: row.queuedPrompt
             )
             .equatable()
             // The first message has the usual gap above it too, so held at
             // the top it sits as far below the toolbar as a later prompt.
-            .padding(.top, index == 0 ? ChatMessageSpacing.standard : ChatMessageSpacing.before(row.message.role, after: rows[index - 1].message.role))
+            .padding(.top, index == 0 ? ChatMessageSpacing.standard : ChatMessageSpacing.before(row.message, after: rows[index - 1].message.role))
             .background {
               if row.id == anchorID { TurnTopReporter(fill: turnFill) }
             }
@@ -90,7 +79,7 @@ struct SessionChatView: View {
             .onDisappear { endCheck.laidOut.remove(row.id) }
             .transition(.identity)
           }
-          TaskChatStatusFooter(status: footerStatus, toolCall: turns.latestToolCall)
+          TaskChatStatusFooter(status: footerStatus, toolCall: transcript?.last?.t3?.activity)
             .padding(.top, footerStatus == .processing || footerStatus == .waiting ? ChatMessageSpacing.standard : 0)
             .transition(.identity)
           if let transcriptError {
@@ -113,7 +102,7 @@ struct SessionChatView: View {
         }
         .id(stackID)
         .coordinateSpace(.named(TurnFill.coordinateSpace))
-        .modifier(ReplyPrefetch(rows: rows, turns: turns))
+        .modifier(ReplyPrefetch(rows: rows))
         .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { flights.rowWidth = $0 }
         // Only across: the rows' frame in the window moves with every scrolled frame.
         .onGeometryChange(for: CGFloat.self) { $0.frame(in: .global).maxX } action: { flights.rowsMaxX = $0 }
@@ -190,7 +179,7 @@ struct SessionChatView: View {
       .safeAreaInset(edge: .bottom) {
         // A subagent answers only to its own agent.
         if !task.isSubagent {
-          ComposerBar(item: item, prompt: composerPrompt(status: footerStatus, toolCall: turns.latestToolCall)) { frame in
+          ComposerBar(item: item, prompt: composerPrompt(status: footerStatus, toolCall: transcript?.last?.t3?.activity)) { frame in
             send(composer, from: frame, mode: sendMode)
           } accessory: {
             if let draft = host.newChatDraft(task.id) {
@@ -227,7 +216,7 @@ struct SessionChatView: View {
         guard composer.messageEdit == nil else { return }
         // A draft's first prompt carries on in the task the host creates for it.
         if host.drafts[old.taskID]?.taskID == new.taskID, anchorSpace.anchorID == nil {
-          anchorSpace.anchorID = rows.last { $0.message.role == .user && $0.id.hasPrefix("pending-") }?.id
+          anchorSpace.anchorID = newestPromptID
         }
         let continuesConversation = old.taskID == new.taskID || TaskDraft.isDraftID(old.taskID)
         let preservesTurn = continuesConversation && anchorSpace.anchorID.map {
@@ -253,7 +242,7 @@ struct SessionChatView: View {
         guard new.lastID != old.lastID, new.count >= old.count else { return }
         // A prompt sent from here is held at the top, and each prompt after
         // it takes its place there, even when the reader had scrolled up.
-        let sentFromHere = new.lastID?.hasPrefix("pending-") == true
+        let sentFromHere = prompts.contains { $0.timelineID == new.lastID }
         if new.lastID == newestPromptID, let newestPromptID, sentFromHere || anchorSpace.anchorID != nil {
           hold(newestPromptID, proxy)
           return
@@ -274,16 +263,10 @@ struct SessionChatView: View {
           proxy.scrollTo(messageID, anchor: .center)
         }
       }
-      .onChange(of: composer.editedPromptID) { _, id in
-        guard let id else { return }
-        // Replacing an older turn shrinks the transcript, so it can't use the
-        // new-row check above to hold its prompt.
-        hold("pending-" + id.uuidString, proxy)
-      }
       // A "! " draft's command shows running in the project's terminal.
       .onChange(of: composer.terminalRun) { _, run in
         guard let run, let project, project.workspaceID == run.workspaceID else { return }
-        project.selectedCommand = .command(run.commandID)
+        project.selectedCommand = run.commandID
         if app.selectedTask?.id == item.id { app.showCommandOutput(in: project) }
       }
       .onChange(of: chatFontSize, initial: true) { flights.fontSize = chatFontSize }
@@ -305,12 +288,8 @@ struct SessionChatView: View {
       requests: item.pendingRequests,
       respond: { request, decision in
         _ = try await host.request(.task(id: request.taskID, action: .respond(interactionID: request.id, decision: decision)))
-      },
-      // Requests from subagents are answered in their session's own terminal too.
-      openTerminal: host.isLocal && task.actions.contains(.openTerminal)
-        ? { host.send(.task(id: task.id, action: .openTerminal)) } : nil
+      }
     ))
-    .focusedSceneValue(\.latestPromptEdit, latestPromptEdit(rows: rows, actions: actions))
     .composerAttachmentPickers(composer)
     .focusedSceneValue(\.showScratchpad, task.workspaceID == nil || task.isSubagent ? nil : { composer.isShowingScratchpad = true })
     .sheet(isPresented: Bindable(composer).isShowingScratchpad) {
@@ -341,50 +320,24 @@ struct SessionChatView: View {
   private func composerPrompt(status: AgentThreadStatus, toolCall: TranscriptToolCall?) -> String {
     guard composerOnly, status == .processing || status == .waiting else { return "Message \(task.provider.name)…" }
     guard let toolCall else { return "\(task.provider.name) is working…" }
-    // The field cuts a long line off.
-    let argument = toolCall.argument?.split(whereSeparator: \.isNewline).first.map(String.init)
-    return [toolCall.name, argument].compactMap { $0 }.joined(separator: " ") + "…"
+    return toolCall.name + "…"
   }
 
-  /// Reads the task's state when a bubble's menu asks, rather than handing
-  /// every row values that change with each send.
   private func promptActions(_ composer: TaskComposer) -> PromptActions {
     PromptActions(
-      isEditEnabled: { [host, taskID = task.id] messageID in
-        host.task(taskID)?.actions.contains(.editMessage) == true
-          && host.conversations.pendingPrompts[taskID]?.isEmpty != false
-          && composer.canBeginEditing(messageID)
-      },
-      edit: { [host, taskID = task.id] message in
+      forkAfter: { [hosts = app.hosts, item] runID in hosts.fork(item, runID: runID) },
+      editQueued: { [host, taskID = task.id] prompt in
         guard let task = host.displayedTask(taskID) else { return }
-        composer.beginEditing(message, in: HostTask(host: host, task: task))
+        composer.editQueuedPrompt(prompt, of: HostTask(host: host, task: task))
       },
-      isForkEnabled: { [host, taskID = task.id] in host.task(taskID)?.actions.contains(.fork) == true },
-      fork: { [host, hosts = app.hosts, taskID = task.id] message in
+      sendQueuedNow: { [host, taskID = task.id] prompt in
         guard let task = host.displayedTask(taskID) else { return }
-        hosts.fork(HostTask(host: host, task: task), into: task.provider, before: message)
+        composer.sendQueuedPromptNow(prompt, of: HostTask(host: host, task: task))
       },
-      forkAfter: { [host, hosts = app.hosts, taskID = task.id] point in
-        guard let task = host.displayedTask(taskID) else { return }
-        hosts.fork(HostTask(host: host, task: task), into: task.provider, after: point)
-      },
-      editQueued: { [host, taskID = task.id] in
-        guard let task = host.displayedTask(taskID) else { return }
-        composer.editQueuedPrompt(of: HostTask(host: host, task: task))
-      },
-      sendQueuedNow: { [host, taskID = task.id] in
-        guard let task = host.displayedTask(taskID) else { return }
-        composer.sendQueuedPromptNow(of: HostTask(host: host, task: task))
+      cancelQueued: { [host, taskID = task.id] runID in
+        host.cancelQueued(runID, in: taskID)
       }
     )
-  }
-
-  /// The newest prompt's bubble Edit action, offered when its menu would offer it.
-  private func latestPromptEdit(rows: [ConversationRow], actions: PromptActions) -> LatestPromptEdit? {
-    guard let row = rows.last(where: { $0.message.role == .user && $0.queuedPrompt == nil }),
-          row.pendingPrompt == nil, row.message.editTarget != nil,
-          actions.isEditEnabled(row.id) else { return nil }
-    return LatestPromptEdit(messageID: row.id) { [message = row.message] in actions.edit(message) }
   }
 
   /// Sends with nothing else animating; the sent bubble flies in on its own
@@ -501,7 +454,7 @@ final class ChatLinkOpener {
     if let openPullRequest = openPullRequest(url) {
       actions.append(MarkdownAction("Open Pull Request", systemImage: "arrow.triangle.pull", perform: openPullRequest))
     }
-    if let browse, app?.integrationSettings.isBrowserEnabled == true {
+    if let browse {
       actions.append(MarkdownAction("Open in Browser Tab", systemImage: "globe") { browse(url) })
     }
     let browser = NSWorkspace.shared.urlForApplication(toOpen: url).map { FileManager.default.displayName(atPath: $0.path) }

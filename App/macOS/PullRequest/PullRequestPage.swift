@@ -48,7 +48,7 @@ struct PullRequestPage: View {
             .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
         .task(id: LoadKey(pullRequest: pullRequest, refreshes: model.refreshes)) {
-            await model.load(pullRequest, workspaceID: project?.workspaceID)
+            await model.load()
         }
         .confirmationDialog(confirming?.title(for: pullRequest) ?? "", isPresented: $confirming.isPresent(), presenting: confirming) { confirmation in
             switch confirmation {
@@ -131,26 +131,31 @@ struct PullRequestPage: View {
     private var primaryAction: some View {
         switch pullRequest.state {
         case .draft:
-            splitButton("Ready for Review") { model.start(.markReady) } menu: { otherActions }
+            if details?.actions.contains("ready") == true {
+                splitButton("Ready for Review") { model.start(.markReady) } menu: { otherActions }
+            } else {
+                Menu("More") { otherActions }
+            }
         case .open:
             let methods = details?.mergeMethods ?? []
-            let isConflicting = details?.mergeability == .conflicting
-            // Only merging waits on its details and conflicts; the rest
-            // under the arrow stays available.
-            splitButton(methods.first?.title ?? "Merge") {
-                if let method = methods.first, !isConflicting { confirming = .merge(method) }
-            } menu: {
-                ForEach(methods, id: \.self) { method in
-                    Button(method.title) { confirming = .merge(method) }
-                        .disabled(isConflicting)
+            if let primary = methods.first {
+                splitButton(primary.title) { confirming = .merge(primary) } menu: {
+                    ForEach(methods, id: \.self) { method in
+                        Button(method.title) { confirming = .merge(method) }
+                    }
+                    if details?.canDeleteBranch == true {
+                        Toggle("Delete Branch After Merging", isOn: $model.deletesBranch)
+                    }
+                    Divider()
+                    otherActions
                 }
-                Toggle("Delete Branch After Merging", isOn: $model.deletesBranch)
-                Divider()
-                otherActions
+            } else {
+                Menu("More") { otherActions }
             }
-            .help(isConflicting ? "Resolve its conflicts first" : methods.first?.title ?? "Merge")
         case .closed:
-            splitButton("Reopen") { model.start(.reopen) } menu: { otherActions }
+            if details?.actions.contains("reopen") == true {
+                splitButton("Reopen") { model.start(.reopen) } menu: { otherActions }
+            }
         case .merged:
             EmptyView()
         }
@@ -176,10 +181,10 @@ struct PullRequestPage: View {
     /// What else can be done with it, under the primary action's arrow.
     @ViewBuilder
     private var otherActions: some View {
-        if pullRequest.state == .open {
+        if details?.actions.contains("draft") == true {
             Button("Convert to Draft", systemImage: "pencil") { model.start(.convertToDraft) }
         }
-        if pullRequest.isOpen {
+        if details?.actions.contains("close") == true {
             Button("Close Pull Request…", systemImage: "xmark.circle") { confirming = .close }
         }
         Button("Copy Link", systemImage: "link") { Pasteboard.copy(pullRequest.url.absoluteString) }
@@ -189,15 +194,14 @@ struct PullRequestPage: View {
 
     @ViewBuilder
     private var files: some View {
-        if let stage = model.stage, let repository = pullRequest.local?.repository, let project {
+        if let stage = model.stage, let project {
             if model.files.isEmpty {
                 ContentUnavailableView("No Changes", systemImage: "doc.richtext")
             } else {
                 List {
                     FileDiffSections(
                         project: project,
-                        files: model.files.map { FileDiffItem($0, in: repository, stage: stage) },
-                        status: nil,
+                        files: model.files.map { FileDiffItem($0, in: model.url, stage: stage) },
                         model: model.diffs,
                         layout: preferredLayout.fitting(sideBySide: fitsSideBySide)
                     )
@@ -209,6 +213,8 @@ struct PullRequestPage: View {
             }
         } else if let error = model.filesError {
             ContentUnavailableView("Files Unavailable", systemImage: "doc.questionmark", description: Text(error))
+        } else if model.stage != nil {
+            ContentUnavailableView("Project Unavailable", systemImage: "folder.badge.questionmark")
         } else {
             ProgressView()
         }

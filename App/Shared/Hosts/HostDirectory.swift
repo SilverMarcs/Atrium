@@ -41,12 +41,7 @@ final class HostDirectory {
     /// The last task shown, whose draft closes once another task is shown
     /// unless it's the new chat, and which the next new chat starts like.
     @ObservationIgnored private var lastShownTask: TaskRef?
-    /// The last task shown as it was then, so a new chat opened once it's
-    /// deleted still starts like it.
-    @ObservationIgnored private var lastShownSnapshot: WireTask?
-    /// Tasks marked unread, which stay unread while they're open, with the
-    /// status each was last seen in, so a new turn starting ends that.
-    @ObservationIgnored private var keptUnread: [TaskRef: AgentThreadStatus] = [:]
+    @ObservationIgnored private var viewing: [TaskRef: Int] = [:]
     /// The draft last opened as the new chat, sent or not.
     private var newChatRef: TaskRef?
     @ObservationIgnored private var notificationDestination: TaskRef?
@@ -110,17 +105,16 @@ final class HostDirectory {
     /// Whether rows need to say which host they're on.
     var showsHostNames: Bool { filter == nil && hosts.count > 1 }
 
-    /// Every visible host's tasks, newest first.
+    /// Keep each server's order when combining hosts.
     var tasks: [HostTask] {
         visibleHosts.flatMap { host in
             (host.tasks?.tasks ?? []).map { HostTask(host: host, task: $0) }
         }
-        .sorted { WireTask.newestFirst($0.task, $1.task) }
     }
 
     /// Tasks shown on their own in the list. Child sessions appear under their parent.
     var listedTasks: [HostTask] {
-        tasks.filter { $0.parent == nil }
+        tasks.filter { $0.task.listed }
     }
 
     /// Whether every visible host has sent its tasks at least once.
@@ -132,11 +126,6 @@ final class HostDirectory {
     /// connected yet, by ID.
     var unconnectedHostIDsWithoutTasks: [String] {
         visibleHosts.filter { $0.tasks == nil && !$0.isConnected }.map(\.id)
-    }
-
-    /// Whether a visible host is still loading its threads.
-    var isRefreshingTasks: Bool {
-        visibleHosts.contains { $0.tasks?.isRefreshing == true }
     }
 
     /// The host's task, or what a draft shows until the host lists it.
@@ -205,21 +194,12 @@ final class HostDirectory {
         switch action {
         case .settle: request = .settle
         case .restore: request = .restore
-        case .snooze(let duration):
-            guard let duration = duration ?? host.tasks?.snoozeDuration else { return }
-            request = .snooze(until: duration.end())
+        case .snooze(let preset): request = .snooze(preset: preset)
         case .unsnooze: request = .unsnooze
-        case .markRead:
-            keptUnread[item.id] = nil
-            request = .markRead
-        case .markUnread:
-            keptUnread[item.id] = item.task.status
-            request = .markUnread
+        case .markRead: request = .markRead
+        case .markUnread: request = .markUnread
         case .fork:
-            fork(item, into: item.task.provider)
-            return
-        case .forkInto(let provider):
-            fork(item, into: provider)
+            fork(item)
             return
         case .rename, .delete:
             return
@@ -227,45 +207,11 @@ final class HostDirectory {
         host.send(.task(id: item.task.id, action: request))
     }
 
-    /// Reads a task on screen: when it opens, and when its read state or
-    /// status changes while it's open, unless it was marked unread since it
-    /// opened or its last turn started.
-    func read(_ item: HostTask, opening: Bool) {
-        let status = item.task.status
-        if let keptStatus = keptUnread[item.id] {
-            let turnStarted = status == .processing && keptStatus != .processing
-            keptUnread[item.id] = opening || turnStarted ? nil : status
-        }
-        guard item.task.hasUnreadResult, keptUnread[item.id] == nil else { return }
-        item.host.send(.task(id: item.task.id, action: .viewed))
-    }
-
-    /// Forks the chat into a provider and opens the fork. A fork before one
-    /// of its prompts has that prompt in its composer, as each provider puts
-    /// back a prompt it goes back to.
-    func fork(_ item: HostTask, into provider: AgentProvider, before message: TranscriptMessage? = nil) {
-        fork(item, into: provider, before: message?.editTarget, prompt: message)
-    }
-
-    /// Forks the chat through a finished reply and opens the fork, its
-    /// composer left empty.
-    func fork(_ item: HostTask, into provider: AgentProvider, after point: ReplyForkPoint) {
-        fork(item, into: provider, before: point.editTarget, prompt: nil)
-    }
-
-    private func fork(_ item: HostTask, into provider: AgentProvider, before editTarget: String?, prompt message: TranscriptMessage?) {
+    func fork(_ item: HostTask, runID: String? = nil) {
         let host = item.host
         Task {
-            guard case .forked(let id, let images) = await host.perform(
-                .task(id: item.task.id, action: .fork(into: provider, before: editTarget))
-            ) else { return }
-            let ref = TaskRef(hostID: host.id, taskID: id)
-            if let message {
-                let composer = composer(for: ref)
-                composer.draft = message.text
-                await composer.attach(images)
-            }
-            open(ref)
+            guard case .task(let id) = await host.perform(.task(id: item.task.id, action: .fork(runID: runID))) else { return }
+            open(TaskRef(hostID: host.id, taskID: id))
         }
     }
 
@@ -285,64 +231,29 @@ final class HostDirectory {
         return ref
     }
 
-    /// Opens the new chat like the chat on screen, or the last one shown:
-    /// on its host, in its project, with its agent, model, effort and fast
-    /// mode. Every new chat button and ⌘N open it this way.
     func openNewChat() {
         guard let ref = prepareNewChat() else { return }
         open(ref)
     }
 
-    /// Prepares the new chat as `openNewChat()` does, without navigating, for
-    /// a detail column with nothing in it. With no chat shown yet, or one
-    /// whose host or agent can't start another, it's the unsent new chat as
-    /// it is, else one in the project this device last started a task in.
-    /// While the lists are narrowed to a host that can start one, the new
-    /// chat goes there, even when the chat shown is on another host, unless
-    /// the chat shown is the new chat itself, wherever it was moved.
+    /// Keep navigation local. T3 decides whether the previous model carries over.
     @discardableResult
     func prepareNewChat() -> TaskRef? {
-        if let newChat, lastShownTask == newChat { return newChat }
-        let filterHost = newChatHosts.first { $0.id == filter }
-        func isOnFilterHost(_ hostID: String) -> Bool { filterHost.map { $0.id == hostID } ?? true }
-        if let item = lastShownTask.flatMap(lastShown), isOnFilterHost(item.host.id),
-           let ref = prepareNewChat(matching: item) { return ref }
-        if let newChat, isOnFilterHost(newChat.hostID) { return newChat }
-        let lastHost = UserDefaults.standard.string(forKey: HostClient.newTaskHostKey)
-        guard let host = filterHost ?? newChatHosts.first(where: { $0.id == lastHost }) ?? newChatHosts.first,
-              let workspaceID = host.defaultWorkspaceID else { return nil }
+        let selected = newChatHosts.first { $0.id == filter }
+        if let newChat, newChat == lastShownTask || selected == nil || newChat.hostID == selected?.id {
+            return newChat
+        }
+        if let lastShownTask, let item = task(lastShownTask), item.host.canStartTask,
+           selected == nil || selected?.id == item.host.id,
+           let project = item.host.workspace(item.task.workspaceID), project.defaultDraft != nil {
+            return prepareNewChat(in: WorkspaceRef(hostID: item.host.id, workspaceID: project.id), sourceThreadID: item.task.id)
+        }
+        guard let host = selected ?? newChatHosts.first, let workspaceID = host.defaultWorkspaceID else { return nil }
         return prepareNewChat(in: WorkspaceRef(hostID: host.id, workspaceID: workspaceID))
     }
 
-    /// The last task shown, or what it was if it's since been deleted.
-    private func lastShown(_ ref: TaskRef) -> HostTask? {
-        if let item = task(ref) { return item }
-        guard let host = host(ref.hostID), let snapshot = lastShownSnapshot,
-              host.resolvedTaskID(ref.taskID) == snapshot.id, !TaskDraft.isDraftID(snapshot.id) else { return nil }
-        return HostTask(host: host, task: snapshot)
-    }
-
-    /// The new chat like a task, as far as its host still offers what it
-    /// runs, or nil when its host or agent can't start another. The new chat
-    /// itself stays as it is.
-    private func prepareNewChat(matching item: HostTask) -> TaskRef? {
-        let host = item.host
-        let task = item.task
-        if let newChat, newChat.hostID == host.id, newChat.taskID == task.id { return newChat }
-        guard host.canStartTask, host.availableProviders.contains(task.provider),
-              let workspaceID = task.workspaceID, host.workspace(workspaceID) != nil else { return nil }
-        return prepareNewChat(
-            in: WorkspaceRef(hostID: host.id, workspaceID: workspaceID),
-            provider: task.provider,
-            settings: Self.startSettings(matching: task, models: host.models(for: task.provider))
-        )
-    }
-
-    /// Opens the new chat in a project on any host, moving an unsent one
-    /// there with what's typed in it. A new task's host creates it once its
-    /// first prompt is sent, so leaving one unsent leaves nothing behind.
-    func openNewChat(in workspace: WorkspaceRef, provider: AgentProvider? = nil, settings: TaskStartSettings? = nil) {
-        guard let ref = prepareNewChat(in: workspace, provider: provider, settings: settings) else { return }
+    func openNewChat(in workspace: WorkspaceRef) {
+        guard let ref = prepareNewChat(in: workspace) else { return }
         open(ref)
     }
 
@@ -353,39 +264,23 @@ final class HostDirectory {
         openNewChat(in: WorkspaceRef(hostID: host.id, workspaceID: id))
     }
 
-    private func prepareNewChat(in workspace: WorkspaceRef, provider: AgentProvider? = nil, settings: TaskStartSettings? = nil) -> TaskRef? {
+    private func prepareNewChat(in workspace: WorkspaceRef, sourceThreadID: String? = nil) -> TaskRef? {
         guard let host = host(workspace.hostID) else { return nil }
         let current = newChat
         if let current, current.hostID == host.id {
             host.updateDraft(current.taskID) { draft in
                 draft.workspaceID = workspace.workspaceID
-                if let provider {
-                    draft.provider = provider
-                    draft.settings = settings
-                }
+                draft.settings?.sourceThreadID = nil
             }
             return current
         }
-        // Moving to another host keeps the agent where that host has it enabled.
-        let previous = current.flatMap { self.host($0.hostID)?.drafts[$0.taskID]?.provider }
-        guard let provider = provider ?? previous.flatMap({ host.availableProviders.contains($0) ? $0 : nil }) ?? host.defaultProvider else { return nil }
-        let id = host.openDraft(in: workspace.workspaceID, provider: provider, settings: settings)
+        // Provider accounts belong to a single T3 environment.
+        let id = host.openDraft(in: workspace.workspaceID, sourceThreadID: sourceThreadID)
         // One on screen closes once the new one replaces it.
         if let current, !isShowing(current) { self.host(current.hostID)?.closeDraft(current.taskID) }
         let ref = TaskRef(hostID: host.id, taskID: id)
         newChatRef = ref
         return ref
-    }
-
-    /// A task's model, effort and fast mode as a new task starts with them,
-    /// or nil for its agent's defaults when the model is no longer offered.
-    static func startSettings(matching task: WireTask, models: [AgentModel]) -> TaskStartSettings? {
-        guard let model = models.model(running: task.model) else { return nil }
-        return TaskStartSettings(
-            model: model.id,
-            reasoningEffort: task.reasoningEffort.flatMap { model.reasoningEfforts.contains($0) ? $0 : nil },
-            isFastMode: model.supportsFastMode && task.isFastMode == true
-        )
     }
 
     // MARK: - Activity
@@ -406,7 +301,6 @@ final class HostDirectory {
             // A draft the new chat has moved on from leaves nothing behind.
             if let last = lastShownTask, last != ref, last != newChatRef { host(last.hostID)?.closeDraft(last.taskID) }
             lastShownTask = ref
-            lastShownSnapshot = task(ref)?.task
         }
         publishActivity()
     }
@@ -422,10 +316,21 @@ final class HostDirectory {
         startedAsDraft[ref] ?? ref
     }
 
+    func showTranscript(_ ref: TaskRef?) async {
+        guard let ref, !TaskDraft.isDraftID(ref.taskID) else { return }
+        viewing[ref, default: 0] += 1
+        publishActivity()
+        await Task.waitUntilCancelled()
+        let remaining = (viewing[ref] ?? 1) - 1
+        viewing[ref] = remaining > 0 ? remaining : nil
+        publishActivity()
+    }
+
     private func publishActivity() {
         for host in hosts {
             let taskID = visibleTask?.hostID == host.id ? visibleTask.map { host.resolvedTaskID($0.taskID) } : nil
-            host.setActivity(ClientActivity(isActive: isActive, taskID: taskID))
+            let visible = viewing.keys.filter { $0.hostID == host.id }.map(\.taskID).sorted()
+            host.setActivity(ClientActivity(isActive: isActive, taskID: taskID, viewing: visible))
         }
     }
 
@@ -467,8 +372,8 @@ final class HostDirectory {
         }
     }
 
-    /// Opens a task from a notification once its host has sent its tasks, never
-    /// resolving against cached tasks.
+    /// Resolve against this connection’s T3 sidebar, waiting for its initial
+    /// snapshot if the tap launched the app or triggered a reconnect.
     func openNotification(hostID: String, taskID: String) {
         guard let host = host(hostID) else {
             error = "The host that sent this notification is no longer paired."
@@ -476,7 +381,8 @@ final class HostDirectory {
         }
         filter = filter == nil ? nil : hostID
         notificationDestination = TaskRef(hostID: hostID, taskID: taskID)
-        if host.isConnected { host.send(.subscribe(.tasks)) } else { host.retryNow() }
+        if host.hasLiveTasks { hostDidLoadTasks(host) }
+        else if !host.isConnected { host.retryNow() }
     }
 }
 
@@ -500,7 +406,6 @@ extension HostDirectory: HostConnectionsDelegate {
     }
 
     func host(_ host: HostClient, didCreateTask taskID: String, from draft: TaskDraft) {
-        host.rememberNewTask(draft)
         let draftRef = TaskRef(hostID: host.id, taskID: draft.id)
         let taskRef = TaskRef(hostID: host.id, taskID: taskID)
         // The new chat's composer carries on as the task's, and the next new

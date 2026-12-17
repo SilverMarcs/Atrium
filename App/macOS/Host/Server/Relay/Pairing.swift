@@ -6,7 +6,7 @@ import Security
 /// The pairing secret and the devices it admitted.
 ///
 /// A client pairs once with the long one-time secret in the host's pairing link
-/// and receives a random device token; later connections authenticate with that
+/// and receives a T3 session token; later connections authenticate with that
 /// token. The secret rotates after use and after repeated wrong guesses, and
 /// removing a device revokes its token.
 @MainActor
@@ -39,32 +39,23 @@ final class Pairing {
         failedAttempts = 0
     }
 
-    /// Returns a device token when the secret matches, replacing any earlier pairing of the same device.
-    func pair(secret attempt: String, device: ClientDevice) -> String? {
+    /// Consume the QR secret before awaiting the one-time T3 token exchange.
+    func consume(secret attempt: String) -> Bool {
         guard Self.constantTimeEquals(attempt, secret) else {
             failedAttempts += 1
             if failedAttempts >= Self.maxFailedAttempts { regenerateSecret() }
-            return nil
+            return false
         }
         regenerateSecret()
-        return admit(device)
+        return true
     }
 
-    /// Pairs an agent's gateway, such as ChatGPT's, that the user approved
-    /// on this Mac, with no secret. It can only use the host's tools.
-    func pair(agent device: ClientDevice, access: AgentAccess) -> String {
-        admit(ClientDevice(id: device.id, name: device.name, kind: .agent), access: access)
-    }
-
-    /// Issues a device its token, replacing any earlier pairing of it.
-    private func admit(_ device: ClientDevice, access: AgentAccess? = nil) -> String {
-        let token = Self.randomToken()
+    func admit(_ device: ClientDevice, token: String, sessionID: String) {
         devices.removeAll { $0.id == device.id }
         devices.append(PairedDevice(
-            id: device.id, name: device.name, kind: device.kind, access: access, tokenHash: Self.hash(token), pairedAt: .now, lastConnectedAt: .now
+            id: device.id, name: device.name, kind: device.kind, sessionID: sessionID, tokenHash: Self.hash(token), pairedAt: .now, lastConnectedAt: .now
         ))
         save()
-        return token
     }
 
     func authenticate(token: String, deviceID: UUID) -> PairedDevice? {

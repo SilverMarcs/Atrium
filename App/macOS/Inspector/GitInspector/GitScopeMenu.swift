@@ -37,17 +37,6 @@ struct GitScopeMenu: View {
         }
         .pickerStyle(.inline)
 
-        // Toggles rather than picker options, whose titles keep to one line.
-        if !commits.isEmpty {
-            Section("Commits") {
-                ForEach(commits, id: \.self) { commit in
-                    Toggle(isOn: Binding(get: { scope == commit }, set: { if $0 { state.show(commit) } })) {
-                        Label(title(of: commit), systemImage: "circle.fill")
-                    }
-                }
-            }
-        }
-
         if !comparedReviews.isEmpty {
             Divider()
             ForEach(comparedReviews, id: \.target) { review in
@@ -58,21 +47,8 @@ struct GitScopeMenu: View {
 
     // MARK: - Items
 
-    /// Every repository's uncommitted changes and branch, then one
-    /// repository's other branch while it's shown.
     private var scopes: [ChangesScope] {
-        if case .review(let target) = scope, case .branch = target.subject { [.uncommitted, .branches, scope] } else { [.uncommitted, .branches] }
-    }
-
-    /// Each repository's unpushed commits, and the commit shown when it isn't one.
-    private var commits: [ChangesScope] {
-        var commits = repositories.flatMap { status in
-            status.unpushedCommits.map { ChangesScope.commit($0.hash, message: $0.message, in: status.repositoryRootURL) }
-        }
-        if case .review(let target) = scope, case .commit = target.subject, !commits.contains(scope) {
-            commits.append(scope)
-        }
-        return commits
+        if case .commit = scope { [.uncommitted, .branches, scope] } else { [.uncommitted, .branches] }
     }
 
     /// The branch reviews shown, each picking what it's compared with.
@@ -90,18 +66,10 @@ struct GitScopeMenu: View {
             // The base once compared, when every repository's is the same.
             let bases = Set(comparedReviews.compactMap(\.comparison?.base))
             return bases.count == 1 ? "Branch vs \(bases.first!)" : "Branch vs Base"
-        case .review(let target):
-            switch target.subject {
-            case .branch(let head):
-                let name = head ?? target.repository.lastPathComponent
-                let base = comparedReviews.first?.comparison?.base
-                return base.map { "\(name) vs \($0)" } ?? name
-            case .commit(let hash, let message):
-                // Menus don't truncate on their own.
-                let message = message.count > 40 ? String(message.prefix(40)) + "…" : message
-                let commit = "\(hash.prefix(7)) \(message)"
-                return repositories.count > 1 ? "\(repositoryName(target.repository)) · \(commit)" : commit
-            }
+        case .commit(let hash, let message, let repository):
+            let message = message.count > 40 ? String(message.prefix(40)) + "…" : message
+            let commit = "\(hash.prefix(7)) \(message)"
+            return repositories.count > 1 ? "\(repositoryName(repository)) · \(commit)" : commit
         }
     }
 
@@ -109,8 +77,7 @@ struct GitScopeMenu: View {
         switch scope {
         case .uncommitted: "circle.dashed"
         case .branches: "arrow.triangle.branch"
-        case .review(let target):
-            if case .commit = target.subject { "circle.fill" } else { "arrow.triangle.branch" }
+        case .commit: "circle.fill"
         }
     }
 
@@ -121,7 +88,7 @@ struct GitScopeMenu: View {
     /// The branches a branch review can be compared with.
     private func baseMenu(_ review: GitReview) -> some View {
         let listing = state.branchListings[review.target.repository]
-        let current = review.comparison?.base ?? listing?.mergeTarget ?? ""
+        let current = review.comparison?.base ?? state.base(of: review.target) ?? ""
         let local = listing?.branches.filter { !$0.isRemote }.map(\.name) ?? []
         let remote = listing?.remoteBranches.map(\.name) ?? []
         let title = comparedReviews.count > 1 ? "Compare \(repositoryName(review.target.repository)) With" : "Compare With"
@@ -130,7 +97,7 @@ struct GitScopeMenu: View {
                 get: { current },
                 set: { base in Task { await state.compare(review, with: base) } }
             )) {
-                if !local.contains(current) && !remote.contains(current) {
+                if !current.isEmpty && !local.contains(current) && !remote.contains(current) {
                     Text(current).tag(current)
                 }
                 Section("Local") {

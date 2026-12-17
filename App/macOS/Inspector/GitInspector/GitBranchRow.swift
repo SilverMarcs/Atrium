@@ -5,7 +5,6 @@ struct GitBranchRow: View {
     var subtitle: String?
     let icon: String
     let isCurrent: Bool
-    let isMerged: Bool
 
     var body: some View {
         HStack {
@@ -24,15 +23,8 @@ struct GitBranchRow: View {
                 }
             }
             Spacer()
-            if isMerged {
-                Text("Merged")
-                    .font(.caption2)
-                    .padding(.horizontal, 6)
-                    .padding(.vertical, 2)
-                    .background(.background.secondary, in: Capsule())
-                    .foregroundStyle(.secondary)
-            }
         }
+        .contentShape(.rect)
         .padding(.vertical, 2)
     }
 }

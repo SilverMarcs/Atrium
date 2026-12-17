@@ -3,7 +3,6 @@ import SwiftUI
 struct CompanionRootView: View {
     @Environment(HostDirectory.self) private var hosts
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
-    @State private var dictationSettings = DictationSettings()
     @State private var selectedTask: TaskRef?
     /// The task the detail column keeps showing once going back on iPhone has
     /// cleared the selection. See `detailTask`.
@@ -51,7 +50,6 @@ struct CompanionRootView: View {
                 }
             }
         }
-        .environment(dictationSettings)
         .onOpenURL { url in hosts.handle(url) }
         .onChange(of: selectedTask) { _, ref in
             if let ref { lastSelectedTask = ref }
@@ -62,12 +60,6 @@ struct CompanionRootView: View {
             selectedTask = ref
             detailPath = []
             hosts.pendingTask = nil
-            #if DEBUG
-            if let route = Route.debugLaunch(for: ref, in: hosts) {
-                // After the selection change has reset the path.
-                Task { detailPath = [route] }
-            }
-            #endif
         }
         .onChange(of: DetailPresence(ref: detailTask, isListed: detailTask.flatMap(hosts.task) != nil)) { old, new in
             // Only the shown task leaving its host's list, not one that's
@@ -81,7 +73,6 @@ struct CompanionRootView: View {
         }
         .sheet(isPresented: $showingHosts) {
             HostsSheet()
-                .environment(dictationSettings)
         }
         .alert(
             "Couldn’t Complete Action",
@@ -147,14 +138,10 @@ private struct RouteDestination: View {
             if let host = hosts.host(ref.hostID) {
                 FileDiffScreen(host: host, workspaceID: ref.workspaceID, file: file, repository: repository, stage: stage)
             }
-        case .commands(let ref, let taskID):
-            if let host = hosts.host(ref.hostID) { CommandsScreen(host: host, workspaceID: ref.workspaceID, taskID: taskID) }
+        case .commands(let ref):
+            if let host = hosts.host(ref.hostID) { CommandsScreen(host: host, workspaceID: ref.workspaceID) }
         case .command(let ref, let commandID):
             if let host = hosts.host(ref.hostID) { CommandConsoleScreen(host: host, workspaceID: ref.workspaceID, commandID: commandID) }
-        case .backgroundSession(let ref, let taskID, let sessionID):
-            if let host = hosts.host(ref.hostID) {
-                BackgroundSessionConsoleScreen(host: host, workspaceID: ref.workspaceID, taskID: taskID, sessionID: sessionID)
-            }
         case .files(let ref, let folder):
             if let host = hosts.host(ref.hostID) { FilesScreen(host: host, workspaceID: ref.workspaceID, folder: folder) }
         case .file(let ref, let path, let line):

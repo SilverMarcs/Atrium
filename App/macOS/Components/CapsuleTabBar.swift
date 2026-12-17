@@ -5,8 +5,6 @@ import SwiftUI
 struct CapsuleTab<ID: Hashable>: Identifiable {
     enum Status {
         case none
-        /// The chat's agent works in it: yellow sparkles.
-        case agentUsing
         case loading
         /// A dot where its close button goes, until hovered.
         case unsaved
@@ -232,15 +230,9 @@ struct CapsuleTabBar<ID: Hashable, NewTab: View>: View {
         max(x, self.x(of: pinnedCount, width: width))
     }
 
-    /// The agent's sparkles while it uses the tab, else a spinner while the page loads.
     private func indicator(for tab: CapsuleTab<ID>) -> some View {
         Group {
             switch tab.status {
-            case .agentUsing:
-                Image(systemName: "sparkles")
-                    .font(.caption2)
-                    .foregroundStyle(.yellow)
-                    .help("The agent is using this tab")
             case .loading:
                 ProgressView()
                     .controlSize(.mini)

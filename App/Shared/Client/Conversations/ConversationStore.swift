@@ -1,242 +1,89 @@
 import Foundation
-import Observation
 
-/// Transport-independent conversation state, shared by local and companion clients.
+/// Visible T3 pages and local prompt bubbles. T3 owns history and resumption.
 @MainActor
-@Observable
 final class ConversationStore {
-  // Per task, so a chat only updates for its own task's changes.
-  let transcripts = KeyedState<[TranscriptMessage]>()
-  let pendingPrompts = KeyedState<[PendingPrompt]>()
-  let tasksAwaitingAgent = KeyedState<UUID>()
-  @ObservationIgnored private var deliveries: [UUID: Task<Void, Never>] = [:]
-  /// Takes a prompt that couldn't be sent back to its task's composer, with why.
-  @ObservationIgnored var onReturn: ((_ prompt: PendingPrompt, _ taskID: String, _ reason: String?) -> Void)?
-  /// Prompts sent from here that the transcript shows, by their transcript
-  /// message ID, so their rows keep the IDs they were drawn with.
-  private let confirmedRows = KeyedState<[String: ConfirmedRow]>()
-  private let acknowledgementTimeout: Duration
+    let pages = KeyedState<T3TranscriptPage>()
+    let pendingPrompts = KeyedState<[PendingPrompt]>()
+    private var sending = Set<UUID>()
 
-  init(acknowledgementTimeout: Duration = .seconds(20)) {
-    self.acknowledgementTimeout = acknowledgementTimeout
-  }
+    func receive(_ page: T3TranscriptPage, for taskID: String, shown: ((UUID, String) -> Void)?) {
+        pages[taskID] = page
+        guard let prompts = pendingPrompts[taskID] else { return }
+        let pending = unacknowledged(prompts, in: taskID, shown: shown)
+        if pending.count != prompts.count { pendingPrompts[taskID] = pending.isEmpty ? nil : pending }
+    }
 
-  @discardableResult
-  func enqueue(_ text: String, images: [Data], to taskID: String, isSteer: Bool = false) -> PendingPrompt {
-    let prompt = PendingPrompt(
-      text: text, images: images,
-      anchorUserMessageID: newestUserMessageID(in: taskID),
-      expectedUserMessagesAfterAnchor: nextExpectedUserMessageCount(for: taskID),
-      isSteer: isSteer
-    )
-    pendingPrompts[taskID, default: []].append(prompt)
-    tasksAwaitingAgent[taskID] = prompt.id
-    return prompt
-  }
-
-  /// One prompt's delivery lifecycle. Expiry is a delivery deadline,
-  /// independent of the view's lifetime or animation timing.
-  func deliver(
-    _ id: UUID, to taskID: String,
-    using send: @escaping @MainActor (PendingPrompt) async throws -> Void,
-    status: @escaping @MainActor () -> AgentThreadStatus?
-  ) {
-    guard deliveries[id] == nil,
-      let prompt = pendingPrompts[taskID]?.first(where: { $0.id == id }),
-      prompt.state == .sending
-    else { return }
-    tasksAwaitingAgent[taskID] = id
-    // Leaving the app right after sending still gets the prompt to the host.
-    // Taken before the Task starts, so a new chat's hold hands over without a gap.
-    let hold = BackgroundHold("Send Prompt")
-    deliveries[id] = Task { [weak self] in
-      do {
-        try await send(prompt)
-        hold.end()
-        guard let self, !Task.isCancelled else { return }
-        self.update(id, in: taskID) { $0.state = .sent }
-        try await self.awaitTranscript(id, in: taskID, status: status)
-      } catch {
-        hold.end()
-        if !Task.isCancelled {
-          self?.giveBack(id, in: taskID, reason: error.localizedDescription)
+    /// Only existing rows change during streaming. A new subscription always
+    /// starts with a full page, including the queue and delivery receipts.
+    func replace(_ messages: [TranscriptMessage], in taskID: String) {
+        pages.update(taskID) { page in
+            for message in messages {
+                if let index = page.messages.lastIndex(where: { $0.id == message.id }) {
+                    page.messages[index] = message
+                }
+            }
         }
-      }
-      self?.deliveries[id] = nil
     }
-  }
 
-  /// Gives a sent prompt a while to show in the transcript. One the agent
-  /// hasn't taken by then stays while it works, and goes once it stops.
-  private func awaitTranscript(
-    _ id: UUID, in taskID: String, status: @escaping @MainActor () -> AgentThreadStatus?
-  ) async throws {
-    try await Task.sleep(for: acknowledgementTimeout)
-    guard !Task.isCancelled else { return }
-    if status() == .processing {
-      update(id, in: taskID) { $0.isOverdue = true }
-    } else {
-      pendingPrompts[taskID]?.removeAll { $0.id == id && $0.state == .sent }
+    /// Once offscreen only sends still awaiting a reply need their text and
+    /// attachments, in case they must be returned to the composer.
+    func release(_ taskID: String) {
+        pages[taskID] = nil
+        guard let prompts = pendingPrompts[taskID] else { return }
+        let pending = prompts.filter { sending.contains($0.id) }
+        pendingPrompts[taskID] = pending.isEmpty ? nil : pending
     }
-    stopAwaitingAgent(for: taskID, after: id)
-  }
 
-  /// Shows a queued prompt the host is sending as a prompt on its way, in the
-  /// same row, until the transcript shows it.
-  func adopt(_ queued: QueuedPrompt, in taskID: String, status: @escaping @MainActor () -> AgentThreadStatus?) {
-    guard pendingPrompts[taskID]?.contains(where: { $0.id == queued.id }) != true else { return }
-    let prompt = PendingPrompt(
-      id: queued.id, text: queued.text, images: queued.images, state: .sent,
-      anchorUserMessageID: newestUserMessageID(in: taskID),
-      expectedUserMessagesAfterAnchor: nextExpectedUserMessageCount(for: taskID)
-    )
-    pendingPrompts[taskID, default: []].append(prompt)
-    tasksAwaitingAgent[taskID] = prompt.id
-    deliveries[prompt.id] = Task { [weak self] in
-      try? await self?.awaitTranscript(prompt.id, in: taskID, status: status)
-      self?.deliveries[prompt.id] = nil
+    func enqueue(_ prompt: PendingPrompt, to taskID: String) {
+        var prompts = pendingPrompts[taskID] ?? []
+        prompts.append(prompt)
+        pendingPrompts[taskID] = prompts
     }
-  }
 
-  /// The host put back a queued prompt it couldn't send, which shows as queued again.
-  func dropAdopted(_ id: UUID, in taskID: String) {
-    deliveries.removeValue(forKey: id)?.cancel()
-    pendingPrompts[taskID]?.removeAll { $0.id == id }
-    stopAwaitingAgent(for: taskID, after: id)
-  }
-
-  func update(_ id: UUID, in taskID: String, _ update: (inout PendingPrompt) -> Void) {
-    guard var prompts = pendingPrompts[taskID],
-      let index = prompts.firstIndex(where: { $0.id == id })
-    else { return }
-    update(&prompts[index])
-    pendingPrompts[taskID] = prompts
-  }
-
-  /// Takes a prompt that couldn't be sent out of the timeline and hands it
-  /// back to be sent again from the composer.
-  func giveBack(_ id: UUID, in taskID: String, reason: String? = nil) {
-    guard var prompts = pendingPrompts[taskID],
-      let index = prompts.firstIndex(where: { $0.id == id })
-    else { return }
-    let prompt = prompts.remove(at: index)
-    for later in prompts.indices.dropFirst(index) {
-      prompts[later].expectedUserMessagesAfterAnchor -= 1
+    /// A subscriber may already have the first turn when launch completes.
+    /// Preserve prompt IDs for the animation across the draft handoff.
+    func promoteDraft(_ draftID: String, to taskID: String, shown: ((UUID, String) -> Void)?) -> [PendingPrompt] {
+        if pages[taskID] == nil { pages[taskID] = T3TranscriptPage() }
+        guard let moved = pendingPrompts[draftID] else { return [] }
+        pendingPrompts[draftID] = nil
+        let pending = unacknowledged(moved, in: taskID, shown: shown)
+        if !pending.isEmpty { pendingPrompts[taskID] = (pendingPrompts[taskID] ?? []) + pending }
+        return pending
     }
-    pendingPrompts[taskID] = prompts.isEmpty ? nil : prompts
-    stopAwaitingAgent(for: taskID, after: id)
-    onReturn?(prompt, taskID, reason)
-  }
 
-  func stopAwaitingAgent(for taskID: String, after id: UUID) {
-    if tasksAwaitingAgent[taskID] == id { tasksAwaitingAgent[taskID] = nil }
-  }
-
-  /// Only a change of status answers a prompt: the status it was sent at, such
-  /// as the last turn's `done`, keeps arriving with unrelated task-list changes
-  /// until the agent starts on it.
-  func noteStatus(_ status: AgentThreadStatus, previous: AgentThreadStatus?, for taskID: String) {
-    if let previous, previous != status, status != .idle {
-      tasksAwaitingAgent[taskID] = nil
+    private func unacknowledged(_ prompts: [PendingPrompt], in taskID: String, shown: ((UUID, String) -> Void)?) -> [PendingPrompt] {
+        guard let page = pages[taskID], !page.acknowledged.isEmpty else { return prompts }
+        return prompts.filter { prompt in
+            guard let messageID = page.acknowledged.first(where: { UUID(uuidString: $0) == prompt.id }) else { return true }
+            if page.messages.contains(where: { $0.id == messageID }) {
+                shown?(prompt.id, messageID)
+            }
+            return false
+        }
     }
-    if status != .processing, pendingPrompts[taskID]?.contains(where: { $0.isOverdue && $0.state == .sent }) == true {
-      pendingPrompts[taskID]?.removeAll { $0.isOverdue && $0.state == .sent }
+
+    func beganSending(_ id: UUID) {
+        sending.insert(id)
     }
-  }
 
-  func footerStatus(for taskID: String, status: AgentThreadStatus) -> AgentThreadStatus {
-    if tasksAwaitingAgent[taskID] != nil && status != .waiting { return .processing }
-    // A provider may report worker startup as processing before any turn exists.
-    if status == .processing, transcripts[taskID]?.isEmpty != false,
-       pendingPrompts[taskID]?.isEmpty != false { return .idle }
-    return status
-  }
-
-  /// Recognizes prompts by their position after an anchor, including image-only
-  /// prompts and providers that normalize the text stored in their transcripts.
-  @discardableResult
-  func reconcile(taskID: String) -> [PromptConfirmation] {
-    let messages = transcripts[taskID] ?? []
-    let prompts = pendingPrompts[taskID] ?? []
-    var confirmations: [PromptConfirmation] = []
-    for prompt in prompts {
-      guard let message = messages.prompt(prompt.expectedUserMessagesAfterAnchor, after: prompt.anchorUserMessageID)
-      else { continue }
-      confirmations.append(PromptConfirmation(promptID: prompt.id, messageID: message.id))
-      confirmedRows[taskID, default: [:]][message.id] = ConfirmedRow(
-        timelineID: prompt.timelineID, anchorUserMessageID: prompt.anchorUserMessageID,
-        position: prompt.expectedUserMessagesAfterAnchor)
+    /// Returns true if the prompt is still ours to give back on failure.
+    @discardableResult
+    func finishedSending(_ id: UUID, in taskID: String, keepBubble: Bool) -> Bool {
+        sending.remove(id)
+        guard !keepBubble, var prompts = pendingPrompts[taskID],
+              let index = prompts.firstIndex(where: { $0.id == id }) else { return false }
+        prompts.remove(at: index)
+        pendingPrompts[taskID] = prompts.isEmpty ? nil : prompts
+        return true
     }
-    // Each write updates the chat showing this task, so only write what changed.
-    if !confirmations.isEmpty {
-      let confirmed = Set(confirmations.map(\.promptID))
-      pendingPrompts[taskID]?.removeAll { confirmed.contains($0.id) }
+
+    func footerStatus(for taskID: String, status: AgentThreadStatus) -> AgentThreadStatus {
+        pendingPrompts[taskID]?.isEmpty == false && status != .waiting ? .processing : status
     }
-    if pendingPrompts[taskID]?.isEmpty == true { pendingPrompts[taskID] = nil }
-    if let rows = confirmedRows[taskID] {
-      let currentIDs = Set(messages.map(\.id))
-      var kept = rows.filter { currentIDs.contains($0.key) }
-      // A host can give a prompt it showed a new ID, as Claude does once it
-      // saves the turn. The prompt is where it was after its anchor, and its
-      // row keeps its ID rather than being drawn and held again.
-      for row in rows.values where !kept.values.contains(row) {
-        guard row.anchorUserMessageID.map(currentIDs.contains) != false,
-              let message = messages.prompt(row.position, after: row.anchorUserMessageID),
-              kept[message.id] == nil else { continue }
-        kept[message.id] = row
-      }
-      if kept != rows { confirmedRows[taskID] = kept }
+
+    func containsTimelineID(_ id: String, in taskID: String) -> Bool {
+        pendingPrompts[taskID]?.contains { $0.timelineID == id } == true
+            || pages[taskID]?.messages.contains { $0.id == id } == true
     }
-    return confirmations
-  }
-
-  func displayMessages(for taskID: String) -> [TranscriptMessage] {
-    let rows = confirmedRows[taskID] ?? [:]
-    return (transcripts[taskID] ?? []).map { message in
-      var message = message
-      message.id = rows[message.id]?.timelineID ?? message.id
-      return message
-    }
-  }
-
-  func containsTimelineID(_ id: String, in taskID: String) -> Bool {
-    pendingPrompts[taskID]?.contains { $0.timelineID == id } == true
-      || transcripts[taskID]?.contains { $0.id == id } == true
-      || confirmedRows[taskID]?.values.contains { $0.timelineID == id } == true
-  }
-
-  func reset() {
-    for task in deliveries.values { task.cancel() }
-    deliveries = [:]
-    transcripts.removeAll()
-    pendingPrompts.removeAll()
-    tasksAwaitingAgent.removeAll()
-    confirmedRows.removeAll()
-  }
-
-  func remove(_ taskID: String) {
-    for prompt in pendingPrompts[taskID] ?? [] {
-      deliveries.removeValue(forKey: prompt.id)?.cancel()
-    }
-    transcripts[taskID] = nil
-    pendingPrompts[taskID] = nil
-    tasksAwaitingAgent[taskID] = nil
-    confirmedRows[taskID] = nil
-  }
-
-  private func newestUserMessageID(in taskID: String) -> String? {
-    transcripts[taskID]?.promptAnchor
-  }
-
-  private func nextExpectedUserMessageCount(for taskID: String) -> Int {
-    (pendingPrompts[taskID]?.count ?? 0) + 1
-  }
-}
-
-/// A prompt sent from here, as the transcript shows it: the row ID it was
-/// drawn with, and where the transcript holds it.
-private struct ConfirmedRow: Equatable {
-  let timelineID: String
-  let anchorUserMessageID: String?
-  let position: Int
 }

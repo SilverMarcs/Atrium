@@ -14,11 +14,8 @@ struct TaskDetailScreen: View {
     /// Shared by every task the screen shows, so the composer's field
     /// geometry it tracks survives switching tasks.
     @State private var sendAnimator = PromptFlights()
-    /// The task last read while on screen, so a change to the one open isn't
-    /// taken as opening it.
-    @State private var readRef: TaskRef?
     @State private var links = PullRequestLinkOpener()
-    @AppStorage(SendMode.key) private var sendMode = SendMode.steer
+    @AppStorage(SendMode.key) private var sendMode = T3ComposerDefaults.followUpBehavior
 
     private var host: HostClient? { hosts.host(ref.hostID) }
 
@@ -36,9 +33,9 @@ struct TaskDetailScreen: View {
     private var composerPrompt: String {
         guard let item, !TaskDraft.isDraftID(item.task.id) else { return "Ask anything…" }
         let task = item.task
-        let hasConversation = item.host.conversations.transcripts[task.id]?.isEmpty == false
+        let hasConversation = item.host.conversations.pages[task.id]?.messages.isEmpty == false
             || item.host.conversations.pendingPrompts[task.id]?.isEmpty == false
-            || task.queuedPrompt != nil
+            || item.host.conversations.pages[task.id]?.queue.isEmpty == false
         return hasConversation ? "Ask \(task.provider.name)" : "Ask anything…"
     }
 
@@ -178,14 +175,8 @@ struct TaskDetailScreen: View {
             await host?.follow(.transcript(taskID: resolvedRef.taskID))
         }
         .followsProjectScope(of: item)
-        .task(id: isOnScreen ? item.map(TaskReadTrigger.init) : nil) {
-            // Viewing a finished task reads it, as selecting it does on the host.
-            guard isOnScreen, let item else {
-                readRef = nil
-                return
-            }
-            hosts.read(item, opening: readRef != item.id)
-            readRef = item.id
+        .task(id: isOnScreen ? item?.id : nil) {
+            if isOnScreen { await hosts.showTranscript(item?.id) }
         }
     }
 

@@ -1,22 +1,15 @@
 import Foundation
 import SwiftUI
 
-/// A conversation's task on its host, which the pages and images its agent
-/// showed load from.
 nonisolated struct ChatMedia: Equatable, Sendable {
     let host: HostClient
     let taskID: String
     /// The absolute path of the folder the task runs in, which paths the agent wrote are relative to.
     let directory: String
 
-    func page(_ page: TranscriptPage) async -> String? {
-        guard let key = page.key else { return nil }
-        return await host.page(taskID: taskID, key: key)
-    }
-
     /// A file on the host, scaled to fit `maxPixelSize`.
-    func image(atPath path: String, maxPixelSize: Int, pageKey: String? = nil) async -> Data? {
-        await host.image(taskID: taskID, path: path, maxPixelSize: maxPixelSize, pageKey: pageKey)
+    func image(atPath path: String, maxPixelSize: Int) async -> Data? {
+        await host.image(taskID: taskID, path: path, maxPixelSize: maxPixelSize)
     }
 
     /// Part of an audio or video file on the host, for streaming it.

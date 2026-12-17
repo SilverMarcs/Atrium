@@ -4,9 +4,11 @@ import SwiftUI
 struct TaskListView: View {
     @Environment(AppModel.self) private var app
     @Environment(\.undoManager) private var undoManager
+    @Environment(\.openWindow) private var openWindow
     let searchText: String
     @State private var tasksToDelete: [HostTask] = []
     @State private var taskToRename: HostTask?
+    @State private var search = TaskSearch()
     @State private var isSettledExpanded = false
     @State private var isSnoozedExpanded = false
 
@@ -17,24 +19,11 @@ struct TaskListView: View {
     }
 
     private var tasks: [HostTask] {
-        hosts.listedTasks.filter(matchesSearch)
-    }
-
-    private func matchesSearch(_ item: HostTask) -> Bool {
-        TaskSearch.matches(searchText, item)
-    }
-
-    /// Hosts listed whose agents couldn't load their tasks.
-    private var unavailable: [String] {
-        hosts.visibleHosts.flatMap { host in
-            (host.tasks?.providers ?? []).filter { $0.isAvailable && $0.error != nil }.map { provider in
-                hosts.showsHostNames ? "\(provider.provider.name) on \(host.name)" : provider.provider.name
-            }
-        }
+        search.rows(searchText, in: hosts)
     }
 
     var body: some View {
-        let sections = TaskSections(tasks, section: \.task.menuState.section)
+        let sections = TaskSections(tasks, section: \.task.section)
         let shownIDs = sections.ids(shown: isShown)
 
         // A subagent on screen isn't listed, so no row is selected and choosing its session's row goes back.
@@ -45,9 +34,10 @@ struct TaskListView: View {
                     rows(sections.snoozed)
                 }
             }
-            if !sections.settled.isEmpty {
+            if !sections.settled.isEmpty || (!isSearching && hosts.hasOlderSettled) {
                 Section("Settled", isExpanded: Binding(get: { isShown(.settled) }, set: { isSettledExpanded = $0 }).animation()) {
                     rows(sections.settled)
+                    if !isSearching { MoreSettledButton(hosts: hosts) }
                 }
             }
         }
@@ -59,9 +49,10 @@ struct TaskListView: View {
         .onChange(of: shownIDs) { _, ids in keepSelection(in: ids) }
         .onChange(of: app.selectedTasks) { keepSelection(in: shownIDs) }
         .listStyle(.sidebar)
+        .conversationSearch(search, text: searchText, hosts: hosts)
         .animation(.default, value: sections.ids)
         .environment(\.sidebarRowSize, .medium)
-        .overlay { placeholder(isEmpty: tasks.isEmpty) }
+        .overlay { placeholder(isEmpty: tasks.isEmpty && (isSearching || !hosts.hasOlderSettled)) }
         .toolbar(removing: .sidebarToggle)
         .toolbar {
             // New Chat is in the chat's toolbar, so the sidebar's own
@@ -89,7 +80,7 @@ struct TaskListView: View {
 
     private func rows(_ items: [HostTask]) -> some View {
         ForEach(items) { item in
-            TaskRow(item: item, showsHost: hosts.showsHostNames)
+            TaskRow(item: item, snippet: search.snippet(searchText, for: item), showsHost: hosts.showsHostNames)
                 .tag(item.id)
                 .taskSwipeActions(item.task.menuState) { perform($0, on: [item]) }
         }
@@ -115,28 +106,20 @@ struct TaskListView: View {
 
     @ViewBuilder
     private func placeholder(isEmpty: Bool) -> some View {
-        if !unavailable.isEmpty {
-            ContentUnavailableView {
-                Label("\(unavailable.formatted(.list(type: .and))) unavailable", systemImage: "exclamationmark.circle")
-            } description: {
-                Text("Try again to load tasks.")
-            } actions: {
-                Button("Retry") {
-                    for host in hosts.visibleHosts { host.send(.refreshTasks) }
-                }
-                .disabled(hosts.visibleHosts.contains { $0.tasks?.isRefreshing == true })
-            }
-        } else if isEmpty {
-            if !hosts.hasLoadedTasks || hosts.visibleHosts.contains(where: { $0.tasks?.isRefreshing == true }) {
+        if isEmpty {
+            if search.failed {
+                ContentUnavailableView("Conversation Search Unavailable", systemImage: "magnifyingglass")
+            } else if search.loading || !hosts.hasLoadedTasks {
                 ProgressView()
             } else if !hosts.visibleHosts.contains(where: { $0.tasks?.providers.contains(where: \.isAvailable) == true }) {
                 ContentUnavailableView {
                     Label("No Agents Found", systemImage: "puzzlepiece.extension")
                 } description: {
-                    Text("Install Claude Code or Codex. Diffs finds them on its own.")
+                    Text("Set up a provider in T3 Code on the host Mac.")
                 } actions: {
-                    Button("Check Again") {
-                        for host in hosts.visibleHosts { host.send(.refreshTasks) }
+                    if let local = app.localHost, hosts.visibleHosts.contains(where: { $0 === local }) {
+                        Button("Open T3 Settings…") { openWindow(id: "t3-settings") }
+                            .disabled(app.t3.version == nil)
                     }
                 }
             } else if isSearching {

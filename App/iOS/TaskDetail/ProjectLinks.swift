@@ -6,8 +6,6 @@ import SwiftUI
 /// Source Control and Commands when it returns.
 struct ProjectLinks: View {
     let workspace: WorkspaceRef
-    let taskID: String
-    /// Filled while a command or agent background session is running.
     var hasRunningCommands = false
 
     var body: some View {
@@ -17,7 +15,7 @@ struct ProjectLinks: View {
         NavigationLink(value: Route.sourceControl(workspace)) {
             Label("Changes", systemImage: "arrow.triangle.branch")
         }
-        NavigationLink(value: Route.commands(workspace, taskID: taskID)) {
+        NavigationLink(value: Route.commands(workspace)) {
             Label("Commands", systemImage: hasRunningCommands ? "terminal.fill" : "terminal")
         }
     }

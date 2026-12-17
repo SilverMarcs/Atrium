@@ -43,7 +43,7 @@ struct CommandOutputTextView: NSViewRepresentable {
         weak var textView: NSTextView?
         var openLink: (String) -> Void = { _ in }
         /// The output shown, and the length of each line shown, without the line breaks between them.
-        private var shown: (id: UUID, firstLine: Int)?
+        private var shown: UUID?
         private var lengths: [Int] = []
         private var font: NSFont?
 
@@ -55,12 +55,7 @@ struct CommandOutputTextView: NSViewRepresentable {
                 self.font = font
                 storage.addAttribute(.font, value: font, range: NSRange(location: 0, length: storage.length))
             }
-            if let output, let shown, shown.id == output.id, output.firstLine >= shown.firstLine,
-               output.firstLine - shown.firstLine < lengths.count {
-                // Lines the host no longer keeps go, each with the break after it.
-                let dropped = output.firstLine - shown.firstLine
-                storage.deleteCharacters(in: NSRange(location: 0, length: lengths.prefix(dropped).reduce(0, +) + dropped))
-                lengths.removeFirst(dropped)
+            if let output, shown == output.id, !lengths.isEmpty {
                 // Only the last line shown can have changed since; the rest stay.
                 let kept = min(lengths.count - 1, output.lines.count)
                 lengths.removeLast(lengths.count - kept)
@@ -69,7 +64,7 @@ struct CommandOutputTextView: NSViewRepresentable {
                 lengths = []
                 append(output?.lines[...] ?? [], to: storage)
             }
-            shown = output.map { ($0.id, $0.firstLine) }
+            shown = output?.id
             storage.endEditing()
             if isAtEnd { textView.scrollToEndOfDocument(nil) }
         }

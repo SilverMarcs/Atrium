@@ -35,7 +35,3 @@ struct AboutView: View {
         .frame(minWidth: 400, minHeight: 260)
     }
 }
-
-#Preview {
-    AboutView()
-}

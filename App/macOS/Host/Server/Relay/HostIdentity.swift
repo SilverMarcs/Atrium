@@ -29,21 +29,7 @@ enum HostIdentity {
         Data(SHA256.hash(data: relaySecret)).prefix(16).base64URLEncodedString()
     }
 
-    #if DEBUG
-    /// Development builds keep their key in their own defaults, away from the
-    /// Keychain. A development build is a host of its own.
-    private static let debugKey = "debug.relayIdentity"
-    #endif
-
     private static func loadKey() -> Curve25519.KeyAgreement.PrivateKey {
-        #if DEBUG
-        if let key = UserDefaults.standard.data(forKey: debugKey).flatMap({ try? Curve25519.KeyAgreement.PrivateKey(rawRepresentation: $0) }) {
-            return key
-        }
-        let key = Curve25519.KeyAgreement.PrivateKey()
-        UserDefaults.standard.set(key.rawRepresentation, forKey: debugKey)
-        return key
-        #else
         switch item.read() {
         case .found(let data):
             if let key = try? Curve25519.KeyAgreement.PrivateKey(rawRepresentation: data) { return key }
@@ -56,6 +42,5 @@ enum HostIdentity {
         let key = Curve25519.KeyAgreement.PrivateKey()
         item.save(key.rawRepresentation)
         return key
-        #endif
     }
 }

@@ -7,15 +7,10 @@ import Observation
 @MainActor
 @Observable
 final class Project: Identifiable {
-    enum CommandSelection: Hashable {
-        case background(String)
-        case command(UUID)
-    }
-
     let host: HostClient
     let workspaceID: UUID
     var opensCommandInspectorOnSelection = false
-    var selectedCommand: CommandSelection?
+    var selectedCommand: UUID?
     let editor = ProjectEditor()
     @ObservationIgnored private(set) lazy var fileTree = FileTreeModel(project: self)
     @ObservationIgnored private(set) lazy var git = GitInspectorState(project: self)
@@ -42,15 +37,6 @@ final class Project: Identifiable {
     var mayHaveCommands: Bool { host.commands[workspaceID].map { !$0.isEmpty } ?? true }
     /// Only a project on this Mac's own host can be edited.
     var isLocal: Bool { host.isLocal }
-
-    /// The checkout holding a file, where Git runs for it: a worktree shown
-    /// counts, so a file opened from it gets its own change markers.
-    func checkout(containing url: URL) -> URL {
-        (repositories ?? [])
-            .map(\.repositoryRootURL)
-            .filter { $0.contains(url) }
-            .max { $0.pathComponents.count < $1.pathComponents.count } ?? root
-    }
 
     func git(_ operation: GitOperation, in repository: URL) async throws -> GitReply {
         try await host.git(operation, in: repository, workspace: workspaceID)

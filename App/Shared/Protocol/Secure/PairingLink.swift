@@ -12,7 +12,7 @@ nonisolated struct PairingLink: Equatable, Sendable {
     var hostIcon: HostIcon
 
     static let scheme = "atrium"
-    private static let version = "3"
+    private static let version = "4"
 
     var url: URL? {
         var components = URLComponents()

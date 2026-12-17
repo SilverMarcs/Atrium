@@ -36,7 +36,7 @@ struct PullRequestButtons: View {
         // Not on iOS, which would open just the first: the app goes to the
         // background as Safari comes up, and the rest are dropped.
         Button(pullRequests.count > 1 ? "Open All on GitHub" : "Open on GitHub", systemImage: "arrow.up.right") {
-            item.host.openOnGitHub(pullRequests, of: item.task.id)
+            item.host.openOnGitHub(pullRequests)
         }
         .labelStyle(.titleAndIcon)
         #endif
@@ -65,12 +65,7 @@ struct PullRequestMenuLabel: View {
 }
 
 extension HostClient {
-    /// Opens pull requests of the chat `taskID` on GitHub, telling the host
-    /// so their badges are read again on the way back. With the system
-    /// rather than the view's `openURL`, which a chat sends to its own tab.
-    func openOnGitHub(_ pullRequests: [PullRequest], of taskID: String) {
-        // Best effort, since opening GitHub can put Atrium in the background.
-        Task { _ = try? await request(.openedPullRequest(taskID: taskID)) }
+    func openOnGitHub(_ pullRequests: [PullRequest]) {
         for pullRequest in pullRequests {
             #if os(macOS)
             NSWorkspace.shared.open(pullRequest.url)

@@ -41,7 +41,6 @@ struct StageTabBar: View {
 /// A chat's tab, in the inspector or expanded in the chat's place.
 struct StageTabView: View {
     let tab: StageTab
-    let item: HostTask
     let project: Project?
     @AppStorage(ChatFontSize.key) private var chatFontSize = ChatFontSize.default
 
@@ -53,7 +52,7 @@ struct StageTabView: View {
             case .changes(let changes):
                 if let project { ChangesTabView(tab: changes, state: project.git) }
             case .commands(let commands):
-                if let project { CommandsInspectorView(project: project, item: item, tab: commands) }
+                if let project { CommandsInspectorView(project: project, tab: commands) }
             case .pullRequests(let pullRequests):
                 PullRequestsTabView(tab: pullRequests, project: project)
             case .subagents(let subagents):
@@ -61,9 +60,18 @@ struct StageTabView: View {
             case .editor(let editor):
                 EditorTabView(tab: editor)
             case .browser(let browser):
-                // A new tab shows the window's background, not a blank white page.
-                if browser.url != nil || browser.isLoading {
-                    BrowserWebView(browser: browser)
+                let stream = browser.stream
+                if !stream.target.isEmpty {
+                    T3StreamView(stream: stream).id(ObjectIdentifier(stream))
+                } else if let failure = stream.failure {
+                    VStack {
+                        Text(failure)
+                        T3WorkspaceButton(backend: stream.backend)
+                    }.padding()
+                } else if stream.opening {
+                    ProgressView()
+                } else {
+                    ContentUnavailableView("Enter an address", systemImage: "globe")
                 }
             case .sideChat(let chat):
                 if let item = chat.item {
@@ -73,7 +81,7 @@ struct StageTabView: View {
                     ProgressView()
                 }
             case .simulator(let simulator):
-                SimulatorTabView(tab: simulator)
+                T3DevicesView(stream: simulator).id(ObjectIdentifier(simulator))
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -96,13 +104,8 @@ private struct OptionalSourceControlAlerts: ViewModifier {
 }
 
 extension StageTab {
-    /// Whether the toolbar shows what the tab holds in the title's place: a
-    /// page's address, as in Safari, or which simulator.
     var replacesTitle: Bool {
-        switch self {
-        case .browser, .simulator: true
-        case .files, .changes, .commands, .pullRequests, .subagents, .editor, .sideChat: false
-        }
+        if case .browser = self { true } else { false }
     }
 
     /// The window's title while the tab shows.
@@ -114,7 +117,7 @@ extension StageTab {
         case .editor(let editor): editor.fileURL.lastPathComponent
         case .browser(let browser): browser.tabTitle
         case .sideChat(let chat): chat.item?.task.title ?? NewTabKind.sideChat.title
-        case .simulator(let simulator): simulator.device?.name ?? NewTabKind.simulator.title
+        case .simulator: NewTabKind.simulator.title
         }
     }
 
@@ -123,7 +126,7 @@ extension StageTab {
         switch self {
         case .files(let files):
             return files.editor.map { StageTab.editor($0).subtitle } ?? ""
-        case .changes, .commands:
+        case .changes, .commands, .simulator:
             return ""
         case .pullRequests(let tab):
             guard let pullRequest = tab.shown else { return "" }
@@ -138,8 +141,6 @@ extension StageTab {
             return tab.shown.map(\.subagentDetail) ?? ""
         case .sideChat:
             return NewTabKind.sideChat.title
-        case .simulator(let simulator):
-            return simulator.device?.runtime ?? ""
         }
     }
 
@@ -165,11 +166,8 @@ extension StageTab {
             let isWorking = chat.item?.task.status.isWorking == true
             return CapsuleTab(id: id, title: title, icon: Image(systemName: NewTabKind.sideChat.systemImage),
                               help: NewTabKind.sideChat.title, status: isWorking ? .loading : .none)
-        case .simulator(let simulator):
-            let device = simulator.device
-            return CapsuleTab(id: id, title: title, icon: Image(systemName: device?.symbol ?? NewTabKind.simulator.systemImage),
-                              help: device.map { "\($0.name) · \($0.runtime)" } ?? title,
-                              status: simulator.isAgentUsing ? .agentUsing : .none)
+        case .simulator:
+            return CapsuleTab(id: id, title: title, icon: Image(systemName: NewTabKind.simulator.systemImage), help: title)
         }
     }
 }
@@ -212,8 +210,6 @@ struct ChatTabView: View {
     let item: HostTask
     let project: Project?
     @Environment(AppModel.self) private var app
-    /// The chat last read here, so a change to it isn't taken as opening it.
-    @State private var readRef: TaskRef?
 
     var body: some View {
         ZStack {
@@ -221,10 +217,7 @@ struct ChatTabView: View {
                 // A replacement side chat is a new chat.
                 .id(item.id)
         }
-        .task(id: TaskReadTrigger(item)) {
-            app.hosts.read(item, opening: readRef != item.id)
-            readRef = item.id
-        }
+        .task(id: item.id) { await app.hosts.showTranscript(item.id) }
         .onAppear {
             if !item.task.isSubagent { app.hosts.composer(for: item.id).isFocused = true }
         }

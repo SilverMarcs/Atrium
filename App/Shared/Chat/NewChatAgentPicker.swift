@@ -5,34 +5,46 @@ struct NewChatAgentPicker: View {
     let draft: TaskDraft
 
     var body: some View {
-        if !host.availableProviders.isEmpty {
-            Menu {
-                Picker("Agent", selection: Binding(
-                    get: { draft.provider },
-                    set: { host.setProvider($0, ofDraft: draft.id) }
-                ).animation()) {
-                    ForEach(host.availableProviders) { provider in
-                        Label {
-                            Text(provider.name)
-                        } icon: {
-                            Image(provider.symbolName)
-                        }
-                        .tag(provider)
+        let available = host.availableProviders(in: draft.workspaceID)
+        let provider = draft.providerOverride ?? host.displayedTask(draft.id)?.provider
+        let selected = available.first { $0.id == provider?.id }
+        Menu {
+            Picker("Provider", selection: Binding(
+                get: { selected?.id },
+                set: { id in
+                    if let choice = available.first(where: { $0.id == id }) {
+                        host.setProvider(choice, ofDraft: draft.id)
                     }
                 }
-                .pickerStyle(.inline)
-                .labelsHidden()
-            } label: {
-                NewChatPickerLabel(title: draft.provider.name) {
-                    Image(draft.provider.symbolName)
-                        .resizable()
-                        .scaledToFit()
-                        .foregroundStyle(draft.provider.color)
+            ).animation()) {
+                if selected == nil {
+                    Text("Unavailable").tag(String?.none).disabled(true)
+                }
+                ForEach(available) { choice in
+                    Label {
+                        Text(choice.name)
+                        if available.contains(where: { $0.name == choice.name && $0.id != choice.id }) {
+                            Text(choice.id)
+                        }
+                    } icon: {
+                        choice.icon
+                    }
+                    .tag(Optional(choice.id))
                 }
             }
-            .disabled(host.availableProviders.count < 2)
-            .accessibilityLabel("Agent")
-            .accessibilityValue(draft.provider.name)
+            .pickerStyle(.inline)
+            .labelsHidden()
+        } label: {
+            NewChatPickerLabel(title: selected?.name ?? provider?.name ?? "Choose Provider") {
+                if let selected {
+                    selected.icon.resizable().scaledToFit().foregroundStyle(selected.color)
+                } else {
+                    Image(systemName: "exclamationmark.triangle").foregroundStyle(.orange)
+                }
+            }
         }
+        .disabled(available.isEmpty || (selected != nil && available.count == 1))
+        .accessibilityLabel("Provider")
+        .accessibilityValue(selected?.name ?? "Unavailable")
     }
 }

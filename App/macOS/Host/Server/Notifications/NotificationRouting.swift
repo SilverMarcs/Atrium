@@ -20,9 +20,7 @@ final class NotificationRouting {
 
     /// Companions in the foreground, by connection.
     private var companions: [UUID: NotificationPresence] = [:]
-    var macTaskID: String?
-    /// Both alert paths require current provider metadata, including for retained tasks.
-    var isMainTask: (String) -> Bool = { _ in false }
+    var macVisibleTasks: [String] = []
     /// Atrium came to the front on a companion, or on this Mac when nil, so
     /// everything counts as seen and the other devices drop their alerts.
     var onCameToFront: (_ device: UUID?) -> Void = { _ in }
@@ -30,7 +28,7 @@ final class NotificationRouting {
     func update(_ activity: ClientActivity, deviceID: UUID, connectionID: UUID) {
         let cameToFront = activity.isActive && companions[connectionID] == nil
         companions[connectionID] = activity.isActive
-            ? NotificationPresence(deviceID: deviceID, taskID: activity.taskID, usedAt: .now)
+            ? NotificationPresence(deviceID: deviceID, visibleTasks: activity.visibleTasks, usedAt: .now)
             : nil
         if cameToFront { onCameToFront(deviceID) }
     }
@@ -49,23 +47,21 @@ final class NotificationRouting {
     }
 
     func shouldNotifyMac(taskID: String) -> Bool {
-        guard isMainTask(taskID) else { return false }
         guard let active = activeDevice() else { return true }
-        return active.deviceID == nil && active.taskID != taskID
+        return active.deviceID == nil && !active.visibleTasks.contains(taskID)
     }
 
     func shouldNotify(_ deviceID: UUID, taskID: String) -> Bool {
-        guard isMainTask(taskID) else { return false }
         guard let active = activeDevice() else { return true }
-        return active.deviceID == deviceID && active.taskID != taskID
+        return active.deviceID == deviceID && !active.visibleTasks.contains(taskID)
     }
 
-    private func activeDevice() -> (deviceID: UUID?, taskID: String?)? {
+    private func activeDevice() -> (deviceID: UUID?, visibleTasks: [String])? {
         let companion = companions.values.max { $0.usedAt < $1.usedAt }
         if let macUsedAt, macUsedAt >= companion?.usedAt ?? .distantPast {
-            return (nil, macTaskID)
+            return (nil, macVisibleTasks)
         }
-        if let companion { return (companion.deviceID, companion.taskID) }
+        if let companion { return (companion.deviceID, companion.visibleTasks) }
         return nil
     }
 

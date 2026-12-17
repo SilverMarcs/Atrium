@@ -2,7 +2,7 @@ import SwiftUI
 
 struct SendModePicker: View {
     var showsSubtitle = true
-    @AppStorage(SendMode.key) private var sendMode = SendMode.steer
+    @AppStorage(SendMode.key) private var sendMode = T3ComposerDefaults.followUpBehavior
 
     var body: some View {
         Picker(selection: $sendMode) {

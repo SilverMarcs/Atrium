@@ -10,10 +10,11 @@ struct NewChatCheckoutPicker: View {
 
     var body: some View {
         if let repository = host.startingRepository(in: draft.workspaceID) {
+            let checkout = host.checkout(for: draft)
             Menu {
                 Picker("Checkout", selection: Binding(
-                    get: { draft.checkout },
-                    set: { checkout in host.updateDraft(draft.id) { $0.checkout = checkout } }
+                    get: { checkout },
+                    set: { checkout in host.updateDraft(draft.id) { $0.checkoutOverride = checkout } }
                 )) {
                     Label(TaskStartCheckout.worktree.title, systemImage: TaskStartCheckout.worktree.symbolName)
                         .tag(TaskStartCheckout.worktree)
@@ -28,15 +29,15 @@ struct NewChatCheckoutPicker: View {
                 .pickerStyle(.inline)
                 .labelsHidden()
             } label: {
-                NewChatPickerLabel(title: draft.checkout.title) {
-                    Image(systemName: draft.checkout.symbolName)
+                NewChatPickerLabel(title: checkout.title) {
+                    Image(systemName: checkout.symbolName)
                         .resizable()
                         .scaledToFit()
                 }
             }
             .menuOrder(.fixed)
             .accessibilityLabel("Checkout")
-            .accessibilityValue(draft.checkout.title)
+            .accessibilityValue(checkout.title)
         }
     }
 }

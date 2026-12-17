@@ -20,9 +20,10 @@ enum PullRequestConfirmation {
             let merge = switch method {
             case .squash: "Its commits go into \(base) as one commit."
             case .merge: "Its commits go into \(base) with a merge commit."
+            case .fastForward: "Move \(base) to the latest commit without a merge commit."
             case .rebase: "Its commits go onto \(base) one by one."
             }
-            return deletesBranch ? "\(merge) Its branch \(pullRequest.branch) is then deleted on GitHub." : merge
+            return deletesBranch ? "\(merge) Its branch \(pullRequest.branch) is then deleted." : merge
         case .close:
             return "It can be reopened later."
         }
@@ -133,7 +134,7 @@ struct PullRequestOverview<Header: View>: View {
         return switch pullRequest.review {
         case .approved: PullRequestStatusLabel("Approved" + by(.approved), review: .approved)
         case .changesRequested: PullRequestStatusLabel("Changes requested" + by(.changesRequested), review: .changesRequested)
-        case .required: PullRequestStatusLabel("Review required", systemImage: "person.crop.circle.badge.questionmark", tint: .orange)
+        case .reviewRequired: PullRequestStatusLabel("Review required", systemImage: "person.crop.circle.badge.questionmark", tint: .orange)
         case nil:
             reviews.isEmpty
                 ? PullRequestStatusLabel("None", systemImage: "minus.circle", tint: .secondary)
@@ -427,6 +428,7 @@ extension PullRequestMergeMethod {
         case .squash: "Squash and Merge"
         case .merge: "Create a Merge Commit"
         case .rebase: "Rebase and Merge"
+        case .fastForward: "Fast-Forward Merge"
         }
     }
 }

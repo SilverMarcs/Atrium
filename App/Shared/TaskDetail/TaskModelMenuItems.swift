@@ -1,65 +1,66 @@
 import SwiftUI
 
-/// The model picker's items: fast mode, when the task's model offers it, then
-/// each model its provider lists, opening that model's reasoning efforts.
-/// Choosing an effort, or a model without any, switches the task's next turns
-/// to it.
+/// Keep T3's model order within each backend. Some providers aggregate several catalogs.
 struct TaskModelMenuItems: View {
-  let selection: TaskModelSelection
-  let models: [AgentModel]
-  let perform: (TaskAction) -> Void
+    let provider: AgentProvider
+    let selection: TaskModelSelection
+    let models: [AgentModel]
+    let perform: (TaskAction) -> Void
 
-  private var currentModel: AgentModel? { models.model(running: selection.model) }
-  private var isFastMode: Bool { selection.isFastMode }
+    private var currentModel: AgentModel? { models.model(running: selection.model) }
 
-  var body: some View {
-    Group {
-      if currentModel?.supportsFastMode == true {
-        // A filled bolt shows fast mode is on, in place of a checkmark.
-        Button(isFastMode ? "Disable Fast Mode" : "Enable Fast Mode", systemImage: isFastMode ? "bolt.fill" : "bolt") {
-          perform(.setFastMode(!isFastMode))
-        }
-        .accessibilityValue(isFastMode ? "On" : "Off")
-      }
-
-      Section("Model") {
-        ForEach(models) { model in
-          if model.reasoningEfforts.isEmpty {
-            Button {
-              guard model != currentModel else { return }
-              select(model, reasoningEffort: nil)
-            } label: {
-              TaskModelOptionLabel(title: model.name, isSelected: model == currentModel)
-            }
-            .accessibilityAddTraits(model == currentModel ? .isSelected : [])
-          } else {
-            Menu {
-              Picker(
-                "",
-                selection: Binding(
-                  get: { model == currentModel ? selection.reasoningEffort ?? "" : "" },
-                  set: { select(model, reasoningEffort: $0) }
-                )
-              ) {
-                ForEach(model.reasoningEfforts, id: \.self) { effort in
-                  Text(AgentModel.effortName(effort)).tag(effort)
-                }
-              }
-              .labelsHidden()
-              .accessibilityLabel("Reasoning effort")
-              .pickerStyle(.inline)
-            } label: {
-              TaskModelOptionLabel(title: model.name, isSelected: model == currentModel)
-            }
-            .accessibilityAddTraits(model == currentModel ? .isSelected : [])
-          }
-        }
-      }
+    private var families: [String] {
+        var seen: Set<String> = []
+        return models.map { $0.family ?? provider.name }.filter { seen.insert($0).inserted }
     }
-    .disabled(!selection.canSelectModel)
-  }
 
-  private func select(_ model: AgentModel, reasoningEffort: String?) {
-    perform(.selectModel(id: model.id, reasoningEffort: reasoningEffort))
-  }
+    var body: some View {
+        Group {
+            if currentModel?.supportsFastMode == true {
+                Toggle("Fast Mode", systemImage: "bolt", isOn: Binding(
+                    get: { selection.isFastMode },
+                    set: { perform(.setFastMode($0)) }
+                ))
+            }
+            let groups = Dictionary(grouping: models) { $0.family ?? provider.name }
+            ForEach(families, id: \.self) { family in
+                Section(family) {
+                    ForEach(groups[family] ?? []) { model in
+                        option(for: model)
+                    }
+                }
+            }
+        }
+        .disabled(!selection.canSelectModel)
+    }
+
+    @ViewBuilder
+    private func option(for model: AgentModel) -> some View {
+        let selected = model.id == currentModel?.id
+        let label = TaskModelOptionLabel(title: model.name, isSelected: selected)
+        if model.reasoningChoices.isEmpty {
+            Button {
+                if !selected { perform(.selectModel(id: model.id, reasoningEffort: nil)) }
+            } label: {
+                label
+            }
+        } else {
+            Menu {
+                Picker("Reasoning effort", selection: Binding(
+                    get: { selected ? selection.reasoningEffort : nil },
+                    set: { perform(.selectModel(id: model.id, reasoningEffort: $0)) }
+                )) {
+                    ForEach(model.reasoningChoices, id: \.id) { effort in
+                        Text(effort.label)
+                            .tag(Optional(effort.id))
+                    }
+                }
+                .labelsHidden()
+                .pickerStyle(.inline)
+            } label: {
+                label
+            }
+            .accessibilityAddTraits(selected ? .isSelected : [])
+        }
+    }
 }

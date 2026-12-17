@@ -6,7 +6,7 @@ struct TasksPlaceholder: View {
     let isLoaded: Bool
     /// Hosts whose tasks haven't arrived because they aren't connected yet.
     let connectingHostIDs: [String]
-    let isRefreshing: Bool
+    let isLoadingResults: Bool
     let isSearching: Bool
     let isEmpty: Bool
     /// Whether hosts are still being reached, for as long as the title says
@@ -15,7 +15,7 @@ struct TasksPlaceholder: View {
 
     var body: some View {
         ZStack {
-            if !isLoaded || (isEmpty && (isReachingHosts || isRefreshing)) {
+            if !isLoaded || (isEmpty && (isReachingHosts || isLoadingResults)) {
                 ProgressView()
                     .controlSize(.large)
             } else if isEmpty {

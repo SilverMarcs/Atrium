@@ -32,8 +32,9 @@ final class CommandsFeed: TopicFeed {
     }
 
     private func snapshot() -> [WireCommand] {
-        workspace.commands.map {
-            WireCommand(id: $0.id, title: $0.displayTitle, script: $0.script, isRunning: $0.isRunning, isDefault: $0.isDefault,
+        let preferred = workspace.primaryScriptID
+        return workspace.commands.map {
+            WireCommand(id: $0.id, title: $0.displayTitle, script: $0.script, isRunning: $0.isRunning, isDefault: $0.id == preferred,
                         directory: $0.directory, exitCode: $0.exitCode)
         }
     }

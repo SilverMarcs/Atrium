@@ -349,7 +349,7 @@ struct ChatOverStageButton: View {
     private var translation = CGSize.zero
 
     var body: some View {
-        let status = item.listedStatus
+        let status = item.task.status
         let isWorking = !item.task.isSettled && status == .processing
         Button(action: open) {
             Self.symbol

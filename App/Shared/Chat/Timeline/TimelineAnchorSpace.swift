@@ -54,8 +54,7 @@ final class TimelineAnchorSpace {
         viewportWidth = size.width
         viewportHeight = size.height
         setRestingHeight(size.height)
-        return
-        #endif
+        #else
         viewportHeight = size.height
         if size.width != viewportWidth {
             viewportWidth = size.width
@@ -63,6 +62,7 @@ final class TimelineAnchorSpace {
         } else if size.height > restingViewportHeight {
             setRestingHeight(size.height)
         }
+        #endif
     }
 
     /// Takes the height with the keyboard gone as the resting height, which

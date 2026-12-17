@@ -53,7 +53,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
             } else if let workspaceID = (userInfo["workspaceID"] as? String).flatMap(UUID.init(uuidString:)),
                       let commandID = (userInfo["commandID"] as? String).flatMap(UUID.init(uuidString:)),
                       let project = app.project(WorkspaceRef(hostID: localHost.id, workspaceID: workspaceID)) {
-                project.selectedCommand = .command(commandID)
+                project.selectedCommand = commandID
                 if app.selectedProject === project {
                     app.showCommandOutput(in: project)
                 } else {
@@ -88,11 +88,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
         UNUserNotificationCenter.current().add(request)
     }
 
-    func alert(taskID: String, title: String, projectName: String, needsInput: Bool, projectIcon: Data?) {
+    func alert(taskID: String, title: String, projectName: String, body: String, projectIcon: Data?) {
         let content = UNMutableNotificationContent()
         content.title = projectName
         content.subtitle = title
-        content.body = needsInput ? "Needs your input" : "Done"
+        content.body = body
         content.sound = .default
         content.userInfo = ["threadID": taskID]
         Task { @MainActor in
@@ -132,9 +132,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
     }
 
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
-        #if DEBUG
-        return .terminateNow
-        #else
         let alert = NSAlert()
         alert.messageText = "Quit Diffs?"
         alert.informativeText = "Are you sure you want to quit?"
@@ -142,8 +139,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
         alert.addButton(withTitle: "Quit")
         alert.addButton(withTitle: "Cancel")
 
-        let response = alert.runModal()
-        return response == .alertFirstButtonReturn ? .terminateNow : .terminateCancel
-        #endif
+        guard alert.runModal() == .alertFirstButtonReturn else { return .terminateCancel }
+        guard let backend = AppModel.shared?.t3 else { return .terminateNow }
+        Task {
+            await backend.shutdown()
+            sender.reply(toApplicationShouldTerminate: true)
+        }
+        return .terminateLater
     }
 }

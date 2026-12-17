@@ -1,75 +1,45 @@
 import SwiftUI
 
-/// The task's model picker, named for the model and effort it runs with: a
-/// menu in the expanded composer or a task toolbar.
+/// A compact effort gauge or the full model and effort in the expanded Mac composer.
 struct TaskModelMenu: View {
-  let provider: AgentProvider
-  let selection: TaskModelSelection
-  let models: [AgentModel]
-  let perform: (TaskAction) -> Void
-  var isComposerRow = false
-  /// The Mac's inline composer shows only the effort gauge, as the iPhone
-  /// and iPad composer does.
-  var isCompact = false
+    let provider: AgentProvider
+    let selection: TaskModelSelection
+    let models: [AgentModel]
+    let perform: (TaskAction) -> Void
+    var isCompact = false
 
-  var body: some View {
-    let name = selection.modelName(using: models) ?? "Model"
-    let detail = selection.reasoningEffort.map(AgentModel.effortName) ?? ""
+    var body: some View {
+        let name = selection.modelName(using: models) ?? "Model"
+        let model = models.model(running: selection.model)
+        let detail = selection.reasoningEffort.map { id in model?.reasoningChoices.first { $0.id == id }?.label ?? id }
 
-    Menu {
-      TaskModelMenuItems(
-        selection: selection, models: models, perform: perform
-      )
-    } label: {
-      if isComposerRow {
-        #if os(iOS)
-        ComposerControlLabel {
-          Label {
-            Text("Model")
-          } icon: {
-            Image(systemName: ComposerReasoningSymbol.name(for: selection.reasoningEffort))
-              .symbolRenderingMode(.palette)
-              .foregroundStyle(.blue, .secondary)
-          }
-            .labelStyle(.iconOnly)
-            .contentTransition(.symbolEffect(.replace))
-        }
-        #else
-        if isCompact {
-          Label {
-            Text("Model")
-          } icon: {
-            Image(systemName: ComposerReasoningSymbol.name(for: selection.reasoningEffort))
-              .symbolRenderingMode(.palette)
-              .foregroundStyle(.blue, .secondary)
-          }
-          .labelStyle(.iconOnly)
-          .font(.title3)
-          .contentTransition(.symbolEffect(.replace))
-          .frame(width: ComposerBarLayout.inlineMenuSize, height: ComposerBarLayout.inlineMenuSize)
-          .contentShape(.circle)
-        } else {
-          ComposerMenuLabel {
-            Text(name)
-            if !detail.isEmpty {
-              Text(detail)
-                .foregroundStyle(.tertiary)
+        Menu {
+            TaskModelMenuItems(provider: provider, selection: selection, models: models, perform: perform)
+        } label: {
+            #if os(iOS)
+            ComposerControlLabel { gauge }
+            #else
+            if isCompact {
+                gauge
+                    .font(.title3)
+                    .frame(width: ComposerBarLayout.inlineMenuSize, height: ComposerBarLayout.inlineMenuSize)
+                    .contentShape(.circle)
+            } else {
+                ComposerMenuLabel {
+                    Text(name).lineLimit(1)
+                    if let detail { Text(detail).foregroundStyle(.tertiary) }
+                }
             }
-          }
+            #endif
         }
-        #endif
-      } else {
-        Label {
-          Text([name, detail].filter { !$0.isEmpty }.joined(separator: " · "))
-        } icon: {
-          Image(provider.symbolName)
-        }
-      }
+        .accessibilityLabel("Model")
+        .accessibilityValue([provider.name, name, detail].compactMap { $0 }.joined(separator: " · "))
     }
-    #if os(macOS)
-    .labelStyle(.titleAndIcon)
-    #endif
-    .accessibilityLabel("Model")
-    .accessibilityValue([name, detail].filter { !$0.isEmpty }.joined(separator: " · "))
-  }
+
+    private var gauge: some View {
+        Image(systemName: ComposerReasoningSymbol.name(for: selection.reasoningEffort))
+            .symbolRenderingMode(.palette)
+            .foregroundStyle(.blue, .secondary)
+            .contentTransition(.symbolEffect(.replace))
+    }
 }

@@ -5,18 +5,12 @@ struct AppCommands: Commands {
     let updater: UpdaterManager
     @Environment(\.openWindow) private var openWindow
     @FocusedValue(\.isMainWindow) private var isMainWindow
-    @FocusedValue(\.latestPromptEdit) private var latestPromptEdit
     @FocusedValue(\.showScratchpad) private var showScratchpad
     @AppStorage("showHiddenFiles") var showHiddenFiles = false
     @AppStorage(ChatFontSize.key) private var chatFontSize = ChatFontSize.default
 
     /// Whether the focused window is the main Atrium window.
     private var mainWindowActive: Bool { isMainWindow == true }
-
-    private var canOpenTerminal: Bool {
-        guard let task = app.selectedTask else { return false }
-        return task.host.isLocal && task.task.actions.contains(.openTerminal)
-    }
 
     var body: some Commands {
         // Replace the default "About Atrium" item with one that opens our
@@ -35,6 +29,11 @@ struct AppCommands: Commands {
                 updater.checkForUpdates()
             }
             .disabled(!updater.canCheckForUpdates)
+        }
+
+        CommandGroup(replacing: .appSettings) {
+            Button("Settings…", systemImage: "gearshape") { openWindow(id: "settings") }
+                .keyboardShortcut(",", modifiers: .command)
         }
 
         // Outside the main window's gate: with no window group, the File
@@ -60,12 +59,8 @@ struct AppCommands: Commands {
                 .keyboardShortcut("4", modifiers: .command)
                 .disabled(!mainWindowActive || !app.newTabKinds.contains(.simulator))
 
-            // The terminal runs on the task's host, so only this Mac's own chats open in one.
-            Button("Open in Terminal", systemImage: "terminal") {
-                guard let task = app.selectedTask else { return }
-                task.host.send(.task(id: task.task.id, action: .openTerminal))
-            }
-            .disabled(!mainWindowActive || !canOpenTerminal)
+            Divider()
+            T3WorkspaceButton(backend: app.t3)
         }
 
         // ⌘W closes the tab on screen, and nothing on the overview, the chat
@@ -85,9 +80,7 @@ struct AppCommands: Commands {
 
         if mainWindowActive {
             SidebarCommands()
-            
             InspectorCommands()
-            
 
             CommandGroup(after: .sidebar) {
                 Button {
@@ -225,14 +218,6 @@ struct AppCommands: Commands {
             }
 
             CommandGroup(after: .textEditing) {
-                Button("Edit Last Message", systemImage: "pencil") {
-                    latestPromptEdit?.perform()
-                }
-                .keyboardShortcut("e", modifiers: .command)
-                .disabled(latestPromptEdit == nil)
-
-                Divider()
-
                 Button("Find…") {
                     let item = NSMenuItem()
                     item.tag = Int(NSFindPanelAction.showFindPanel.rawValue)

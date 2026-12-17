@@ -10,14 +10,9 @@ struct ConversationRow: Identifiable {
 }
 
 extension ConversationStore {
-  /// The task's messages as laid out by `turns`, then its prompts still on
-  /// their way, then the prompt waiting for the turn to end.
-  func rows(for taskID: String, turns: ConversationTurns, queued: QueuedPrompt?) -> [ConversationRow] {
+  func rows(for taskID: String, messages: [TranscriptMessage], queued: [QueuedPrompt]) -> [ConversationRow] {
     let pending = pendingPrompts[taskID] ?? []
-    let waiting = queued.flatMap { queued in
-      queued.isSending || pending.contains { $0.id == queued.id } ? nil : queued
-    }
-    return turns.messages.map { ConversationRow(message: $0) }
+    return messages.map { ConversationRow(message: $0) }
       + pending.map { prompt in
         ConversationRow(
           message: TranscriptMessage(
@@ -25,13 +20,13 @@ extension ConversationStore {
           pendingPrompt: prompt
         )
       }
-      + (waiting.map { queued in
-        [ConversationRow(
+      + queued.map { queued in
+        ConversationRow(
           message: TranscriptMessage(
-            id: PendingPrompt.timelineID(queued.id), role: .user,
-            blocks: queued.text.isEmpty ? [] : [.text(queued.text, id: "prompt")], images: queued.images),
+            id: queued.messageID, role: .user,
+            blocks: queued.text.isEmpty ? [] : [.text(queued.text, id: "prompt")]),
           queuedPrompt: queued
-        )]
-      } ?? [])
+        )
+      }
   }
 }

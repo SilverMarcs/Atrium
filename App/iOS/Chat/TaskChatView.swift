@@ -25,36 +25,23 @@ struct TaskChatView: View {
     /// The skills its prompts tint, once the composer has listed them.
     private var skillNames: Set<String> { host.skillNames(for: task) }
 
+    private func forkAction(for message: TranscriptMessage) -> (() -> Void)? {
+        guard let runID = message.t3?.forkRunID else { return nil }
+        return { hosts.fork(item, runID: runID) }
+    }
+
     var body: some View {
-        // A prompt the transcript shows keeps its pending row's ID, so the
-        // row stays put and its turn isn't held at the top again.
-        let messages = host.conversations.transcripts[task.id].map { _ in host.conversations.displayMessages(for: task.id) }
+        let messages = host.conversations.pages[task.id]?.messages
         let pendingPrompts = host.conversations.pendingPrompts[task.id] ?? []
-        // Waiting for the turn to end, until the host sends it as a prompt on its way.
-        let queuedPrompt = task.queuedPrompt.flatMap { queued in
-            queued.isSending || pendingPrompts.contains { $0.id == queued.id } ? nil : queued
-        }
+        let queue = host.conversations.pages[task.id]?.queue ?? []
         // A prompt just sent shows the agent working with it, before the host
         // reports so, so the indicator arrives with the prompt's row.
         let footerStatus = host.conversations.footerStatus(for: task.id, status: item.progressStatus)
         let newestPromptID = pendingPrompts.last?.timelineID ?? messages?.last { $0.role == .user }?.id
-        // A prompt sent from this device starts the latest turn, held at the
-        // top. A pending prompt held there hands over to the transcript's
-        // message once that shows it. A host can also give the held prompt a
-        // new ID, as Claude does once it saves the turn; the prompt that
-        // starts the latest turn then stays held in its place.
         let anchorID = pendingPrompts.last?.timelineID ?? anchorSpace.anchorID.flatMap { id in
-            if id.hasPrefix("pending-") { return newestPromptID }
-            guard messages?.contains(where: { $0.id == id }) == false else { return id }
-            return messages?.last { $0.role == .user && !$0.isSteer }?.id
+            messages?.contains { $0.id == id } == true ? id : nil
         }
-        let turns = ConversationTurns(messages: messages ?? [], pendingPrompts: pendingPrompts, status: task.status)
-        let sections = TimelineSections(messages: turns.messages, pendingPrompts: pendingPrompts, anchorID: anchorID)
-        let editEnabled = task.actions.contains(.editMessage) && pendingPrompts.isEmpty
-        let forkEnabled = task.actions.contains(.fork)
-        let replyForks = forkEnabled
-            ? ReplyForkPoint.points(in: turns.messages, liveIDs: turns.liveIDs, hasLaterPrompts: !pendingPrompts.isEmpty || queuedPrompt != nil)
-            : [:]
+        let sections = TimelineSections(messages: messages ?? [], pendingPrompts: pendingPrompts, anchorID: anchorID)
         // The last row that shows anything, which a jump to the end is
         // checked against.
         let endRowID = footerStatus == .processing || footerStatus == .waiting
@@ -69,16 +56,12 @@ struct TaskChatView: View {
                             .frame(height: 0)
                             .id(Self.topID)
                             .accessibilityHidden(true)
+                        EarlierMessagesButton(item: item)
                         ForEach(sections.historyMessages.enumerated(), id: \.element.id) { index, message in
                             TranscriptMessageRow(
-                                message: message, isStreaming: turns.liveIDs.contains(message.id), progressIDs: turns.progressIDs(in: message),
-                                edit: message.editTarget != nil
-                                    ? PromptAction(isEnabled: { editEnabled && composer.canBeginEditing(message.id) }, perform: { composer.beginEditing(message, in: item) }) : nil,
-                                fork: message.editTarget != nil
-                                    ? PromptAction(isEnabled: { forkEnabled }, perform: { hosts.fork(item, into: task.provider, before: message) }) : nil,
-                                forkReply: replyForks[message.id].map { point in { hosts.fork(item, into: task.provider, after: point) } }
+                                message: message, forkReply: forkAction(for: message)
                             )
-                            .padding(.top, ChatMessageSpacing.before(message.role, after: index > 0 ? sections.historyMessages[index - 1].role : nil))
+                            .padding(.top, ChatMessageSpacing.before(message, after: index > 0 ? sections.historyMessages[index - 1].role : nil))
                         }
                         ForEach(sections.historyPendingPrompts.enumerated(), id: \.element.id) { index, prompt in
                             PendingPromptView(prompt: prompt)
@@ -101,26 +84,21 @@ struct TaskChatView: View {
                             VStack(alignment: .leading, spacing: 0) {
                                 ForEach(sections.turnMessages.enumerated(), id: \.element.id) { index, message in
                                     TranscriptMessageRow(
-                                        message: message, isStreaming: turns.liveIDs.contains(message.id), progressIDs: turns.progressIDs(in: message),
-                                        edit: message.editTarget != nil
-                                            ? PromptAction(isEnabled: { editEnabled && composer.canBeginEditing(message.id) }, perform: { composer.beginEditing(message, in: item) }) : nil,
-                                        fork: message.editTarget != nil
-                                            ? PromptAction(isEnabled: { forkEnabled }, perform: { hosts.fork(item, into: task.provider, before: message) }) : nil,
-                                        forkReply: replyForks[message.id].map { point in { hosts.fork(item, into: task.provider, after: point) } }
+                                        message: message, forkReply: forkAction(for: message)
                                     )
-                                    .padding(.top, ChatMessageSpacing.before(message.role, after: index > 0 ? sections.turnMessages[index - 1].role : nil))
+                                    .padding(.top, ChatMessageSpacing.before(message, after: index > 0 ? sections.turnMessages[index - 1].role : nil))
                                 }
                                 ForEach(sections.turnPendingPrompts.enumerated(), id: \.element.id) { index, prompt in
                                     PendingPromptView(prompt: prompt)
                                         .padding(.top, ChatMessageSpacing.before(.user, after: index > 0 ? .user : sections.turnMessages.last?.role))
                                 }
-                                if let queuedPrompt {
+                                ForEach(queue) { queuedPrompt in
                                     QueuedPromptView(prompt: queuedPrompt, item: item)
-                                        .id(PendingPrompt.timelineID(queuedPrompt.id))
+                                        .id(queuedPrompt.messageID)
                                         .padding(.top, ChatMessageSpacing.before(
                                             .user, after: sections.turnPendingPrompts.isEmpty ? sections.turnMessages.last?.role : .user))
                                 }
-                                TaskChatStatusFooter(status: footerStatus, toolCall: turns.latestToolCall)
+                                TaskChatStatusFooter(status: footerStatus, toolCall: messages?.last?.t3?.activity)
                                     .padding(.top, footerStatus == .processing || footerStatus == .waiting ? ChatMessageSpacing.standard : 0)
                             }
                             .onGeometryChange(for: CGFloat.self) { geometry in
@@ -131,13 +109,13 @@ struct TaskChatView: View {
                             .frame(minHeight: anchorSpace.turnMinimumHeight, alignment: .top)
                             .id(TimelineAnchorSpace.turnID)
                         } else {
-                            if let queuedPrompt {
+                            ForEach(queue) { queuedPrompt in
                                 QueuedPromptView(prompt: queuedPrompt, item: item)
-                                    .id(PendingPrompt.timelineID(queuedPrompt.id))
+                                    .id(queuedPrompt.messageID)
                                     .padding(.top, ChatMessageSpacing.before(
                                         .user, after: sections.historyPendingPrompts.isEmpty ? sections.historyMessages.last?.role : .user))
                             }
-                            TaskChatStatusFooter(status: footerStatus, toolCall: turns.latestToolCall)
+                            TaskChatStatusFooter(status: footerStatus, toolCall: messages?.last?.t3?.activity)
                                 .padding(.top, footerStatus == .processing || footerStatus == .waiting ? ChatMessageSpacing.standard : 0)
                                 .id(Self.footerID)
                         }
@@ -209,14 +187,6 @@ struct TaskChatView: View {
                 guard id != nil, composer.isFocused, let messageID = composer.messageEdit?.messageID else { return }
                 scrollToEditingMessage(messageID, with: proxy)
             }
-            .onChange(of: composer.editedPromptID) { _, id in
-                guard let id else { return }
-                // Replacing an older turn shrinks the transcript, so it cannot
-                // use the normal new-row count check to establish this anchor.
-                scrollPolicy.noteSend()
-                anchorSpace.anchorID = "pending-" + id.uuidString
-                holdLatestPrompt(with: proxy)
-            }
             .onChange(of: reduceMotion, initial: true) { flights.reduceMotion = reduceMotion }
             .onChange(of: dynamicTypeSize, initial: true) { flights.dynamicTypeSize = dynamicTypeSize }
             .onChange(of: colorScheme, initial: true) { flights.colorScheme = colorScheme }
@@ -233,10 +203,7 @@ struct TaskChatView: View {
             ), initial: true) { oldTracker, newTracker in
                 guard composer.messageEdit == nil else { return }
                 if host.drafts[oldTracker.taskID]?.taskID == newTracker.taskID, anchorSpace.anchorID == nil {
-                    anchorSpace.anchorID = pendingPrompts.last?.timelineID
-                        ?? host.conversations.displayMessages(for: task.id).last {
-                            $0.role == .user && $0.id.hasPrefix("pending-")
-                        }?.id
+                    anchorSpace.anchorID = newestPromptID
                 }
                 let continuesConversation = oldTracker.taskID == newTracker.taskID || TaskDraft.isDraftID(oldTracker.taskID)
                 let preservesTurn = continuesConversation && anchorSpace.anchorID.map {
@@ -258,18 +225,13 @@ struct TaskChatView: View {
                 // A prompt sent from this device is held at the top, and each
                 // prompt after it takes its place there.
                 let isNewPrompt = newTracker.lastID == newestPromptID
-                let sentFromHere = newTracker.lastID?.hasPrefix("pending-") == true
+                let sentFromHere = pendingPrompts.contains { $0.timelineID == newTracker.lastID }
                 if isNewPrompt, sentFromHere || anchorSpace.anchorID != nil {
                     anchorSpace.anchorID = newestPromptID
                     holdLatestPrompt(with: proxy)
                     return
                 }
                 guard oldTracker.lastID != nil else { return }
-                // The transcript showing a pending prompt swaps one row for
-                // another at the end; let the send's scroll finish.
-                let confirmedPendingPrompt = oldTracker.lastID?.hasPrefix("pending-") == true
-                    && newTracker.count == oldTracker.count
-                guard !confirmedPendingPrompt else { return }
                 // A reply arriving below a prompt held at the top leaves the
                 // prompt there for the reader to read down from.
                 guard !sections.hasTurn else { return }

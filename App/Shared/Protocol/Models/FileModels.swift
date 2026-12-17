@@ -44,9 +44,9 @@ nonisolated struct FileSearchResult: Codable, Sendable, Equatable, Identifiable 
 
 nonisolated struct FileSearchMatch: Codable, Sendable, Equatable, Identifiable {
     var lineNumber: Int
-    /// The line, trimmed to its first 500 characters.
+    /// Excerpt around the first match.
     var line: String
-    /// Character offsets of the match within `line`.
+    /// UTF-16 offsets of the match within `line`.
     var columns: Range<Int>
 
     var id: String { "\(lineNumber):\(columns.lowerBound)" }

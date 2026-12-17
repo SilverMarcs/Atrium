@@ -1,4 +1,3 @@
-import AppKit
 import Observation
 import SwiftUI
 
@@ -9,10 +8,6 @@ import SwiftUI
 @Observable
 final class AppModel {
     let hosts: HostDirectory
-    /// What Settings → Integrations turns on for this Mac's agents.
-    let integrationSettings: IntegrationSettings
-    /// Reads a provider's account and usage for Settings → Agents.
-    let readUsage: (AgentProvider) async throws -> AgentUsageSnapshot
     /// The tasks selected in the sidebar, on whichever hosts they live.
     var selectedTasks: Set<TaskRef> = []
     /// The task the window shows: the selection when it's a single task. A
@@ -31,9 +26,6 @@ final class AppModel {
     }
     var showingProjects = false
     var sidebarVisibility: NavigationSplitViewVisibility = .automatic
-    /// Whether each of this Mac's projects holds an app that runs in a
-    /// simulator, by its folders, once looked at: see `SimulatorProjects`.
-    var simulatorProjects: [[String]: Bool] = [:]
     /// What each chat shows beside itself, in its inspector or expanded in
     /// its place, once it has shown anything.
     var stages: [TaskRef: ChatStage] = [:]
@@ -46,16 +38,10 @@ final class AppModel {
     var chatCorner: HorizontalEdge = .trailing
     /// The browser each of this Mac's chats has open, as tabs of the chat.
     let browsers: AgentBrowsers
-    /// The simulators each of this Mac's chats shows, as tabs of the chat.
-    let simulators: AgentSimulators
     /// Bumped to put the cursor in the sidebar's filter field.
     var sidebarSearchFocusRequest = 0
     /// A running command the user asked to run again, awaiting confirmation.
     var pendingRunReplacement: (project: Project, command: WireCommand)?
-    /// ChatGPT asking to connect, awaiting the user's approval.
-    var pendingAgentConnection: AgentGateway.Request?
-    /// Why connecting ChatGPT failed.
-    var agentConnectionError: String?
 
     @ObservationIgnored private var projects: [WorkspaceRef: Project] = [:]
     @ObservationIgnored private let server: HostServer
@@ -66,10 +52,7 @@ final class AppModel {
     init() {
         let server = HostServer()
         self.server = server
-        integrationSettings = server.integrationSettings
-        readUsage = server.usage(of:)
         browsers = server.browsers
-        simulators = server.simulators
         let localHost = HostClient(localID: server.hello.hostID, name: server.hostName, icon: server.hostIcon) {
             LoopbackConnection(server: server)
         }
@@ -80,34 +63,7 @@ final class AppModel {
         Self.shared = self
     }
 
-    /// A pairing link connects this Mac to another host; ChatGPT's request
-    /// to connect waits for the user to approve it.
-    func handle(_ url: URL) {
-        guard let request = AgentGateway.Request(url: url) else { return hosts.handle(url) }
-        #if DEBUG
-        // Development builds can approve at once and print where the browser
-        // would go, for tests that can't click.
-        // `readOnly` or a permission mode, such as `fullAccess`.
-        if let level = ProcessInfo.processInfo.environment["ATRIUM_DEBUG_APPROVE_AGENT"] {
-            let access = PermissionMode(rawValue: level).map(AgentAccess.upTo) ?? .readOnly
-            Task {
-                let redirect = try? await AgentGateway.approve(request, access: access, on: server)
-                FileHandle.standardError.write(Data("Diffs agent redirect: \(redirect?.absoluteString ?? "failed")\n".utf8))
-            }
-            return
-        }
-        #endif
-        pendingAgentConnection = request
-    }
-
-    /// Pairs ChatGPT with what the user lets it do, and sends the browser on to finish its sign-in.
-    func approve(_ request: AgentGateway.Request, access: AgentAccess) {
-        Task {
-            do { NSWorkspace.shared.open(try await AgentGateway.approve(request, access: access, on: server)) }
-            catch { agentConnectionError = error.localizedDescription }
-        }
-    }
-
+    var t3: T3Backend { server.t3 }
     var localHost: HostClient? { hosts.localHost }
     var selectedTask: HostTask? { selection.flatMap(hosts.task) }
 

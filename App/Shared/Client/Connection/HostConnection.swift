@@ -9,12 +9,13 @@ protocol HostConnection: AnyObject {
     var onReady: (() -> Void)? { get set }
     /// Called with every event the host sends, starting with its hello.
     var onEvent: ((HostEvent) -> Void)? { get set }
+    /// Projections from this device's T3 session.
+    var onT3: ((T3Event) -> Void)? { get set }
     /// Called once, with a description when the connection failed rather than closed.
     var onClose: ((String?) -> Void)? { get set }
 
     func start()
-    /// Sends a request and waits for its reply. A `key` makes a repeat of the
-    /// same change safe; see `ClientFrame`.
-    func request(_ request: HostRequest, key: UUID?) async throws -> HostReply
+    func request(_ request: HostRequest) async throws -> HostReply
+    func execute(_ action: T3Action, key: UUID?) async throws -> HostReply
     func close()
 }

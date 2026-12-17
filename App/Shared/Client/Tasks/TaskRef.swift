@@ -23,20 +23,5 @@ struct HostTask: Identifiable {
     var workspace: WireWorkspace? { host.workspace(task.workspaceID) }
     /// The drafts in its project's scratchpad, newest first.
     var scratchpad: [ScratchpadDraft] { workspace?.scratchpad ?? [] }
-    /// Its project's running saved commands and its own background shells, for badges.
-    var runningCount: Int { (workspace?.runningCommandCount ?? 0) + task.backgroundSessions.count }
-}
-
-/// What a task screen reads its task again on: opening it, or a change to its
-/// read state or status while it's open.
-struct TaskReadTrigger: Equatable {
-    let ref: TaskRef
-    let isUnread: Bool
-    let status: AgentThreadStatus
-
-    init(_ item: HostTask) {
-        ref = item.id
-        isUnread = item.task.hasUnreadResult
-        status = item.task.status
-    }
+    var runningCount: Int { workspace?.runningCommandCount ?? 0 }
 }

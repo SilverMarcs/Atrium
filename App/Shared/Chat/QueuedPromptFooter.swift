@@ -1,16 +1,18 @@
 import SwiftUI
 
-/// Under a queued prompt's bubble: a clock saying it waits for the agent's
-/// turn to end and offers to send it now, and Edit, which takes it back into
-/// the composer. Another agent's has neither action: only it can change it.
 struct QueuedPromptFooter: View {
-    let edit: (() -> Void)?
-    let sendNow: (() -> Void)?
+    let prompt: QueuedPrompt
+    let edit: () -> Void
+    let sendNow: () -> Void
+    let cancel: (String) -> Void
     @State private var isConfirmingSend = false
 
     var body: some View {
         HStack {
-            if let sendNow {
+            if prompt.imageCount > 0 {
+                Label(String(prompt.imageCount), systemImage: "photo").foregroundStyle(.secondary)
+            }
+            if !prompt.isFromAgent && prompt.canSendNow {
                 Button("Send Queued Message Now", systemImage: "clock") {
                     isConfirmingSend = true
                 }
@@ -22,7 +24,7 @@ struct QueuedPromptFooter: View {
                     Button("Send Now", action: sendNow)
                     Button("Cancel", role: .cancel) { }
                 } message: {
-                    Text("This will join the agent’s current turn instead of waiting for it to end.")
+                    Text("This will ask the agent to take this message now.")
                 }
             } else {
                 Image(systemName: "clock")
@@ -30,12 +32,18 @@ struct QueuedPromptFooter: View {
                     .help("Sends when the agent’s turn ends")
                     .accessibilityLabel("Queued")
             }
-            if let edit {
+            if !prompt.isFromAgent {
+                Button("Remove from Queue", systemImage: "xmark") { cancel(prompt.runID) }
+                    .labelStyle(.iconOnly)
+                    .buttonStyle(.borderless)
+                    .foregroundStyle(.secondary)
+                    .help("Remove from queue")
                 Button("Edit", systemImage: "pencil", action: edit)
                     .labelStyle(.iconOnly)
                     .buttonStyle(.borderless)
                     .foregroundStyle(.secondary)
-                    .help("Edit")
+                    .disabled(prompt.editBlocked != nil)
+                    .help(prompt.editBlocked ?? "Edit")
             }
         }
         .font(.caption)

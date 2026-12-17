@@ -1,37 +1,56 @@
 import Foundation
 
-/// What a saved command printed, as plain text lines numbered from when its
-/// output was last cleared. Only the last line can still change, so a client
-/// that has the earlier lines gets just the rest.
+/// Companions attach to an existing T3 session. The prefix contains earlier
+/// one-off commands and the current prompt, which aren't part of this PTY.
+nonisolated struct TerminalRun: Codable, Sendable, Equatable {
+    let runID: UUID
+    let pid: Int
+    var prefix: [String]
+}
+
 nonisolated struct WireCommandOutput: Codable, Sendable, Equatable {
-    /// How many lines a host keeps for each command; older ones are dropped.
     static let maximumLines = 3000
+    var id = UUID()
+    var lines: [String] = []
+    var live: TerminalRun?
+    var usesApplicationCursorKeys = false
 
-    /// Changes whenever the output is cleared, which numbers lines from zero again.
-    var id: UUID
-    /// The number of the oldest line the host still keeps.
-    var firstLine: Int
-    /// The number of the first line in `lines`. A change replaces every line
-    /// from here on; a complete output starts at `firstLine`.
-    var start: Int
-    var lines: [String]
-
-    /// The number one past the last line.
-    var end: Int { start + lines.count }
-
-    /// The lines from `line` on, for a client that has everything before it.
-    func changes(from line: Int) -> Self {
-        let start = min(max(line, self.start), end)
-        return Self(id: id, firstLine: firstLine, start: start, lines: Array(lines[(start - self.start)...]))
+    mutating func clear() {
+        self = WireCommandOutput()
     }
 
-    /// The complete output after this change, or nil when it doesn't follow
-    /// from `previous`, which takes subscribing again.
-    func applying(to previous: Self?) -> Self? {
-        guard firstLine >= 0, start >= firstLine, lines.count <= Self.maximumLines else { return nil }
-        guard start > firstLine else { return self }
-        guard let previous, previous.id == id, previous.start <= firstLine, previous.end >= start else { return nil }
-        let kept = previous.lines[(firstLine - previous.start)..<(start - previous.start)]
-        return Self(id: id, firstLine: firstLine, start: firstLine, lines: kept + lines)
+    mutating func appendLine(_ line: String) {
+        replace(with: lines + [line])
+    }
+
+    mutating func receive(_ update: TerminalUpdate, prefix: inout [String]) {
+        if update.cleared == true {
+            clear()
+            prefix = []
+        }
+        if let history = update.history {
+            var rows = history.components(separatedBy: "\n")
+            if rows.last == "" { rows.removeLast() }
+            replace(with: prefix + rows)
+        }
+        if let mode = update.applicationCursorKeys { usesApplicationCursorKeys = mode }
+        if let error = update.error { appendLine(error) }
+    }
+
+    private mutating func replace(with rows: [String]) {
+        // Each run has a T3 tail limit. Also bound the combined one-off runs
+        // when a console stays open for many commands with long lines.
+        var size = 0
+        var tail = rows.suffix(WireCommandOutput.maximumLines)
+        for index in tail.indices.reversed() {
+            size += tail[index].utf8.count
+            if size > 1_048_576 {
+                tail = tail[(index + 1)...]
+                break
+            }
+        }
+        let fixed = lines.dropLast()
+        if tail.count < lines.count || !tail.starts(with: fixed) { id = UUID() }
+        lines = Array(tail)
     }
 }

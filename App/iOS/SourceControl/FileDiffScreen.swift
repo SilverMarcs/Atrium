@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// One changed file's diff: its hunks, or the image before and after.
+/// One changed file's diff.
 struct FileDiffScreen: View {
     let file: GitChangedFile
     @State private var source: SourceControl
@@ -21,7 +21,8 @@ struct FileDiffScreen: View {
             fileURL: file.fileURL,
             repositoryRelativePath: file.repositoryRelativePath,
             stage: stage,
-            kind: file.kind
+            kind: file.kind,
+            previousPath: file.previousPath
         )
     }
 
@@ -47,8 +48,6 @@ struct FileDiffScreen: View {
                         .padding(.vertical, 8)
                     }
                 }
-            case .image(let old, let new):
-                ImageDiffView(old: old, new: new, kind: file.kind)
             case .message(let message):
                 ContentUnavailableView("No Diff", systemImage: "doc.plaintext", description: Text(message))
             }
@@ -64,14 +63,20 @@ struct FileDiffScreen: View {
                     ))
                 }
             }
-            ToolbarItem(placement: .primaryAction) {
-                NavigationLink(value: Route.file(source.workspace, path: file.fileURL.path(percentEncoded: false))) {
-                    Label("Open File", systemImage: "arrow.up.forward.square")
+            if !isPullRequest {
+                ToolbarItem(placement: .primaryAction) {
+                    NavigationLink(value: Route.file(source.workspace, path: file.fileURL.path(percentEncoded: false))) {
+                        Label("Open File", systemImage: "arrow.up.forward.square")
+                    }
                 }
             }
         }
         .task(id: file) { await load() }
         .refreshable { await load() }
+    }
+
+    private var isPullRequest: Bool {
+        if case .pullRequest = reference.stage { true } else { false }
     }
 
     private func load() async {

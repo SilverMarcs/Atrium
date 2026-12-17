@@ -1,81 +1,77 @@
 import SwiftUI
 
+/// Branch switching and worktree management for the current repository.
 struct GitBranchListSheet: View {
     @Environment(\.dismiss) private var dismiss
-    private let state: GitInspectorState
-    @State private var model: GitBranchListModel
+    @State private var source: SourceControl
+    private let snapshot: GitRepositoryStatus
 
     init(snapshot: GitRepositoryStatus, state: GitInspectorState) {
-        self.state = state
-        _model = State(initialValue: GitBranchListModel(snapshot: snapshot, inspector: state))
+        self.snapshot = snapshot
+        _source = State(initialValue: SourceControl(host: state.model.host, workspaceID: state.model.workspaceID))
+    }
+
+    private var status: GitRepositoryStatus {
+        source.repositories?.first { $0.repositoryRootURL == snapshot.repositoryRootURL } ?? snapshot
     }
 
     var body: some View {
+        let worktrees = status.selectableWorktrees
+        let branches = status.selectableBranches
         NavigationStack {
-            Group {
-                if model.isLoading {
-                    ProgressView()
-                        .frame(maxWidth: .infinity, maxHeight: .infinity)
-                } else if let error = model.loadError {
-                    ContentUnavailableView {
-                        Label("Unable to Load Branches", systemImage: "exclamationmark.triangle")
-                    } description: {
-                        Text(error)
-                    } actions: {
-                        Button("Retry") { Task { await model.load() } }
+            List {
+                if !branches.isEmpty {
+                    Section("Local") {
+                        ForEach(branches, id: \.self) { branch in
+                            Button {
+                                Task {
+                                    await source.selectBranch(branch, in: status)
+                                    if source.errorMessage == nil { dismiss() }
+                                }
+                            } label: {
+                                GitBranchRow(name: branch, icon: "arrow.triangle.branch", isCurrent: status.branchName == branch)
+                            }
+                            .buttonStyle(.plain)
+                        }
                     }
-                } else if model.listing.branches.isEmpty && model.listing.linkedWorktrees.isEmpty {
-                    ContentUnavailableView("No Branches", systemImage: "arrow.triangle.branch",
-                                           description: Text("This repository has no branches or linked worktrees."))
-                } else {
-                    List {
-                        if !model.listing.localBranches.isEmpty {
-                            Section("Local") {
-                                ForEach(model.listing.localBranches) { branch in
-                                    GitBranchRow(name: branch.name, icon: "arrow.triangle.branch",
-                                                 isCurrent: branch.isCurrent, isMerged: branch.isMergedIntoDefaultBranch)
-                                    .contextMenu {
-                                        reviewButton(head: branch.isCurrent ? nil : branch.name, name: branch.name)
-                                        deleteButton(for: .deleteBranch(branch))
-                                    }
-                                    .swipeActions(edge: .trailing, allowsFullSwipe: false) {
-                                        deleteButton(for: .deleteBranch(branch))
-                                    }
+                }
+                if !worktrees.isEmpty {
+                    Section("Worktrees") {
+                        ForEach(worktrees, id: \.path) { worktree in
+                            HStack {
+                                Button {
+                                    source.selectWorktree(worktree, in: status)
+                                    dismiss()
+                                } label: {
+                                    GitBranchRow(
+                                        name: worktree.branch ?? worktree.displayName,
+                                        subtitle: worktree.path.path(percentEncoded: false),
+                                        icon: "folder",
+                                        isCurrent: worktree.isCurrent
+                                    )
                                 }
-                            }
-                        }
-                        if !model.listing.linkedWorktrees.isEmpty {
-                            Section("Worktrees") {
-                                ForEach(model.listing.linkedWorktrees) { worktree in
-                                    GitBranchRow(name: worktree.branch ?? "Detached · \(worktree.head?.prefix(7) ?? "")",
-                                                 subtitle: worktree.path.path(percentEncoded: false), icon: "folder",
-                                                 isCurrent: worktree.isCurrent, isMerged: model.listing.isMerged(worktree))
-                                    .contextMenu {
-                                        reviewButton(head: nil, name: worktree.branch ?? worktree.displayName, in: worktree.path)
-                                        deleteButton(for: .deleteWorktree(worktree))
+                                .buttonStyle(.plain)
+                                if worktree.deletionUnavailableReason == nil {
+                                    Button("Remove Worktree…", systemImage: "trash", role: .destructive) {
+                                        source.prompt = .removeWorktree(worktree, status)
                                     }
-                                    .swipeActions(edge: .trailing, allowsFullSwipe: false) {
-                                        deleteButton(for: .deleteWorktree(worktree))
-                                    }
-                                }
-                            }
-                        }
-                        if !model.listing.remoteBranches.isEmpty {
-                            Section("Remote") {
-                                ForEach(model.listing.remoteBranches) { branch in
-                                    GitBranchRow(name: branch.name, icon: "cloud", isCurrent: false,
-                                                 isMerged: branch.isMergedIntoDefaultBranch)
-                                    .contextMenu { reviewButton(head: branch.name, name: branch.name) }
+                                    .buttonStyle(.borderless)
+                                    .labelStyle(.iconOnly)
+                                    .help("Remove Worktree…")
                                 }
                             }
                         }
                     }
-                    .listStyle(.inset)
-                    .disabled(model.isBusy)
+                }
+            }
+            .listStyle(.inset)
+            .disabled(source.isBusy)
+            .overlay {
+                if branches.isEmpty && worktrees.isEmpty {
+                    ContentUnavailableView("No Branches", systemImage: "arrow.triangle.branch")
                 }
             }
             .navigationTitle("Branches")
-            .navigationSubtitle(model.listing.mergeTarget.map { "Merged into \($0)" } ?? "Merge target unavailable")
             .toolbar {
                 ToolbarItem(placement: .confirmationAction) {
                     Button("Done") { dismiss() }
@@ -83,47 +79,6 @@ struct GitBranchListSheet: View {
             }
         }
         .frame(width: 420, height: 440)
-        .task(id: state.model.repositories) { await model.load() }
-        .alert(model.pendingAction?.title ?? "Confirm", isPresented: $model.isConfirming, presenting: model.pendingAction) { action in
-            Button("Delete", role: .destructive) {
-                Task { await model.confirm(action) }
-            }
-            Button("Cancel", role: .cancel) { model.isConfirming = false }
-        } message: { action in
-            Text(action.message)
-        }
-        .alert("Git Operation Failed", isPresented: $model.isShowingActionError) {
-            if let action = model.forceableAction {
-                Button("Force Delete", role: .destructive) {
-                    Task { await model.forceDelete(action) }
-                }
-            }
-            Button("OK", role: .cancel) {}
-        } message: {
-            Text(model.actionError ?? "")
-        }
-    }
-
-    /// Shows what a branch changed since it left its base in the Changes tab, or
-    /// nothing for the default branch itself. A nil `head` is the
-    /// checkout at `root` with its uncommitted changes.
-    @ViewBuilder
-    private func reviewButton(head: String?, name: String, in root: URL? = nil) -> some View {
-        if name != model.listing.mergeTarget {
-            Button("Review", systemImage: "text.magnifyingglass") {
-                state.show(.review(GitReview.Target(subject: .branch(head: head), repository: root ?? model.repositoryRootURL)))
-                dismiss()
-            }
-        }
-    }
-
-    /// Deletes a branch or worktree, or nothing when it can't be deleted.
-    @ViewBuilder
-    private func deleteButton(for action: GitBranchAction) -> some View {
-        if model.unavailableReason(for: action) == nil {
-            Button("Delete", systemImage: "trash", role: .destructive) {
-                Task { await model.request(action) }
-            }
-        }
+        .sourceControlAlerts(source)
     }
 }

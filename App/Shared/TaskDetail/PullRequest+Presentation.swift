@@ -46,7 +46,7 @@ extension PullRequest {
             switch review {
             case .approved: parts.append("Approved")
             case .changesRequested: parts.append("Changes requested")
-            case .required: parts.append("Review required")
+            case .reviewRequired: parts.append("Review required")
             case nil: break
             }
             if isWatched == true { parts.append("Agent watching") }

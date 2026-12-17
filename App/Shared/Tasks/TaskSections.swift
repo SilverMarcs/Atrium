@@ -1,12 +1,5 @@
 import Foundation
 
-/// A sidebar section, which tasks move between from their menus.
-nonisolated enum TaskSection: Hashable, CaseIterable, Sendable {
-    case active
-    case snoozed
-    case settled
-}
-
 /// The sidebar's grouping: active tasks first, then snoozed, then settled.
 struct TaskSections<Task: Identifiable> {
     let active: [Task]

@@ -4,15 +4,12 @@ import SwiftUI
 /// copy, and how a just-sent bubble flies in differ by platform.
 struct UserMessageView: View {
     let text: String
-    var questionAnswers: [TranscriptQuestionAnswer]?
+    /// Pending prompts have bytes. Confirmed prompts load visible thumbnails
+    /// through the same media cache as the full-screen viewer.
     var images: [Data] = []
-    /// The prompt in its task's transcript, whose images open as they were
-    /// sent from its host, rather than as the previews the transcript carries.
-    /// Nil for a prompt still on its way, whose images are the ones it sends.
+    var imageCount = 0
     var messageID: String?
     var isFromAgent = false
-    var edit: PromptAction?
-    var fork: PromptAction?
     #if os(macOS)
     /// The timeline row of a prompt sent from here, whose bubble can fly in.
     var flightRowID: String?
@@ -29,16 +26,20 @@ struct UserMessageView: View {
 
     var body: some View {
         VStack(alignment: .trailing, spacing: 6) {
-            if !images.isEmpty {
+            let originals = originalURLs
+            let urls = originals ?? PromptImageLoan.urls(id: imagesID, count: images.count)
+            if !urls.isEmpty {
                 HStack {
-                    let originals = originalURLs
-                    let urls = originals ?? PromptImageLoan.urls(id: imagesID, count: images.count)
-                    ForEach(images.enumerated(), id: \.offset) { index, data in
+                    ForEach(urls.indices, id: \.self) { index in
                         Button {
                             viewedImages = originals.map { ViewedImages(urls: $0, startIndex: index) }
                                 ?? ViewedImages(prompt: images, id: imagesID, startIndex: index)
                         } label: {
-                            PromptImageThumbnail(data: data)
+                            if let messageID, let media, originals != nil {
+                                TranscriptThumbnail(media: media, messageID: messageID, index: index)
+                            } else {
+                                PromptImageThumbnail(data: images[index])
+                            }
                         }
                         .buttonStyle(.plain)
                         #if os(iOS)
@@ -48,16 +49,16 @@ struct UserMessageView: View {
                         #endif
                     }
                 }
-                .contextMenu { PromptContextMenu(text: text, edit: edit, fork: fork) }
+                .contextMenu { PromptContextMenu(text: text) }
                 .frame(maxWidth: .infinity, alignment: .trailing)
             }
             if !text.isEmpty {
-                PromptBubble(text: text, questionAnswers: questionAnswers, isFromAgent: isFromAgent)
+                PromptBubble(text: text, isFromAgent: isFromAgent)
                 // Menu sits on the bubble itself so iOS lifts just the bubble, not the full-width row.
                 #if os(iOS)
                 .contentShape(.contextMenuPreview, .rect(cornerRadius: 20))
                 #endif
-                .contextMenu { PromptContextMenu(text: text, edit: edit, fork: fork) }
+                .contextMenu { PromptContextMenu(text: text) }
                 #if os(macOS)
                 .modifier(PromptFlightTarget(rowID: flightRowID))
                 #else
@@ -78,34 +79,38 @@ struct UserMessageView: View {
 
     /// The images as the host has them, for a prompt in its task's transcript.
     private var originalURLs: [URL]? {
-        guard let messageID, let media else { return nil }
-        let urls = images.indices.compactMap { media.url(of: .prompt(messageID: messageID, index: $0)) }
-        return urls.count == images.count ? urls : nil
+        guard imageCount > 0, let messageID, let media else { return nil }
+        let urls = (0..<imageCount).compactMap { media.url(of: .prompt(messageID: messageID, index: $0)) }
+        return urls.count == imageCount ? urls : nil
     }
 }
 
-/// Editing a prompt, or forking the chat before it, from its bubble's menu.
-/// Whether it's allowed is read when the menu shows, so a send elsewhere in
-/// the chat doesn't update every bubble that offers it.
-struct PromptAction {
-    let isEnabled: @MainActor () -> Bool
-    let perform: @MainActor () -> Void
+private struct TranscriptThumbnail: View {
+    let media: ChatMedia
+    let messageID: String
+    let index: Int
+    @State private var data: Data?
+    @State private var failed = false
+
+    var body: some View {
+        Group {
+            if let data { PromptImageThumbnail(data: data) }
+            else if failed { Image(systemName: "photo.badge.exclamationmark").frame(width: 96, height: 96) }
+            else { ProgressView().frame(width: 96, height: 96) }
+        }
+        .task(id: media.url(of: .prompt(messageID: messageID, index: index))) {
+            let thumbnail = await media.host.promptImage(taskID: media.taskID, messageID: messageID, index: index, maxPixelSize: 256)
+            guard !Task.isCancelled else { return }
+            data = thumbnail
+            failed = thumbnail == nil
+        }
+    }
 }
 
 private struct PromptContextMenu: View {
     let text: String
-    let edit: PromptAction?
-    let fork: PromptAction?
 
     var body: some View {
-        if let edit {
-            Button("Edit", systemImage: "pencil", action: edit.perform)
-                .disabled(!edit.isEnabled())
-        }
-        if let fork {
-            Button("Fork from Here", systemImage: "arrow.triangle.branch", action: fork.perform)
-                .disabled(!fork.isEnabled())
-        }
         if !text.isEmpty {
             Button("Copy", systemImage: "doc.on.doc") { Pasteboard.copy(text) }
         }

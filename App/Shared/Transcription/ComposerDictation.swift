@@ -57,82 +57,104 @@ final class ComposerDictation {
         finishRecording?()
     }
 
+    @concurrent private static func samples(from url: URL) async throws -> Data {
+        let audio = try AVAudioFile(forReading: url, commonFormat: .pcmFormatInt16, interleaved: false)
+        guard audio.processingFormat.sampleRate == 16_000, audio.processingFormat.channelCount == 1,
+              audio.length > 0, audio.length <= 5 * 60 * 16_000,
+              let buffer = AVAudioPCMBuffer(pcmFormat: audio.processingFormat, frameCapacity: AVAudioFrameCount(audio.length))
+        else { throw CocoaError(.fileReadCorruptFile) }
+        try audio.read(into: buffer)
+        guard let samples = buffer.int16ChannelData?[0] else { throw CocoaError(.fileReadCorruptFile) }
+        return Data(bytes: samples, count: Int(buffer.frameLength) * 2)
+    }
+
+    private func stopRecording(on host: HostClient, append: @escaping @MainActor (String) -> Void) {
+        guard let recorder else { return }
+        finishRecording = nil
+        let url = recorder.url
+        recorder.stop()
+        self.recorder = nil
+        isRecording = false
+        recordingEnded()
+        isBusy = true
+        // Leaving the app right after finishing still gets the transcript.
+        let hold = BackgroundHold("Transcribe Dictation")
+        operation = Task {
+            defer {
+                try? FileManager.default.removeItem(at: url)
+                isBusy = false
+                hold.end()
+            }
+            do {
+                let pcm = try await Self.samples(from: url)
+                try Task.checkCancellation()
+                guard case .dictation(let text) = try await host.request(.dictation(pcm: pcm))
+                else { throw HostClientError.unexpectedReply }
+                try Task.checkCancellation()
+                if !text.isEmpty { append(text) }
+            } catch {
+                if !Task.isCancelled { self.error = error.localizedDescription }
+            }
+        }
+    }
+
     func toggle(
-        provider: any AudioTranscribing,
+        host: HostClient,
         feedback: @escaping @MainActor (ComposerFeedback.Kind) -> Void,
         append: @escaping @MainActor (String) -> Void
     ) {
         guard !isBusy else { return }
-        if isRecording, let recorder {
-            finishRecording = nil
-            let url = recorder.url
-            recorder.stop()
-            self.recorder = nil
-            isRecording = false
-            recordingEnded()
-            isBusy = true
-            // Leaving the app right after finishing still gets the transcript.
-            let hold = BackgroundHold("Transcribe Dictation")
-            operation = Task {
-                defer {
-                    try? FileManager.default.removeItem(at: url)
-                    isBusy = false
-                    hold.end()
+        if isRecording {
+            finishAndTranscribe()
+            return
+        }
+        error = nil
+        sessionID = UUID()
+        takeMicrophone()
+        // Keep the original destination even if the user changes chats.
+        finishRecording = { [weak self] in self?.stopRecording(on: host, append: append) }
+        isBusy = true
+        operation = Task {
+            defer { isBusy = false }
+            do {
+                guard case .done = try await host.request(.dictation(pcm: nil)) else { throw HostClientError.unexpectedReply }
+                try Task.checkCancellation()
+                #if os(macOS)
+                let allowed = await AVCaptureDevice.requestAccess(for: .audio)
+                #else
+                let allowed = await AVAudioApplication.requestRecordPermission()
+                #endif
+                guard allowed else {
+                    throw NSError(domain: "Dictation", code: 1, userInfo: [NSLocalizedDescriptionKey: "Allow microphone access in Settings to dictate."])
                 }
-                do {
-                    let text = try await provider.transcribe(audio: url)
-                    try Task.checkCancellation()
-                    if !text.isEmpty { append(text) }
-                } catch {
-                    if !Task.isCancelled { self.error = error.localizedDescription }
-                }
-            }
-        } else {
-            error = nil
-            sessionID = UUID()
-            takeMicrophone()
-            finishRecording = { [weak self] in
-                self?.toggle(provider: provider, feedback: feedback, append: append)
-            }
-            isBusy = true
-            operation = Task {
-                defer { isBusy = false }
-                do {
-                    #if os(macOS)
-                    let allowed = await AVCaptureDevice.requestAccess(for: .audio)
-                    #else
-                    let allowed = await AVAudioApplication.requestRecordPermission()
-                    #endif
-                    guard allowed else {
-                        throw NSError(domain: "Dictation", code: 1, userInfo: [NSLocalizedDescriptionKey: "Allow microphone access in Settings to dictate."])
-                    }
-                    try Task.checkCancellation()
-                    #if os(iOS)
-                    let session = AVAudioSession.sharedInstance()
-                    try session.setCategory(.record, mode: .default)
-                    // Recording otherwise suppresses the microphone-ready and
-                    // Send haptics while the audio session is active.
-                    try? session.setAllowHapticsAndSystemSoundsDuringRecording(true)
-                    try session.setActive(true)
-                    observeInterruptions()
-                    #endif
-                    let url = URL.temporaryDirectory.appending(path: "dictation-\(UUID().uuidString).m4a")
-                    let recorder = try AVAudioRecorder(url: url, settings: [
-                        AVFormatIDKey: kAudioFormatMPEG4AAC,
-                        AVSampleRateKey: 24_000,
-                        AVNumberOfChannelsKey: 1,
-                        AVEncoderBitRateKey: 64_000,
-                    ])
-                    self.recorder = recorder
-                    guard recorder.record() else { throw CocoaError(.fileWriteUnknown) }
-                    isRecording = true
-                    recordingStarted()
-                    feedback(.recordingStarted)
-                } catch {
-                    let wasCancelled = Task.isCancelled
-                    cancel()
-                    if !wasCancelled { self.error = error.localizedDescription }
-                }
+                try Task.checkCancellation()
+                #if os(iOS)
+                let session = AVAudioSession.sharedInstance()
+                try session.setCategory(.record, mode: .default)
+                // Recording otherwise suppresses the microphone-ready and
+                // Send haptics while the audio session is active.
+                try? session.setAllowHapticsAndSystemSoundsDuringRecording(true)
+                try session.setActive(true)
+                observeInterruptions()
+                #endif
+                let url = URL.temporaryDirectory.appending(path: "dictation-\(UUID().uuidString).wav")
+                let recorder = try AVAudioRecorder(url: url, settings: [
+                    AVFormatIDKey: kAudioFormatLinearPCM,
+                    AVSampleRateKey: 16_000,
+                    AVNumberOfChannelsKey: 1,
+                    AVLinearPCMBitDepthKey: 16,
+                    AVLinearPCMIsFloatKey: false,
+                    AVLinearPCMIsBigEndianKey: false,
+                ])
+                self.recorder = recorder
+                guard recorder.record() else { throw CocoaError(.fileWriteUnknown) }
+                isRecording = true
+                recordingStarted()
+                feedback(.recordingStarted)
+            } catch {
+                let wasCancelled = Task.isCancelled
+                cancel()
+                if !wasCancelled { self.error = error.localizedDescription }
             }
         }
     }

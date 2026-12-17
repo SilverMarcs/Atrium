@@ -1,7 +1,6 @@
 import Foundation
 
-/// What a pull request's page shows beyond its badge, as the host read it
-/// with `gh`.
+/// T3's pull request detail and activity projected for the native view.
 nonisolated struct PullRequestDetails: Codable, Sendable, Equatable {
     nonisolated struct Check: Codable, Sendable, Hashable, Identifiable {
         nonisolated enum State: String, Codable, Sendable {
@@ -81,8 +80,8 @@ nonisolated struct PullRequestDetails: Codable, Sendable, Equatable {
     var commits: [Commit]
     /// Oldest first.
     var comments: [Comment]
-    /// The ways its repository lets it merge, the one the user last used first.
+    var actions: Set<String>
+    /// Methods allowed by both the repository and the connected account.
     var mergeMethods: [PullRequestMergeMethod]
-    /// Whether its repository deletes a branch once its pull request merges.
-    var deletesBranchOnMerge: Bool
+    var canDeleteBranch: Bool
 }

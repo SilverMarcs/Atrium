@@ -18,7 +18,7 @@ final class CommandOutputFeed: TopicFeed {
     func start(publish: @escaping (HostEvent) -> Void) {
         observation?.cancel()
         observation = Task { [weak self] in
-            let outputs = Observations { [weak self] in self?.command.output.wire }
+            let outputs = Observations { [weak self] in self?.command.console }
             for await output in outputs {
                 guard let self, let output, !Task.isCancelled else { return }
                 let event = HostEvent.commandOutput(workspaceID: workspaceID, commandID: command.id, output: output)

@@ -1,7 +1,6 @@
 import AppKit
 
 enum EditorTextViewConstants {
-    static let markerBarWidth: CGFloat = 3
     static let foldColumnWidth: CGFloat = 12
     static let minimapWidth: CGFloat = 16
 
@@ -10,21 +9,15 @@ enum EditorTextViewConstants {
     /// (`EditorTextView.lineNumberEndX`).
     static let twoDigitLineNumberEndX: CGFloat = 26
 
-    /// Gap from the numbers' right edge to the git marker bar.
-    static let markerBarGap: CGFloat = 4
-    /// Room right of the numbers in the gutter: the marker bar and the fold
-    /// column.
+    /// Room for the fold controls to the right of the line numbers.
     static let editorGutterTrailing: CGFloat = 22
 }
 
 // MARK: - Editor Text View with Gutter
 
 final class EditorTextView: NSTextView {
-    var gutterDiff: GutterDiffResult = .empty
     var fileExtension: String = ""
     let foldingManager = FoldingManager()
-    var hunkTarget: HunkTarget?
-    var gutterDiffReloadHandler: (() async -> Void)?
     var saveHandler: (() -> Void)?
 
     var editorFontSize: CGFloat = EditorFontSize.default
@@ -41,7 +34,6 @@ final class EditorTextView: NSTextView {
         return EditorTextViewConstants.twoDigitLineNumberEndX + CGFloat(max(lineNumberDigits - 2, 0)) * digitWidth
     }
 
-    var markerBarX: CGFloat { lineNumberEndX + EditorTextViewConstants.markerBarGap }
     var gutterWidth: CGFloat { lineNumberEndX + EditorTextViewConstants.editorGutterTrailing }
 
     /// Whether the view is currently rendering with a dark appearance. Used by
@@ -544,7 +536,7 @@ final class EditorTextView: NSTextView {
     /// Enumerates the line fragment rects (in text-view coordinates) for every
     /// visual fragment that the given character range occupies. When soft-wrap
     /// is on a single logical line can span multiple fragments — this lets
-    /// callers paint backgrounds, gutter tints, and marker bars on every visual
+    /// callers paint backgrounds, gutter tints, on every visual
     /// row instead of just the first.
     private func enumerateLineFragmentRects(
         for charRange: NSRange,
@@ -578,7 +570,6 @@ final class EditorTextView: NSTextView {
 
     private func drawEditorBackground(in rect: NSRect, layoutManager: NSLayoutManager, textContainer: NSTextContainer) {
         let gutterWidth = gutterWidth
-        let markerBarWidth = EditorTextViewConstants.markerBarWidth
         let foldColWidth = EditorTextViewConstants.foldColumnWidth
         let containerOrigin = textContainerOrigin
         let text = string as NSString
@@ -625,7 +616,6 @@ final class EditorTextView: NSTextView {
             startLineNumber = preText.components(separatedBy: "\n").count
         }
 
-        let markerBarX = markerBarX
         let foldCenterX = gutterWidth - foldColWidth / 2
 
         let cursorLine = currentCursorLine
@@ -644,7 +634,7 @@ final class EditorTextView: NSTextView {
                 var firstFragmentRect: NSRect?
 
                 // Enumerate all visual fragments for this logical line so that
-                // backgrounds and markers span every wrapped row.
+                // backgrounds span every wrapped row.
                 enumerateLineFragmentRects(
                     for: lineRange,
                     layoutManager: layoutManager,
@@ -663,11 +653,6 @@ final class EditorTextView: NSTextView {
                         NSRect(x: 0, y: fragmentRect.minY, width: bounds.width, height: fragmentRect.height).fill()
                     }
 
-                    // Git change marker bar — all visual rows.
-                    if let marker = gutterDiff.markers[lineNumber] {
-                        marker.color.setFill()
-                        NSRect(x: markerBarX, y: fragmentRect.minY, width: markerBarWidth, height: fragmentRect.height).fill()
-                    }
                 }
 
                 if let firstRect = firstFragmentRect {
@@ -747,7 +732,7 @@ final class EditorTextView: NSTextView {
         drawBracketHighlights()
     }
 
-    // MARK: - Click handling for gutter diff popover
+    // MARK: - Gutter controls
 
     // MARK: - Scroll to line
 
@@ -877,29 +862,5 @@ final class EditorTextView: NSTextView {
             toggleFold(at: clickedLine)
             return
         }
-
-        // Diff popover click
-        guard gutterDiff.markers[clickedLine] != nil else { return }
-
-        let markerStage = gutterDiff.markers[clickedLine]?.stage
-
-        guard let hunk = gutterDiff.hunks.first(where: { hunk in
-            if let markerStage, hunk.stage != markerStage {
-                return false
-            }
-            if hunk.kind == .deleted {
-                return clickedLine == max(hunk.newStart, 1)
-            } else {
-                return clickedLine >= hunk.newStart && clickedLine < hunk.newStart + hunk.newCount
-            }
-        }) else { return }
-
-        DiffPopoverPresenter.showDiffPopover(
-            for: hunk,
-            at: localPoint,
-            in: self,
-            hunkTarget: hunkTarget,
-            onReload: gutterDiffReloadHandler
-        )
     }
 }

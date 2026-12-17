@@ -126,7 +126,7 @@ private extension GitRepositoryStatus {
     var menuDetail: String {
         let counts = [
             isDirty ? LineCounts.string(added: uncommittedLines.added, removed: uncommittedLines.removed) : nil,
-            unpushedCommits.isEmpty ? nil : "\(unpushedCommits.count) to push",
+            aheadCount > 0 ? "\(aheadCount) to push" : nil,
             remoteAheadCount > 0 ? "\(remoteAheadCount) to pull" : nil,
         ].compactMap(\.self)
         return "\(counts.joined(separator: " · "))\n\(shownBranch)"

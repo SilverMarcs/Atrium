@@ -13,6 +13,7 @@ struct TasksScreen: View {
     @State private var searchText = ""
     @State private var filter: TaskListFilter = .all
     @State private var isSnoozedExpanded = false
+    @State private var search = TaskSearch()
     @State private var isSettledExpanded = false
     @State private var showingProjects = false
     @State private var taskToRename: HostTask?
@@ -21,9 +22,8 @@ struct TasksScreen: View {
     private var isPhone: Bool { UIDevice.current.userInterfaceIdiom == .phone }
 
     var body: some View {
-        let matches = { (item: HostTask) in TaskSearch.matches(searchText, item) }
-        let tasks = hosts.listedTasks.filter(matches)
-        let sections = TaskSections(tasks, section: \.task.menuState.section)
+        let tasks = search.rows(searchText, in: hosts)
+        let sections = TaskSections(tasks, section: \.task.section)
         let isSearching = !searchText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
 
         // The same sections are always declared and only shown or hidden, so
@@ -38,23 +38,16 @@ struct TasksScreen: View {
                 collapsibleSection("Snoozed", tasks: sections.snoozed, isExpanded: $isSnoozedExpanded, isSearching: isSearching)
             }
             if filter == .all || filter == .settled {
-                collapsibleSection("Settled", tasks: sections.settled, isExpanded: $isSettledExpanded, isSearching: isSearching)
+                collapsibleSection("Settled", tasks: sections.settled, isExpanded: $isSettledExpanded, isSearching: isSearching, older: hosts.hasOlderSettled && !isSearching)
             }
         }
         .contentMargins(.top, isPhone ? 10 : 0)
         .listStyle(.sidebar)
+        .conversationSearch(search, text: searchText, hosts: hosts)
         .animation(.default, value: [sections.active.map(\.id), sections.snoozed.map(\.id), sections.settled.map(\.id)])
         .animation(.default, value: filter)
         .refreshable {
-            await withDiscardingTaskGroup { group in
-                for host in hosts.visibleHosts {
-                    if host.isConnected {
-                        group.addTask { await host.perform(.refreshTasks) }
-                    } else {
-                        host.retryNow()
-                    }
-                }
-            }
+            for host in hosts.visibleHosts where !host.isConnected { host.retryNow() }
         }
         .searchable(text: $searchText, placement: .toolbar, prompt: "Search tasks")
         .searchPresentationToolbarBehavior(.avoidHidingContent)
@@ -93,11 +86,15 @@ struct TasksScreen: View {
             }
         }
         .overlay {
-            TasksPlaceholder(isLoaded: hosts.hasLoadedTasks,
-                             connectingHostIDs: hosts.unconnectedHostIDsWithoutTasks,
-                             isRefreshing: hosts.isRefreshingTasks,
-                             isSearching: isSearching,
-                             isEmpty: visibleTasksAreEmpty(sections))
+            if search.failed && visibleTasksAreEmpty(sections) {
+                ContentUnavailableView("Conversation Search Unavailable", systemImage: "magnifyingglass")
+            } else {
+                TasksPlaceholder(isLoaded: hosts.hasLoadedTasks,
+                                 connectingHostIDs: hosts.unconnectedHostIDsWithoutTasks,
+                                 isLoadingResults: search.loading,
+                                 isSearching: isSearching,
+                                 isEmpty: visibleTasksAreEmpty(sections))
+            }
         }
         .sheet(isPresented: $showingProjects) {
             ProjectsSheet(hosts: hosts)
@@ -108,24 +105,25 @@ struct TasksScreen: View {
     /// Searching, or filtering to this section alone, keeps it expanded, as the
     /// Mac's sidebar does while searching.
     @ViewBuilder
-    private func collapsibleSection(_ title: String, tasks: [HostTask], isExpanded: Binding<Bool>, isSearching: Bool) -> some View {
-        if !tasks.isEmpty {
+    private func collapsibleSection(_ title: String, tasks: [HostTask], isExpanded: Binding<Bool>, isSearching: Bool, older: Bool = false) -> some View {
+        if older || !tasks.isEmpty {
             let isForcedOpen = isSearching || filter != .all
             Section(title, isExpanded: Binding(
                 get: { isForcedOpen || isExpanded.wrappedValue },
                 set: { isExpanded.wrappedValue = $0 }
             ).animation()) {
                 rows(tasks)
+                if older { MoreSettledButton(hosts: hosts) }
             }
         }
     }
 
     private func rows(_ tasks: [HostTask]) -> some View {
         ForEach(tasks) { item in
-            TaskRow(item: item, showsHost: hosts.showsHostNames, isDictating: hosts.isDictating(in: item.id))
+            TaskRow(item: item, snippet: search.snippet(searchText, for: item), showsHost: hosts.showsHostNames, isDictating: hosts.isDictating(in: item.id))
                 .tag(item.id)
                 .contextMenu {
-                    TaskContextMenu(state: item.menuState) { perform($0, on: item) }
+                    TaskContextMenu(state: item.menuState, presets: item.host.tasks?.snoozePresets ?? []) { perform($0, on: item) }
                 }
                 .taskSwipeActions(item.task.menuState) { perform($0, on: item) }
         }
@@ -140,7 +138,9 @@ struct TasksScreen: View {
     }
 
     private func visibleTasksAreEmpty(_ sections: TaskSections<HostTask>) -> Bool {
-        switch filter {
+        if hosts.hasOlderSettled && searchText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty &&
+            (filter == .all || filter == .settled) { return false }
+        return switch filter {
         case .all: sections.isEmpty
         case .active: sections.active.isEmpty
         case .snoozed: sections.snoozed.isEmpty

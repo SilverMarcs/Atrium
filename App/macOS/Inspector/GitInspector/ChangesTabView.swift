@@ -36,11 +36,6 @@ struct ChangesTabView: View {
         .task(id: ReviewTrigger(scope: state.scope, repositories: state.listedRepositories)) {
             await state.loadReviews()
         }
-        .task(id: state.listedRepositories.map(\.branchName)) {
-            for status in state.listedRepositories where status.branchName != nil {
-                await state.model.fetchIfStale(status)
-            }
-        }
         // Initially too: the project's diffs outlast this view, and the
         // repositories may have changed while it was away.
         .onChange(of: state.model.repositories, initial: true) {
@@ -68,19 +63,6 @@ struct ChangesTabView: View {
         }
         .sheet(item: $state.branchListSnapshot) { snapshot in
             GitBranchListSheet(snapshot: snapshot, state: state)
-        }
-        .alert("Undo Last Commit?", isPresented: $state.undoCommitRepository.isPresent()) {
-            Button("Undo", role: .confirm) { state.undoLastCommit() }
-            Button("Cancel", role: .cancel) {}
-        } message: {
-            Text("This will undo the last commit and return its changes to your working directory.")
-        }
-        .alert("Rename Commit", isPresented: $state.renameCommitRepository.isPresent()) {
-            TextField("Commit message", text: $state.renameCommitMessage)
-            Button("Rename") { state.renameLastCommit() }
-            Button("Cancel", role: .cancel) { state.renameCommitMessage = "" }
-        } message: {
-            Text("Enter a new message for the latest commit.")
         }
         .alert("New Branch", isPresented: $state.newBranchRepository.isPresent()) {
             TextField("Branch name", text: $state.newBranchName)
@@ -247,8 +229,7 @@ struct RepositoryChangesSummary {
     /// What the files shown add and remove in all, when that's known.
     var lines: GitLineCounts?
     var isLoading = false
-    /// Whether there's anything to show; unpushed commits stand in for
-    /// uncommitted changes when there are none.
+    /// Whether the repository has changes under this scope.
     var hasChanges: Bool
 }
 
@@ -257,7 +238,7 @@ extension GitInspectorState {
     /// what's loaded of it, while the scope shows it.
     func summary(of status: GitRepositoryStatus) -> RepositoryChangesSummary {
         guard scope.shows(status), let target = scope.target(for: status) else {
-            return RepositoryChangesSummary(lines: status.uncommittedLines, hasChanges: status.isDirty || !status.unpushedCommits.isEmpty)
+            return RepositoryChangesSummary(lines: status.uncommittedLines, hasChanges: status.isUnsettled)
         }
         let review = reviews[target]
         return RepositoryChangesSummary(
@@ -291,109 +272,19 @@ private struct RepositoryChanges: View {
                     FileDiffSections(
                         project: state.project,
                         files: review.files.map { FileDiffItem($0, in: review.target.repository, stage: stage) },
-                        status: nil,
                         model: diffs,
                         layout: layout
                     )
                 }
             }
-        } else if !status.isDirty && !status.unpushedCommits.isEmpty {
-            unpushedCommits
         } else {
-            uncommittedFiles
+            FileDiffSections(
+                project: state.project,
+                files: status.files.map { FileDiffItem($0, in: root, stage: .workingTree) },
+                model: diffs,
+                layout: layout
+            )
         }
-    }
-
-    /// The staged files, then the rest, each set under its name when both have files.
-    @ViewBuilder
-    private var uncommittedFiles: some View {
-        let staged = status.stagedFiles.map { FileDiffItem($0, in: root, stage: .staged) }
-        let unstaged = status.unstagedFiles.map { FileDiffItem($0, in: root, stage: .unstaged) }
-        if !staged.isEmpty && !unstaged.isEmpty {
-            caption("Staged")
-            FileDiffSections(project: state.project, files: staged, status: status, model: diffs, layout: layout)
-            caption("Unstaged")
-            FileDiffSections(project: state.project, files: unstaged, status: status, model: diffs, layout: layout)
-        } else {
-            FileDiffSections(project: state.project, files: staged + unstaged, status: status, model: diffs, layout: layout)
-        }
-    }
-
-    /// The unpushed commits, in place of the uncommitted changes while
-    /// there are none: each opening its own changes, or all reviewed together.
-    @ViewBuilder
-    private var unpushedCommits: some View {
-        let commits = status.unpushedCommits
-        // The rest are in the repository's history.
-        let limit = 20
-        Section {
-            ForEach(commits.prefix(limit)) { commit in
-                CommitRow(commit: commit) { state.show(.commit(commit.hash, message: commit.message, in: root)) }
-            }
-            if commits.count > limit {
-                Button("\(commits.count - limit) More…") { state.commitLogRepository = status }
-                    .buttonStyle(.link)
-                    .font(.callout)
-                    .padding(.horizontal, .stackRowInset)
-                    .padding(.vertical, 4)
-                    .stackRow()
-            }
-        } header: {
-            captionLabel(status.hasTrackingBranch ? "Unpushed Commits" : "Commits Not on a Remote") {
-                Button("Review") { state.reviewUnpushed(status) }
-                    .controlSize(.small)
-                    .help("Show these commits’ changes together")
-            }
-        }
-    }
-
-    /// A header, so it takes over from the file pinned above it.
-    private func caption(_ title: String) -> some View {
-        Section {
-            EmptyView()
-        } header: {
-            captionLabel(title) { EmptyView() }
-        }
-    }
-
-    private func captionLabel(_ title: String, @ViewBuilder trailing: () -> some View) -> some View {
-        HStack(spacing: 8) {
-            Text(title)
-                .font(.caption)
-                .foregroundStyle(.secondary)
-                .lineLimit(1)
-            Spacer(minLength: 4)
-            trailing()
-        }
-        .padding(.horizontal, .stackRowInset)
-        .padding(.vertical, 4)
-        .stackRow()
-    }
-}
-
-/// An unpushed commit, showing its changes on click.
-private struct CommitRow: View {
-    let commit: GitUnpushedCommit
-    let open: () -> Void
-
-    var body: some View {
-        Button(action: open) {
-            HStack(spacing: 8) {
-                Text(commit.hash.prefix(7))
-                    .monospaced()
-                    .foregroundStyle(.secondary)
-                Text(commit.message)
-                    .lineLimit(1)
-                Spacer(minLength: 0)
-            }
-            .font(.callout)
-            .padding(.horizontal, .stackRowInset)
-            .padding(.vertical, 5)
-            .contentShape(.rect)
-        }
-        .buttonStyle(.plain)
-        .help(commit.message)
-        .stackRow()
     }
 }
 

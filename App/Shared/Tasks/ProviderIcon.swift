@@ -6,7 +6,7 @@ struct ProviderIcon: View {
     var isLive = true
 
     var body: some View {
-        Image(provider.symbolName)
+        provider.icon
             .foregroundStyle(isLive ? provider.color : .secondary)
             .accessibilityLabel(provider.name)
     }

@@ -2,14 +2,25 @@ import Foundation
 import Observation
 import SwiftUI
 
-/// Persists `Workspace` objects (and their saved commands) to a JSON file in
-/// `~/Library/Application Support/Atrium/TaskWorkspace/`. Every change comes
-/// through a request, which schedules a save.
+/// Keeps native project preferences alongside T3 projects and scripts.
 @MainActor
 @Observable
 final class WorkspaceStore {
     private(set) var workspaces: [Workspace] = []
 
+    @ObservationIgnored weak var terminalBackend: T3Backend?
+    @ObservationIgnored private var reconnectingTerminals = false
+
+    func terminalDisconnected() {
+        reconnectingTerminals = true
+    }
+
+    func receive(_ update: TerminalUpdate) {
+        let project = workspaces.first { $0.id == update.workspaceID }
+        project?.commands.first { $0.id == update.commandID }?.receive(update)
+    }
+
+    @ObservationIgnored private var archived: [Workspace] = []
     @ObservationIgnored private let fileURL: URL
     @ObservationIgnored private var saveTask: Task<Void, Never>?
     /// Saves are gated until a successful load. If the file is missing we set
@@ -22,7 +33,7 @@ final class WorkspaceStore {
     init() {
         let dir = HostStorage.directory.appending(path: "TaskWorkspace", directoryHint: .isDirectory)
         try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
-        self.fileURL = dir.appendingPathComponent("workspaces.json")
+        self.fileURL = dir.appendingPathComponent("t3-workspaces.json")
 
         load()
     }
@@ -40,6 +51,7 @@ final class WorkspaceStore {
             let payload = try JSONDecoder().decode(StorePayload.self, from: data)
             for ws in payload.workspaces { ws.store = self }
             workspaces = payload.workspaces
+            archived = payload.archived ?? []
             didLoad = true
         } catch {
             // Move the unreadable file aside so the user can recover it
@@ -55,7 +67,7 @@ final class WorkspaceStore {
     func save() {
         guard didLoad else { return }
         do {
-            let payload = StorePayload(version: 1, workspaces: workspaces)
+            let payload = StorePayload(version: 1, workspaces: workspaces, archived: archived.isEmpty ? nil : archived)
             let data = try JSONEncoder().encode(payload)
             try data.write(to: fileURL, options: [.atomic])
         } catch {
@@ -72,55 +84,54 @@ final class WorkspaceStore {
         }
     }
 
-    // MARK: - Lookup
-
-    /// The project a task belongs to. A task that relocated into a linked worktree
-    /// stays with the project of its original folder, or of the worktree's main
-    /// checkout, also once the worktree has moved or been removed.
-    func workspace(for thread: AgentThread) -> Workspace? {
-        for directory in [thread.projectDirectory, thread.directory].compactMap(\.self) {
-            let url = URL(fileURLWithPath: directory)
-            if let workspace = workspace(at: url) { return workspace }
-            if let checkout = GitCheckout(locating: url, lastUsed: thread.updatedAt),
-               checkout.linkedWorktreeURL != nil || !FileManager.default.fileExists(atPath: url.path),
-               let workspace = workspace(at: checkout.mainCheckoutURL) {
-                return workspace
+    /// T3 owns project identity, paths and scripts. Diffs keeps the icon,
+    /// scratchpad, project order and one-off consoles.
+    func syncT3(_ projects: [WireWorkspace]) {
+        let remote = Dictionary(uniqueKeysWithValues: projects.map { ($0.id, $0) })
+        let existing = Set(workspaces.map(\.id))
+        if !existing.isSubset(of: remote.keys) {
+            for workspace in workspaces where remote[workspace.id] == nil {
+                for command in workspace.commands { command.terminate() }
+                archived.append(workspace)
+            }
+            workspaces.removeAll { remote[$0.id] == nil }
+            scheduleSave()
+        }
+        for workspace in workspaces {
+            guard let project = remote[workspace.id] else { continue }
+            if workspace.name != project.name {
+                workspace.name = project.name
+                scheduleSave()
+            }
+            if workspace.folders != project.folders { workspace.setFolders(project.folders) }
+        }
+        for project in projects where !existing.contains(project.id) {
+            if let index = archived.firstIndex(where: { $0.id == project.id }) {
+                let workspace = archived.remove(at: index)
+                workspace.name = project.name
+                workspace.setFolders(project.folders)
+                addWorkspace(workspace)
+                continue
+            }
+            let workspace = Workspace(name: project.name, folders: project.folders)
+            workspace.id = project.id
+            workspace.detectProjectType()
+            addWorkspace(workspace)
+        }
+        for workspace in workspaces {
+            if let scripts = remote[workspace.id]?.scripts {
+                workspace.syncScripts(scripts, reconnecting: reconnectingTerminals)
             }
         }
-        return nil
-    }
-
-    /// The folders of the project a chat working in a folder belongs to, and
-    /// which of them it works in: the folder itself, or else the one whose
-    /// repository has the linked worktree it is.
-    func folders(forDirectory directory: String) -> (all: [String], own: String)? {
-        var url = URL(fileURLWithPath: directory)
-        if workspace(at: url) == nil, let checkout = GitCheckout(rootedAt: url), checkout.linkedWorktreeURL != nil {
-            url = checkout.mainCheckoutURL
+        if reconnectingTerminals {
+            reconnectingTerminals = false
+            for workspace in workspaces {
+                for command in workspace.commands { command.resume() }
+            }
         }
-        let path = Self.path(of: url)
-        guard let workspace = workspace(at: url),
-              let own = workspace.folders.first(where: { Self.path(of: URL(fileURLWithPath: $0)) == path }) else { return nil }
-        return (workspace.folders, own)
     }
 
-    /// The project whose primary folder this is, or else the first with it
-    /// among its other folders.
-    private func workspace(at url: URL) -> Workspace? {
-        let path = Self.path(of: url)
-        return workspaces.first { Self.path(of: $0.url) == path }
-            ?? workspaces.first { $0.additionalFolders.contains { Self.path(of: URL(fileURLWithPath: $0)) == path } }
-    }
-
-    /// Directory URLs may or may not carry a trailing slash; compare paths without it.
-    private static func path(of url: URL) -> String {
-        let path = url.standardizedFileURL.path(percentEncoded: false)
-        return path.count > 1 && path.hasSuffix("/") ? String(path.dropLast()) : path
-    }
-
-    // MARK: - CRUD
-
-    func addWorkspace(_ workspace: Workspace) {
+    private func addWorkspace(_ workspace: Workspace) {
         workspace.store = self
         workspaces.insert(workspace, at: 0)
         scheduleSave()
@@ -130,19 +141,10 @@ final class WorkspaceStore {
         workspaces.move(fromOffsets: source, toOffset: destination)
         scheduleSave()
     }
-
-    func deleteWorkspace(_ workspace: Workspace) {
-        for cmd in workspace.commands {
-            cmd.terminate()
-        }
-        workspace.clearCustomIcon()
-        for entry in workspace.scratchpad { entry.deleteImages() }
-        workspaces.removeAll { $0.id == workspace.id }
-        scheduleSave()
-    }
 }
 
 private struct StorePayload: Codable {
     let version: Int
     let workspaces: [Workspace]
+    let archived: [Workspace]?
 }

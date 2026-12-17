@@ -160,7 +160,7 @@ nonisolated struct PairingError: LocalizedError, Sendable {
 protocol HostConnectionsDelegate: AnyObject {
     /// A host accepted this device's connection; requests can follow.
     func hostDidConnect(_ host: HostClient)
-    /// A host sent its tasks in full, as it does on every connection.
+    /// The current T3 session delivered a sidebar snapshot.
     func hostDidLoadTasks(_ host: HostClient)
     /// A host created a draft's task for its first prompt.
     func host(_ host: HostClient, didCreateTask taskID: String, from draft: TaskDraft)

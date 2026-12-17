@@ -8,6 +8,7 @@ struct GitCommitLogSheet: View {
     @Environment(\.dismiss) private var dismiss
     @State private var entries: [GitLogEntry] = []
     @State private var isLoading = true
+    @State private var loadError: String?
 
     var body: some View {
         NavigationStack {
@@ -15,11 +16,13 @@ struct GitCommitLogSheet: View {
                 if isLoading {
                     ProgressView()
                         .frame(maxWidth: .infinity, maxHeight: .infinity)
+                } else if let loadError {
+                    ContentUnavailableView("Can’t Load Commits", systemImage: "clock.arrow.circlepath", description: Text(loadError))
                 } else if entries.isEmpty {
                     ContentUnavailableView(
                         "No Commits",
                         systemImage: "clock.arrow.circlepath",
-                        description: Text("This branch has no commit history yet.")
+                        description: Text("No commits to show for this branch.")
                     )
                 } else {
                     List(entries) { entry in
@@ -32,7 +35,8 @@ struct GitCommitLogSheet: View {
                     .listStyle(.inset)
                 }
             }
-            .navigationTitle("Commit Log")
+            .navigationTitle("Branch Commits")
+            .navigationSubtitle(repository.shownBranch)
             .toolbar {
                 ToolbarItem(placement: .confirmationAction) {
                     Button("Done") { dismiss() }
@@ -60,11 +64,6 @@ struct GitCommitLogSheet: View {
                 Text(entry.shortHash)
                     .font(.caption.monospaced())
                     .foregroundStyle(.secondary)
-                Text("·")
-                    .foregroundStyle(.secondary)
-                Text(entry.author)
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
                 if let date = entry.date {
                     Text("·")
                         .foregroundStyle(.secondary)
@@ -90,9 +89,13 @@ struct GitCommitLogSheet: View {
 
     private func load() async {
         isLoading = true
-        let result = await state.model.commitLog(repository)
-        entries = result
-        isLoading = false
+        defer { isLoading = false }
+        do {
+            entries = try await state.model.commitLog(at: repository.repositoryRootURL)
+            loadError = nil
+        } catch {
+            loadError = error.localizedDescription
+        }
     }
 
     private func copyToClipboard(_ string: String) {

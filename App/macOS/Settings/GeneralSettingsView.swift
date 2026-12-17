@@ -1,13 +1,10 @@
-import AppKit
 import SwiftUI
 
 struct GeneralSettingsView: View {
-    @Environment(AppModel.self) private var app
     @AppStorage(EditorWrapLines.key) private var editorWrapLines = EditorWrapLines.default
     @AppStorage(ChatFontSize.key) private var chatFontSize = ChatFontSize.default
 
     var body: some View {
-        @Bindable var settings = app.integrationSettings
         Form {
             Section {
                 LabeledContent("Font size") {
@@ -19,38 +16,23 @@ struct GeneralSettingsView: View {
                             .frame(width: 28, alignment: .trailing)
                     }
                 }
+                .contextMenu {
+                    Button("Reset Font Size") { chatFontSize = ChatFontSize.default }
+                        .disabled(chatFontSize == ChatFontSize.default)
+                }
             }
 
             Section {
                 SendModePicker(showsSubtitle: false)
                 TaskRowHostLabelPicker(title: "Host indicator", showsSubtitle: false)
-                Picker("Swipe snooze duration", selection: $settings.defaultSnooze) {
-                    ForEach(SnoozeDuration.allCases) { duration in
-                        Text(duration.title).tag(duration)
-                    }
-                }
             }
 
             Section("Editor") {
                 Toggle("Wrap long lines", isOn: $editorWrapLines)
                 DiffLayoutPicker()
             }
-
-            DictationSettingsSection()
         }
         .formStyle(.grouped)
         .navigationTitle("General")
-        .toolbar {
-            if chatFontSize != ChatFontSize.default {
-                ToolbarItem(placement: .primaryAction) {
-                    Button("Reset Font Size", systemImage: "arrow.counterclockwise") {
-                        chatFontSize = ChatFontSize.default
-                    }
-                    .help("Reset chat font size to default")
-                }
-            } else {
-                ToolbarHeightPlaceholder()
-            }
-        }
     }
 }

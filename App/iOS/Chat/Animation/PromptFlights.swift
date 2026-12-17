@@ -270,7 +270,6 @@ final class PromptFlights: PromptSendAnimating {
         slide.toValue = NSValue(cgPoint: .zero)
         slide.duration = 0.25
         slide.timingFunction = CAMediaTimingFunction(name: .easeOut)
-        slide.speed = Self.speed
         return slide
     }
 
@@ -315,7 +314,6 @@ final class PromptFlights: PromptSendAnimating {
         let group = CAAnimationGroup()
         group.animations = [move, grow]
         group.duration = move.settlingDuration
-        group.speed = Self.speed
         CATransaction.begin()
         CATransaction.setDisableActions(true)
         CATransaction.setCompletionBlock { [weak self, weak flight] in
@@ -341,7 +339,6 @@ final class PromptFlights: PromptSendAnimating {
         catchUp.fromValue = NSValue(cgPoint: CGPoint(x: -delta.x, y: -delta.y))
         catchUp.toValue = NSValue(cgPoint: .zero)
         catchUp.duration = catchUp.settlingDuration
-        catchUp.speed = Self.speed
         Self.withoutAnimation {
             layer.position = CGPoint(x: layer.position.x + delta.x, y: layer.position.y + delta.y)
             layer.add(catchUp, forKey: "retarget-\(CACurrentMediaTime())")
@@ -393,12 +390,6 @@ final class PromptFlights: PromptSendAnimating {
         CATransaction.commit()
     }
 
-    #if DEBUG
-    /// `ATRIUM_DEBUG_SLOWMO=10` plays the send ten times slower, to check it by eye.
-    private static let speed = 1 / (Float(ProcessInfo.processInfo.environment["ATRIUM_DEBUG_SLOWMO"] ?? "") ?? 1)
-    #else
-    private static let speed: Float = 1
-    #endif
 }
 
 /// A picture of the timeline's visible content, and where in the content it was.

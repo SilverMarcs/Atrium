@@ -47,7 +47,7 @@ private struct SidebarMenuControl: View {
                         Section {
                             ForEach(group.chats) { chat in
                                 Button { app.selection = chat.id } label: {
-                                    MenuItemLabel(text: chat.title, detail: chat.detail, icon: Image(chat.provider.symbolName))
+                                    MenuItemLabel(text: chat.title, detail: chat.detail, icon: chat.provider.icon)
                                 }
                             }
                         } header: {
@@ -110,12 +110,12 @@ private struct RecentChats: Hashable, Identifiable {
     /// Each listed host's, from the sidebar's own list, leaving out hosts
     /// with no active chats.
     @MainActor static func of(_ directory: HostDirectory) -> [RecentChats] {
-        let active = TaskSections(directory.listedTasks, section: \.task.menuState.section).active
+        let active = TaskSections(directory.listedTasks, section: \.task.section).active
         let byHost = Dictionary(grouping: active, by: \.host.id)
         return directory.visibleHosts.compactMap { host in
             guard let items = byHost[host.id] else { return nil }
             let chats = items.prefix(limit).map { item in
-                let waiting = item.listedStatus == .waiting
+                let waiting = item.task.status == .waiting
                     ? item.pendingRequests.first?.kind.waitingLabel ?? "Needs input"
                     : nil
                 let parts = [item.task.projectName, waiting].compactMap(\.self).filter { !$0.isEmpty }

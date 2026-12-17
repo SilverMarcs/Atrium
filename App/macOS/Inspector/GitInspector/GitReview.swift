@@ -1,26 +1,17 @@
 import Foundation
 import Observation
 
-/// What the Changes tab shows: every repository's uncommitted changes or
-/// each checkout's branch against its base, or one repository's other
-/// branch or commit.
 enum ChangesScope: Hashable {
-    /// Every repository's staged and unstaged changes.
+    /// Every checkout’s working tree.
     case uncommitted
     /// Every repository's checkout, with its uncommitted changes, against
     /// the base its branch left.
     case branches
-    /// One repository's branch against its base, or one of its commits.
-    case review(GitReview.Target)
-
-    /// One of a repository's commits.
-    static func commit(_ hash: String, message: String, in repository: URL) -> ChangesScope {
-        .review(GitReview.Target(subject: .commit(hash: hash, message: message), repository: repository))
-    }
+    case commit(_ hash: String, message: String, in: URL)
 
     /// The one repository shown, or nil for all of them.
     var repository: URL? {
-        if case .review(let target) = self { target.repository } else { nil }
+        if case .commit(_, _, let root) = self { root } else { nil }
     }
 
     /// Whether a repository shows under this scope.
@@ -35,9 +26,9 @@ enum ChangesScope: Hashable {
         case .uncommitted:
             nil
         case .branches:
-            GitReview.Target(subject: .branch(head: nil), repository: status.repositoryRootURL)
-        case .review(let target):
-            target
+            GitReview.Target(subject: .branch(status.branchName), repository: status.repositoryRootURL)
+        case .commit(let hash, _, let repository):
+            GitReview.Target(subject: .commit(hash), repository: repository)
         }
     }
 }
@@ -60,10 +51,8 @@ final class GitReview {
     /// What's reviewed, and in which repository's checkout.
     struct Target: Hashable {
         enum Subject: Hashable {
-            /// `head` is a branch, or nil for the checkout itself with its
-            /// uncommitted changes.
-            case branch(head: String?)
-            case commit(hash: String, message: String)
+            case branch(String?)
+            case commit(String)
         }
 
         var subject: Subject
@@ -72,7 +61,7 @@ final class GitReview {
         /// Whether the files are compared with the checkout's working tree,
         /// which changes as its files do.
         var readsWorkingTree: Bool {
-            if case .branch(nil) = subject { true } else { false }
+            if case .branch = subject { true } else { false }
         }
     }
 
@@ -98,23 +87,25 @@ final class GitReview {
         let root = target.repository
         do {
             switch target.subject {
-            case .commit(let hash, _):
+            case .commit(let hash):
                 guard case .files(let commitFiles) = try await project.git(.commitFiles(hash: hash), in: root) else {
                     throw HostClientError.unexpectedReply
                 }
                 files = commitFiles
                 stage = .commit(hash: hash)
-            case .branch(let head):
+            case .branch:
                 // Asked on every load: the checkout may have switched branch.
                 let base = project.git.base(of: target)
-                guard case .comparison(let compared) = try await project.git(.compare(base: base, head: head), in: root) else {
+                guard case .comparison(let compared) = try await project.git(.compare(base: base), in: root) else {
                     throw HostClientError.unexpectedReply
                 }
                 comparison = compared
                 files = compared.files
-                stage = .comparison(mergeBase: compared.mergeBase, head: head)
+                stage = .comparison(mergeBase: compared.mergeBase, base: compared.base)
             }
         } catch {
+            comparison = nil
+            stage = nil
             files = []
             loadError = error.localizedDescription
         }

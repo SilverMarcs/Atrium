@@ -38,41 +38,29 @@ final class HostClient: Identifiable {
     /// Whether this is the host running in this app.
     let isLocal: Bool
     private(set) var pairedHost: PairedHost?
-    private(set) var state: State = .connecting {
-        didSet { if state != oldValue { notify(.state(state)) } }
-    }
+    private(set) var state: State = .connecting
     /// How the connection in use reaches a paired host.
     private(set) var route: Route?
     private(set) var hello: HostHello?
     /// The latest failed action, shown as an alert.
     var actionError: String?
 
-    @ObservationIgnored private var hostTasks: WireTasksSnapshot? { didSet { applyTaskUpdates() } }
-    @ObservationIgnored private var taskUpdates: [OptimisticTaskUpdate] = [] { didSet { applyTaskUpdates() } }
-    /// The host's tasks, projects and agents, with actions this client sent
-    /// shown before the host confirms them. Kept rather than worked out on
-    /// each read: lists, toolbars and every task lookup read it many times a second.
+    /// T3's shell already includes pending lifecycle changes.
     private(set) var tasks: WireTasksSnapshot?
-
-    private func applyTaskUpdates() {
-        guard var snapshot = hostTasks else { tasks = nil; return }
-        for update in taskUpdates { update.apply(to: &snapshot) }
-        tasks = snapshot
-    }
+    @ObservationIgnored private var workspaceMetadata: [UUID: WorkspaceMetadata] = [:]
     private(set) var gitStatuses: [GitScope: [GitRepositoryStatus]] = [:]
     private(set) var commands: [UUID: [WireCommand]] = [:]
     /// What followed commands printed, by command. Kept after they're no longer
     /// followed, until the host sends them again.
-    private(set) var commandOutputs: [UUID: WireCommandOutput] = [:]
-    /// What followed agent background sessions printed, by session ID, while followed.
-    private(set) var backgroundSessionOutputs: [String: WireCommandOutput] = [:]
+    private(set) var commandOutputs: [HostTopic: WireCommandOutput] = [:]
     /// Entries of followed folders, by their `.directory` topic.
     private(set) var directories: [HostTopic: [FileEntry]] = [:]
+    @ObservationIgnored private var listings: [HostTopic: Task<Void, Never>] = [:]
     /// The host's remote access, while its own Mac UI follows it.
     private(set) var remoteAccess: WireRemoteAccess?
     /// Bumped each time a followed file changes on the host, by its `.file` topic.
     private(set) var fileRevisions: [HostTopic: Int] = [:]
-    /// The skills each task's agent can use, as the host last listed them
+    /// The skills each checkout's provider can use, as the host last listed them
     /// for its composer, so the skill menu opens with them at once and
     /// prompts can tint them.
     var listedSkills: [SkillScope: [AgentSkill]] = [:]
@@ -89,31 +77,17 @@ final class HostClient: Identifiable {
     @ObservationIgnored var onPendingPromptShown: ((PendingPrompt.ID, TranscriptMessage.ID) -> Void)?
     @ObservationIgnored weak var connections: HostConnections?
 
-    /// Connects to the Mac's own host; nil for a paired host.
-    @ObservationIgnored private let loopback: (@MainActor () -> any HostConnection)?
-    @ObservationIgnored private var connectingRoute: Route?
-    /// Set after the local network failed, until the host is found there again.
-    @ObservationIgnored private var skipsLocalNetwork = false
-    /// A direct connection authenticating alongside the one through the relay,
-    /// which it replaces once it's in.
-    @ObservationIgnored private var upgrade: (any HostConnection)?
-    @ObservationIgnored private var authentication: Authentication
-    @ObservationIgnored private var connection: (any HostConnection)?
-    /// The relay channel under `connection`, which can wait for the host to come online.
-    @ObservationIgnored private weak var relayChannel: RelayClientChannel?
+    private let link: HostLink
     @ObservationIgnored private var activity = ClientActivity(isActive: false, taskID: nil)
-    /// How many callers follow each topic. Every client always follows a host's tasks.
-    @ObservationIgnored private var topicCounts: [HostTopic: Int] = [.tasks: 1]
+    /// Every device overlays the same native metadata on its own T3 projects.
+    @ObservationIgnored private var topicCounts: [HostTopic: Int] = [.workspaceMetadata: 1]
     @ObservationIgnored private var icons: [String: Data] = [:]
     /// The checkouts this device shows, by project. See `scope(for:)`.
     @ObservationIgnored var scopes: [UUID: ProjectScope] = [:]
     /// Pages and images agents showed, kept so scrolling back past one doesn't fetch it again.
     @ObservationIgnored private let media = HostMediaCache()
-    @ObservationIgnored private var reconnectTask: Task<Void, Never>?
-    @ObservationIgnored private var failedAttempts = 0
     @ObservationIgnored private let localName: String
     @ObservationIgnored private let localIcon: HostIcon
-    @ObservationIgnored private var observers: [UUID: AsyncStream<HostClientChange>.Continuation] = [:]
 
     /// The Mac's own host.
     init(
@@ -126,9 +100,8 @@ final class HostClient: Identifiable {
         isLocal = true
         localName = name
         localIcon = icon
-        loopback = connection
-        authentication = .none
-        takeBackUnsentPrompts()
+        link = HostLink(authentication: .none, loopback: connection)
+        link.client = self
     }
 
     /// A host reached through the relay.
@@ -138,270 +111,32 @@ final class HostClient: Identifiable {
         pairedHost = host
         localName = host.hostName
         localIcon = host.hostIcon
-        loopback = nil
-        self.authentication = authentication
-        takeBackUnsentPrompts()
-    }
-
-    /// A prompt the host didn't take goes back to its task's composer, and
-    /// the reason shows.
-    private func takeBackUnsentPrompts() {
-        conversations.onReturn = { [weak self] prompt, taskID, reason in
-            guard let self else { return }
-            if let reason { actionError = reason }
-            connections?.delegate?.host(self, didGiveBack: prompt, to: taskID)
-        }
+        link = HostLink(authentication: authentication)
+        link.client = self
     }
 
     var name: String { hello?.hostName ?? pairedHost?.hostName ?? localName }
     var icon: HostIcon { hello?.hostIcon ?? pairedHost?.hostIcon ?? localIcon }
     var isConnected: Bool { state == .connected }
-    /// Whether the relay is holding a connection until the host comes online.
-    private var isWaitingForHost: Bool {
-        if case .offline = state { connection != nil } else { false }
-    }
-    var isPairing: Bool { if case .pair = authentication { true } else { false } }
-    /// Whether the host speaks a newer protocol than this app.
+    var isPairing: Bool { link.isPairing }
+    var hasLiveTasks: Bool { link.hasLiveTasks }
     var needsAppUpdate: Bool { (hello?.protocolVersion ?? 0) > HostProtocol.version }
 
-    // MARK: - Connection
-
-    /// Connects, and keeps reconnecting while the host can't be reached.
-    func start() {
-        connect()
-    }
-
-    /// Tries the host again now instead of waiting out the retry delay.
-    func retryNow() {
-        guard !isConnected else { return }
-        reconnectTask?.cancel()
-        reconnectTask = nil
-        failedAttempts = 0
-        // A connection waiting at the relay may have died unnoticed, as while
-        // the app was suspended.
-        if isWaitingForHost { stop() }
-        connect()
-    }
-
+    func start() { link.start() }
+    func retryNow() { link.retryNow() }
     func stop() {
-        reconnectTask?.cancel()
-        reconnectTask = nil
-        upgrade?.close()
-        upgrade = nil
-        connection?.close()
-        connection = nil
+        link.stop()
         route = nil
     }
+    func localNetworkChanged() { link.localNetworkChanged() }
 
-    /// The host's own Mac connects in process; a paired host directly when
-    /// it's on the local network, else through the relay.
-    private func makeConnection() -> any HostConnection {
-        relayChannel = nil
-        if let loopback {
-            connectingRoute = nil
-            return loopback()
-        }
-        guard let pairedHost else { preconditionFailure("A remote host is always paired") }
-        if !skipsLocalNetwork, let endpoint = connections?.localEndpoint(for: id) {
-            connectingRoute = .localNetwork
-            return RemoteHostConnection(host: pairedHost, over: FramedChannel(endpoint: endpoint))
-        }
-        connectingRoute = .relay
-        // A paired host that's offline is waited for at the relay; pairing fails instead.
-        let relay = RelayClientChannel(hostID: id, waitsForHost: !isPairing)
-        relay.onHostOffline = { [weak self, weak relay] in
-            guard let self, let relay, self.relayChannel === relay else { return }
-            self.hostIsOffline()
-        }
-        relayChannel = relay
-        return RemoteHostConnection(host: pairedHost, over: relay)
-    }
-
-    /// The relay holds the connection until the host comes online, so this
-    /// client shows it offline without retrying.
-    private func hostIsOffline() {
-        ClientLog.info("Waiting for \(name) to come online")
-        state = .offline("Offline")
-    }
-
-    /// The host appeared on or left the local network. A connection through the
-    /// relay moves to the local network as soon as the host is found there.
-    func localNetworkChanged() {
-        skipsLocalNetwork = false
-        guard !isLocal, !isPairing, connections?.isOnLocalNetwork(id) == true, route != .localNetwork else { return }
-        if isConnected {
-            upgradeToLocalNetwork()
-        } else if connection == nil || connectingRoute != .localNetwork {
-            stop()
-            connect()
-        }
-    }
-
-    /// Moves a connection through the relay onto the local network without
-    /// dropping it: a direct connection authenticates alongside, then takes
-    /// over. If it can't, the relay carries on until the host is found nearby
-    /// again, as after the network changes or the app returns to the foreground.
-    private func upgradeToLocalNetwork() {
-        guard route == .relay, upgrade == nil, !skipsLocalNetwork, case .token(let token) = authentication, let pairedHost,
-              let device = connections?.credentials.device, let endpoint = connections?.localEndpoint(for: id) else { return }
-        let candidate = RemoteHostConnection(host: pairedHost, over: FramedChannel(endpoint: endpoint))
-        upgrade = candidate
-        candidate.onEvent = { [weak self, weak candidate] event in
-            guard let self, self.connection === candidate else { return }
-            self.apply(event)
-        }
-        candidate.onReady = { [weak self, weak candidate] in
-            guard let self, let candidate, self.upgrade === candidate else { return }
-            Task {
-                do {
-                    let reply = try await candidate.request(.authenticate(token: token, deviceID: device.id), key: nil)
-                    if case .failed(let message) = reply { throw HostClientError.rejected(message) }
-                    self.adopt(candidate)
-                } catch {
-                    self.upgradeFailed(candidate, reason: error.localizedDescription)
-                }
-            }
-        }
-        candidate.onClose = { [weak self, weak candidate] reason in
-            guard let self, let candidate else { return }
-            if self.upgrade === candidate {
-                self.upgradeFailed(candidate, reason: reason)
-            } else if self.connection === candidate {
-                self.connectionDidClose(reason)
-            }
-        }
-        candidate.start()
-    }
-
-    private func adopt(_ candidate: any HostConnection) {
-        guard upgrade === candidate else { return }
-        upgrade = nil
-        // The host closes the relay connection too, now that this device is in again.
-        connection?.close()
-        connection = candidate
-        connectingRoute = .localNetwork
-        ClientLog.info("Moved \(name) onto the local network")
-        didAuthenticate()
-    }
-
-    private func upgradeFailed(_ candidate: any HostConnection, reason: String?) {
-        guard upgrade === candidate else { return }
-        upgrade = nil
-        candidate.close()
-        skipsLocalNetwork = true
-        ClientLog.info("Couldn’t reach \(name) on the local network: \(reason ?? "closed")")
-        // The relay connection closed while this was tried.
-        if connection == nil { connectionDidClose(nil) }
-    }
-
-    private func connect() {
-        guard connection == nil, reconnectTask == nil else { return }
-        // Nothing to try without a network; the connections retry once there is one.
-        if !isLocal, connections?.hasNetwork == false {
-            let reason = "No network connection"
-            if isPairing { connections?.pairingFailed(self, message: reason) } else { state = .offline(reason) }
-            return
-        }
-        state = .connecting
-        let connection = makeConnection()
-        self.connection = connection
-        connection.onEvent = { [weak self, weak connection] event in
-            guard let self, self.connection === connection else { return }
-            self.apply(event)
-        }
-        connection.onReady = { [weak self, weak connection] in
-            guard let self, self.connection === connection else { return }
-            Task { await self.authenticate() }
-        }
-        connection.onClose = { [weak self, weak connection] reason in
-            guard let self, self.connection === connection else { return }
-            self.connectionDidClose(reason)
-        }
-        connection.start()
-    }
-
-    private func authenticate() async {
-        guard let authenticating = connection else { return }
-        do {
-            switch authentication {
-            case .none:
-                break
-            case .pair(let secret):
-                guard let credentials = connections?.credentials else { throw HostClientError.notConnected }
-                let reply = try await authenticating.request(.pair(secret: secret, device: credentials.device), key: nil)
-                if case .failed(let message) = reply { throw HostClientError.rejected(message) }
-                guard case .paired(let token) = reply else { throw HostClientError.unexpectedReply }
-                if let pairedHost { try credentials.save(pairedHost, token: token) }
-                authentication = .token(token)
-                connections?.didPair(self)
-            case .token(let token):
-                guard let device = connections?.credentials.device else { throw HostClientError.notConnected }
-                let reply = try await authenticating.request(.authenticate(token: token, deviceID: device.id), key: nil)
-                if case .failed(let message) = reply { throw HostClientError.rejected(message) }
-            }
-            guard connection === authenticating else { return }
-            ClientLog.info("Connected to \(name)")
-            didAuthenticate()
-            // Found nearby while connecting through the relay, as during pairing.
-            upgradeToLocalNetwork()
-        } catch {
-            guard connection === authenticating else { return }
-            switch (authentication, error) {
-            case (.pair, _):
-                stop()
-                connections?.pairingFailed(self, message: error.localizedDescription)
-            case (.token, HostClientError.rejected(let message)):
-                // The host revoked this device; staying paired would retry forever.
-                stop()
-                state = .offline(message)
-                notify(.revoked(message))
-                connections?.forget(self, reason: message)
-            default:
-                connectionDidClose(error.localizedDescription)
-            }
-        }
-    }
-
-    /// The connection in use is in; requests can follow.
-    private func didAuthenticate() {
-        route = connectingRoute
-        state = .connected
-        failedAttempts = 0
-        if activity.isActive || activity.taskID != nil { send(.activity(activity)) }
+    func linkChanged(_ state: State, route: Route? = nil) {
+        self.route = route
+        self.state = state
+        guard state == .connected else { return }
+        if activity.isActive || activity.taskID != nil || activity.viewing != nil { send(.activity(activity)) }
         connections?.delegate?.hostDidConnect(self)
         for topic in topicCounts.keys { subscribe(topic) }
-    }
-
-    private func connectionDidClose(_ reason: String?) {
-        connection = nil
-        route = nil
-        // The host closes the relay connection as a direct one authenticates,
-        // which may be heard first; that one takes over once it's in.
-        if upgrade != nil { return }
-        let reason = reason ?? "Connection lost"
-        ClientLog.info("Lost \(name): \(reason)")
-        // A host found on the local network but not reachable there is tried
-        // through the relay straight away.
-        if connectingRoute == .localNetwork {
-            skipsLocalNetwork = true
-            connect()
-            return
-        }
-        if isPairing {
-            connections?.pairingFailed(self, message: reason)
-            return
-        }
-        state = .offline(reason)
-        guard connections?.hasNetwork != false else { return }
-        // Back off while the host stays unreachable, up to half a minute between tries.
-        failedAttempts += 1
-        let delay = Duration.seconds(min(2 << min(failedAttempts - 1, 4), 30))
-        reconnectTask = Task { [weak self] in
-            try? await Task.sleep(for: delay)
-            guard !Task.isCancelled else { return }
-            self?.reconnectTask = nil
-            self?.connect()
-        }
     }
 
     // MARK: - Activity
@@ -424,15 +159,21 @@ final class HostClient: Identifiable {
         await Task.waitUntilCancelled()
         let remaining = (topicCounts[topic] ?? 1) - 1
         topicCounts[topic] = remaining > 0 ? remaining : nil
-        if remaining <= 0, case .backgroundSessionOutput(_, let sessionID) = topic {
-            backgroundSessionOutputs[sessionID] = nil
-        }
-        if remaining <= 0, isConnected {
-            Task {
-                guard (topicCounts[topic] ?? 0) <= 0 else { return }
-                try? await request(.unsubscribe(topic))
+        guard remaining == 0 else { return }
+        listings.removeValue(forKey: topic)?.cancel()
+        Task {
+            // A replacement view can take over the same topic during the handoff.
+            guard topicCounts[topic] == nil else { return }
+            if case .transcript(let id) = topic {
+                transcriptErrors[id] = nil
+                conversations.release(id)
             }
+            if isConnected { await setSubscription(topic, active: false) }
         }
+    }
+
+    func followsTranscript(_ id: String) -> Bool {
+        topicCounts[.transcript(taskID: id)] != nil
     }
 
     /// Subscribes again, which has the host reload what it can.
@@ -444,99 +185,99 @@ final class HostClient: Identifiable {
     private func subscribe(_ topic: HostTopic) {
         Task {
             guard (topicCounts[topic] ?? 0) > 0 else { return }
-            _ = try? await request(.subscribe(topic))
+            await setSubscription(topic, active: true)
         }
     }
 
-    // MARK: - Changes
-
-    /// Every change of connection state and every event the host sends, each
-    /// after this client has applied it, until the stream is dropped.
-    func changes() -> AsyncStream<HostClientChange> {
-        let (stream, continuation) = AsyncStream.makeStream(of: HostClientChange.self)
-        let id = UUID()
-        observers[id] = continuation
-        continuation.onTermination = { [weak self] _ in
-            Task { @MainActor in self?.observers[id] = nil }
+    /// UI lifetimes already belong to this client. Both runtime transports
+    /// get the same subscription actions, including after a reconnect.
+    private func setSubscription(_ topic: HostTopic, active: Bool) async {
+        let action: T3Action
+        switch topic {
+        case .transcript(let id):
+            action = active ? .follow(taskID: id) : .unfollow(taskID: id)
+        case .git(let scope):
+            let roots = workspace(scope.workspaceID)?.metadata?.mainCheckouts ?? [:]
+            action = active
+                ? .followGit(workspaceID: scope.workspaceID, worktrees: scope.worktrees, mainCheckouts: roots)
+                : .unfollowGit(workspaceID: scope.workspaceID, worktrees: scope.worktrees)
+        default:
+            _ = try? await request(active ? HostRequest.subscribe(topic) : .unsubscribe(topic))
+            return
         }
-        return stream
+        _ = try? await request(action)
     }
 
-    private func notify(_ change: HostClientChange) {
-        for observer in observers.values { observer.yield(change) }
+    private func updateCheckoutIdentities(from previous: WireTasksSnapshot?) {
+        for case .git(let scope) in topicCounts.keys {
+            let before = previous?.workspaces.first { $0.id == scope.workspaceID }?.metadata?.mainCheckouts
+            let after = workspace(scope.workspaceID)?.metadata?.mainCheckouts
+            if (before ?? [:]) != (after ?? [:]) { subscribe(.git(scope)) }
+        }
     }
 
     // MARK: - Requests
 
-    /// Sends a request and returns the host's reply, throwing when the host
-    /// declines it. A `key` makes repeating the same change safe: the host
-    /// performs it once and answers a repeat with the first success, so one
-    /// whose connection dropped before the reply goes again once reconnected.
-    /// A host that restarted in between has forgotten the key and performs it again.
-    func request(_ request: HostRequest, key: UUID? = nil) async throws -> HostReply {
-        if let reply = performDraftRequest(request) {
-            if case .failed(let message) = reply { throw HostClientError.rejected(message) }
-            return reply
+    func request(_ request: HostRequest) async throws -> HostReply {
+        try checked(await link.connected().request(request))
+    }
+
+    /// A send or launch can retry once across a route change. Reuse the T3
+    /// command ID so the server recognizes an already accepted operation.
+    func request(_ action: T3Action, key: UUID? = nil) async throws -> HostReply {
+        if let reply = performDraftRequest(action) { return try checked(reply) }
+        func execute() async throws -> HostReply {
+            try checked(await link.connected().execute(action, key: key))
         }
-        guard let connection, isConnected else { throw HostClientError.notConnected }
-        let update = OptimisticTaskUpdate(request)
-        if let update { taskUpdates.append(update) }
-        defer {
-            if let update { taskUpdates.removeAll { $0.id == update.id } }
-        }
-        let reply: HostReply
-        do {
-            reply = try await connection.request(request, key: key)
-        } catch HostClientError.disconnected where key != nil {
-            await waitUntilConnected(seconds: 20)
-            try Task.checkCancellation()
-            guard let connection = self.connection, isConnected else { throw HostClientError.disconnected }
-            reply = try await connection.request(request, key: key)
-        }
+        guard key != nil, isConnected else { return try await execute() }
+        return try await retryOnReconnect(execute)
+    }
+
+    private func checked(_ reply: HostReply) throws -> HostReply {
         switch reply {
         case .failed(let message): throw HostClientError.rejected(message)
         case .unknown: throw HostClientError.unexpectedReply
+        case .git(.diff(let patch)) where patch.byteCount > HostProtocol.maxDiffBytes:
+            throw HostClientError.rejected("This patch is too large to display.")
         default: return reply
         }
     }
 
-    /// Sends a request whose only result is success, reporting failures as `actionError`.
     func send(_ request: HostRequest) {
-        if let reply = performDraftRequest(request) {
+        Task { await perform(request) }
+    }
+
+    func send(_ action: T3Action) {
+        if let reply = performDraftRequest(action) {
             if case .failed(let message) = reply { actionError = message }
             return
         }
-        Task { await perform(request) }
+        Task { await perform(action) }
+    }
+
+    @discardableResult
+    func perform(_ action: T3Action) async -> HostReply? {
+        await reportingErrors { try await request(action) }
     }
 
     @discardableResult
     func perform(_ request: HostRequest) async -> HostReply? {
+        await reportingErrors(automatic: request.isAutomatic) { try await self.request(request) }
+    }
+
+    private func reportingErrors(automatic: Bool = false, _ operation: () async throws -> HostReply) async -> HostReply? {
         do {
-            return try await self.request(request)
+            return try await operation()
         } catch is CancellationError {
             return nil
-        } catch HostClientError.notConnected where request.isAutomatic {
+        } catch HostClientError.notConnected where automatic {
             return nil
-        } catch HostClientError.disconnected where request.isAutomatic {
+        } catch HostClientError.disconnected where automatic {
             return nil
         } catch {
             actionError = error.localizedDescription
             return nil
         }
-    }
-
-    func git(_ operation: GitOperation, in repository: URL, workspace workspaceID: UUID) async throws -> GitReply {
-        guard case .git(let reply) = try await request(.git(workspaceID: workspaceID, repository: repository, operation: operation)) else {
-            throw HostClientError.unexpectedReply
-        }
-        return reply
-    }
-
-    func files(_ request: FileRequest, in workspaceID: UUID) async throws -> FileReply {
-        guard case .files(let reply) = try await self.request(.files(workspaceID: workspaceID, request: request)) else {
-            throw HostClientError.unexpectedReply
-        }
-        return reply
     }
 
     // MARK: - Lookup
@@ -549,13 +290,15 @@ final class HostClient: Identifiable {
         tasks?.tasks.first { $0.id == id }
     }
 
-    /// The models a provider's tasks can switch to, as the host lists them.
-    func models(for provider: AgentProvider) -> [AgentModel] {
-        tasks?.providers.first { $0.provider == provider }?.models ?? []
+    /// Most folders share a catalog. T3 sends just the changed accounts for a checkout.
+    func providers(at path: String?) -> [WireProvider] {
+        guard let tasks else { return [] }
+        guard let path, let overrides = tasks.providerOverrides?[path] else { return tasks.providers }
+        return tasks.providers.map { base in overrides.first { $0.id == base.id } ?? base }
     }
 
-    var availableProviders: [AgentProvider] {
-        tasks?.providers.filter(\.isAvailable).map(\.provider) ?? []
+    func models(for task: WireTask) -> [AgentModel] {
+        providers(at: task.path).first { $0.id == task.provider.id }?.models ?? []
     }
 
     /// A custom project icon, fetched once and cached for the session.
@@ -566,21 +309,11 @@ final class HostClient: Identifiable {
         return data
     }
 
-    /// A page an agent showed in a task's transcript, or nil if the host can't provide it.
-    func page(taskID: String, key: String) async -> String? {
-        let data = await media.value(for: "page/\(taskID)/\(key)") { [weak self] in
-            guard case .page(let html) = await self?.fetchMedia(.page(taskID: taskID, key: key)) else { return nil }
-            return Data(html.utf8)
-        }
-        return data.map { String(decoding: $0, as: UTF8.self) }
-    }
-
     /// An image an agent showed in a task's transcript, by the path it wrote,
     /// scaled to fit `maxPixelSize`, or nil if the host can't provide it.
-    func image(taskID: String, path: String, maxPixelSize: Int, pageKey: String? = nil) async -> Data? {
-        let scope = pageKey.map { "page:\($0)" } ?? "transcript"
-        return await media.value(for: "image/\(taskID)/\(scope)/\(maxPixelSize)/\(path)") { [weak self] in
-            guard case .image(let data) = await self?.fetchMedia(.image(taskID: taskID, path: path, maxPixelSize: maxPixelSize, pageKey: pageKey)) else { return nil }
+    func image(taskID: String, path: String, maxPixelSize: Int) async -> Data? {
+        return await media.value(for: "image/\(taskID)/\(maxPixelSize)/\(path)") { [weak self] in
+            guard case .image(let data) = await self?.fetchMedia(.image(taskID: taskID, path: path, maxPixelSize: maxPixelSize)) else { return nil }
             return data
         }
     }
@@ -597,9 +330,9 @@ final class HostClient: Identifiable {
     /// scaled to fit `maxPixelSize`, or nil if the host can't provide it.
     func promptImage(taskID: String, messageID: String, index: Int, maxPixelSize: Int) async -> Data? {
         await media.value(for: "prompt-image/\(taskID)/\(maxPixelSize)/\(messageID)/\(index)") { [weak self] in
-            let request = HostRequest.promptImage(taskID: taskID, messageID: messageID, index: index, maxPixelSize: maxPixelSize)
-            guard case .image(let data) = await self?.fetchMedia(request) else { return nil }
-            return data
+            let action = T3Action.promptImage(taskID: taskID, messageID: messageID, index: index, maxPixelSize: maxPixelSize)
+            guard let self, case .image(let data) = try? await retryOnReconnect({ try await self.request(action) }) else { return nil }
+            return await TranscriptImage.display(data, maxPixelSize: maxPixelSize)
         }
     }
 
@@ -621,11 +354,16 @@ final class HostClient: Identifiable {
     /// host is still connecting or while a direct connection takes over from
     /// the relay, so a request that couldn't reach the host waits to try once more.
     private func requestMedia(_ request: HostRequest) async throws -> HostReply {
+        try await retryOnReconnect { try await self.request(request) }
+    }
+
+    private func retryOnReconnect(_ operation: () async throws -> HostReply) async throws -> HostReply {
         do {
-            return try await self.request(request)
+            return try await operation()
         } catch HostClientError.notConnected, HostClientError.disconnected {
             await waitUntilConnected(seconds: 20)
-            return try await self.request(request)
+            try Task.checkCancellation()
+            return try await operation()
         }
     }
 
@@ -634,12 +372,10 @@ final class HostClient: Identifiable {
     /// coming back still has the time to reconnect.
     private func waitUntilConnected(seconds: Int) async {
         guard !isConnected else { return }
-        let changes = changes()
+        let connected = Observations { self.isConnected }
         await withTaskGroup(of: Void.self) { group in
             group.addTask {
-                for await change in changes {
-                    if case .state(.connected) = change { return }
-                }
+                for await ready in connected where ready { return }
             }
             group.addTask {
                 for _ in 0..<seconds where !Task.isCancelled { try? await Task.sleep(for: .seconds(1)) }
@@ -651,7 +387,47 @@ final class HostClient: Identifiable {
 
     // MARK: - Events
 
-    private func apply(_ event: HostEvent) {
+    func apply(_ event: T3Event) {
+        switch event {
+        case .runtimeReady:
+            for topic in topicCounts.keys {
+                switch topic {
+                case .git, .transcript: subscribe(topic)
+                default: break
+                }
+            }
+        case .tasks(var snapshot):
+            snapshot.decorate(with: workspaceMetadata)
+            let previous = tasks
+            tasks = snapshot
+            updateCheckoutIdentities(from: previous)
+            if !drafts.isEmpty, previous?.providers != snapshot.providers ||
+                previous?.providerOverrides != snapshot.providerOverrides || previous?.workspaces != snapshot.workspaces {
+                for draft in drafts.values { previewDraft(draft) }
+            }
+            dropListedDrafts()
+            connections?.delegate?.hostDidLoadTasks(self)
+        case .sidebar(let sidebar):
+            tasks?.apply(sidebar)
+            dropListedDrafts()
+            connections?.delegate?.hostDidLoadTasks(self)
+        case .transcript(let taskID, let page):
+            guard followsTranscript(taskID) else { return }
+            transcriptErrors[taskID] = nil
+            conversations.receive(page, for: taskID, shown: onPendingPromptShown)
+        case .streamedMessages(let taskID, let messages):
+            guard followsTranscript(taskID) else { return }
+            conversations.replace(messages, in: taskID)
+        case .transcriptUnavailable(let taskID, let message):
+            guard followsTranscript(taskID) else { return }
+            transcriptErrors[taskID] = message
+        case .git(let scope, let repositories):
+            guard topicCounts[.git(scope)] != nil else { return }
+            gitStatuses[scope] = repositories
+        }
+    }
+
+    func apply(_ event: HostEvent) {
         switch event {
         case .hello(let hello):
             self.hello = hello
@@ -661,43 +437,26 @@ final class HostClient: Identifiable {
                 pairedHost = host
                 if !isPairing { connections?.credentials.update(host) }
             }
-        case .tasks(let snapshot):
-            let previous = hostTasks
-            hostTasks = snapshot
-            tasksDidChange(from: previous)
-            connections?.delegate?.hostDidLoadTasks(self)
-        case .tasksChanged(let delta):
-            guard var snapshot = hostTasks else { return }
-            let previous = snapshot
-            snapshot.apply(delta)
-            hostTasks = snapshot
-            tasksDidChange(from: previous)
-        case .transcript(let taskID, let messages):
-            transcriptErrors[taskID] = nil
-            conversations.transcripts[taskID] = messages
-            reconcilePendingPrompts(for: taskID)
-        case .transcriptChanged(let taskID, let delta):
-            conversations.transcripts[taskID, default: []].apply(delta)
-            reconcilePendingPrompts(for: taskID)
-        case .transcriptUnavailable(let taskID, let message):
-            transcriptErrors[taskID] = message
-        case .git(let scope, let repositories):
-            gitStatuses[scope] = repositories
+        case .workspaceMetadata(let metadata):
+            let previous = tasks
+            workspaceMetadata = metadata
+            tasks?.decorate(with: metadata)
+            updateCheckoutIdentities(from: previous)
         case .commands(let workspaceID, let commands):
             self.commands[workspaceID] = commands
         case .commandOutput(let workspaceID, let commandID, let output):
             let topic = HostTopic.commandOutput(workspaceID: workspaceID, commandID: commandID)
             guard (topicCounts[topic] ?? 0) > 0 else { return }
-            // A change that doesn't follow what this client has needs the whole output again.
-            guard let complete = output.applying(to: commandOutputs[commandID]) else { return reload(topic) }
-            commandOutputs[commandID] = complete
-        case .backgroundSessionOutput(let workspaceID, let sessionID, let output):
-            let topic = HostTopic.backgroundSessionOutput(workspaceID: workspaceID, sessionID: sessionID)
-            guard (topicCounts[topic] ?? 0) > 0 else { return }
-            guard let complete = output.applying(to: backgroundSessionOutputs[sessionID]) else { return reload(topic) }
-            backgroundSessionOutputs[sessionID] = complete
-        case .directory(let workspaceID, let path, let entries):
-            directories[.directory(workspaceID: workspaceID, path: path)] = entries
+            commandOutputs[topic] = output
+        case .directoryChanged(let workspaceID, let path):
+            let topic = HostTopic.directory(workspaceID: workspaceID, path: path)
+            guard topicCounts[topic] != nil else { return }
+            listings[topic]?.cancel()
+            listings[topic] = Task { [weak self] in
+                guard let self, case .entries(let entries) = try? await files(.list(path: path), in: workspaceID),
+                      !Task.isCancelled, directories[topic] != entries else { return }
+                directories[topic] = entries
+            }
         case .fileChanged(let workspaceID, let path):
             fileRevisions[.file(workspaceID: workspaceID, path: path), default: 0] += 1
         case .remoteAccess(let remoteAccess):
@@ -705,53 +464,7 @@ final class HostClient: Identifiable {
         case .unknown:
             break
         }
-        notify(.event(event))
     }
-
-    private func tasksDidChange(from previous: WireTasksSnapshot?) {
-        dropListedDrafts()
-        followQueuedPrompts(from: previous)
-        for taskID in Set(conversations.tasksAwaitingAgent.keys).union(conversations.pendingPrompts.keys) {
-            if let status = task(taskID)?.status {
-                let previousStatus = previous?.tasks.first { $0.id == taskID }?.status
-                conversations.noteStatus(status, previous: previousStatus, for: taskID)
-            } else if draftTask(taskID) == nil {
-                conversations.tasksAwaitingAgent[taskID] = nil
-            }
-        }
-    }
-
-    /// A queued prompt the host starts sending carries on as a prompt on its
-    /// way, in the same row; one it puts back shows as queued again.
-    private func followQueuedPrompts(from previous: WireTasksSnapshot?) {
-        let wasSending = Dictionary(
-            (previous?.tasks ?? []).compactMap { task in task.queuedPrompt.map { (task.id, $0) } }.filter(\.1.isSending),
-            uniquingKeysWith: { first, _ in first })
-        for task in hostTasks?.tasks ?? [] {
-            // Another agent's shows as relayed from it once the transcript has it.
-            if let queued = task.queuedPrompt, queued.isSending, !queued.isFromAgent {
-                // Once: the transcript may show it before the host stops saying it's sending.
-                guard wasSending[task.id]?.id != queued.id else { continue }
-                conversations.adopt(queued, in: task.id) { [weak self] in self?.task(task.id)?.status }
-            } else if let sent = wasSending[task.id], task.queuedPrompt?.id == sent.id {
-                conversations.dropAdopted(sent.id, in: task.id)
-            }
-        }
-    }
-
-    private func reconcilePendingPrompts(for taskID: String) {
-        for confirmation in conversations.reconcile(taskID: taskID) {
-            onPendingPromptShown?(confirmation.promptID, confirmation.messageID)
-        }
-    }
-}
-
-/// Something that happened to a host's connection, as `HostClient.changes()` reports it.
-nonisolated enum HostClientChange: Sendable {
-    case state(HostClient.State)
-    case event(HostEvent)
-    /// The host no longer accepts this device, which has forgotten it.
-    case revoked(String)
 }
 
 private extension HostRequest {
@@ -759,7 +472,7 @@ private extension HostRequest {
     /// Losing that connection isn't a failed user action.
     var isAutomatic: Bool {
         switch self {
-        case .activity, .registerPush, .subscribe, .unsubscribe, .task(_, .viewed): true
+        case .activity, .registerPush, .subscribe, .unsubscribe: true
         default: false
         }
     }

@@ -1,11 +1,7 @@
 import Foundation
 import Security
 
-/// One secret in the data protection keychain. Its items belong to the app's
-/// identifier, not to one signed copy of it, so no build ever asks for access.
-/// On the Mac, a secret still in the login keychain from an earlier version
-/// moves over the first time it's read. Nothing here can show a dialog, so it's
-/// safe on any thread; work that nothing waits on reads in the background.
+/// One secret in the data protection keychain.
 nonisolated struct KeychainItem: Sendable {
     enum Lookup: Sendable {
         case found(Data)
@@ -30,21 +26,18 @@ nonisolated struct KeychainItem: Sendable {
     }
 
     func read() -> Lookup {
-        switch copyData(query(dataProtection: true)) {
-        case .missing:
-            #if os(macOS)
-            return moveLegacyItem()
-            #else
-            return .missing
-            #endif
-        case let lookup:
-            return lookup
-        }
+        var item = query
+        item[kSecReturnData as String] = true
+        item[kSecMatchLimit as String] = kSecMatchLimitOne
+        var result: CFTypeRef?
+        let status = SecItemCopyMatching(item as CFDictionary, &result)
+        if status == errSecSuccess, let data = result as? Data { return .found(data) }
+        return status == errSecItemNotFound ? .missing : .failed(status)
     }
 
     @discardableResult
     func save(_ data: Data) -> OSStatus {
-        var item = query(dataProtection: true)
+        var item = query
         let status = SecItemUpdate(item as CFDictionary, [kSecValueData as String: data] as CFDictionary)
         guard status == errSecItemNotFound else { return status }
         item[kSecAttrAccessible as String] = accessibility
@@ -54,71 +47,20 @@ nonisolated struct KeychainItem: Sendable {
 
     @discardableResult
     func delete() -> OSStatus {
-        let status = SecItemDelete(query(dataProtection: true) as CFDictionary)
-        #if os(macOS)
-        // Otherwise the next read would move the old copy back.
-        _ = Self.preventLegacyPrompts
-        SecItemDelete(query(dataProtection: false) as CFDictionary)
-        #endif
+        let status = SecItemDelete(query as CFDictionary)
         return status == errSecItemNotFound ? errSecSuccess : status
     }
 
-    /// On the Mac, `false` limits a query to the login keychain; without the
-    /// key, a query would match items in both keychains.
-    private func query(dataProtection: Bool) -> [String: Any] {
+    private var query: [String: Any] {
         [
             kSecClass as String: kSecClassGenericPassword,
             kSecAttrService as String: service,
             kSecAttrAccount as String: account,
-            kSecUseDataProtectionKeychain as String: dataProtection,
+            kSecUseDataProtectionKeychain as String: true,
         ]
-    }
-
-    private func copyData(_ query: [String: Any]) -> Lookup {
-        var query = query
-        query[kSecReturnData as String] = true
-        query[kSecMatchLimit as String] = kSecMatchLimitOne
-        var result: CFTypeRef?
-        let status = SecItemCopyMatching(query as CFDictionary, &result)
-        if status == errSecSuccess, let data = result as? Data { return .found(data) }
-        return status == errSecItemNotFound ? .missing : .failed(status)
     }
 
     #if os(macOS)
-    /// Copies the login keychain's item into the data protection keychain and
-    /// removes the old one. The installed app passes the old item's access list
-    /// silently; any other copy is refused at once instead of asking.
-    private func moveLegacyItem() -> Lookup {
-        _ = Self.preventLegacyPrompts
-        let lookup = copyData(query(dataProtection: false))
-        if case .found(let data) = lookup, save(data) == errSecSuccess {
-            SecItemDelete(query(dataProtection: false) as CFDictionary)
-        }
-        return lookup
-    }
-
-    /// Whether the login keychain is unlocked and holds an item of this
-    /// service, such as another tool's credentials, checked without any prompt.
-    static func loginKeychainCanRead(service: String) -> Bool {
-        _ = preventLegacyPrompts
-        let query: [String: Any] = [
-            kSecClass as String: kSecClassGenericPassword,
-            kSecAttrService as String: service,
-            kSecUseDataProtectionKeychain as String: false,
-            kSecReturnAttributes as String: true,
-        ]
-        var result: CFTypeRef?
-        return SecItemCopyMatching(query as CFDictionary, &result) == errSecSuccess
-    }
-
-    /// Login keychain calls fail instead of showing a password or "allow access"
-    /// dialog, which would block the calling thread until someone answers. This
-    /// covers the whole process; nothing in the app needs those dialogs. It's
-    /// deprecated, but `kSecUseAuthenticationUIFail` doesn't stop these dialogs.
-    private static let preventLegacyPrompts: Void = {
-        SecKeychainSetUserInteractionAllowed(false)
-    }()
-
     /// Whether a development certificate signed this copy, as it does every
     /// local build; releases carry a Developer ID signature.
     private static let isDevelopmentSigned: Bool = {

@@ -6,7 +6,6 @@ import SwiftUI
 struct FileEditorPanel: View {
     let fileURL: URL
     let tab: EditorTab
-    @State private var gutterDiff: GutterDiffResult = .empty
     @Environment(\.editorFontSize) private var editorFontSize
 
     private var project: Project { tab.project }
@@ -29,14 +28,8 @@ struct FileEditorPanel: View {
                         documentID: fileURL,
                         fileExtension: fileURL.pathExtension.lowercased(),
                         isEditable: project.isLocal,
-                        gutterDiff: gutterDiff,
                         scrollToLine: tab.pendingScrollLine,
                         scrollAnchor: tab.scrollAnchor,
-                        hunkTarget: HunkTarget(project: project, repository: project.checkout(containing: fileURL)),
-                        onReloadFromDisk: {
-                            await file.reloadInPlace(fileURL, in: project)
-                            await loadGutter()
-                        },
                         onSave: tab.save
                     )
                     .underBars()
@@ -61,16 +54,12 @@ struct FileEditorPanel: View {
                 Color.clear
             }
         }
-        .onChange(of: fileURL) { gutterDiff = .empty }
         .task(id: fileURL) {
             await project.host.follow(.file(workspaceID: project.workspaceID, path: path))
         }
         // Changes made on the host while another tab showed, and since.
         .onChange(of: project.host.fileRevisions[.file(workspaceID: project.workspaceID, path: path)], initial: true) {
             file.reloadIfUnchanged(fileURL, in: project)
-        }
-        .task(id: GutterID(url: file.loadedURL, repositories: project.repositories)) {
-            await loadGutter()
         }
     }
 
@@ -88,22 +77,4 @@ struct FileEditorPanel: View {
             }
         }
     }
-
-    private func loadGutter() async {
-        guard case .text = file.phase,
-              case .gutter(let staged, let unstaged) = try? await project.git(.gutterDiff(file: fileURL), in: project.checkout(containing: fileURL)) else {
-            gutterDiff = .empty
-            return
-        }
-        gutterDiff = GutterDiffParser.merge(
-            unstaged: GutterDiffParser.parse(unstaged, stage: .unstaged),
-            staged: GutterDiffParser.parse(staged, stage: .staged)
-        )
-    }
-}
-
-/// Reloads the gutter for a newly loaded file and whenever the project's Git status changes.
-private struct GutterID: Equatable {
-    let url: URL?
-    let repositories: [GitRepositoryStatus]?
 }

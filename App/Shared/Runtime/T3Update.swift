@@ -1,0 +1,55 @@
+import Foundation
+
+/// Presentation events stay on the device running this T3 client.
+nonisolated enum T3Event: Sendable {
+    case runtimeReady
+    case tasks(WireTasksSnapshot)
+    case sidebar(T3Sidebar)
+    case transcript(taskID: String, page: T3TranscriptPage)
+    case streamedMessages(taskID: String, messages: [TranscriptMessage])
+    case transcriptUnavailable(taskID: String, message: String)
+    case git(GitScope, repositories: [GitRepositoryStatus])
+}
+
+/// One decoder for the shared client's output, on every device.
+nonisolated struct T3Update: Decodable {
+    let id: UUID?
+    let reply: HostReply?
+    let failure: String?
+    let snapshot: WireTasksSnapshot?
+    let sidebar: T3Sidebar?
+    let terminal: TerminalUpdate?
+    private let transcript: String?
+    private let page: T3TranscriptPage?
+    private let streamedMessages: [TranscriptMessage]?
+    private let error: String?
+    private let git: Git?
+
+    private struct Git: Decodable {
+        let scope: GitScope
+        let repositories: [GitRepositoryStatus]
+    }
+
+    var event: T3Event? {
+        if let snapshot { return .tasks(snapshot) }
+        if let sidebar { return .sidebar(sidebar) }
+        if let git { return .git(git.scope, repositories: git.repositories) }
+        guard let transcript else { return nil }
+        if let page { return .transcript(taskID: transcript, page: page) }
+        if let streamedMessages { return .streamedMessages(taskID: transcript, messages: streamedMessages) }
+        if let error { return .transcriptUnavailable(taskID: transcript, message: error) }
+        return nil
+    }
+
+    #if os(macOS)
+    let version: String?
+    let origin: URL?
+    let environmentId: String?
+    let preview: T3Preview?
+    struct Attention: Decodable {
+        let id: String
+        let body: String
+    }
+    let attention: Attention?
+    #endif
+}

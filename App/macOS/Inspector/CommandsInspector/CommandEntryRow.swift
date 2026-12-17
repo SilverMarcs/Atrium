@@ -48,10 +48,11 @@ struct CommandEntryRow: View {
             }
             Button("Clear", systemImage: "clear") { project.send(.clear, to: command) }
             Divider()
-            Button("Set Default Command", systemImage: command.isDefault ? "checkmark" : "play.circle") {
-                project.send(.setDefault, to: command)
+            if command.canRun && project.commands.first?.id != command.id {
+                Button("Move to Top", systemImage: "arrow.up.to.line") {
+                    project.send(.move(toIndex: 0), to: command)
+                }
             }
-            .disabled(command.isDefault || !command.canRun)
             Button("Edit", systemImage: "pencil", action: edit)
             Divider()
             Button("Delete", systemImage: "trash", role: .destructive) { project.send(.remove, to: command) }

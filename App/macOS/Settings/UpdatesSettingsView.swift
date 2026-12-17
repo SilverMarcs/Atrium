@@ -60,14 +60,7 @@ struct UpdatesSettingsView: View {
                     .disabled(!updater.canCheckForUpdates)
                     .help("Check for Diffs updates now")
                 }
-            } else {
-                ToolbarHeightPlaceholder()
             }
         }
     }
-}
-
-#Preview {
-    UpdatesSettingsView()
-        .environment(UpdaterManager())
 }

@@ -44,7 +44,7 @@ private struct ProjectScopeTitle: ViewModifier {
         // A task's worktree offers no branches, leaving only the folders to pick.
         let branching = status.flatMap { source.scope.isLocked($0) ? nil : $0 }
         let folderCount = folder == nil ? source.scope.pickableFolderCount : 1
-        if title == nil, selected != nil, BranchMenuItems.hasChoices(in: branching, folderCount: folderCount) {
+        if title == nil, selected != nil, (onNewBranch != nil && branching != nil) || BranchMenuItems.hasChoices(in: branching, folderCount: folderCount) {
             titled.toolbarTitleMenu {
                 BranchMenuItems(source: source, status: branching, onNewBranch: onNewBranch, showsFolders: folder == nil)
             }

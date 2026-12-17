@@ -4,7 +4,7 @@ import Observation
 /// A tab of what a chat shows beside itself, in its inspector or, expanded,
 /// in the chat's place: the project's files, changes or commands, the
 /// chat's pull requests or subagents, a file, a page of the chat's browser,
-/// its side chat, or one of the chat's simulators.
+/// its side chat, or the chat's simulator.
 enum StageTab: Identifiable, Equatable {
     case files(FilesTab)
     case changes(ChangesTab)
@@ -12,9 +12,9 @@ enum StageTab: Identifiable, Equatable {
     case pullRequests(PullRequestsTab)
     case subagents(SubagentsTab)
     case editor(EditorTab)
-    case browser(AgentBrowser)
+    case browser(BrowserTab)
     case sideChat(SideChatTab)
-    case simulator(SimulatorTab)
+    case simulator(T3Stream)
 
     var id: ObjectIdentifier {
         switch self {
@@ -371,16 +371,11 @@ final class ChatStage {
         }
     }
 
-    /// The tab showing a simulator.
-    func simulatorTab(_ udid: String) -> SimulatorTab? {
-        tabs.lazy.compactMap { if case .simulator(let tab) = $0, tab.udid == udid { tab } else { nil } }.first
-    }
-
-    /// Shows a simulator's tab, the one that already shows it if there is one.
-    func openSimulator(_ tab: SimulatorTab) {
-        let tab = tab.udid.flatMap(simulatorTab) ?? tab
-        if !tabs.contains(.simulator(tab)) { insert(.simulator(tab)) }
-        select(.simulator(tab))
+    func openSimulator(backend: T3Backend, taskID: String) {
+        let existing = tabs.first { if case .simulator = $0 { true } else { false } }
+        let tab = existing ?? .simulator(T3Stream(backend, taskID))
+        if existing == nil { insert(tab) }
+        select(tab)
     }
 
     /// Shows a chat's side chat: the tab that already has it, or a new one after the tab shown.
@@ -434,22 +429,7 @@ final class ChatStage {
         if !isExpanded, anchor != selected { select(anchor) }
     }
 
-    /// Takes in the chat's simulators as they join and leave it, as its
-    /// pages do. A tab still choosing its simulator stays.
-    func sync(simulators udids: [String], make: (String) -> SimulatorTab) {
-        for case .simulator(let tab) in tabs {
-            if let udid = tab.udid, !udids.contains(udid) { remove(.simulator(tab)) }
-        }
-        var anchor = selected
-        for udid in udids where simulatorTab(udid) == nil {
-            let tab = StageTab.simulator(make(udid))
-            insert(tab, after: anchor)
-            anchor = tab
-        }
-        if !isExpanded, anchor != selected { select(anchor) }
-    }
-
-    func focusAddress(of browser: AgentBrowser) {
+    func focusAddress(of browser: BrowserTab) {
         addressFocus = (ObjectIdentifier(browser), (addressFocus?.count ?? 0) + 1)
     }
 
@@ -472,7 +452,5 @@ final class ChatStage {
     private func show(_ tab: StageTab?) {
         selected = tab
         if tab == nil { setExpanded(false) }
-        if case .browser(let browser) = tab { browsers?.lastShown = browser }
-        if case .simulator(let simulator) = tab { simulator.makeCurrent() }
     }
 }

@@ -1,8 +1,8 @@
 extension PermissionMode {
     var title: String {
         switch self {
-        case .supervised: "Supervised"
-        case .acceptEdits: "Auto-Accept Edits"
+        case .approvalRequired: "Supervised"
+        case .autoAcceptEdits: "Auto-Accept Edits"
         case .auto: "Auto"
         case .fullAccess: "Full Access"
         }
@@ -10,8 +10,8 @@ extension PermissionMode {
 
     var symbolName: String {
         switch self {
-        case .supervised: "hand.raised"
-        case .acceptEdits: "pencil.line"
+        case .approvalRequired: "hand.raised"
+        case .autoAcceptEdits: "pencil.line"
         case .auto: "checkmark.shield"
         case .fullAccess: "exclamationmark.shield"
         }

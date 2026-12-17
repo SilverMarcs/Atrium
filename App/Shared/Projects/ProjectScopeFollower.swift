@@ -25,7 +25,6 @@ private struct ProjectScopeFollower: ViewModifier {
             .onAppear {
                 if let task = item?.task { scope?.follow(task) }
             }
-            .onChange(of: item?.task.changedCheckouts) { update() }
             .onChange(of: item?.task.checkout) { update() }
             .task(id: scope?.gitScope) {
                 guard let item, let scope else { return }

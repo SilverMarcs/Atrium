@@ -33,21 +33,23 @@ final class SourceControl {
 
     // MARK: - Changes
 
-    func stage(_ files: [GitChangedFile], in snapshot: GitRepositoryStatus) async {
-        await perform(.stage(paths: files.map(\.repositoryRelativePath)), in: snapshot)
-    }
+    var commitMessages: [URL: String] = [:]
 
-    func unstage(_ files: [GitChangedFile], in snapshot: GitRepositoryStatus) async {
-        await perform(.unstage(paths: files.map(\.repositoryRelativePath)), in: snapshot)
-    }
-
-    /// Commits the staged changes; a blank message commits nothing.
-    /// Whether it committed.
-    @discardableResult
-    func commit(message: String, in snapshot: GitRepositoryStatus) async -> Bool {
+    /// Freeze the selected paths, including both sides of any renames.
+    func commit(message: String, files: [GitChangedFile], in status: GitRepositoryStatus) async throws -> Bool {
         let message = message.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !message.isEmpty, !snapshot.stagedFiles.isEmpty else { return false }
-        return await perform(.commit(message: message), in: snapshot, success: "Committed successfully")
+        guard let branch = status.branchName, !message.isEmpty, !files.isEmpty else { return false }
+        let paths = files.flatMap { file in
+            if file.kind == .renamed, let previous = file.previousPath {
+                return [file.repositoryRelativePath, previous]
+            }
+            return [file.repositoryRelativePath]
+        }
+        try await withBusyState {
+            _ = try await git(.commit(message: message, branch: branch, paths: paths), in: status.repositoryRootURL)
+            successMessage = "Committed successfully"
+        }
+        return true
     }
 
     func initializeRepository(in folder: URL) async {
@@ -56,75 +58,43 @@ final class SourceControl {
 
     // MARK: - Remote
 
-    func fetch(_ snapshot: GitRepositoryStatus) async {
-        await perform(.fetch, in: snapshot.mainRepositoryURL)
+    func refresh(_ snapshot: GitRepositoryStatus) async {
+        await perform(.refreshStatus(localOnly: false), in: snapshot)
     }
 
-    /// Throttled and silent, for automatic refreshes. An explicit refresh uses `fetch`.
-    func fetchIfStale(_ snapshot: GitRepositoryStatus) async {
-        _ = try? await host.git(.fetchIfStale, in: snapshot.mainRepositoryURL, workspace: workspaceID)
-    }
-
-    /// Fetches, then pushes: asking first to publish a branch the remote
-    /// doesn't have, or to rebase when the remote has moved on too.
     func push(_ snapshot: GitRepositoryStatus) async {
-        guard let snapshot = await fetched(snapshot) else { return }
-        if !snapshot.hasTrackingBranch {
-            prompt = .publish(snapshot)
-        } else if snapshot.remoteAheadCount > 0 {
-            prompt = .diverged(snapshot, thenPush: true)
-        } else if !snapshot.unpushedCommits.isEmpty {
+        if snapshot.hasTrackingBranch {
             await publish(snapshot)
-        }
-    }
-
-    /// Fetches, then pulls: asking first to rebase when there are local
-    /// commits too, and keeping uncommitted changes when they don't conflict.
-    func pull(_ snapshot: GitRepositoryStatus) async {
-        guard let snapshot = await fetched(snapshot) else { return }
-        if !snapshot.unpushedCommits.isEmpty {
-            prompt = .diverged(snapshot, thenPush: false)
-        } else if snapshot.isDirty {
-            guard case .pull(let result) = await run(.pullPreservingChanges, in: snapshot.repositoryRootURL) else { return }
-            if result == .wouldConflict { prompt = .pullConflict }
-            else { successMessage = "Pulled with local changes preserved" }
         } else {
-            await perform(.pull, in: snapshot, success: "Pulled successfully")
+            prompt = .publish(snapshot)
         }
     }
 
-    /// Rebases local commits onto the remote, then pushes them when the
-    /// rebase came from a push.
-    private func syncWithRemote(_ snapshot: GitRepositoryStatus, thenPush: Bool) async {
-        guard await perform(.pullRebase, in: snapshot, success: thenPush ? nil : "Synced with remote"),
-              thenPush else { return }
-        await publish(snapshot)
+    func pull(_ snapshot: GitRepositoryStatus) async {
+        await perform(.pull, in: snapshot, success: "Pulled successfully")
     }
 
-    func commitLog(_ snapshot: GitRepositoryStatus, limit: Int = 200) async -> [GitLogEntry] {
-        guard case .log(let entries) = await run(.log(limit: limit), in: snapshot.repositoryRootURL) else { return [] }
+    func commitLog(at repository: URL) async throws -> [GitLogEntry] {
+        guard case .log(let entries) = try await git(.log, in: repository) else { throw HostClientError.unexpectedReply }
         return entries
     }
 
     // MARK: - Branches
 
-    /// Shows a branch: in the worktree that has it checked out, or else
-    /// switched to in the main worktree, offering to stash its changes first.
-    /// Plain branches live in the main worktree, so a linked worktree in view
-    /// is left untouched.
+    func selectWorktree(_ worktree: GitWorktreeInfo, in snapshot: GitRepositoryStatus) {
+        scope.showWorktree(worktree.isMain ? nil : worktree.path, of: snapshot.mainRepositoryURL)
+    }
+
+    /// Open an existing worktree if possible. Otherwise switch the main checkout.
     func selectBranch(_ branch: String, in snapshot: GitRepositoryStatus) async {
         guard !branch.isEmpty, branch != snapshot.branchName else { return }
-        let main = snapshot.mainRepositoryURL
-        if let worktree = snapshot.worktrees.first(where: { $0.branch == branch && !$0.isBare }) {
-            scope.showWorktree(worktree.isMain ? nil : worktree.path, of: main)
+        if let worktree = snapshot.worktrees.first(where: { $0.branch == branch }) {
+            selectWorktree(worktree, in: snapshot)
             return
         }
-        let isOtherWorktree = main != snapshot.repositoryRootURL
-        let isDirty = isOtherWorktree ? await hasUncommittedChanges(at: main) : snapshot.isDirty
-        if isDirty {
-            prompt = .stashAndSwitch(branch: branch, repository: main, isOtherWorktree: isOtherWorktree)
-        } else {
-            await switchBranch(to: branch, at: main)
+        let main = snapshot.mainRepositoryURL
+        if await perform(.switchBranch(branch), in: main, success: "Switched to \(branch)") {
+            scope.showWorktree(nil, of: main)
         }
     }
 
@@ -134,39 +104,13 @@ final class SourceControl {
         await perform(.createBranch(name), in: snapshot, success: "Created branch \(name)")
     }
 
-    // MARK: - Commits
-
-    func undoLastCommit(_ snapshot: GitRepositoryStatus) async {
-        await perform(.undoLastCommit, in: snapshot, success: "Last commit undone")
-    }
-
-    func amendCommitMessage(_ message: String, in snapshot: GitRepositoryStatus) async {
-        await perform(.amendMessage(message), in: snapshot, success: "Commit renamed")
-    }
-
-    // MARK: - Prompts
-
-    /// Goes ahead with what the prompt asked about.
     func confirm(_ prompt: SourceControlPrompt) async {
         switch prompt {
-        case .discard(let files, let snapshot):
-            guard let files else {
-                await perform(.discardAll, in: snapshot)
-                return
-            }
-            await perform(.discard(
-                tracked: files.filter { $0.kind != .untracked }.map(\.repositoryRelativePath),
-                untracked: files.filter { $0.kind == .untracked }.map(\.repositoryRelativePath)
-            ), in: snapshot)
-        case .stashAndSwitch(let branch, let repository, _):
-            guard await perform(.stash, in: repository) else { return }
-            await switchBranch(to: branch, at: repository)
         case .publish(let snapshot):
             await publish(snapshot)
-        case .diverged(let snapshot, let thenPush):
-            await syncWithRemote(snapshot, thenPush: thenPush)
-        case .pullConflict:
-            break
+        case .removeWorktree(let worktree, let snapshot):
+            guard worktree.deletionUnavailableReason == nil else { return }
+            await perform(.deleteWorktree(worktree.path), in: snapshot, success: "Removed worktree \(worktree.displayName)")
         }
     }
 
@@ -187,23 +131,11 @@ final class SourceControl {
 
     /// Pushes, publishing the branch when it has no upstream yet.
     private func publish(_ snapshot: GitRepositoryStatus) async {
-        await perform(.push(branch: snapshot.hasTrackingBranch ? nil : snapshot.branchName), in: snapshot, success: "Pushed successfully")
-    }
-
-    private func switchBranch(to branch: String, at repository: URL) async {
-        guard await perform(.switchBranch(branch), in: repository, success: "Switched to \(branch)") else { return }
-        scope.showWorktree(nil, of: repository)
-    }
-
-    private func hasUncommittedChanges(at repository: URL) async -> Bool {
-        guard case .flag(let isDirty) = await run(.hasUncommittedChanges, in: repository) else { return false }
-        return isDirty
-    }
-
-    /// The snapshot's checkout once a fetch has brought in what's on the remote.
-    private func fetched(_ snapshot: GitRepositoryStatus) async -> GitRepositoryStatus? {
-        guard await perform(.fetch, in: snapshot.mainRepositoryURL) else { return nil }
-        return repositories?.first { $0.repositoryRootURL == snapshot.repositoryRootURL }
+        guard let branch = snapshot.branchName else {
+            errorMessage = "Check out a branch before pushing."
+            return
+        }
+        await perform(.push(branch: branch), in: snapshot, success: "Pushed successfully")
     }
 
     @discardableResult
@@ -228,5 +160,18 @@ final class SourceControl {
             errorMessage = error.localizedDescription
             return nil
         }
+    }
+}
+
+extension GitRepositoryStatus {
+    /// A checked-out branch appears once, under its worktree. The main checkout
+    /// appears under its branch unless detached.
+    var selectableWorktrees: [GitWorktreeInfo] {
+        worktrees.filter { !$0.isMain || $0.branch == nil }
+    }
+
+    var selectableBranches: [String] {
+        let checkedOut = Set(selectableWorktrees.compactMap(\.branch))
+        return localBranches.filter { !checkedOut.contains($0) }
     }
 }

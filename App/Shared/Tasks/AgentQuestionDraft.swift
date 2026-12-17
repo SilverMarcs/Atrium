@@ -2,16 +2,18 @@ import Foundation
 
 nonisolated struct AgentQuestionDraft: Identifiable {
     let question: AgentQuestion
-    var selections: Set<String> = []
-    var text = ""
+    var selections: [String] = []
+    var text: String
+
     init(question: AgentQuestion) {
         self.question = question
-        selections = !question.allowsMultiple ? Set(question.options.prefix(1)) : []
+        text = question.allowCustomAnswer == false ? "" : question.initialAnswer ?? ""
     }
 
     var id: String { question.id }
-    var answers: [String] {
-        let other = text.trimmingCharacters(in: .whitespacesAndNewlines)
-        return question.options.filter { selections.contains($0) } + (other.isEmpty ? [] : [other])
+
+    /// T3 validates requirements and converts the draft to a provider response.
+    var answers: AgentDecision.Draft {
+        .init(selectedOptionValues: selections, customAnswer: selections.isEmpty ? text : nil)
     }
 }

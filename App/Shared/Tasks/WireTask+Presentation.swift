@@ -11,33 +11,22 @@ extension WireTask {
     }
 
     var menuState: TaskMenuState {
-        TaskMenuState(
-            isSettled: isSettled,
-            isSnoozed: snoozedUntil != nil,
-            hasUnreadResult: hasUnreadResult,
-            supportsDeletion: supportsDeletion,
-            allowed: actions
-        )
+        TaskMenuState(allowed: actions)
     }
 }
 
 extension HostTask {
-    /// The task's menu state, offering forks into the host's other enabled providers.
-    var menuState: TaskMenuState {
-        var state = task.menuState
-        state.forkProviders = host.availableProviders.filter { $0 != task.provider }
-        return state
-    }
+    var menuState: TaskMenuState { task.menuState }
 }
 
-extension TaskActions {
-    func allows(_ action: TaskMenuAction) -> Bool {
+extension Set where Element == TaskCapability {
+    nonisolated func allows(_ action: TaskMenuAction) -> Bool {
         switch action {
         case .settle: contains(.settle)
         case .restore: contains(.restore)
         case .snooze: contains(.snooze)
         case .unsnooze: contains(.unsnooze)
-        case .fork, .forkInto: contains(.fork)
+        case .fork: contains(.fork)
         case .rename: contains(.rename)
         case .markRead: contains(.markRead)
         case .markUnread: contains(.markUnread)

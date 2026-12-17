@@ -16,7 +16,16 @@ import SwiftUI
 /// attachment button and its model menu before dictation.
 struct ComposerBar<Accessory: View>: View {
     @Environment(TaskComposer.self) private var composer
-    @Environment(DictationSettings.self) private var dictationSettings
+    #if os(macOS)
+    @Environment(AppModel.self) private var app
+    @AppStorage(T3ClientPreferences.voiceKey) private var voice = "null"
+    private var dictationEnabled: Bool {
+        guard let item else { return false }
+        return !item.host.isLocal || T3ClientPreferences.openAIGrant(voice, environment: app.t3.environmentID) != nil
+    }
+    #else
+    @AppStorage(DictationSettingsSection.enabledKey) private var dictationEnabled = false
+    #endif
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.composerCollapsedEdge) private var collapsedEdge
     private var isCollapsed: Bool { collapsedEdge != nil }
@@ -33,6 +42,7 @@ struct ComposerBar<Accessory: View>: View {
     @State private var editorFrame = CGRect.zero
     @State private var width: CGFloat = 0
     @State private var keyboardCloseTask: Task<Void, Never>?
+    @State private var skillMatches: (key: String, rows: [AgentSkill])?
     @State private var isLoadingSkills = false
     @State private var skillLoadFailed = false
     @State private var showsSkillPopover = false
@@ -107,13 +117,13 @@ struct ComposerBar<Accessory: View>: View {
         composer.sendState(for: item) == .stop ? .stop : .send
     }
     private var skillLoadKey: String {
-        guard let item, composer.skillQuery != nil else { return "" }
-        return taskSkillsKey
+        guard let query = composer.skillQuery else { return "" }
+        return taskSkillsKey + "/" + query.name
     }
 
     private var taskSkillsKey: String {
         guard let item else { return "" }
-        return "\(item.host.id)/\(item.task.id)/\(item.task.provider.rawValue)/\(item.task.workspaceID?.uuidString ?? "")"
+        return "\(item.host.id)/\(item.task.id)/\(item.task.provider.id)/\(item.task.workspaceID?.uuidString ?? "")/\(item.task.path)"
     }
 
     /// The task's skills as the host last listed them, which the menu shows
@@ -121,6 +131,12 @@ struct ComposerBar<Accessory: View>: View {
     private var skills: [AgentSkill] {
         guard let item else { return [] }
         return item.host.skills(for: item.task)
+    }
+
+    private var matchingSkills: [AgentSkill] {
+        guard let query = composer.skillQuery else { return [] }
+        if query.name.isEmpty { return skills }
+        return skillMatches?.key == skillLoadKey ? skillMatches?.rows ?? [] : []
     }
 
     /// The skills the editor tints.
@@ -131,12 +147,10 @@ struct ComposerBar<Accessory: View>: View {
 
     /// Why the skill suggestions list none, if they don't.
     private var skillStatus: String? {
-        if skills.isEmpty {
-            if isLoadingSkills { return "Loading Skills…" }
-            if skillLoadFailed { return "Skills Unavailable" }
-            return "No Skills Available"
-        }
-        return composer.matchingSkills(in: skills).isEmpty ? "No Matching Skills" : nil
+        guard matchingSkills.isEmpty else { return nil }
+        if isLoadingSkills { return "Loading Skills…" }
+        if skillLoadFailed { return "Skills Unavailable" }
+        return skills.isEmpty ? "No Skills Available" : "No Matching Skills"
     }
 
     var body: some View {
@@ -216,13 +230,13 @@ struct ComposerBar<Accessory: View>: View {
                             Color.clear
                                 .frame(width: ComposerModelMenu.width(for: item), height: ComposerBarLayout.menuControlSize)
                                 .composerBarPart(.model)
-                            if item.task.permissionSelection(using: item.host.models(for: item.task.provider)) != nil {
+                            if item.task.permissionSelection(using: item.host.models(for: item.task)) != nil {
                                 Color.clear
                                     .frame(width: ComposerBarLayout.menuControlSize, height: ComposerBarLayout.menuControlSize)
                                     .composerBarPart(.permissions)
                             }
                         }
-                        if dictationSettings.isEnabled {
+                        if dictationEnabled, item != nil {
                             Color.clear.frame(width: 44).composerBarPart(.dictation)
                         }
                         #endif
@@ -249,7 +263,7 @@ struct ComposerBar<Accessory: View>: View {
                         allowsShellCommand: composer.allowsShellCommand(in: item),
                         onSkillReturn: {
                             guard composer.skillQuery != nil,
-                                  let first = composer.matchingSkills(in: skills).first else { return false }
+                                  let first = matchingSkills.first else { return false }
                             showsSkillPopover = false
                             composer.selectSkill(first)
                             return true
@@ -259,7 +273,7 @@ struct ComposerBar<Accessory: View>: View {
                     #if os(macOS)
                     .composerSkillMenu(
                         skillMenu, composer: composer, isPresented: $showsSkillPopover,
-                        skills: composer.matchingSkills(in: skills), status: skillStatus,
+                        skills: matchingSkills, status: skillStatus,
                         select: { skill in
                             showsSkillPopover = false
                             composer.selectSkill(skill)
@@ -281,7 +295,7 @@ struct ComposerBar<Accessory: View>: View {
                             .accessibilityHidden(!isModelMenuVisible)
                             .animation(nil, value: isModelMenuVisible)
                             .composerBarPart(.model)
-                        if let permissions = item.task.permissionSelection(using: item.host.models(for: item.task.provider)) {
+                        if let permissions = item.task.permissionSelection(using: item.host.models(for: item.task)) {
                             ComposerPermissionMenu(item: item, selection: permissions)
                                 .opacity(areMenusVisible ? 1 : 0)
                                 .allowsHitTesting(areMenusVisible)
@@ -291,8 +305,8 @@ struct ComposerBar<Accessory: View>: View {
                         }
                     }
 
-                    if dictationSettings.isEnabled {
-                        ComposerDictationButton(composer: composer, isInline: true, symbolScale: .large)
+                    if dictationEnabled, let item {
+                        ComposerDictationButton(composer: composer, host: item.host, isInline: true, symbolScale: .large)
                             .buttonStyle(.plain)
                             .composerBarPart(.dictation)
                     }
@@ -335,7 +349,7 @@ struct ComposerBar<Accessory: View>: View {
                     .frame(height: 0)
                     .overlay(alignment: .bottom) {
                         ComposerSkillSuggestions(
-                            skills: composer.matchingSkills(in: skills), status: skillStatus,
+                            skills: matchingSkills, status: skillStatus,
                             select: { skill in
                                 showsSkillPopover = false
                                 composer.selectSkill(skill)
@@ -376,22 +390,26 @@ struct ComposerBar<Accessory: View>: View {
         .animation(.smooth(duration: 0.25), value: expandedEditorHeight)
         .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
         .modifier(ComposerHaptics(composer: composer, item: item))
-        // Lists the skills again each time a skill is asked for, so ones
-        // added since show up.
         .task(id: skillLoadKey) {
+            let key = skillLoadKey
             skillLoadFailed = false
-            guard let item, composer.skillQuery != nil else { return }
+            skillMatches = nil
+            isLoadingSkills = false
+            guard let item, let query = composer.skillQuery else { return }
             isLoadingSkills = true
-            defer { isLoadingSkills = false }
-            do { try await item.host.listSkills(for: item.task) }
-            catch is CancellationError { }
-            catch { skillLoadFailed = true }
+            defer { if !Task.isCancelled { isLoadingSkills = false } }
+            do {
+                let rows = try await item.host.listSkills(for: item.task, query: query.name)
+                skillMatches = (key, rows)
+            } catch {
+                if !Task.isCancelled { skillLoadFailed = true }
+            }
         }
         // Lists the task's skills, so the ones a draft names are tinted
         // and the skill menu opens with them.
         .task(id: taskSkillsKey) {
             guard let item else { return }
-            try? await item.host.listSkills(for: item.task)
+            _ = try? await item.host.listSkills(for: item.task)
         }
         .onChange(of: composer.skillQuery) { _, query in
             showsSkillPopover = item != nil && composer.isFocused && query != nil
@@ -419,9 +437,6 @@ struct ComposerBar<Accessory: View>: View {
             var transaction = Transaction()
             transaction.disablesAnimations = true
             withTransaction(transaction) { menusReady = true }
-        }
-        .onChange(of: composer.editedPromptID) { _, _ in
-            composer.isFocused = false
         }
         #endif
         // Leaving the task can tear the editor down while it still has

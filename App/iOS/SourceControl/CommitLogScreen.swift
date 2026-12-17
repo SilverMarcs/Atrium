@@ -24,15 +24,15 @@ struct CommitLogScreen: View {
         }
         .overlay {
             if let loadError {
-                ContentUnavailableView("No History", systemImage: "clock.arrow.circlepath", description: Text(loadError))
+                ContentUnavailableView("Can’t Load Commits", systemImage: "clock.arrow.circlepath", description: Text(loadError))
             } else if entries == nil {
                 ProgressView()
                     .controlSize(.large)
             } else if entries?.isEmpty == true {
-                ContentUnavailableView("No Commits", systemImage: "clock.arrow.circlepath", description: Text("This branch has no commits yet."))
+                ContentUnavailableView("No Commits", systemImage: "clock.arrow.circlepath", description: Text("No commits to show for this branch."))
             }
         }
-        .navigationTitle("History")
+        .navigationTitle("Branch Commits")
         .navigationSubtitle(subtitle)
         .toolbarTitleDisplayMode(.inline)
         .task { await load() }
@@ -47,10 +47,7 @@ struct CommitLogScreen: View {
 
     private func load() async {
         do {
-            guard case .log(let log) = try await source.git(.log(limit: 200), in: repository) else {
-                throw HostClientError.unexpectedReply
-            }
-            entries = log
+            entries = try await source.commitLog(at: repository)
             loadError = nil
         } catch {
             loadError = error.localizedDescription
@@ -58,7 +55,7 @@ struct CommitLogScreen: View {
     }
 }
 
-/// A commit: its subject over its short hash, author and age.
+/// A commit: its subject over its short hash and age.
 private struct CommitLogRow: View {
     let entry: GitLogEntry
 
@@ -69,8 +66,6 @@ private struct CommitLogRow: View {
             HStack(spacing: 6) {
                 Text(entry.shortHash)
                     .monospaced()
-                Text(entry.author)
-                    .lineLimit(1)
                 if let date = entry.date {
                     Text(date, format: .relative(presentation: .named))
                         .lineLimit(1)

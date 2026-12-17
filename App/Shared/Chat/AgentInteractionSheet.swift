@@ -26,47 +26,71 @@ struct AgentInteractionSheet: View {
     var body: some View {
         NavigationStack {
             Form {
-                if request.questions.isEmpty, !request.detail.isEmpty {
-                    Section { Text(request.detail).textSelection(.enabled) }
+                if request.questions.isEmpty {
+                    Section {
+                        Text(verbatim: request.title).textSelection(.enabled)
+                        if !request.detail.isEmpty {
+                            Text(verbatim: request.detail).textSelection(.enabled)
+                        }
+                    }
+                    if request.supportsResponse {
+                        Section {
+                            ForEach(request.options, id: \.decision) { option in
+                                VStack(alignment: .leading) {
+                                    Button {
+                                        submit(.approval(decision: option.decision))
+                                    } label: {
+                                        Text(verbatim: option.label)
+                                    }
+                                    if let warning = option.warning {
+                                        Text(verbatim: warning).foregroundStyle(.orange)
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+                if !request.supportsResponse {
+                    Text("Continue in T3 Code to handle this request.")
                 }
                 ForEach($drafts) { $draft in
                     Section {
-                        if draft.question.allowsMultiple {
-                            ForEach(draft.question.options, id: \.self) { option in
+                        if draft.question.multiSelect {
+                            ForEach(draft.question.options) { option in
                                 Toggle(isOn: Binding(
-                                    get: { draft.selections.contains(option) },
+                                    get: { draft.selections.contains(option.id) },
                                     set: { selected in
-                                        if selected { draft.selections.insert(option) }
-                                        else { draft.selections.remove(option) }
+                                        if selected {
+                                            draft.text = ""
+                                            draft.selections.append(option.id)
+                                        } else {
+                                            draft.selections.removeAll { $0 == option.id }
+                                        }
                                     }
                                 )) {
-                                    Text(option)
-                                    if let description = draft.question.optionDescriptions[option]?.trimmingCharacters(in: .whitespacesAndNewlines),
-                                       !description.isEmpty, description != option.trimmingCharacters(in: .whitespacesAndNewlines) {
-                                        Text(description)
-                                    }
+                                    optionLabel(option)
                                 }
                             }
                         } else if !draft.question.options.isEmpty {
                             Picker(selection: Binding(
-                                get: { draft.selections.first ?? "" },
+                                get: { draft.selections.first },
                                 set: { value in
-                                    draft.selections = value.isEmpty ? [] : [value]
-                                    if !value.isEmpty { draft.text = "" }
+                                    draft.selections = value.map { [$0] } ?? []
+                                    if value != nil { draft.text = "" }
                                 }
                             )) {
-                                ForEach(draft.question.options, id: \.self) { option in
-                                    LabeledContent {} label: {
-                                        Text(option)
-                                        if let description = draft.question.optionDescriptions[option]?.trimmingCharacters(in: .whitespacesAndNewlines),
-                                       !description.isEmpty, description != option.trimmingCharacters(in: .whitespacesAndNewlines) {
-                                            Text(description)
-                                        }
-                                    }
-                                    .tag(option)
+                                if draft.question.required == false {
+                                    Text("Skip").tag(nil as String?)
+                                } else if draft.selections.isEmpty {
+                                    Text(draft.text.isEmpty ? "Choose an answer" : "Another answer")
+                                        .tag(nil as String?)
+                                        .disabled(true)
                                 }
-                            }
-                            label: { EmptyView() }
+                                ForEach(draft.question.options) { option in
+                                    LabeledContent {} label: { optionLabel(option) }
+                                        .tag(Optional(option.id))
+                                }
+                            } label: { EmptyView() }
                             .accessibilityLabel("Answer")
                             #if os(macOS)
                             .pickerStyle(.radioGroup)
@@ -74,16 +98,7 @@ struct AgentInteractionSheet: View {
                             .pickerStyle(.inline)
                             #endif
                         }
-                        if draft.question.isSecret {
-                            SecureField("Your answer", text: $draft.text, prompt: Text("Your answer"))
-                                #if os(iOS)
-                                .focused($focusedQuestion, equals: draft.id)
-                                #endif
-                                #if os(macOS)
-                                .labelsHidden()
-                                .frame(maxWidth: .infinity, alignment: .leading)
-                                #endif
-                        } else {
+                        if draft.question.allowCustomAnswer != false {
                             TextField(
                                 draft.question.options.isEmpty ? "Your answer" : "Another answer",
                                 text: $draft.text,
@@ -98,46 +113,32 @@ struct AgentInteractionSheet: View {
                                 .frame(maxWidth: .infinity, alignment: .leading)
                                 #endif
                                 .onChange(of: draft.text) {
-                                    if !draft.question.allowsMultiple, !draft.text.isEmpty { draft.selections.removeAll() }
+                                    if !draft.text.isEmpty { draft.selections.removeAll() }
                                 }
                         }
                     } header: {
-                        Text(draft.question.title)
-                    } footer: {
-                        if let note = draft.question.note, !note.isEmpty {
-                            QuestionNote(markdown: note)
-                        }
+                        Text(draft.question.question)
                     }
                 }
-
             }
             .formStyle(.grouped)
-            .navigationTitle(request.kind == .secret ? "Secret" : "Question")
+            .navigationTitle(request.questions.isEmpty ? "Review Request" : "Question")
             .toolbarTitleDisplayMode(.inline)
             .toolbar {
                 if request.supportsResponse {
                     ToolbarItem(placement: .cancellationAction) {
-                        Button("Decline", role: .destructive) { submit(AgentDecision(allowed: false)) }
-                    }
-                    ToolbarItem(placement: .confirmationAction) {
-                        #if os(iOS)
-                        if isResponding {
-                            ProgressView()
-                                .controlSize(.small)
-                                .accessibilityLabel("Sending response")
+                        if request.dismissible == true {
+                            Button("Dismiss", role: .destructive) { submit(.dismiss) }
                         } else {
-                            Button(drafts.isEmpty ? "Allow" : "Submit", systemImage: drafts.isEmpty ? "checkmark" : "arrow.up", role: .confirm) {
-                                submit(AgentDecision(allowed: true, answers: Dictionary(uniqueKeysWithValues: drafts.map { ($0.id, $0.answers) })))
+                            Button("Not Now") { dismiss() }
+                        }
+                    }
+                    if !drafts.isEmpty {
+                        ToolbarItem(placement: .confirmationAction) {
+                            Button("Submit", systemImage: "arrow.up", role: .confirm) {
+                                submit(.answers(values: Dictionary(uniqueKeysWithValues: drafts.map { ($0.id, $0.answers) })))
                             }
-                            .labelStyle(.iconOnly)
-                            .disabled(!drafts.allSatisfy { !$0.answers.isEmpty })
                         }
-                        #else
-                        Button(drafts.isEmpty ? "Allow" : "Submit", role: .confirm) {
-                            submit(AgentDecision(allowed: true, answers: Dictionary(uniqueKeysWithValues: drafts.map { ($0.id, $0.answers) })))
-                        }
-                        .disabled(!drafts.allSatisfy { !$0.answers.isEmpty })
-                        #endif
                     }
                 }
                 if !request.supportsResponse {
@@ -145,11 +146,9 @@ struct AgentInteractionSheet: View {
                         Button("Done") { dismiss() }
                     }
                 }
-                #if os(macOS)
                 if isResponding {
                     ToolbarItem { ProgressView().controlSize(.small) }
                 }
-                #endif
             }
             .disabled(isResponding)
         }
@@ -172,6 +171,14 @@ struct AgentInteractionSheet: View {
         .alert("Couldn’t Send Response", isPresented: Binding(get: { error != nil }, set: { if !$0 { error = nil } })) {
             Button("OK", role: .cancel) { error = nil }
         } message: { Text(error ?? "") }
+    }
+
+    @ViewBuilder
+    private func optionLabel(_ option: AgentQuestionOption) -> some View {
+        Text(option.label)
+        if !option.description.isEmpty, option.description != option.label {
+            Text(option.description)
+        }
     }
 
     private func submit(_ decision: AgentDecision) {
@@ -198,11 +205,6 @@ struct AgentInteractionSheet: View {
     }
 }
 
-/// What a question is for, with any links in it, under the question.
-private struct QuestionNote: View {
-    let markdown: String
-
-    var body: some View {
-        Text((try? AttributedString(markdown: markdown, options: .init(interpretedSyntax: .inlineOnlyPreservingWhitespace))) ?? AttributedString(markdown))
-    }
+nonisolated extension AgentQuestionOption: Identifiable {
+    var id: String { value ?? label }
 }

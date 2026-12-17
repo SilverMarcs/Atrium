@@ -12,7 +12,7 @@ import SwiftUI
 @MainActor
 @Observable
 final class TurnFill {
-  static let coordinateSpace = "timeline"
+  nonisolated static let coordinateSpace = "timeline"
 
   /// The top of the row holding the latest turn's prompt, in the timeline's space.
   private(set) var turnTop: CGFloat?

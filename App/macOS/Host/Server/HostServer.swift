@@ -2,18 +2,7 @@ import Foundation
 import Observation
 import SystemConfiguration
 
-/// The host: the only part of Atrium that touches projects, Git, the file
-/// system and agent integrations.
-///
-/// Every client, the Mac's own UI included, sees it through a connection:
-/// requests come in, events go out for the topics each client follows. The
-/// Mac's UI connects in process; with remote access on, other devices connect
-/// through the relay end-to-end encrypted, authenticated against paired
-/// devices. Agents use the host's tools over MCP: the agents this Mac runs on
-/// its agent bridge, and paired agents such as ChatGPT through their gateway
-/// and the relay, which may do nothing else. Feeds behind each topic run only while someone
-/// follows it. When a task finishes or needs input, alerts follow the device
-/// currently in use.
+/// Connects the native windows and paired devices to T3 and this Mac's OS services.
 @MainActor
 @Observable
 final class HostServer {
@@ -28,7 +17,6 @@ final class HostServer {
     private(set) var status: Status = .stopped
     private(set) var connectedDevices: [ClientDevice] = []
     private let pairing = Pairing()
-    private let ledger = RequestLedger()
 
     /// Reachable through the relay from any network. Keeps the Mac awake while on.
     var isRemoteAccessEnabled: Bool {
@@ -103,20 +91,9 @@ final class HostServer {
         )
     }
 
-    @ObservationIgnored private let integrations: AgentIntegrationStore
     @ObservationIgnored private let workspaces: WorkspaceStore
-    @ObservationIgnored private let sessions: TaskSessionController
-    @ObservationIgnored private let orchestrator: Orchestrator
-    @ObservationIgnored private let queue: PromptQueue
-    @ObservationIgnored private let tasks: TaskService
-    @ObservationIgnored private let media: MediaService
-    @ObservationIgnored private let pullRequestService: PullRequestService
-    @ObservationIgnored private var isLoadingInitialTasks = true
-    @ObservationIgnored private let secrets: SecretRequests
-    /// What Settings → Integrations turns on, which stays with this Mac's host.
-    @ObservationIgnored let integrationSettings = IntegrationSettings()
-    @ObservationIgnored private let antigravity: AntigravityAgentAdapter
-    @ObservationIgnored private let tasksFeed: TasksFeed
+    let t3: T3Backend
+    let browsers: AgentBrowsers
     @ObservationIgnored private var feeds: [HostTopic: any TopicFeed] = [:]
     @ObservationIgnored private var connections: [UUID: ServerConnection] = [:]
     @ObservationIgnored private var listener: RelayListener?
@@ -124,11 +101,6 @@ final class HostServer {
     @ObservationIgnored private var alertedDevices: Set<UUID> = []
     @ObservationIgnored private let localListener = LocalListener()
     @ObservationIgnored private var awakeActivity: (any NSObjectProtocol)?
-    @ObservationIgnored private let tools: ToolServer
-    /// The browser each of this Mac's chats has open, which the window shows beside it.
-    @ObservationIgnored let browsers = AgentBrowsers()
-    /// The simulator each of this Mac's chats shows beside it.
-    @ObservationIgnored let simulators = AgentSimulators()
 
     @ObservationIgnored private let homeDirectory = FileManager.default.homeDirectoryForCurrentUser.path(percentEncoded: false)
 
@@ -149,118 +121,18 @@ final class HostServer {
         hostIcon = UserDefaults.standard.string(forKey: Self.hostIconKey).flatMap(HostIcon.init(rawValue:)) ?? .default
         let store = WorkspaceStore()
         workspaces = store
-        let bridge = AgentBridgeServer()
-        let instructions = AgentInstructions(projectFolders: { directory in store.folders(forDirectory: directory) })
-        let antigravity = AntigravityAgentAdapter(bridge: bridge, instructions: instructions)
-        self.antigravity = antigravity
-        integrations = AgentIntegrationStore(adapters: [
-            CodexAgentAdapter(bridge: bridge, instructions: instructions), ClaudeAgentAdapter(bridge: bridge, instructions: instructions),
-            antigravity,
-        ], settings: integrationSettings)
-        sessions = TaskSessionController(integrations: integrations)
-        orchestrator = Orchestrator(integrations: integrations, directory: bridge.storage)
-        queue = PromptQueue(integrations: integrations, file: bridge.storage.appending(path: "queued-prompts.json"))
-        tasks = TaskService(integrations: integrations, sessions: sessions, workspaces: workspaces, queue: queue, orchestrator: orchestrator)
-        media = MediaService(integrations: integrations)
-        let pullRequests = PullRequestTracker(file: bridge.storage.appending(path: "pull-requests.json"))
-        pullRequestService = PullRequestService(tracker: pullRequests)
-        let pullRequestWatcher = PullRequestWatcher(
-            orchestrator: orchestrator, tracker: pullRequests, file: bridge.storage.appending(path: "pull-request-watches.json"))
-        let taskWorkspaces = TaskWorkspaces(file: bridge.storage.appending(path: "task-workspaces.json"))
-        secrets = SecretRequests(integrations: integrations)
-        tasksFeed = TasksFeed(
-            integrations: integrations, sessions: sessions, workspaces: workspaces, orchestrator: orchestrator, queue: queue,
-            pullRequests: pullRequests, pullRequestWatcher: pullRequestWatcher, taskWorkspaces: taskWorkspaces)
-        tools = ToolServer(settings: integrationSettings) { [integrations, orchestrator] meta in
-            guard let id = integrations.toolCaller(meta: meta) else { return nil }
-            return await orchestrator.caller(for: id)
-        }
+        let backend = T3Backend(store: store)
+        t3 = backend
+        browsers = AgentBrowsers(backend: backend)
         isRemoteAccessEnabled = UserDefaults.standard.bool(forKey: Self.remoteAccessKey)
-        feeds[.tasks] = tasksFeed
-        tasksFeed.start { [weak self] event in self?.publish(event, to: .tasks) }
-        integrations.onStatusChange = { [orchestrator, queue, browsers, simulators, tasksFeed, pullRequestWatcher] thread in
-            orchestrator.observe(thread)
-            pullRequestWatcher.observe(thread)
-            tasksFeed.observe(thread)
-            queue.observe(thread)
-            browsers.observe(thread)
-            simulators.observe(thread)
-        }
-        queue.onSend = { [weak self] in
-            guard let self else { return }
-            publishTasks()
-        }
-        queue.deliver = { [weak self] entry, thread in
-            guard let self else { return }
-            let reply = await tasks.prompt(entry.text, images: entry.images, toTask: thread.id, from: entry.requester)
-            if case .failed(let message) = reply { throw IntegrationError(message: message) }
-            feeds[.transcript(taskID: thread.id)]?.refresh()
-        }
-        integrations.onAttention = { [orchestrator] thread in orchestrator.attention(thread) }
-        orchestrator.onAlert = { [weak self] thread in self?.alert(about: thread) }
-        orchestrator.onSettleItself = { [weak self] thread in
-            guard let self else { return }
-            sessions.settle(thread)
-            publishTasks()
-        }
-        integrations.onThreadRemoved = { [orchestrator, queue, browsers, simulators, taskWorkspaces, pullRequestWatcher] id in
-            orchestrator.sessionRemoved(id)
-            pullRequestWatcher.remove(id)
-            queue.remove(id)
-            taskWorkspaces.remove(id)
-            browsers.close(id)
-            simulators.close(id)
-        }
-        integrations.onThreadSettled = { [browsers, simulators] id in
-            browsers.close(id)
-            simulators.close(id)
-        }
         NotificationRouting.shared.onCameToFront = { [weak self] device in self?.clearAlerts(except: device) }
-        let mediaHosting = MacMediaHosting()
-        mediaHosting.removeExpiredHourly()
-        tools.register(HostTools(
-            integrations: integrations, secrets: secrets, mediaHosting: mediaHosting, snapshot: { [tasksFeed] in tasksFeed.snapshot() },
-            defaultMode: { [integrationSettings] in integrationSettings.defaultPermissionMode },
-            perform: { [weak self] request, actor in
-                await self?.performTool(request, as: actor) ?? .failed(message: "This host has stopped.")
-            },
-            refreshTranscript: { [weak self] id in self?.feeds[.transcript(taskID: id)]?.refresh() }
-        ).tools)
-        tools.register(BrowserTools(browsers: browsers).tools, isEnabled: { $0.isBrowserEnabled })
-        tools.register(PullRequestTools(watcher: pullRequestWatcher, tracker: pullRequests, integrations: integrations).tools)
-        // Once simulators are listed, a Mac without Xcode stops offering their tools.
-        tools.register(SimulatorTools(simulators: simulators).tools, isEnabled: { [simulators] in
-            $0.isSimulatorEnabled && simulators.isAvailable
-        })
-        bridge.onMCP = { [tools] body in await tools.handle(body, as: .localAgent) }
-        // Agents still running from before a relaunch call the tools at the saved endpoint.
-        Task { _ = try? await bridge.start() }
-        Task { [weak self] in
-            guard let self else { return }
-            await integrations.refresh()
-            isLoadingInitialTasks = false
-            if connections.values.contains(where: { $0.topics.contains(.tasks) && $0.device?.kind != .agent }) {
-                tasksFeed.refreshPullRequests()
-            }
+        t3.onAttention = { [weak self] task, body in
+            self?.alert(id: task.id, title: task.title, projectName: task.projectName, body: body,
+                        workspace: task.workspaceID.flatMap { self?.workspace($0) })
         }
+        t3.browsers = browsers
+        t3.connect()
         if isRemoteAccessEnabled { startRemoteAccess() }
-    }
-
-    /// The account and usage a provider reports, for Settings → Agents.
-    func usage(of provider: AgentProvider) async throws -> AgentUsageSnapshot {
-        switch provider {
-        case .codex:
-            // A separate, short-lived connection keeps Settings independent of
-            // enabled integrations and can't interrupt an active conversation.
-            let reader = CodexAgentAdapter(bridge: AgentBridgeServer(), instructions: AgentInstructions())
-            defer { reader.setEnabled(false) }
-            return try await reader.usageSnapshot()
-        case .claude:
-            return try await ClaudeUsageReader.read()
-        case .antigravity:
-            // Through the adapter's live server.
-            return try await antigravity.usageSnapshot()
-        }
     }
 
     // MARK: - Connections
@@ -275,6 +147,7 @@ final class HostServer {
 
     func disconnect(_ connection: ServerConnection) {
         NotificationRouting.shared.remove(connectionID: connection.id)
+        connection.tunnel?.stop()
         connections[connection.id] = nil
         pruneFeeds()
         updateConnectedDevices()
@@ -284,20 +157,14 @@ final class HostServer {
     func forgetDevice(_ id: UUID) {
         guard let device = pairing.devices.first(where: { $0.id == id }) else { return }
         pairing.remove(device)
+        revoke(device.sessionID)
         for connection in connections.values where connection.device?.id == id {
             connection.close()
         }
     }
 
-    /// Pairs an agent's gateway the user approved on this Mac, such as
-    /// ChatGPT's, turning remote access on for it to reach this host. It can
-    /// only use the host's tools, as far as `access` lets it, and removing it
-    /// in Settings revokes it.
-    func pairAgent(named name: String, access: AgentAccess) -> (device: ClientDevice, token: String) {
-        let device = ClientDevice(id: UUID(), name: name, kind: .agent)
-        let token = pairing.pair(agent: device, access: access)
-        isRemoteAccessEnabled = true
-        return (device, token)
+    private func revoke(_ sessionID: String) {
+        Task { try? await t3.server?.revoke(sessionID) }
     }
 
     /// Takes a client's connection, which authenticates as a paired device.
@@ -314,12 +181,30 @@ final class HostServer {
         }
         channel.onMessage = { [weak self, weak channel, weak connection] data in
             guard let self, let channel, let connection else { return }
-            guard let frame = try? HostCodec.decode(ClientFrame.self, from: data) else {
+            if T3Frame.matches(data) {
+                guard connection.isAuthenticated, let tunnel = connection.tunnel else {
+                    channel.close()
+                    return
+                }
+                tunnel.receive(data)
+                return
+            }
+            guard let frame = try? HostCodec.decode(ClientFrame.self, from: data), frame.version == HostProtocol.version else {
                 channel.close()
                 return
             }
             Task {
-                let reply = await self.handle(frame.request, from: connection, key: frame.key)
+                let reply = await self.handle(frame.request, from: connection)
+                if connection.tunnel == nil, let origin = self.t3.origin, let environmentID = self.t3.environmentID, connection.isAuthenticated {
+                    let token: String?
+                    switch (frame.request, reply) {
+                    case (.authenticate(let bearer, _), .done), (.pair, .paired(let bearer)): token = bearer
+                    default: token = nil
+                    }
+                    if let token {
+                        connection.tunnel = T3Tunnel(origin: origin, token: token, environmentID: environmentID, channel: channel)
+                    }
+                }
                 guard let data = try? HostCodec.encode(ServerFrame.reply(id: frame.id, reply: reply)) else { return }
                 channel.send(data)
             }
@@ -339,8 +224,7 @@ final class HostServer {
     private func authenticate(_ connection: ServerConnection, as device: ClientDevice) {
         // A device that reconnects after its socket dropped replaces the stale
         // connection, whose foreground presence would otherwise keep steering
-        // alerts. Connections that never reported presence, such as several
-        // calls from an agent's gateway at once, share their device.
+        // alerts.
         for other in connections.values where other !== connection && other.device?.id == device.id && other.reportsActivity {
             NotificationRouting.shared.remove(connectionID: other.id)
             other.close()
@@ -364,91 +248,78 @@ final class HostServer {
 
     // MARK: - Requests
 
-    /// Answers a client's request. One sent with a key is performed once per
-    /// device; see `RequestLedger`.
-    func handle(_ request: HostRequest, from connection: ServerConnection, key: UUID? = nil) async -> HostReply {
+    func handle(_ request: HostRequest, from connection: ServerConnection) async -> HostReply {
         switch request {
         case .pair(let secret, let device):
-            guard let token = pairing.pair(secret: secret, device: device) else {
+            guard !connection.isAuthenticated, pairing.consume(secret: secret) else {
                 return .failed(message: "That pairing link has expired. Use the current one from Diffs Settings on \(hostName).")
             }
+            guard let server = t3.server else { return .failed(message: t3.failure ?? t3.status) }
+            let token, sessionID: String
+            do { (token, sessionID) = try await server.pairCompanion(name: device.name) }
+            catch { return .failed(message: error.localizedDescription) }
+            guard connections[connection.id] === connection, !connection.isAuthenticated else {
+                revoke(sessionID)
+                return .failed(message: "Connection closed during pairing.")
+            }
+            if pairing.devices.contains(where: { $0.id == device.id }) { forgetDevice(device.id) }
+            pairing.admit(device, token: token, sessionID: sessionID)
             authenticate(connection, as: device)
             return .paired(token: token)
         case .authenticate(let token, let deviceID):
-            guard let paired = pairing.authenticate(token: token, deviceID: deviceID) else {
+            guard !connection.isAuthenticated, let paired = pairing.authenticate(token: token, deviceID: deviceID) else {
                 return .failed(message: "This device is no longer paired with \(hostName). Pair it again from Diffs Settings there.")
+            }
+            guard let origin = t3.origin, t3.version != nil else {
+                return .reconnect
+            }
+            guard let valid = await T3Tunnel.valid(origin: origin, token: token, sessionID: paired.sessionID) else { return .reconnect }
+            guard valid,
+                  connections[connection.id] === connection, !connection.isAuthenticated,
+                  pairing.devices.contains(where: { $0.sessionID == paired.sessionID }) else {
+                return .failed(message: "This T3 session expired. Pair this device again.")
             }
             authenticate(connection, as: ClientDevice(id: paired.id, name: paired.name, kind: paired.kind ?? .app))
             return .done
         default:
             guard connection.isAuthenticated else { return .failed(message: "Pair with this host first.") }
-            // An agent's gateway only uses the host's tools, which act for it.
-            if connection.device?.kind == .agent {
-                guard case .mcp = request else { return .failed(message: "This device can only use the host’s tools.") }
-            }
-            // Any request from a device in the foreground means it's in use.
             if !connection.isLocal { NotificationRouting.shared.used(connectionID: connection.id) }
-            guard let key else { return await handleAuthenticated(request, from: connection) }
-            let client = connection.device?.id.uuidString ?? "local"
-            return await ledger.perform(key, for: client) { [weak self, connection] in
-                await self?.handleAuthenticated(request, from: connection) ?? HostReply.failed(message: "This host has stopped.")
-            }
         }
-    }
-
-    /// Performs a tool's request as the device that called the tool, for the
-    /// session it calls from, the way a connected client's request would go.
-    private func performTool(_ request: HostRequest, as actor: HostTools.Actor) async -> HostReply {
-        let connection = ServerConnection(isLocal: false, send: { _ in })
-        connection.authenticated(as: actor.device)
-        connection.caller = actor.caller
-        return await handleAuthenticated(request, from: connection)
-    }
-
-    private func handleAuthenticated(_ request: HostRequest, from connection: ServerConnection) async -> HostReply {
         switch request {
+        case .addWorkspace(let paths):
+            guard connection.isLocal else { return .hostOnly }
+            guard let paths = WorkspaceService.folders(paths), let first = paths.first else { return .missingProject }
+            if let existing = workspaces.workspaces.first(where: { $0.directory == first }) {
+                return .workspace(id: existing.id)
+            }
+            return await t3.send(HostRequest.addWorkspace(paths: paths))
+        case .workspace(let id, .setFolders(let paths)):
+            guard connection.isLocal else { return .hostOnly }
+            guard let paths = WorkspaceService.folders(paths), !paths.isEmpty else { return .missingProject }
+            return await t3.send(HostRequest.workspace(id: id, action: .setFolders(paths)))
+        case .workspace(_, .remove):
+            guard connection.isLocal else { return .hostOnly }
+            return await t3.send(request)
         case .pair, .authenticate:
             return .done
-        case .mcp(let message):
-            guard let device = connection.device, device.kind == .agent else { return .hostOnly }
-            let access = pairing.devices.first { $0.id == device.id }?.access ?? .readOnly
-            return .mcp(message: await tools.handle(message, as: .paired(device, access)) ?? Data())
-        case .unsupported:
-            return .unsupported
         case .activity(let activity):
-            let wasInactive = connection.activity?.isActive == false
             connection.activity = activity
             if connection.isLocal {
-                NotificationRouting.shared.macTaskID = activity.taskID
-                integrations.setViewedThread(activity.isActive ? activity.taskID : nil)
+                NotificationRouting.shared.macVisibleTasks = activity.visibleTasks
+                t3.setActivity(activity)
             } else if let device = connection.device {
                 NotificationRouting.shared.update(activity, deviceID: device.id, connectionID: connection.id)
-            }
-            if wasInactive, activity.isActive, let taskID = activity.taskID,
-               connection.topics.contains(.transcript(taskID: taskID)) {
-                tasksFeed.refreshPullRequests(taskID: taskID)
             }
             return .done
         case .registerPush(let registration):
             if let id = connection.device?.id { pairing.registerPush(registration, forDevice: id) }
             return .done
-        case .subscribe(.unknown):
-            return .unsupported
-        case .subscribe(.remoteAccess) where !connection.isLocal:
-            return .hostOnly
         case .subscribe(let topic):
+            if case .remoteAccess = topic, !connection.isLocal { return .hostOnly }
             guard let feed = feed(for: topic) else { return .failed(message: "That’s no longer available on this host.") }
             connection.subscribe(topic)
             if let current = feed.current { connection.deliver(current, for: topic) }
             feed.refresh()
-            switch topic {
-            case .tasks where !isLoadingInitialTasks && connection.device?.kind != .agent:
-                tasksFeed.refreshPullRequests()
-            case .transcript(let taskID):
-                tasksFeed.refreshPullRequests(taskID: taskID)
-            default:
-                break
-            }
             return .done
         case .unsubscribe(let topic):
             connection.unsubscribe(topic)
@@ -460,92 +331,40 @@ final class HostServer {
                 return .failed(message: "That icon is no longer available.")
             }
             return .icon(data: data)
-        case .page(let taskID, let key):
-            return await media.page(key, inTask: taskID)
-        case .image(let taskID, let path, let maxPixelSize, let pageKey):
-            return await media.image(path, maxPixelSize: maxPixelSize, inTask: taskID, pageKey: pageKey)
+        case .image(let taskID, let path, let maxPixelSize):
+            guard let url = await t3.mediaURL(path, taskID: taskID) else { return .missingMedia }
+            return await MediaService.image(url, maxPixelSize: maxPixelSize)
         case .mediaRange(let taskID, let path, let offset, let length):
-            return await media.mediaRange(path, offset: offset, length: length, inTask: taskID)
-        case .promptImage(let taskID, let messageID, let index, let maxPixelSize):
-            return await media.promptImage(index, of: messageID, maxPixelSize: maxPixelSize, inTask: taskID)
+            guard let url = await t3.mediaURL(path, taskID: taskID) else { return .missingMedia }
+            return await MediaService.range(url, offset: offset, length: length)
         case .scratchpadImage(let key, let maxPixelSize):
             guard workspaces.workspaces.contains(where: { $0.scratchpad.contains { $0.imageFiles.contains(key) } }),
                   let data = await TranscriptImage.display(at: ScratchpadEntry.directory.appending(path: key), maxPixelSize: maxPixelSize) else {
                 return .failed(message: "That image is no longer available.")
             }
             return .image(data: data)
-        case .refreshTasks:
-            await integrations.refresh()
-            return .done
-        case .openedPullRequest(let taskID):
-            tasksFeed.refreshPullRequests(taskID: taskID)
-            return .done
-        case .pullRequest(let url, let action):
-            return await pullRequestService.perform(action, on: url)
-        case .task(_, .openTerminal) where !connection.isLocal:
-            return .hostOnly
-        case .task(let id, .settle) where connection.caller == id:
-            // An agent settling its own session finishes its turn first.
-            guard integrations.threads.contains(where: { $0.id == id }) else { return .failed(message: "This task no longer exists.") }
-            orchestrator.settleWhenDone(id)
-            return .done
-        case .task(let id, let action):
-            switch action {
-            case .settle, .restore: orchestrator.cancelSettling(id)
-            default: break
-            }
-            let reply = await tasks.perform(action, onTask: id, byPerson: connection.device?.kind != .agent, caller: connection.caller)
-            // Reconcile optimistic client actions before acknowledging them.
-            publishTasks()
-            if case .rewind = action { feeds[.transcript(taskID: id)]?.refresh() }
-            return reply
-        case .compose(let provider, let workspaceID, let settings, let checkout, let standalone):
-            let reply = await tasks.compose(provider: provider, workspaceID: workspaceID, settings: settings, checkout: checkout)
-            if case .task(let id) = reply, standalone != true, let device = connection.device, device.kind == .agent {
-                orchestrator.started(id, by: device, caller: connection.caller)
-            }
-            return reply
-        case .prompt(let taskID, let text, let images, let queueID):
-            // Anyone else's prompt takes the session back up, as it would once settled.
-            orchestrator.cancelSettling(taskID)
-            let reply = await tasks.prompt(text, images: images, toTask: taskID, queueID: queueID, from: connection.caller)
-            publishTasks()
-            feeds[.transcript(taskID: taskID)]?.refresh()
-            return reply
-        case .skills(let taskID, let provider, let workspaceID):
-            return await tasks.skills(forTask: taskID, provider: provider, workspaceID: workspaceID)
-        case .interrupt(let taskID):
-            return await tasks.interrupt(taskID, byPerson: connection.device?.kind != .agent, caller: connection.caller)
-        case .addWorkspace(let paths):
-            guard connection.isLocal else { return .hostOnly }
-            let reply = WorkspaceService(workspaces: workspaces).add(paths: paths)
-            // Clients list the project before the reply, so they open it.
-            publishTasks()
-            return reply
         case .workspace(let id, let action):
             guard let workspace = workspace(id) else { return .missingProject }
-            let reply = WorkspaceService(workspaces: workspaces).perform(action, on: workspace, isLocal: connection.isLocal)
-            if case .setFolders = action {
-                // Clients see the folders and their status before the reply.
-                publishTasks()
-                await refreshGit(of: id)
-            }
-            return reply
+            return await WorkspaceService(workspaces: workspaces).perform(action, on: workspace, isLocal: connection.isLocal)
         case .command(let workspaceID, let commandID, let action):
             guard let workspace = workspace(workspaceID),
                   let command = workspace.commands.first(where: { $0.id == commandID }) else {
                 return .failed(message: "That command is no longer available.")
             }
-            return WorkspaceService(workspaces: workspaces).perform(action, on: command, in: workspace)
-        case .git(let workspaceID, let repository, let operation):
+            return await WorkspaceService(workspaces: workspaces).perform(action, on: command, in: workspace)
+        case .deleteWorktree(let workspaceID, let repository, let target):
             guard let workspace = workspace(workspaceID) else { return .missingProject }
-            let reply = await GitService.handle(operation, in: repository, workspace: workspace)
-            // Clients see the new status before the reply, so they act on it.
-            if operation.changesStatus { await refreshGit(of: workspaceID) }
-            return reply
-        case .files(let workspaceID, let request):
+            guard repository.isFileURL, target.isFileURL,
+                  workspace.access.allows(repository), workspace.access.allows(target),
+                  let checkout = GitCheckout(rootedAt: repository), let tree = GitCheckout(rootedAt: target),
+                  tree.mainCheckoutURL == checkout.mainCheckoutURL,
+                  let linked = tree.linkedWorktreeURL, linked != checkout.linkedWorktreeURL else {
+                return .failed(message: "Select a different linked worktree in this repository.")
+            }
+            return await t3.send(T3Action.git(workspaceID: workspaceID, repository: repository, operation: .deleteWorktree(linked)))
+        case .localFile(let workspaceID, let request):
             guard let workspace = workspace(workspaceID) else { return .missingProject }
-            return await FileService.handle(request, in: workspace, isLocal: connection.isLocal)
+            return await FileService.handle(request, in: workspace, isLocal: connection.isLocal, t3: t3)
         case .setRemoteAccess(let isEnabled):
             guard connection.isLocal else { return .hostOnly }
             isRemoteAccessEnabled = isEnabled
@@ -576,30 +395,21 @@ final class HostServer {
         if let feed = feeds[topic] { return feed }
         let feed: any TopicFeed
         switch topic {
-        case .unknown:
+        case .git, .transcript:
             return nil
-        case .tasks:
-            return tasksFeed
+        case .workspaceMetadata:
+            feed = WorkspaceMetadataFeed(store: workspaces)
         case .remoteAccess:
             feed = RemoteAccessFeed(server: self)
-        case .transcript(let taskID):
-            guard integrations.threads.contains(where: { $0.id == taskID }) else { return nil }
-            feed = TranscriptFeed(taskID: taskID, integrations: integrations)
-        case .git(let scope):
-            guard let workspace = workspace(scope.workspaceID) else { return nil }
-            feed = GitFeed(scope: scope, workspace: workspace)
         case .commands(let workspaceID):
             guard let workspace = workspace(workspaceID) else { return nil }
             feed = CommandsFeed(workspace: workspace)
         case .commandOutput(let workspaceID, let commandID):
             guard let command = workspace(workspaceID)?.commands.first(where: { $0.id == commandID }) else { return nil }
             feed = CommandOutputFeed(workspaceID: workspaceID, command: command)
-        case .backgroundSessionOutput(let workspaceID, let sessionID):
-            guard workspace(workspaceID) != nil else { return nil }
-            feed = BackgroundSessionOutputFeed(workspaceID: workspaceID, sessionID: sessionID, integrations: integrations)
         case .directory(let workspaceID, let path):
             guard let workspace = workspace(workspaceID), workspace.access.allows(path) else { return nil }
-            feed = DirectoryFeed(workspaceID: workspaceID, path: path)
+            feed = DirectoryFeed(workspaceID: workspaceID, path: path, access: workspace.access)
         case .file(let workspaceID, let path):
             guard let workspace = workspace(workspaceID), workspace.access.allows(path) else { return nil }
             feed = FileFeed(workspaceID: workspaceID, path: path)
@@ -615,22 +425,13 @@ final class HostServer {
         }
     }
 
-    private func publishTasks() {
-        publish(.tasks(tasksFeed.snapshot()), to: .tasks)
-    }
-
     /// Stops feeds nobody follows anymore.
     private func pruneFeeds() {
         let followed = connections.values.filter(\.isAuthenticated).reduce(into: Set<HostTopic>()) { $0.formUnion($1.topics) }
-        for (topic, feed) in feeds where topic != .tasks && !followed.contains(topic) {
+        for (topic, feed) in feeds where !followed.contains(topic) {
             feed.stop()
             feeds[topic] = nil
         }
-    }
-
-    private func refreshGit(of workspaceID: UUID) async {
-        let gitFeeds = feeds.values.compactMap { $0 as? GitFeed }.filter { $0.scope.workspaceID == workspaceID }
-        for feed in gitFeeds { await feed.update() }
     }
 
     // MARK: - Remote access
@@ -638,11 +439,6 @@ final class HostServer {
     /// Opens the host to paired devices: on the local network, and through
     /// the relay from anywhere.
     private func startRemoteAccess() {
-        // Development builds must not compete with the installed app's remote
-        // access, unless they're pointed at their own relay.
-        #if DEBUG
-        guard ProcessInfo.processInfo.environment["ATRIUM_RELAY_URL"] != nil else { return }
-        #endif
         guard listener == nil else { return }
         let listener = RelayListener()
         listener.onStateChange = { [weak self] state in
@@ -658,9 +454,6 @@ final class HostServer {
         listener.start()
         localListener.onChannel = { [weak self] channel in self?.accept(channel) }
         localListener.start(name: hostName)
-        #if DEBUG
-        FileHandle.standardError.write(Data("Diffs pairing link: \(pairingLink.url?.absoluteString ?? "")\n".utf8))
-        #endif
         // A sleeping Mac can't answer the relay.
         awakeActivity = ProcessInfo.processInfo.beginActivity(
             options: .idleSystemSleepDisabled, reason: "Diffs remote access is on"
@@ -683,30 +476,23 @@ final class HostServer {
         status = .stopped
     }
 
-    /// Alerts this Mac unless Atrium is showing the task already, and the
-    /// active device, or every phone when none is active.
-    private func alert(about thread: AgentThread) {
-        // Alerts name a task's project, which a task relocated into a
-        // linked worktree keeps, rather than the worktree folder.
-        let workspace = workspaces.workspace(for: thread)
-        let projectName = workspace?.name ?? thread.projectName
+    private func alert(id: String, title: String, projectName: String, body: String, workspace: Workspace?) {
         let icon = ProjectNotificationIcon.pngData(at: workspace?.customIconURL)
-        let needsInput = thread.status == .waiting
-        if NotificationRouting.shared.shouldNotifyMac(taskID: thread.id) {
+        if NotificationRouting.shared.shouldNotifyMac(taskID: id) {
             NotificationRouting.shared.mac?.alert(
-                taskID: thread.id, title: thread.title, projectName: projectName, needsInput: needsInput, projectIcon: icon)
+                taskID: id, title: title, projectName: projectName, body: body, projectIcon: icon)
         }
         guard let listener else { return }
         for device in pairing.devices {
             guard let push = device.push,
-                  NotificationRouting.shared.shouldNotify(device.id, taskID: thread.id) else { continue }
+                  NotificationRouting.shared.shouldNotify(device.id, taskID: id) else { continue }
             listener.push(RelayPushAlert(
                 token: push.token,
                 environment: push.environment,
                 title: projectName,
-                subtitle: thread.title,
-                body: needsInput ? "Needs your input" : "Done",
-                taskID: thread.id,
+                subtitle: title,
+                body: body,
+                taskID: id,
                 projectIcon: icon
             ))
             alertedDevices.insert(device.id)
@@ -730,4 +516,5 @@ final class HostServer {
 
 private extension HostReply {
     static let missingProject = HostReply.failed(message: "That project is no longer on this host.")
+    static let missingMedia = HostReply.failed(message: "That attachment is no longer available.")
 }

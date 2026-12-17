@@ -4,6 +4,7 @@ import SwiftUI
 /// and delete are passed to `perform` like any action; callers confirm them.
 struct TaskContextMenu: View {
     let state: TaskMenuState
+    let presets: [SnoozePreset]
     let perform: (TaskMenuAction) -> Void
 
     var body: some View {
@@ -11,10 +12,7 @@ struct TaskContextMenu: View {
         if let snoozeAction = state.snoozeAction {
             if case .snooze = snoozeAction {
                 Menu(snoozeAction.title, systemImage: snoozeAction.systemImage) {
-                    snoozeButtons(SnoozeDuration.menu)
-                    Menu("More") {
-                        snoozeButtons(SnoozeDuration.more)
-                    }
+                    snoozeButtons(presets)
                 }
                 .disabled(!state.allowed.allows(snoozeAction))
             } else {
@@ -25,18 +23,6 @@ struct TaskContextMenu: View {
         Divider()
 
         TaskActionButton(action: .fork, state: state, perform: perform)
-        if !state.forkProviders.isEmpty {
-            Menu("Fork in", systemImage: "arrow.triangle.branch") {
-                ForEach(state.forkProviders) { provider in
-                    Button {
-                        perform(.forkInto(provider))
-                    } label: {
-                        Label(provider.name, image: provider.symbolName)
-                    }
-                }
-            }
-            .disabled(!state.allowed.allows(.fork))
-        }
 
         Divider()
 
@@ -49,7 +35,7 @@ struct TaskContextMenu: View {
         }
     }
 
-    private func snoozeButtons(_ durations: [SnoozeDuration]) -> some View {
+    private func snoozeButtons(_ durations: [SnoozePreset]) -> some View {
         ForEach(durations) { duration in
             Button(duration.title) { perform(.snooze(duration)) }
         }

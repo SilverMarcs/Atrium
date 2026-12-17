@@ -1,59 +1,31 @@
 import Observation
 
-/// A dictionary that views observe one key at a time. Reading `state[key]`
-/// in a view's body makes it depend on that key alone, so a change to another
-/// task's transcript doesn't update the chat on screen.
-///
-/// Iterating keys or values isn't observed; it's for model code.
+/// Observe each conversation independently. A subscript key path remains
+/// stable across removal and reinsertion, without storing empty keys.
 @MainActor
-final class KeyedState<Value> {
-    @Observable
-    final class Slot {
-        var value: Value?
-        init(_ value: Value? = nil) { self.value = value }
-    }
-
-    private var slots: [String: Slot] = [:]
-
-    init() {}
-
-    private func slot(_ key: String) -> Slot {
-        if let slot = slots[key] { return slot }
-        // Created on first read too, so the reader hears when the key gets a value.
-        let slot = Slot()
-        slots[key] = slot
-        return slot
-    }
+final class KeyedState<Value>: Observable {
+    private let observation = ObservationRegistrar()
+    private var values: [String: Value] = [:]
 
     subscript(key: String) -> Value? {
-        get { slot(key).value }
+        get {
+            observation.access(self, keyPath: \Self.[key])
+            return values[key]
+        }
         set {
-            guard let slot = slots[key] else {
-                if let newValue { slots[key] = Slot(newValue) }
-                return
+            guard newValue != nil || values[key] != nil else { return }
+            observation.withMutation(of: self, keyPath: \Self.[key]) {
+                values[key] = newValue
             }
-            // Clearing an empty key isn't a change readers need to hear about.
-            guard newValue != nil || slot.value != nil else { return }
-            slot.value = newValue
         }
     }
 
-    subscript(key: String, default defaultValue: @autoclosure () -> Value) -> Value {
-        get { self[key] ?? defaultValue() }
-        set { self[key] = newValue }
-    }
-
-    /// Keys that hold a value.
-    var keys: [String] { slots.compactMap { $0.value.value == nil ? nil : $0.key } }
-
-    @discardableResult
-    func removeValue(forKey key: String) -> Value? {
-        guard let value = slots[key]?.value else { return nil }
-        slots[key]?.value = nil
-        return value
-    }
-
-    func removeAll() {
-        for slot in slots.values where slot.value != nil { slot.value = nil }
+    /// Modify the stored value directly so streaming doesn't copy a full page.
+    func update(_ key: String, _ change: (inout Value) -> Void) {
+        guard values[key] != nil else { return }
+        observation.withMutation(of: self, keyPath: \Self.[key]) {
+            guard let index = values.index(forKey: key) else { return }
+            change(&values.values[index])
+        }
     }
 }

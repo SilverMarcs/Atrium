@@ -7,14 +7,10 @@ struct TaskModelOptionLabel: View {
     let isSelected: Bool
 
     var body: some View {
-        #if os(iOS)
         if isSelected {
             Label(title, systemImage: "checkmark")
         } else {
             Text(title)
         }
-        #else
-        Text(title)
-        #endif
     }
 }

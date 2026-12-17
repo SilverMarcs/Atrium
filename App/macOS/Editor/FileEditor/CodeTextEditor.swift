@@ -46,11 +46,7 @@ struct CodeTextEditor: NSViewRepresentable {
     private let text: Binding<String>
     private let documentID: URL
     let fileExtension: String
-    private let gutterDiff: GutterDiffResult
     private let isEditable: Bool
-    /// Where the gutter's hunks are staged, unstaged or discarded.
-    private let hunkTarget: HunkTarget?
-    private let onReloadFromDisk: (() async -> Void)?
     private let onSave: (() -> Void)?
     /// Line to pin to the top once the file finishes loading.
     private let scrollToTopLine: Int?
@@ -69,20 +65,14 @@ struct CodeTextEditor: NSViewRepresentable {
         documentID: URL,
         fileExtension: String,
         isEditable: Bool,
-        gutterDiff: GutterDiffResult,
         scrollToLine: Int? = nil,
         scrollAnchor: EditorScrollAnchor? = nil,
-        hunkTarget: HunkTarget?,
-        onReloadFromDisk: (() async -> Void)? = nil,
         onSave: (() -> Void)? = nil
     ) {
         self.text = text
         self.documentID = documentID
         self.fileExtension = fileExtension
         self.isEditable = isEditable
-        self.gutterDiff = gutterDiff
-        self.hunkTarget = hunkTarget
-        self.onReloadFromDisk = onReloadFromDisk
         self.onSave = onSave
         self.scrollToTopLine = scrollToLine
         self.scrollAnchor = scrollAnchor
@@ -94,7 +84,6 @@ struct CodeTextEditor: NSViewRepresentable {
         guard coordinator.didConfigure else { return }
         coordinator.parent.scrollAnchor?.leave(coordinator.parent.documentID, topLine: coordinator.textView?.topVisibleLine())
     }
-
 
     func makeCoordinator() -> Coordinator {
         Coordinator(parent: self)
@@ -193,7 +182,7 @@ struct CodeTextEditor: NSViewRepresentable {
     /// Shared layout pass invoked both from SwiftUI's `updateNSView` and from
     /// the container's frame-change callback. When `fromSwiftUI` is true and
     /// `didConfigure` is already set, also drive `update` for any
-    /// SwiftUI state changes (text binding, gutter diff, dark mode, etc).
+    /// SwiftUI state changes (text binding, dark mode, etc).
     fileprivate func runLayoutPass(container: NSView, coordinator: Coordinator, fromSwiftUI: Bool = false) {
         guard let textView = coordinator.textView else { return }
         let bounds = container.bounds
@@ -240,7 +229,6 @@ struct CodeTextEditor: NSViewRepresentable {
         // NSRect(width: -16) normalizes to (x: -16, width: 16), so a
         // `scrollViewFrame.width > 0` guard passes even when bounds.width is
         // 0.
-        guard let minimap = coordinator.minimap else { return }
         let minimumWidth = minimapWidth + 2 * textView.textContainerInset.width
         let geometryUsable = bounds.width >= minimumWidth
 
@@ -250,7 +238,7 @@ struct CodeTextEditor: NSViewRepresentable {
 
         if !coordinator.didConfigure, geometryUsable {
             coordinator.didConfigure = true
-            configure(textView: textView, minimap: minimap, coordinator: coordinator)
+            configure(textView: textView, coordinator: coordinator)
         } else if coordinator.didConfigure, fromSwiftUI {
             update(textView: textView, coordinator: coordinator)
         }
@@ -382,7 +370,7 @@ struct CodeTextEditor: NSViewRepresentable {
         }
     }
 
-    private func configure(textView: EditorTextView, minimap: EditorMinimap, coordinator: Coordinator) {
+    private func configure(textView: EditorTextView, coordinator: Coordinator) {
         textView.isEditable = isEditable
         textView.allowsUndo = true
         textView.isAutomaticQuoteSubstitutionEnabled = false
@@ -390,9 +378,6 @@ struct CodeTextEditor: NSViewRepresentable {
         textView.isAutomaticTextReplacementEnabled = false
         textView.isAutomaticSpellingCorrectionEnabled = false
         textView.delegate = coordinator
-        textView.gutterDiff = gutterDiff
-        textView.hunkTarget = hunkTarget
-        textView.gutterDiffReloadHandler = onReloadFromDisk
         textView.saveHandler = onSave
 
         coordinator.applyHighlight(
@@ -405,8 +390,6 @@ struct CodeTextEditor: NSViewRepresentable {
                 textView.recomputeFolding()
             }
         )
-
-        coordinator.updateMinimapMarkers(gutterDiff: gutterDiff, text: textView.string)
 
         if let line = scrollToTopLine ?? scrollAnchor?.takeTopLine(of: documentID) {
             // finalizeInitialLayout below resets scroll to the top, and
@@ -424,7 +407,6 @@ struct CodeTextEditor: NSViewRepresentable {
 
         finalizeInitialLayout(textView: textView, coordinator: coordinator)
 
-        minimap.totalLines = max(textView.string.components(separatedBy: "\n").count, 1)
     }
 
     /// Forces a fresh layout pass on the text view's contents and resets the
@@ -458,12 +440,7 @@ struct CodeTextEditor: NSViewRepresentable {
         let documentChanged = coordinator.lastDocumentID != documentID
 
         textView.isEditable = isEditable
-        textView.gutterDiff = gutterDiff
-        textView.hunkTarget = hunkTarget
-        textView.gutterDiffReloadHandler = onReloadFromDisk
         textView.saveHandler = onSave
-
-        coordinator.updateMinimapMarkers(gutterDiff: gutterDiff, text: textView.string)
 
         let willApplyHighlight = !coordinator.isEditing &&
             (textView.string != text.wrappedValue || colorSchemeChanged || documentChanged)
@@ -675,15 +652,6 @@ struct CodeTextEditor: NSViewRepresentable {
             ) { [weak self] _ in
                 guard let self, let scrollView = self.scrollView else { return }
                 self.minimap?.updateViewport(from: scrollView)
-            }
-        }
-
-        func updateMinimapMarkers(gutterDiff: GutterDiffResult, text: String) {
-            guard let minimap else { return }
-            minimap.totalLines = max(text.components(separatedBy: "\n").count, 1)
-            minimap.setMarkers(gutterDiff.markers.mapValues(\.color))
-            if let scrollView {
-                minimap.updateViewport(from: scrollView)
             }
         }
 

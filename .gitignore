@@ -11,3 +11,5 @@ xcuserdata/
 DerivedData/
 .asc/
 Screenshots/
+
+/runtime/node_modules/

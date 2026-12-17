@@ -135,7 +135,7 @@ final class FileTreeModel {
         }
         if showChangedOnly {
             let changed = Set((project.repositories ?? [])
-                .flatMap { $0.unstagedFiles + $0.stagedFiles }
+                .flatMap { $0.files }
                 .map { $0.fileURL.standardizedFileURL.filePath })
             paths = paths.map { $0.intersection(changed) } ?? changed
         }
@@ -156,7 +156,7 @@ final class FileTreeModel {
         if let statusCache, statusCache.repositories == repositories { return statusCache.statuses }
         var statuses: [String: GitChangeKind] = [:]
         for repository in repositories {
-            for file in repository.unstagedFiles + repository.stagedFiles {
+            for file in repository.files {
                 var path = file.fileURL.standardizedFileURL.filePath
                 statuses[path] = file.kind
                 while true {

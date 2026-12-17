@@ -4,20 +4,12 @@ nonisolated enum HostEvent: Codable, Sendable {
     /// Who this host is: sent first on every connection, and again whenever its
     /// name or icon changes.
     case hello(HostHello)
-    case tasks(WireTasksSnapshot)
-    case tasksChanged(WireTasksDelta)
-    case transcript(taskID: String, messages: [TranscriptMessage])
-    case transcriptChanged(taskID: String, delta: WireTranscriptDelta)
-    /// The host couldn't load a task's conversation.
-    case transcriptUnavailable(taskID: String, message: String)
-    case git(GitScope, repositories: [GitRepositoryStatus])
+    case workspaceMetadata([UUID: WorkspaceMetadata])
     case commands(workspaceID: UUID, commands: [WireCommand])
     /// A followed command's output: complete when a client subscribes, then what changed.
     case commandOutput(workspaceID: UUID, commandID: UUID, output: WireCommandOutput)
-    /// A followed agent background session's output: complete when a client subscribes, then what changed.
-    case backgroundSessionOutput(workspaceID: UUID, sessionID: String, output: WireCommandOutput)
-    /// The entries of a followed folder, whenever they change.
-    case directory(workspaceID: UUID, path: String, entries: [FileEntry])
+    /// Invalidate the client's T3 listing when the host filesystem changes.
+    case directoryChanged(workspaceID: UUID, path: String)
     /// A followed file changed on the host.
     case fileChanged(workspaceID: UUID, path: String)
     case remoteAccess(WireRemoteAccess)

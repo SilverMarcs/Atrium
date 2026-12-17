@@ -9,39 +9,41 @@ final class ConversationMessageEdit: Identifiable {
     let host: HostClient
     let taskID: String
     let messageID: String
-    let target: String
-    let images: [Data]
+    let runID: String
+    let queuedImageCount: Int
     var text: String
     var addedImages: [ComposerImage] = []
     private(set) var isSubmitting = false
     private(set) var errorMessage: String?
 
-    init?(message: TranscriptMessage, item: HostTask) {
-        guard let target = message.editTarget else { return nil }
+    init(queued: QueuedPrompt, item: HostTask) {
         host = item.host
         taskID = item.task.id
-        messageID = message.id
-        self.target = target
-        images = message.images ?? []
-        text = message.text
+        messageID = queued.messageID
+        runID = queued.runID
+        queuedImageCount = queued.imageCount
+        text = queued.text
     }
 
     var canSubmit: Bool {
-        !isSubmitting && (!text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || !images.isEmpty || !addedImages.isEmpty)
-            && host.task(taskID)?.actions.contains(.editMessage) == true
-            && host.conversations.pendingPrompts[taskID]?.isEmpty != false
+        !isSubmitting && (!text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+            || queuedImageCount > 0 || !addedImages.isEmpty)
     }
 
-    func submit(send: (String, [Data]) -> Void) async -> Bool {
+    func submit() async -> Bool {
         guard canSubmit else { return false }
         isSubmitting = true
         errorMessage = nil
         let replacementText = text.trimmingCharacters(in: .whitespacesAndNewlines)
-        let replacementImages = addedImages.map(\.data)
         defer { isSubmitting = false }
+        guard replacementText.utf16.count <= T3ComposerDefaults.inputMaxCharacters else {
+            errorMessage = "Shorten this message to \(T3ComposerDefaults.inputMaxCharacters.formatted()) characters."
+            return false
+        }
+        let replacementImages = addedImages.map(\.data)
         do {
-            let originalImages = try await host.rewind(taskID, before: target)
-            send(replacementText, originalImages + replacementImages)
+            _ = try await host.request(.task(id: taskID, action: .editQueued(
+                runID: runID, text: replacementText, images: replacementImages)))
             return true
         } catch {
             errorMessage = error.localizedDescription

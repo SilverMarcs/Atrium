@@ -5,10 +5,6 @@ nonisolated struct ClientDevice: Codable, Sendable, Hashable, Identifiable {
     enum Kind: String, Codable, Sendable {
         /// The Mac or iOS app, used by a person.
         case app
-        /// An agent that uses the host's tools, such as ChatGPT through its
-        /// gateway, or the agents the host runs. Hosts list the sessions it
-        /// starts apart, under its name.
-        case agent
     }
 
     var id: UUID
@@ -25,6 +21,6 @@ nonisolated struct ClientDevice: Codable, Sendable, Hashable, Identifiable {
         let container = try decoder.container(keyedBy: CodingKeys.self)
         id = try container.decode(UUID.self, forKey: .id)
         name = try container.decode(String.self, forKey: .name)
-        kind = (try? container.decodeIfPresent(Kind.self, forKey: .kind)) ?? .app
+        kind = try container.decodeIfPresent(Kind.self, forKey: .kind) ?? .app
     }
 }

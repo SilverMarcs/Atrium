@@ -53,7 +53,7 @@ struct InspectorView: View {
     @ViewBuilder
     private func columnContent(_ shown: StageTab?) -> some View {
         if let shown {
-            StageTabView(tab: shown, item: item, project: project)
+            StageTabView(tab: shown, project: project)
                 // Each tab's own view, so one tab's state doesn't carry into the next.
                 .id(shown.id)
         } else {

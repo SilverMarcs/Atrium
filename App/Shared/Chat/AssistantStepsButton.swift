@@ -1,18 +1,16 @@
 import SwiftUI
 
-/// The work behind a reply: how many tool calls it took. It only counts
-/// them until an agent reports back or progress notes fold; then it opens every
-/// step in order, updating while the agent still works. One view for both,
-/// so its capsule grows into the button.
 struct AssistantStepsButton: View {
     let steps: [TranscriptBlock]
+    var summary: String?
+    var foldID: String?
     @State private var showingSteps = false
     /// The symbols and chevron already shown, before the latest change.
     /// Anything new grows into its place; nil until the chip first shows.
     @State private var settled: Set<String>?
 
     var body: some View {
-        let opens = steps.contains { $0.reporter != nil || $0.text != nil }
+        let opens = foldID != nil
         let symbols = Array(self.symbols.prefix(4))
         let parts = Set(symbols + (opens ? [Self.chevron] : []))
         Button {
@@ -50,7 +48,7 @@ struct AssistantStepsButton: View {
         .allowsHitTesting(opens)
         .accessibilityRemoveTraits(opens ? [] : .isButton)
         .sheet(isPresented: $showingSteps) {
-            AssistantStepsSheet(steps: steps)
+            if let foldID { AssistantStepsSheet(foldID: foldID) }
         }
         .onAppear { settled = parts }
         .task(id: parts) {
@@ -65,8 +63,8 @@ struct AssistantStepsButton: View {
     /// How long a new symbol or the chevron takes to grow in.
     private static let growth = 0.35
 
-    /// Reports that came before any tool call has run are counted instead.
     private var label: String {
+        if let summary { return summary }
         let toolCount = steps.reduce(0) { $0 + $1.toolCount }
         guard toolCount == 0 else { return TranscriptBlock.toolCalls(toolCount) }
         return steps.count == 1 ? "1 step" : "\(steps.count) steps"
@@ -74,6 +72,7 @@ struct AssistantStepsButton: View {
 
     /// Each kind of step once, in the order it first happened.
     private var symbols: [String] {
+        if foldID != nil { return ["list.bullet"] }
         var seen = Set<String>()
         return steps.map(\.symbolName).filter { seen.insert($0).inserted }
     }
@@ -116,7 +115,7 @@ private struct ChipRow: Layout {
     }
 }
 
-private struct ArrivingKey: LayoutValueKey {
+nonisolated private struct ArrivingKey: LayoutValueKey {
     static let defaultValue = false
 }
 

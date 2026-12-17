@@ -1,28 +1,20 @@
 import SwiftUI
 
 struct DictationSettingsSection: View {
-    @Environment(DictationSettings.self) private var settings
-    @State private var key = ""
+    static let enabledKey = "dictation.openAIEnabled"
+    @AppStorage(enabledKey) private var enabled = false
 
     var body: some View {
         Section {
-            SecureField("OpenAI API key", text: $key)
-                .textContentType(.password)
-                #if os(iOS)
-                .textInputAutocapitalization(.never)
-                #endif
-                .autocorrectionDisabled()
-            Button("Save API Key") { settings.save(key) }
-                .disabled(key.trimmingCharacters(in: .whitespacesAndNewlines) == settings.apiKey)
-            if let error = settings.error {
-                Text(error).foregroundStyle(.red)
-            }
+            Toggle("Dictate with OpenAI", isOn: $enabled)
+                .onChange(of: enabled) {
+                    // On iOS the recording can outlive its chat view.
+                    if !enabled { DictationMicrophone.shared.owner?.cancel() }
+                }
         } header: {
             Text("Dictation")
         } footer: {
-            Text("Enables dictation in the composer using gpt-transcribe")
+            Text("Recordings go to the chat’s host Mac, which sends them to OpenAI. Add your OpenAI API key in T3 Code → Settings → Voice on that Mac.")
         }
-        .onAppear { key = settings.apiKey }
-        .onChange(of: settings.apiKey) { _, saved in key = saved }
     }
 }

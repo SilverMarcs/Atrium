@@ -31,7 +31,7 @@ struct CommandConsoleScreen: View {
             .toolbar {
                 if let command {
                     ToolbarItem(placement: .primaryAction) {
-                        Button("Clear Output", systemImage: "clear") { console.perform(.clear) }
+                        Button("Clear Output", systemImage: "clear") { console.clear() }
                     }
                     if command.canToggle {
                         ToolbarItem(placement: .primaryAction) {
@@ -48,8 +48,7 @@ struct CommandConsoleScreen: View {
     }
 }
 
-/// Output lines, numbered as the host numbers them so only new ones lay out,
-/// following the end as more arrive.
+/// Follow the end of the screen as more output arrives.
 struct CommandOutputLines: View {
     let output: WireCommandOutput?
 
@@ -57,8 +56,8 @@ struct CommandOutputLines: View {
         ScrollView {
             if let output {
                 LazyVStack(alignment: .leading, spacing: 0) {
-                    ForEach(output.firstLine..<output.end, id: \.self) { number in
-                        let line = output.lines[number - output.firstLine]
+                    ForEach(output.lines.indices, id: \.self) { number in
+                        let line = output.lines[number]
                         Text(line.isEmpty ? " " : line)
                     }
                 }

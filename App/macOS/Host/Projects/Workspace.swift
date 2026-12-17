@@ -13,10 +13,13 @@ final class Workspace: Identifiable, Hashable, Codable {
     var projectTypeRaw: String
     /// Drafts put aside, newest first.
     private(set) var scratchpad: [ScratchpadEntry] = []
-    var isArchived: Bool = false
     private(set) var customIconFilename: String?
 
     private(set) var commands: [Command]
+    private(set) var primaryScriptID: UUID?
+    @ObservationIgnored private var pendingPrimary: UUID?
+    @ObservationIgnored private var importingScripts: Task<HostReply, Never>?
+    @ObservationIgnored private var lastScripts: [WireProjectScript]?
 
     @ObservationIgnored
     weak var store: WorkspaceStore?
@@ -27,6 +30,22 @@ final class Workspace: Identifiable, Hashable, Codable {
 
     /// Every folder of the project, the primary one first.
     var folders: [String] { [directory] + additionalFolders }
+
+    /// T3's ref list omits the main checkout identity for projects opened
+    /// directly on a linked worktree. Resolve that once per folder set.
+    @ObservationIgnored private var checkoutCache: (folders: [String], paths: [String: String])?
+    var mainCheckouts: [String: String] {
+        let paths = folders
+        if let checkoutCache, checkoutCache.folders == paths { return checkoutCache.paths }
+        var roots: [String: String] = [:]
+        for path in paths {
+            if let checkout = GitCheckout(rootedAt: URL(filePath: path)), checkout.linkedWorktreeURL != nil {
+                roots[path] = checkout.mainCheckoutURL.filePath
+            }
+        }
+        checkoutCache = (paths, roots)
+        return roots
+    }
 
     /// What clients may reach through the project.
     var access: WorkspaceAccess { WorkspaceAccess(folders: folders) }
@@ -100,11 +119,9 @@ final class Workspace: Identifiable, Hashable, Codable {
     // MARK: - Codable
 
     private enum CodingKeys: String, CodingKey {
-        case id, name, directory, additionalFolders, projectTypeRaw, scratchpad, isArchived
-        /// The scratchpad's notes before it held drafts.
-        case scratchPad
+        case id, name, directory, additionalFolders, projectTypeRaw, scratchpad
         case customIconFilename
-        case commands
+        case commands, pendingPrimary
     }
 
     init(from decoder: Decoder) throws {
@@ -113,19 +130,12 @@ final class Workspace: Identifiable, Hashable, Codable {
         self.name = try c.decode(String.self, forKey: .name)
         self.directory = try c.decode(String.self, forKey: .directory)
         self.additionalFolders = try c.decodeIfPresent([String].self, forKey: .additionalFolders) ?? []
-        let rawProjectType = try c.decodeIfPresent(String.self, forKey: .projectTypeRaw) ?? ProjectType.unknown.rawValue
-        // Legacy: "xcode" was folded into "swiftPackage" (now displayed as "Swift")
-        // since Xcode projects are just one flavor of Swift project.
-        self.projectTypeRaw = rawProjectType == "xcode" ? ProjectType.swiftPackage.rawValue : rawProjectType
-        var scratchpad = try c.decodeIfPresent([ScratchpadEntry].self, forKey: .scratchpad) ?? []
-        if let notes = try c.decodeIfPresent(String.self, forKey: .scratchPad),
-           !notes.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-            scratchpad.append(ScratchpadEntry(text: notes))
-        }
-        self.scratchpad = scratchpad
-        self.isArchived = try c.decodeIfPresent(Bool.self, forKey: .isArchived) ?? false
+        self.projectTypeRaw = try c.decode(String.self, forKey: .projectTypeRaw)
+        self.scratchpad = try c.decode([ScratchpadEntry].self, forKey: .scratchpad)
         self.customIconFilename = try c.decodeIfPresent(String.self, forKey: .customIconFilename)
-        self.commands = try c.decodeIfPresent([Command].self, forKey: .commands) ?? []
+        let saved = try c.decodeIfPresent([Command].self, forKey: .commands) ?? []
+        self.pendingPrimary = try c.decodeIfPresent(UUID.self, forKey: .pendingPrimary) ?? saved.first { $0.wasDefault }?.id
+        self.commands = saved.filter { !$0.isProjectScript }
         for cmd in commands { cmd.workspace = self }
     }
 
@@ -137,9 +147,9 @@ final class Workspace: Identifiable, Hashable, Codable {
         try c.encode(additionalFolders, forKey: .additionalFolders)
         try c.encode(projectTypeRaw, forKey: .projectTypeRaw)
         try c.encode(scratchpad, forKey: .scratchpad)
-        try c.encode(isArchived, forKey: .isArchived)
         try c.encodeIfPresent(customIconFilename, forKey: .customIconFilename)
-        try c.encode(commands, forKey: .commands)
+        try c.encodeIfPresent(pendingPrimary, forKey: .pendingPrimary)
+        try c.encode(commands.filter { !$0.isProjectScript }, forKey: .commands)
     }
 
     // MARK: - Scratchpad
@@ -179,11 +189,71 @@ final class Workspace: Identifiable, Hashable, Codable {
 
     // MARK: - Command Management
 
-    func addCommand(title: String, script: String?) -> Command {
-        let command = Command(workspace: self, title: title, script: script)
+    /// T3 owns the saved list and the Run target. Keep local consoles after
+    /// that list, including live runs whose scripts were deleted elsewhere.
+    func syncScripts(_ scripts: [WireProjectScript], reconnecting: Bool) {
+        guard reconnecting || scripts != lastScripts else { return }
+        lastScripts = scripts
+        primaryScriptID = scripts.first { $0.primary == true }?.id
+        var byID = Dictionary(uniqueKeysWithValues: commands.map { ($0.id, $0) })
+        var ordered: [Command] = []
+        var seen = Set<UUID>()
+        for script in scripts where seen.insert(script.id).inserted {
+            let command = byID.removeValue(forKey: script.id)
+                ?? Command(id: script.id, workspace: self, title: script.title, script: script.script)
+            command.isProjectScript = true
+            command.title = script.title
+            command.script = script.script
+            ordered.append(command)
+        }
+
+        var pending: [WireProjectScript] = []
+        for command in commands where byID[command.id] != nil {
+            if command.isProjectScript {
+                guard command.isRunning else { continue }
+                command.isProjectScript = false
+                command.script = nil
+            } else if let script = command.script, !script.isEmpty {
+                pending.append(WireProjectScript(id: command.id, title: command.displayTitle, script: script))
+            }
+            ordered.append(command)
+        }
+        commands = ordered
+        // Retain old scripts and the old Run preference until T3 echoes them.
+        if let pendingPrimary, pendingPrimary == primaryScriptID || !commands.contains(where: { $0.id == pendingPrimary && $0.script != nil }) {
+            self.pendingPrimary = nil
+        }
+        store?.scheduleSave()
+        if !pending.isEmpty || pendingPrimary != nil {
+            let change = ProjectScriptChange(workspaceID: id, primary: pendingPrimary, add: pending)
+            importingScripts = Task { await writeScripts(change) }
+        } else {
+            importingScripts = nil
+        }
+    }
+
+    /// An edit or delete during import must apply after the original script lands.
+    func waitForImport(of command: Command) async -> HostReply {
+        guard !command.isProjectScript, command.script != nil,
+              let importingScripts else { return .done }
+        return await importingScripts.value
+    }
+
+    func addConsole(title: String) -> Command {
+        let command = Command(workspace: self, title: title, script: nil)
         commands.append(command)
         store?.scheduleSave()
         return command
+    }
+
+    func keepConsole(_ command: Command, title: String) {
+        command.title = title
+        command.script = nil
+        command.isProjectScript = false
+        if !commands.contains(where: { $0.id == command.id }) {
+            commands.append(command)
+        }
+        store?.scheduleSave()
     }
 
     /// A terminal that isn't running anything, for a one-off script from a
@@ -195,7 +265,7 @@ final class Workspace: Identifiable, Hashable, Codable {
         if let idle = terminals.first(where: { !$0.isRunning }) { return idle }
         let taken = Set(terminals.compactMap { Self.terminalNumber($0.title) })
         let number = (1...).first { !taken.contains($0) }!
-        return addCommand(title: number == 1 ? "Terminal" : "Terminal \(number)", script: nil)
+        return addConsole(title: number == 1 ? "Terminal" : "Terminal \(number)")
     }
 
     /// 1 for "Terminal", N for "Terminal N", nil for any other name.
@@ -205,15 +275,11 @@ final class Workspace: Identifiable, Hashable, Codable {
         return number
     }
 
-    func setDefaultCommand(_ entry: Command) {
-        for cmd in commands {
-            cmd.isDefault = cmd.id == entry.id
-        }
-        store?.scheduleSave()
-    }
-
-    func moveCommands(from source: IndexSet, to destination: Int) {
-        commands.move(fromOffsets: source, toOffset: destination)
+    func moveConsole(_ command: Command, to index: Int) {
+        guard let source = commands.firstIndex(where: { $0.id == command.id }) else { return }
+        commands.remove(at: source)
+        let start = commands.prefix(while: { $0.isProjectScript }).count
+        commands.insert(command, at: min(max(index, start), commands.count))
         store?.scheduleSave()
     }
 
@@ -221,5 +287,20 @@ final class Workspace: Identifiable, Hashable, Codable {
         entry.terminate()
         commands.removeAll { $0.id == entry.id }
         store?.scheduleSave()
+    }
+}
+
+extension Workspace {
+    func metadata(at index: Int) -> WorkspaceMetadata {
+        WorkspaceMetadata(
+            order: index,
+            mainCheckouts: mainCheckouts,
+            directory: (directory as NSString).abbreviatingWithTildeInPath,
+            projectType: projectTypeRaw,
+            projectIcon: projectType.iconName.isEmpty ? nil : projectType.iconName,
+            customIconKey: customIconFilename,
+            scratchpad: scratchpadDrafts,
+            runningCommandCount: commands.count(where: \.isRunning)
+        )
     }
 }

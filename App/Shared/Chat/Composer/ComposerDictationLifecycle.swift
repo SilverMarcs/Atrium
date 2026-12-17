@@ -5,20 +5,21 @@ import SwiftUI
 /// the screen, and finishes when the chat is opened again.
 struct ComposerDictationLifecycle: ViewModifier {
     let composer: TaskComposer
-    @Environment(DictationSettings.self) private var settings
     #if os(macOS)
+    @AppStorage(T3ClientPreferences.voiceKey) private var voice = "null"
     @Environment(\.scenePhase) private var scenePhase
+    #else
+    @AppStorage(DictationSettingsSection.enabledKey) private var dictationEnabled = false
     #endif
 
     func body(content: Content) -> some View {
         content
-            .onChange(of: settings.isEnabled) {
-                guard !settings.isEnabled else { return }
-                composer.dictation.cancel()
-                // Including a recording for a chat that isn't open.
-                DictationMicrophone.shared.owner?.cancel()
+            #if os(iOS)
+            .onChange(of: dictationEnabled) {
+                if !dictationEnabled { composer.dictation.cancel() }
             }
-            #if os(macOS)
+            #else
+            .onChange(of: voice) { composer.dictation.cancel() }
             .onChange(of: scenePhase) {
                 if scenePhase == .background { composer.dictation.cancel() }
             }

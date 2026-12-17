@@ -13,19 +13,10 @@ struct AtriumiOSApp: App {
             CompanionRootView()
                 .environment(hosts)
                 .onOpenURL(prefersInApp: true)
-                .task {
-                    hosts.start()
-                    #if DEBUG
-                    await hosts.applyDebugLaunch()
-                    #endif
-                }
+                .task { hosts.start() }
                 .task(id: hosts.hosts.isEmpty) {
                     // Asks once to show alerts, then registers with APNs, which
-                    // answers through the app delegate on every launch. A local
-                    // development relay can't deliver pushes.
-                    #if DEBUG
-                    guard ProcessInfo.processInfo.environment["ATRIUM_RELAY_URL"] == nil else { return }
-                    #endif
+                    // answers through the app delegate on every launch.
                     guard !hosts.hosts.isEmpty,
                           (try? await UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound, .badge])) == true else { return }
                     UIApplication.shared.registerForRemoteNotifications()

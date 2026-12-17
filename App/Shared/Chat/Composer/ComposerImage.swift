@@ -9,7 +9,6 @@ nonisolated struct ComposerImage: Identifiable, Equatable, Sendable {
     let id = UUID()
     let data: Data
 
-    private static let maxPixelSize = 2048
     private static let compressionQuality = 0.8
 
     /// Reads and prepares an imported file while keeping security-scoped access alive.
@@ -29,13 +28,13 @@ nonisolated struct ComposerImage: Identifiable, Equatable, Sendable {
         let options: [CFString: Any] = [
             kCGImageSourceCreateThumbnailFromImageAlways: true,
             kCGImageSourceCreateThumbnailWithTransform: true,
-            kCGImageSourceThumbnailMaxPixelSize: maxPixelSize,
+            kCGImageSourceThumbnailMaxPixelSize: T3ComposerDefaults.imageMaxEdge,
         ]
         guard let scaled = CGImageSourceCreateThumbnailAtIndex(image, 0, options as CFDictionary) else { return nil }
         let output = NSMutableData()
         guard let destination = CGImageDestinationCreateWithData(output, UTType.jpeg.identifier as CFString, 1, nil) else { return nil }
         CGImageDestinationAddImage(destination, scaled, [kCGImageDestinationLossyCompressionQuality: compressionQuality] as CFDictionary)
-        guard CGImageDestinationFinalize(destination) else { return nil }
+        guard CGImageDestinationFinalize(destination), output.length <= T3ComposerDefaults.imageMaxBytes else { return nil }
         return ComposerImage(data: output as Data)
     }
 }

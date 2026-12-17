@@ -1,10 +1,7 @@
 import SwiftUI
 
-/// A checkout's changes since its branch left its base, uncommitted ones
-/// included, as a pull request would show them: each file opening its diff
-/// from where the branch left. The base is the one asked for, else the base
-/// of the branch's pull request, else the branch the host finds it most
-/// likely left; the toolbar picks another while the page is open.
+/// Compares the checkout and its working changes with the selected base.
+/// T3 picks the default when no branch is specified.
 struct ReviewChangesScreen: View {
     @State private var source: SourceControl
     let repository: URL
@@ -31,7 +28,7 @@ struct ReviewChangesScreen: View {
                     ForEach(comparison.files) { file in
                         NavigationLink(value: Route.fileDiff(
                             source.workspace, file: file, repository: repository,
-                            stage: .comparison(mergeBase: comparison.mergeBase, head: nil)
+                            stage: .comparison(mergeBase: comparison.mergeBase, base: comparison.base)
                         )) {
                             ChangedFileLabel(file: file)
                         }
@@ -70,7 +67,8 @@ struct ReviewChangesScreen: View {
     private var subtitle: String {
         guard let comparison else { return "" }
         let count = comparison.commitCount
-        return "vs \(comparison.base) · \(count) \(count == 1 ? "commit" : "commits")"
+        let suffix = comparison.historyTruncated ? "+" : ""
+        return "vs \(comparison.base) · \(count)\(suffix) \(count == 1 ? "commit" : "commits")"
     }
 
     /// The branches to compare with, local then remote.
@@ -98,16 +96,16 @@ struct ReviewChangesScreen: View {
     }
 
     private func load() async {
-        // Asked on every load: the checkout may have switched branch.
-        let base = base ?? status.flatMap { status in status.branchName.flatMap { source.host.pullRequestBase(of: $0, in: status) } }
         do {
-            guard case .comparison(let compared) = try await source.git(.compare(base: base, head: nil), in: repository) else {
+            guard case .comparison(let compared) = try await source.git(.compare(base: base), in: repository) else {
                 throw HostClientError.unexpectedReply
             }
+            try Task.checkCancellation()
             comparison = compared
             loadError = nil
         } catch {
             guard !Task.isCancelled else { return }
+            comparison = nil
             loadError = error.localizedDescription
         }
         if listing == nil, case .branches(let branches) = try? await source.git(.branches, in: repository) {

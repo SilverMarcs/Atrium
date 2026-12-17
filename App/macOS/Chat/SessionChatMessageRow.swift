@@ -8,22 +8,14 @@ import SwiftUI
 /// changed. What a row does goes through `PromptActions` in the environment.
 struct SessionChatMessageRow: View, Equatable {
   let message: TranscriptMessage
-  let isStreaming: Bool
-  /// A finished reply's progress notes, which sit in its steps.
-  let progressIDs: Set<String>
-  /// A prompt in the transcript the agent can rewind or fork at; pending ones can't be yet.
-  let isRewindable: Bool
   let pendingPrompt: PendingPrompt?
   /// Set on the prompt waiting for the agent's turn to end.
   var queuedPrompt: QueuedPrompt?
-  /// Where a fork through this reply ends, for a finished reply that can be forked.
-  var replyFork: ReplyForkPoint?
   @Environment(\.promptActions) private var actions
 
   nonisolated static func == (lhs: Self, rhs: Self) -> Bool {
-    lhs.isStreaming == rhs.isStreaming && lhs.progressIDs == rhs.progressIDs && lhs.isRewindable == rhs.isRewindable
-      && lhs.pendingPrompt == rhs.pendingPrompt && lhs.queuedPrompt == rhs.queuedPrompt
-      && lhs.replyFork == rhs.replyFork && lhs.message == rhs.message
+    lhs.pendingPrompt == rhs.pendingPrompt && lhs.queuedPrompt == rhs.queuedPrompt
+      && lhs.message == rhs.message
   }
 
   var body: some View {
@@ -34,24 +26,24 @@ struct SessionChatMessageRow: View, Equatable {
       VStack(alignment: .trailing, spacing: 6) {
         UserMessageView(
           text: message.text,
-          questionAnswers: message.questionAnswers,
-          images: pendingPrompt?.images ?? message.images ?? [],
+          images: pendingPrompt?.images ?? [],
+          imageCount: message.imageCount ?? 0,
           messageID: pendingPrompt == nil ? message.id : nil,
-          isFromAgent: message.relay != nil || queuedPrompt?.isFromAgent == true,
-          edit: isRewindable ? PromptAction(isEnabled: { [message] in actions.isEditEnabled(message.id) }, perform: { [message] in actions.edit(message) }) : nil,
-          fork: isRewindable ? PromptAction(isEnabled: actions.isForkEnabled, perform: { [message] in actions.fork(message) }) : nil,
-          flightRowID: message.id.hasPrefix("pending-") ? message.id : nil)
-        if queuedPrompt != nil {
+          isFromAgent: message.t3?.attribution != nil || queuedPrompt?.isFromAgent == true,
+          flightRowID: message.id)
+        if let queuedPrompt {
           QueuedPromptFooter(
-            edit: queuedPrompt?.isFromAgent == true ? nil : actions.editQueued,
-            sendNow: queuedPrompt?.isFromAgent == true ? nil : actions.sendQueuedNow)
+            prompt: queuedPrompt,
+            edit: { actions.editQueued(queuedPrompt) },
+            sendNow: { actions.sendQueuedNow(queuedPrompt) },
+            cancel: actions.cancelQueued)
         }
       }
     case .assistant:
       VStack(alignment: .leading, spacing: 8) {
-        AssistantMessageView(
-          blocks: message.blocks, isStreaming: isStreaming, progressIDs: progressIDs,
-          fork: replyFork.map { point in { actions.forkAfter(point) } })
+        AssistantMessageView(message: message, fork: message.t3?.forkRunID.map { runID in
+          { actions.forkAfter(runID) }
+        })
       }
       .contentShape(.rect)
       .transaction { $0.animation = nil }
@@ -65,28 +57,14 @@ struct SessionChatMessageRow: View, Equatable {
 /// new one the timeline builds on each update doesn't update its rows; the
 /// closures reach live state through the references they hold.
 struct PromptActions: Equatable {
-  var isEditEnabled: @MainActor (_ messageID: String) -> Bool = { _ in false }
-  var edit: @MainActor (TranscriptMessage) -> Void = { _ in }
-  var isForkEnabled: @MainActor () -> Bool = { false }
-  var fork: @MainActor (TranscriptMessage) -> Void = { _ in }
-  /// Forks the chat through a finished reply.
-  var forkAfter: @MainActor (ReplyForkPoint) -> Void = { _ in }
+  var forkAfter: @MainActor (String) -> Void = { _ in }
   /// Takes the queued prompt back into the composer.
-  var editQueued: @MainActor () -> Void = {}
+  var editQueued: @MainActor (QueuedPrompt) -> Void = { _ in }
   /// Sends the queued prompt now, as a steer.
-  var sendQueuedNow: @MainActor () -> Void = {}
+  var sendQueuedNow: @MainActor (QueuedPrompt) -> Void = { _ in }
+  var cancelQueued: @MainActor (String) -> Void = { _ in }
 
   nonisolated static func == (lhs: Self, rhs: Self) -> Bool { true }
-}
-
-/// The menu bar's Edit Last Message: the newest prompt bubble's Edit action.
-/// Compares by the prompt, so the chat's updates leave the menu alone until a
-/// different prompt becomes the latest.
-struct LatestPromptEdit: Equatable {
-  let messageID: String
-  let perform: @MainActor () -> Void
-
-  nonisolated static func == (lhs: Self, rhs: Self) -> Bool { lhs.messageID == rhs.messageID }
 }
 
 extension EnvironmentValues {

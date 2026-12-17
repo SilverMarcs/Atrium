@@ -245,9 +245,11 @@ private struct RemoteAccessStatus: View {
             Text("Starting…")
                 .foregroundStyle(.secondary)
         case .connected:
-            Label("Connected", systemImage: "circle.fill")
-                .foregroundStyle(.secondary)
-                .labelStyle(StatusLabelStyle(color: .green))
+            Label {
+                Text("Connected").foregroundStyle(.secondary)
+            } icon: {
+                Image(systemName: "circle.fill").imageScale(.small).foregroundStyle(.green)
+            }
         case .failed(let message):
             Label(message, systemImage: "exclamationmark.triangle.fill")
                 .foregroundStyle(.red)

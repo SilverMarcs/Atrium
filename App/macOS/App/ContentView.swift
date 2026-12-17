@@ -4,8 +4,6 @@ struct ContentView: View {
     @Environment(AppModel.self) private var app
     @Environment(\.scenePhase) private var scenePhase
     @State private var searchText = ""
-    @AppStorage("hasCompletedOnboarding") private var hasCompletedOnboarding = false
-    @State private var showingOnboarding = false
     @FocusState private var isSearchFocused: Bool
 
     var body: some View {
@@ -16,7 +14,9 @@ struct ContentView: View {
                 .searchable(text: $searchText, placement: .sidebar, prompt: "Filter tasks or projects")
                 .searchFocused($isSearchFocused)
         } detail: {
-            if app.selectedTasks.count > 1 {
+            if app.t3.version == nil, app.selectedTask?.host.isLocal != false {
+                T3ConnectionView(backend: app.t3)
+            } else if app.selectedTasks.count > 1 {
                 MultipleTasksSelectedView()
             } else if let task = app.selectedTask {
                 TaskDetailView(item: task)
@@ -71,58 +71,16 @@ struct ContentView: View {
 
         .onChange(of: scenePhase, initial: true) { _, phase in
             app.hosts.setActive(phase == .active)
-            if phase == .active { app.localHost?.send(.refreshTasks) }
         }
         .onChange(of: app.hosts.pendingTask) { _, ref in
             guard let ref else { return }
             app.selection = ref
             app.hosts.pendingTask = nil
-            #if DEBUG
-            // Development builds can open a tab at launch, such as files, changes or commands.
-            if let name = ProcessInfo.processInfo.environment["ATRIUM_DEBUG_TAB"],
-               let kind = NewTabKind.allCases.first(where: { "\($0)".lowercased() == name.lowercased() }) {
-                app.openNewTab(kind)
-            }
-            #endif
         }
-        #if DEBUG
-        .task { await app.hosts.applyDebugLaunch() }
-        #endif
         .focusedSceneValue(\.isMainWindow, true)
-        // A pairing link from another host's Settings connects this Mac to it,
-        // and ChatGPT's request to connect asks first.
-        .onOpenURL { url in app.handle(url) }
-        .alert(
-            "Connect ChatGPT to Diffs?",
-            isPresented: Binding(get: { app.pendingAgentConnection != nil }, set: { if !$0 { app.pendingAgentConnection = nil } }),
-            presenting: app.pendingAgentConnection
-        ) { request in
-            Button("Full Access") { app.approve(request, access: .upTo(.fullAccess)) }
-            Button("Supervised") { app.approve(request, access: .upTo(.supervised)) }
-            Button("Read Only") { app.approve(request, access: .readOnly) }
-            Button("Cancel", role: .cancel) {}
-        } message: { _ in
-            Text("Full Access: ChatGPT can start and prompt sessions on this Mac in any mode, and answer their questions and approvals. Supervised: sessions it hands work to ask you before edits and commands, and it can't approve them. Read Only: it can only list and read sessions. Remote access turns on so it can reach this Mac. Remove it any time in Settings → Remote.")
-        }
-        .alert(
-            "Couldn’t connect ChatGPT",
-            isPresented: Binding(get: { app.agentConnectionError != nil }, set: { if !$0 { app.agentConnectionError = nil } }),
-            presenting: app.agentConnectionError
-        ) { _ in
-            Button("OK", role: .cancel) {}
-        } message: { message in
-            Text(message)
-        }
+        .onOpenURL { app.hosts.handle($0) }
         // Opened from the sidebar menu, which a hidden sidebar takes away.
         .sheet(isPresented: $app.showingProjects) { ProjectsSheet(hosts: app.hosts) }
-        .sheet(isPresented: $showingOnboarding) {
-            hasCompletedOnboarding = true
-        } content: {
-            OnboardingView()
-        }
-        .task {
-            if !hasCompletedOnboarding { showingOnboarding = true }
-        }
         .alert(
             "Replace running command?",
             isPresented: Binding(get: { app.pendingRunReplacement != nil }, set: { if !$0 { app.pendingRunReplacement = nil } }),

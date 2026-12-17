@@ -1,16 +1,7 @@
 import SwiftUI
 
-/// A tab's own toolbar items: a file's actions, also for the file the
-/// Files tab shows; a page's address, Safari-like, with reload inside it
-/// and the page's size after it; how big a simulator shows; the Changes
-/// tab's scope and diff controls; or, for the pull request whose page the
-/// Pull Requests tab shows, its diff layout, refresh and link; adding a
-/// command, and what the output the Commands tab shows can do. A side chat
-/// or subagent has none.
 struct StageToolbar: ToolbarContent {
     let tab: StageTab
-    /// In the inspector's narrow toolbar: leading rather than centred, a
-    /// narrower address field, and the simulator's zoom in one menu.
     var isCompact = false
     @Environment(AppModel.self) private var app
     @AppStorage(DiffLayout.key) private var preferredLayout = DiffLayout.standard
@@ -52,7 +43,7 @@ struct StageToolbar: ToolbarContent {
                 Menu {
                     BrowserSizeOptions(browser: browser)
                 } label: {
-                    Label("Page Size", systemImage: browser.viewport?.device?.symbol ?? "iphone")
+                    Label("Page Size", systemImage: browser.device?.symbol ?? "iphone")
                 }
                 .menuIndicator(.hidden)
                 .help("Page Size")
@@ -72,31 +63,13 @@ struct StageToolbar: ToolbarContent {
                 Button("Refresh", systemImage: "arrow.clockwise", action: model.refresh)
                     .help("Refresh")
                 Button("Open on GitHub", systemImage: "arrow.up.right.square") {
-                    pullRequests.host.openOnGitHub([pullRequest], of: pullRequests.taskID)
+                    pullRequests.host.openOnGitHub([pullRequest])
                 }
-                    .help("Open on GitHub")
+                .help("Open on GitHub")
             }
             ToolbarSpacer(.fixed)
             ToolbarItem {
                 collapseAllButton(model.diffs)
-            }
-        } else if case .simulator(let simulator) = tab {
-            if isCompact {
-                // The inspector has no title to pick it from, so a picker
-                // takes its place, and the zoom fits in one menu.
-                ToolbarItem {
-                    SimulatorToolbarPicker(tab: simulator)
-                        .frame(idealWidth: 200)
-                }
-                ToolbarItem {
-                    Menu("Zoom", systemImage: "plus.magnifyingglass") { zoomControls(simulator) }
-                        .menuIndicator(.hidden)
-                        .help("Zoom")
-                }
-            } else {
-                // Which one is picked in the title's place; the zoom at the trailing edge.
-                ToolbarSpacer(.flexible)
-                ToolbarItemGroup { zoomControls(simulator) }
             }
         }
     }
@@ -119,10 +92,6 @@ struct StageToolbar: ToolbarContent {
         }
     }
 
-    /// A terminal to type in, or a saved command, while the list shows;
-    /// then, for the output shown, running or stopping its command, and on
-    /// their own, keys to press in it and clearing it; or stopping an
-    /// agent's shell.
     @ToolbarContentBuilder
     private func commandsItems(_ commands: CommandsTab, in project: Project) -> some ToolbarContent {
         if !isCompact || !commands.showsDetail {
@@ -138,7 +107,7 @@ struct StageToolbar: ToolbarContent {
         }
         if !isCompact { ToolbarSpacer(.flexible) }
         if showsDetail(commands.showsDetail) {
-            if case .command(let id)? = project.selectedCommand,
+            if let id = project.selectedCommand,
                let command = project.commands.first(where: { $0.id == id }) {
                 let console = project.console(for: command)
                 // A terminal has nothing of its own to run, only what's typed in it.
@@ -153,18 +122,11 @@ struct StageToolbar: ToolbarContent {
                     ToolbarSpacer(.fixed)
                 }
                 ToolbarItemGroup {
-                    CommandKeysMenu { console.perform(.key($0)) }
+                    CommandKeysMenu { console.press($0) }
                         .menuIndicator(.hidden)
                         .disabled(!command.isRunning)
-                    Button("Clear", systemImage: "delete.left") { console.perform(.clear) }
+                    Button("Clear", systemImage: "delete.left") { console.clear() }
                         .help("Clear the Output")
-                }
-            } else if case .background(let id)? = project.selectedCommand,
-                      let session = app.selectedTask?.task.backgroundSessions.first(where: { $0.id == id }),
-                      session.canStop, let host = app.selectedTask?.host {
-                ToolbarItem {
-                    Button("Stop", systemImage: "stop.fill") { host.stop(session) }
-                        .help("Stop")
                 }
             }
         }
@@ -176,7 +138,7 @@ struct StageToolbar: ToolbarContent {
         Task {
             do {
                 let id = try await project.host.idleTerminal(in: project.workspaceID)
-                project.selectedCommand = .command(id)
+                project.selectedCommand = id
                 commands.focusesInput = id
                 app.showCommandOutput(in: project)
             } catch {
@@ -208,26 +170,6 @@ struct StageToolbar: ToolbarContent {
             diffs.setFoldsAll(!diffs.foldsAll)
         }
         .help(diffs.foldsAll ? "Expand All Files" : "Collapse All Files")
-    }
-
-    @ViewBuilder
-    private func zoomControls(_ simulator: SimulatorTab) -> some View {
-        Button("Zoom Out", systemImage: "minus.magnifyingglass", action: simulator.zoomOut)
-            .help("Zoom Out")
-        Toggle("Zoom to Fit", systemImage: "arrow.up.left.and.down.right.magnifyingglass", isOn: Binding {
-            simulator.zoom == .fit
-        } set: { _ in
-            simulator.zoom(.fit)
-        })
-        .help("Zoom to Fit")
-        Toggle("Actual Size", systemImage: "1.magnifyingglass", isOn: Binding {
-            simulator.zoom == .scale(1)
-        } set: { _ in
-            simulator.zoom(.scale(1))
-        })
-        .help("Actual Size")
-        Button("Zoom In", systemImage: "plus.magnifyingglass", action: simulator.zoomIn)
-            .help("Zoom In")
     }
 
     @ToolbarContentBuilder
@@ -271,7 +213,7 @@ struct StageToolbar: ToolbarContent {
 
 /// The shown page's address in the toolbar.
 private struct StageAddressBar: View {
-    let browser: AgentBrowser
+    let browser: BrowserTab
     @Environment(AppModel.self) private var app
 
     var body: some View {
@@ -284,11 +226,11 @@ extension StageTab {
     /// Whether the tab puts items of its own in the toolbar.
     var hasToolbarItems: Bool {
         switch self {
-        case .editor, .browser, .simulator: true
+        case .editor, .browser: true
         case .files(let files): files.editor != nil
         case .pullRequests(let pullRequests): pullRequests.shown != nil
         case .changes, .commands: true
-        case .subagents, .sideChat: false
+        case .subagents, .sideChat, .simulator: false
         }
     }
 

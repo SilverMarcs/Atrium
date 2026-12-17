@@ -24,7 +24,7 @@ struct CommandInputBar: View {
                     .frame(maxWidth: .infinity)
                     .glassEffect(.regular, in: .rect(cornerRadius: ComposerBarLayout.cornerRadius))
 
-                CommandKeysMenu { console.perform(.key($0)) }
+                CommandKeysMenu { console.press($0) }
                     .labelStyle(.iconOnly)
                     .font(.title2)
                     .foregroundStyle(.secondary)

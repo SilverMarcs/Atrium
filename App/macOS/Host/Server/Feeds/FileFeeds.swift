@@ -1,50 +1,37 @@
 import Foundation
 
-/// One folder's entries, relisted whenever something directly inside it changes.
+/// Watch the directory on the Mac. Each client lists its contents through T3.
 @MainActor
 final class DirectoryFeed: TopicFeed {
     let workspaceID: UUID
     let path: String
-    private(set) var current: HostEvent?
-
-    private var publish: ((HostEvent) -> Void)?
+    private let access: WorkspaceAccess
     private var watcher: FileSystemWatcher?
-    private var listing: Task<Void, Never>?
 
-    init(workspaceID: UUID, path: String) {
+    init(workspaceID: UUID, path: String, access: WorkspaceAccess) {
         self.workspaceID = workspaceID
         self.path = path
+        self.access = access
+    }
+
+    var current: HostEvent? {
+        guard access.allows(path) else { return nil }
+        return .directoryChanged(workspaceID: workspaceID, path: path)
     }
 
     func start(publish: @escaping (HostEvent) -> Void) {
-        self.publish = publish
         let folder = path
         watcher = FileSystemWatcher(url: URL(filePath: path), latency: 0.3) { @Sendable [weak self] paths in
-            // Only entries appearing, disappearing or being renamed here change the listing.
             guard paths.contains(where: { ($0 as NSString).deletingLastPathComponent == folder || $0 == folder }) else { return }
-            Task { @MainActor in self?.refresh() }
+            Task { @MainActor [weak self] in
+                if let event = self?.current { publish(event) }
+            }
         }
-        refresh()
     }
 
     func stop() {
         watcher?.stop()
         watcher = nil
-        listing?.cancel()
-        publish = nil
-    }
-
-    func refresh() {
-        listing?.cancel()
-        let path = path
-        listing = Task {
-            let entries = await FileService.entries(in: path)
-            guard !Task.isCancelled, let publish else { return }
-            if case .directory(_, _, let previous) = current, previous == entries { return }
-            let event = HostEvent.directory(workspaceID: workspaceID, path: path, entries: entries)
-            current = event
-            publish(event)
-        }
     }
 }
 
@@ -68,7 +55,7 @@ final class FileFeed: TopicFeed {
         modified = Self.modificationDate(of: file)
         watcher = FileSystemWatcher(url: URL(filePath: path).deletingLastPathComponent(), latency: 0.3) { @Sendable [weak self] paths in
             guard paths.contains(file) else { return }
-            Task { @MainActor in
+            Task { @MainActor [weak self] in
                 guard let self else { return }
                 let modified = Self.modificationDate(of: file)
                 guard modified != self.modified else { return }

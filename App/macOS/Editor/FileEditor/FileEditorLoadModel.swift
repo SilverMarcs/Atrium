@@ -45,17 +45,6 @@ final class FileEditorLoadModel {
         }
     }
 
-    /// Reloads the file without dropping `phase`, so the editor stays mounted
-    /// and keeps its scroll position, as after discarding a hunk.
-    func reloadInPlace(_ url: URL, in project: Project) async {
-        loadTask?.cancel()
-        generation += 1
-        let generation = generation
-        let preview = await Self.preview(of: url, in: project)
-        guard generation == self.generation else { return }
-        apply(preview, for: url)
-    }
-
     /// Picks up a change made on the host unless there are edits to keep.
     func reloadIfUnchanged(_ url: URL, in project: Project) {
         guard case .text = phase, !hasUnsavedChanges, loadedURL == url else { return }

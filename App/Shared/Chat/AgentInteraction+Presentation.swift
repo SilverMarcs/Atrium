@@ -3,13 +3,12 @@ import SwiftUI
 extension AgentInteraction {
     /// What a pending request asks of the user.
     enum Kind {
-        case approval, question, secret, terminal
+        case approval, question, terminal
     }
 
     var kind: Kind {
         if !supportsResponse { return .terminal }
-        if questions.isEmpty { return .approval }
-        return questions.allSatisfy(\.isSecret) ? .secret : .question
+        return questions.isEmpty ? .approval : .question
     }
 }
 
@@ -18,7 +17,6 @@ extension AgentInteraction.Kind {
         switch self {
         case .approval: "hand.raised.fill"
         case .question: "questionmark.bubble.fill"
-        case .secret: "key.fill"
         case .terminal: "apple.terminal.fill"
         }
     }
@@ -27,7 +25,6 @@ extension AgentInteraction.Kind {
         switch self {
         case .approval, .terminal: .orange
         case .question: .indigo
-        case .secret: .teal
         }
     }
 
@@ -35,8 +32,7 @@ extension AgentInteraction.Kind {
         switch self {
         case .approval: "Needs approval"
         case .question: "Has a question"
-        case .secret: "Needs a secret"
-        case .terminal: "Continue in Terminal"
+        case .terminal: "Continue in T3 Code"
         }
     }
 }

@@ -1,7 +1,6 @@
 import Foundation
 
-/// Loads one file's diff from the project's host: its hunks, or the image
-/// before and after for an image.
+/// Loads T3's patch for a single file.
 @Observable
 @MainActor
 final class DiffLoadModel {
@@ -11,7 +10,6 @@ final class DiffLoadModel {
         /// to draw unasked, and whether its lines are short enough to
         /// highlight, as `LargeDiff` says.
         case text(DiffFilePresentation?, foldReason: String?, highlights: Bool)
-        case image(old: Data?, new: Data?)
         case message(String)
     }
 
@@ -25,22 +23,17 @@ final class DiffLoadModel {
 
     private static func phase(of reference: GitDiffReference, from source: SourceControl) async -> Phase {
         do {
-            if FileTypes.isImage(reference.fileURL.path) {
-                guard case .images(let old, let new) = try await source.git(.imageDiff(reference), in: reference.repositoryRootURL) else {
-                    throw HostClientError.unexpectedReply
-                }
-                return .image(old: old, new: new)
-            }
-            guard case .diff(let hunks) = try await source.git(.diff(reference), in: reference.repositoryRootURL) else {
+            guard case .diff(let presentation) = try await source.git(.diff(reference), in: reference.repositoryRootURL) else {
                 throw HostClientError.unexpectedReply
             }
-            guard !hunks.isEmpty else { return .text(nil, foldReason: nil, highlights: true) }
-            let presentation = DiffFilePresentation(raw: hunks)
-            let changedLines = presentation.hunks.reduce(0) { $0 + $1.lines.count { $0.kind != nil } }
+            guard !presentation.hunks.isEmpty else { return .text(nil, foldReason: nil, highlights: true) }
+            let counts = presentation.counts
             return .text(
                 presentation,
-                foldReason: LargeDiff.foldReason(changedLines: changedLines, bytes: hunks.utf8.count),
-                highlights: LargeDiff.canHighlight(hunks)
+                foldReason: LargeDiff.foldReason(changedLines: counts.added + counts.removed, bytes: presentation.byteCount),
+                highlights: presentation.hunks.allSatisfy { hunk in
+                    hunk.lines.allSatisfy { LargeDiff.canHighlight($0.content) }
+                }
             )
         } catch {
             return .message("Failed to load diff: \(error.localizedDescription)")

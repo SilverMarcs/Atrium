@@ -14,7 +14,7 @@ struct ComposerModelMenu: View {
     }
 
     var body: some View {
-        let models = item.host.models(for: item.task.provider)
+        let models = item.host.models(for: item.task)
         HStack(spacing: ComposerContextRing.spacing) {
             if !isCompact, let usage = item.task.contextUsage {
                 ComposerContextRing(usage: usage)
@@ -25,7 +25,7 @@ struct ComposerModelMenu: View {
             }
             TaskModelMenu(
                 provider: item.task.provider, selection: item.task.modelSelection, models: models,
-                perform: { item.host.send(.task(id: item.task.id, action: $0)) }, isComposerRow: true,
+                perform: { item.host.send(.task(id: item.task.id, action: $0)) },
                 isCompact: isCompact
             )
             .disabled(models.isEmpty)
@@ -35,17 +35,15 @@ struct ComposerModelMenu: View {
 }
 
 /// The task's permission-mode menu in the composer's row, after the
-/// attachment button. It asks before restarting the chat.
+/// attachment button.
 struct ComposerPermissionMenu: View {
     let item: HostTask
     let selection: TaskPermissionSelection
-    @State private var restartMode: PermissionMode?
 
     var body: some View {
         let perform = { (action: TaskAction) in item.host.send(.task(id: item.task.id, action: action)) }
-        TaskPermissionMenu(selection: selection, restartMode: $restartMode, perform: perform, isComposerRow: true)
+        TaskPermissionMenu(selection: selection, perform: perform)
             .composerRowMenuStyle()
-            .permissionRestartAlert($restartMode, provider: item.task.provider, perform: perform)
     }
 }
 

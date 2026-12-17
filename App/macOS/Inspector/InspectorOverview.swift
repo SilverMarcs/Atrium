@@ -98,8 +98,8 @@ struct InspectorOverview: View {
             let pages = app.browsers.tabs(for: item.task.id)?.tabs ?? []
             return Text(pages.isEmpty ? "New page" : pages.count == 1 ? pages[0].tabTitle : "\(pages.count) pages")
         case .simulator:
-            let shown = app.simulators.shown[item.task.id]?.count ?? 0
-            return Text(shown == 0 ? "Choose a device" : "\(shown) open")
+            let shown = app.stageTabs.contains { if case .simulator = $0 { true } else { false } }
+            return Text(shown ? "Open" : "Choose a device")
         case .sideChat:
             return Text(item.sideChat?.title ?? "Ask on the side")
         }

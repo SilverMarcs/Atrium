@@ -15,14 +15,11 @@ struct FileDiffItem: Identifiable, Hashable {
             fileURL: file.fileURL,
             repositoryRelativePath: file.repositoryRelativePath,
             stage: stage,
-            kind: file.kind
+            kind: file.kind, previousPath: file.previousPath
         )
         lines = file.lines
     }
 
-    var file: GitChangedFile {
-        GitChangedFile(fileURL: reference.fileURL, repositoryRelativePath: reference.repositoryRelativePath, kind: reference.kind, lines: lines)
-    }
 }
 
 extension DiffLayout {
@@ -43,9 +40,6 @@ extension DiffLayout {
 struct FileDiffSections: View {
     let project: Project
     let files: [FileDiffItem]
-    /// The files' repository when they're its uncommitted changes, which
-    /// their context menus stage, unstage or discard; nil otherwise.
-    let status: GitRepositoryStatus?
     let model: FileDiffStackModel
     let layout: DiffLayout
 
@@ -61,7 +55,7 @@ struct FileDiffSections: View {
 
     /// Styled as a row, over a section header's own style.
     private func header(of item: FileDiffItem) -> some View {
-        FileDiffHeader(project: project, item: item, status: status, model: model)
+        FileDiffHeader(project: project, item: item, model: model)
             .font(.body)
             .foregroundStyle(.primary)
             .stackRow()
@@ -95,7 +89,6 @@ extension CGFloat {
 private struct FileDiffHeader: View {
     let project: Project
     let item: FileDiffItem
-    let status: GitRepositoryStatus?
     let model: FileDiffStackModel
     @Environment(AppModel.self) private var app
 
@@ -118,7 +111,7 @@ private struct FileDiffHeader: View {
                         .font(.caption)
                 }
                 // Filled for a change in the index or a commit, outlined for one only in the working tree.
-                GitStatusBadge(kind: reference.kind, staged: reference.stage != .unstaged)
+                GitStatusBadge(kind: reference.kind)
             }
             .padding(.horizontal, .stackRowInset)
             .padding(.vertical, 5)
@@ -141,36 +134,19 @@ private struct FileDiffHeader: View {
 
     @ViewBuilder
     private var menu: some View {
-        if let status {
-            switch reference.stage {
-            case .staged:
-                Button("Unstage Changes", systemImage: "tray.and.arrow.up") {
-                    Task { await project.git.model.unstage([item.file], in: status) }
+        if reference.repositoryRootURL.isFileURL {
+            Group {
+                Button("Open File", systemImage: "doc") {
+                    project.editor.openFile(reference.fileURL)
                 }
-                Divider()
-            case .unstaged:
-                Button("Stage Changes", systemImage: "tray.and.arrow.down") {
-                    Task { await project.git.model.stage([item.file], in: status) }
+                Button("Show in Files", systemImage: "sidebar.trailing") {
+                    project.reveal(reference.fileURL)
+                    app.openProjectTab(.files, in: project)
                 }
-                Button("Discard Changes…", systemImage: "arrow.uturn.backward", role: .destructive) {
-                    project.git.model.prompt = .discard([item.file], status)
-                }
-                Divider()
-            case .commit, .comparison:
-                EmptyView()
             }
+            .disabled(reference.kind == .deleted)
+            Divider()
         }
-        Group {
-            Button("Open File", systemImage: "doc") {
-                project.editor.openFile(reference.fileURL)
-            }
-            Button("Show in Files", systemImage: "sidebar.trailing") {
-                project.reveal(reference.fileURL)
-                app.openProjectTab(.files, in: project)
-            }
-        }
-        .disabled(reference.kind == .deleted)
-        Divider()
         Button("Copy Path", systemImage: "doc.on.doc") {
             Pasteboard.copy(reference.repositoryRelativePath)
         }
@@ -206,9 +182,6 @@ private struct FileDiffBody: View {
                 .frame(maxWidth: .infinity, minHeight: 44)
         case .text(let diff):
             DiffLinesText(diff: diff)
-        case .image(let old, let new):
-            ImageDiffView(old: old, new: new, kind: item.reference.kind)
-                .frame(height: 220)
         case .message(let message):
             Text(message)
                 .font(.callout)
@@ -247,7 +220,6 @@ final class FileDiffStackModel {
     enum Phase {
         case loading
         case text(RenderedDiff)
-        case image(old: Data?, new: Data?)
         case message(String)
     }
 
@@ -275,8 +247,7 @@ final class FileDiffStackModel {
     }
 
     private enum Raw {
-        case text(String)
-        case image(old: Data?, new: Data?)
+        case text(DiffFilePresentation)
         case failed(String)
     }
 
@@ -381,25 +352,21 @@ final class FileDiffStackModel {
         switch raw {
         case .failed(let message):
             phase = .message(message)
-        case .image(let old, let new):
-            phase = .image(old: old, new: new)
-        case .text(let hunks):
-            let presentation = GitDiffPresentation(raw: hunks)
-            let kinds = presentation.lineKinds.values
-            let lines = GitLineCounts(added: kinds.count { $0 == .added }, removed: kinds.count { $0 == .removed })
+        case .text(let diff):
+            let lines = diff.counts
             counts = lines
-            byteCount = hunks.utf8.count
+            byteCount = diff.byteCount
             if LargeDiff.foldReason(changedLines: lines.added + lines.removed, bytes: byteCount) != nil,
                !revealed.contains(reference) {
                 // Folded now its size is known; drawn once it's revealed.
                 entries[reference] = Entry(phase: .loading, counts: lines, byteCount: byteCount)
                 return
             }
-            if presentation.lineKinds.isEmpty {
-                phase = .message(hunks.isEmpty ? "No diff available." : "Binary file not shown.")
+            if lines.isEmpty {
+                phase = .message("No text changes to display.")
             } else {
                 phase = .text(await RenderedDiff.render(
-                    presentation,
+                    GitDiffPresentation(diff),
                     fileExtension: reference.fileURL.pathExtension.lowercased(),
                     layout: request.style.layout,
                     fontSize: request.style.fontSize,
@@ -424,12 +391,6 @@ final class FileDiffStackModel {
 
     private static func fetch(_ reference: GitDiffReference, in project: Project) async -> Raw {
         do {
-            if FileTypes.isImage(reference.fileURL.path) {
-                guard case .images(let old, let new) = try await project.git(.imageDiff(reference), in: reference.repositoryRootURL) else {
-                    throw HostClientError.unexpectedReply
-                }
-                return .image(old: old, new: new)
-            }
             guard case .diff(let hunks) = try await project.git(.diff(reference), in: reference.repositoryRootURL) else {
                 throw HostClientError.unexpectedReply
             }

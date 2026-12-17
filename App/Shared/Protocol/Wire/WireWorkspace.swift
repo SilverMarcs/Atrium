@@ -1,60 +1,41 @@
 import Foundation
 
-nonisolated struct WireWorkspace: Codable, Sendable, Hashable, Identifiable {
-    var id: UUID
-    var name: String
-    /// Home-relative path of the primary folder, for display.
-    var directory: String
-    /// Every folder of the project on the host, the primary one first. One
-    /// that's a repository's top folder has Source Control.
-    var folders: [String]
-    /// The detected or chosen project type's raw value.
-    var projectType: String
-    /// Asset name of the detected project type's icon, if any.
-    var projectIcon: String?
-    /// Fetch with `HostRequest.icon(key:)`; the key changes whenever the icon does.
-    var customIconKey: String?
-    /// Drafts put aside, newest first.
-    var scratchpad: [ScratchpadDraft]
-    /// How many of the project's saved commands are running.
-    var runningCommandCount: Int
+/// Only these decorations come from the Mac. A companion subscribes to its
+/// own T3 project list, including draft defaults and tracked folders.
+nonisolated struct WorkspaceMetadata: Codable, Hashable, Sendable {
+    let order: Int
+    let mainCheckouts: [String: String]
+    let directory: String
+    let projectType: String
+    let projectIcon: String?
+    let customIconKey: String?
+    let scratchpad: [ScratchpadDraft]
+    let runningCommandCount: Int
+}
 
-    /// The project's primary folder on the host, where agents start and
-    /// commands run.
+nonisolated extension WireWorkspace {
     var path: String { folders.first ?? "" }
+    var directory: String { metadata?.directory ?? path }
+    var projectType: String { metadata?.projectType ?? "none" }
+    var projectIcon: String? { metadata?.projectIcon }
+    var customIconKey: String? { metadata?.customIconKey }
+    var scratchpad: [ScratchpadDraft] { metadata?.scratchpad ?? [] }
+    var runningCommandCount: Int { metadata?.runningCommandCount ?? 0 }
+}
 
-    init(
-        id: UUID,
-        name: String,
-        directory: String,
-        folders: [String],
-        projectType: String,
-        projectIcon: String? = nil,
-        customIconKey: String? = nil,
-        scratchpad: [ScratchpadDraft],
-        runningCommandCount: Int
-    ) {
-        self.id = id
-        self.name = name
-        self.directory = directory
-        self.folders = folders
-        self.projectType = projectType
-        self.projectIcon = projectIcon
-        self.customIconKey = customIconKey
-        self.scratchpad = scratchpad
-        self.runningCommandCount = runningCommandCount
+nonisolated extension WireTasksSnapshot {
+    mutating func apply(_ sidebar: T3Sidebar) {
+        tasks = sidebar.tasks
+        snoozePresets = sidebar.snoozePresets
+        olderSettled = sidebar.olderSettled
     }
 
-    init(from decoder: any Decoder) throws {
-        let container = try decoder.container(keyedBy: CodingKeys.self)
-        id = try container.decode(UUID.self, forKey: .id)
-        name = container.lenient(.name, or: "")
-        directory = container.lenient(.directory, or: "")
-        folders = container.lenient(.folders, or: [])
-        projectType = container.lenient(.projectType, or: "")
-        projectIcon = container.lenient(.projectIcon, or: nil)
-        customIconKey = container.lenient(.customIconKey, or: nil)
-        scratchpad = container.lenient(.scratchpad, or: [])
-        runningCommandCount = container.lenient(.runningCommandCount, or: 0)
+    mutating func decorate(with metadata: [UUID: WorkspaceMetadata]) {
+        for index in workspaces.indices {
+            workspaces[index].metadata = metadata[workspaces[index].id]
+        }
+        // Keep Projects drag ordering. New T3 rows stay visible while their
+        // host metadata is still in flight.
+        workspaces.sort { ($0.metadata?.order ?? .max) < ($1.metadata?.order ?? .max) }
     }
 }

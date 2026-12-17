@@ -1,15 +1,15 @@
 import SwiftUI
 
-/// An agent's reply. One chip above its text counts every tool call it made,
-/// and opens its reports and the progress notes of a finished turn. While
-/// working, all text stays visible. Pages sit between the chip and text; Copy
-/// and Fork below it.
+extension TranscriptMessage {
+    var replyText: String? {
+        guard t3?.folded != true else { return nil }
+        let texts = blocks.compactMap(\.text)
+        return texts.isEmpty ? nil : texts.joined(separator: "\n\n")
+    }
+}
+
 struct AssistantMessageView: View {
-    let blocks: [TranscriptBlock]
-    let isStreaming: Bool
-    /// The notes that sit in its steps, from `ConversationTurns.progressIDs(in:)`.
-    let progressIDs: Set<String>
-    /// Forks the chat through this reply; nil where it can't be forked.
+    let message: TranscriptMessage
     var fork: (() -> Void)?
     #if os(macOS)
     /// Written here, read only by the actions, so hovering doesn't redraw the reply.
@@ -17,25 +17,22 @@ struct AssistantMessageView: View {
     #endif
 
     var body: some View {
-        let reply = AssistantReply(blocks: blocks, progressIDs: progressIDs)
+        let foldID = message.t3?.folded == true ? message.id : nil
+        let steps = message.blocks.filter { $0.text == nil }
+        let text = message.replyText
+        let isStreaming = message.t3?.streaming == true
         VStack(alignment: .leading, spacing: 10) {
-            if !reply.steps.isEmpty {
-                AssistantStepsButton(steps: reply.steps)
+            if foldID != nil || !steps.isEmpty {
+                AssistantStepsButton(steps: steps, summary: message.t3?.label, foldID: foldID)
             }
-            ForEach(reply.pages) { block in
-                if let page = block.page {
-                    ChatPageView(page: page)
-                }
-            }
-            // The notes read as one document, so they select together.
-            if let text = reply.text {
+            if let text {
                 MarkdownText(text: text)
             }
-            if !isStreaming, reply.text != nil || fork != nil {
+            if !isStreaming, text != nil || fork != nil {
                 #if os(macOS)
-                ReplyActions(text: reply.text, fork: fork, hover: hover)
+                ReplyActions(text: text, fork: fork, hover: hover)
                 #else
-                ReplyActions(text: reply.text, fork: fork)
+                ReplyActions(text: text, fork: fork)
                 #endif
             }
         }

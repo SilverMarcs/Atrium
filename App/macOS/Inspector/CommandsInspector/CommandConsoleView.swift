@@ -97,8 +97,8 @@ private struct CommandInputBar: View {
     private func handle(_ press: KeyPress) -> KeyPress.Result {
         if press.modifiers == .control, command.isRunning {
             switch press.key.character {
-            case "c", "\u{03}": console.perform(.key(.interrupt))
-            case "d", "\u{04}": console.perform(.key(.endOfInput))
+            case "c", "\u{03}": console.press(.interrupt)
+            case "d", "\u{04}": console.press(.endOfInput)
             default: return .ignored
             }
             return .handled
@@ -107,7 +107,7 @@ private struct CommandInputBar: View {
         let isUp = press.key == .upArrow
         if command.isRunning {
             guard console.draft.isEmpty else { return .ignored }
-            console.perform(.key(isUp ? .up : .down))
+            console.press(isUp ? .up : .down)
         } else if isUp {
             console.recallPrevious()
         } else {

@@ -11,13 +11,9 @@ struct TaskDetailToolbar: ToolbarContent {
     /// item throughout, then what the tab shown adds. Collapse is the
     /// inspector's, which stays in the toolbar while the inspector is away.
     var body: some ToolbarContent {
-        // On the chat, New Chat; on a page, back and forward through its
-        // history; on a simulator, which one, in the title's place.
         ToolbarItem(placement: .navigation) {
             if case .browser(let browser)? = shown {
                 BrowserNavigationButtons(browser: browser)
-            } else if case .simulator(let simulator)? = shown {
-                SimulatorToolbarPicker(tab: simulator)
             } else if shown == nil {
                 TaskLeadingButton(item: item)
             }
@@ -54,16 +50,20 @@ private struct TaskLeadingButton: View {
 /// Back and forward through a page's history, in the navigation style,
 /// which stays before the title; a plain control group lands after it.
 struct BrowserNavigationButtons: View {
-    let browser: AgentBrowser
+    let browser: BrowserTab
 
     var body: some View {
         ControlGroup {
-            Button("Back", systemImage: "chevron.left") { browser.userActs { Task { try? await browser.goBack() } } }
-                .disabled(!browser.canGoBack)
-                .help("Back")
-            Button("Forward", systemImage: "chevron.right") { browser.userActs { Task { try? await browser.goForward() } } }
-                .disabled(!browser.canGoForward)
-                .help("Forward")
+            Button("Back", systemImage: "chevron.left") {
+                browser.stream.command(["type": "history", "delta": -1] as [String: Any])
+            }
+            .disabled(!browser.canGoBack)
+            .help("Back")
+            Button("Forward", systemImage: "chevron.right") {
+                browser.stream.command(["type": "history", "delta": 1] as [String: Any])
+            }
+            .disabled(!browser.canGoForward)
+            .help("Forward")
         }
         .controlGroupStyle(.navigation)
     }

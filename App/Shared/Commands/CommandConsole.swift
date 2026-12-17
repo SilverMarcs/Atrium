@@ -16,7 +16,13 @@ final class CommandConsole {
     /// The history entry shown in place of the draft, while recalling.
     private var recalled: Int?
     private var draftBeforeRecall = ""
-    private static var consoles: [UUID: CommandConsole] = [:]
+    // Inherited T3 project scripts can have the same ID in multiple projects.
+    private struct Key: Hashable {
+        let hostID: String
+        let workspaceID: UUID
+        let commandID: UUID
+    }
+    private static var consoles: [Key: CommandConsole] = [:]
 
     private init(host: HostClient, workspaceID: UUID, commandID: UUID) {
         self.host = host
@@ -26,14 +32,15 @@ final class CommandConsole {
 
     /// The console of a command, with what was typed and run in it so far.
     static func of(_ commandID: UUID, in workspaceID: UUID, on host: HostClient) -> CommandConsole {
-        if let console = consoles[commandID] { return console }
+        let key = Key(hostID: host.id, workspaceID: workspaceID, commandID: commandID)
+        if let console = consoles[key], console.host === host { return console }
         let console = CommandConsole(host: host, workspaceID: workspaceID, commandID: commandID)
-        consoles[commandID] = console
+        consoles[key] = console
         return console
     }
 
     var command: WireCommand? { host.commands[workspaceID]?.first { $0.id == commandID } }
-    var output: WireCommandOutput? { host.commandOutputs[commandID] }
+    var output: WireCommandOutput? { host.commandOutputs[topic] }
     var topic: HostTopic { .commandOutput(workspaceID: workspaceID, commandID: commandID) }
     /// Where a run starts: the project folder in the checkout the project shows.
     var directory: String { host.scope(for: workspaceID).root.filePath }
@@ -41,7 +48,12 @@ final class CommandConsole {
     func submit() {
         guard let command else { return }
         if command.isRunning {
-            perform(.input(draft))
+            guard let run = output?.live else {
+                host.actionError = "This command is still connecting."
+                return
+            }
+            host.send(.terminal(action: .input, workspaceID: workspaceID, commandID: commandID,
+                                runID: run.runID, data: draft + "\r"))
             draft = ""
             return
         }
@@ -58,8 +70,18 @@ final class CommandConsole {
         recalled = nil
     }
 
-    func perform(_ action: CommandAction) {
-        host.send(.command(workspaceID: workspaceID, commandID: commandID, action: action))
+    func press(_ key: CommandKey) {
+        guard let output, let run = output.live else { return }
+        host.send(.terminal(action: .input, workspaceID: workspaceID, commandID: commandID,
+                            runID: run.runID, data: key.text(applicationCursorKeys: output.usesApplicationCursorKeys)))
+    }
+
+    func clear() {
+        if let run = output?.live, command?.isRunning == true {
+            host.send(.terminal(action: .clear, workspaceID: workspaceID, commandID: commandID, runID: run.runID))
+        } else {
+            host.send(.command(workspaceID: workspaceID, commandID: commandID, action: .clear))
+        }
     }
 
     /// Shows the previous one-off script in place of the draft.

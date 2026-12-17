@@ -79,56 +79,21 @@ final class ProjectScope {
         return [selected.name, branch].compactMap(\.self).joined(separator: " · ")
     }
 
-    /// The project's folders as pickers list them: those the task this scope
-    /// follows didn't change, in the project's order, then the repositories
-    /// it changed files in, the most recently changed first. A task working
-    /// in a linked worktree offers only the repositories it locks, unsplit.
-    var pickableFolders: (unchanged: [ProjectFolder], changed: [ProjectFolder]) {
-        let folders = folders
-        let locked = lockedFolders(of: folders)
-        guard locked.isEmpty else { return (locked, []) }
-        let changed = changedRepositoryURLs.compactMap { repository in folders.first { $0.status?.mainRepositoryURL == repository } }
-        return (folders.filter { !changed.contains($0) }, changed)
-    }
-
-    /// The folders the followed task's changes are in: the repositories it
-    /// works in or changed files in, in the project's order. Every folder
-    /// for a task that hasn't touched one, or when none is followed.
+    /// A task in a linked worktree keeps the inspector on that checkout.
     var taskFolders: [ProjectFolder] {
         let folders = folders
-        let repositories = Set(changedRepositoryURLs + [worktreeRepository].compactMap(\.self))
-        let touched = folders.filter { repositories.contains($0.key) }
-        return touched.isEmpty ? folders : touched
+        guard let worktreeRepository,
+              let folder = folders.first(where: { $0.key == worktreeRepository }) else { return folders }
+        return [folder]
     }
 
-    /// How many folders pickers offer.
-    var pickableFolderCount: Int {
-        let (unchanged, changed) = pickableFolders
-        return unchanged.count + changed.count
-    }
+    var pickableFolderCount: Int { taskFolders.count }
 
-    /// Main checkouts of the repositories the followed task changed files in.
-    private var changedRepositoryURLs: [URL] = []
-    /// The task followed and the checkouts last shown for it.
-    @ObservationIgnored private var followed: (taskID: String, checkouts: Set<TaskCheckout>)?
-
-    /// The repository whose linked worktree the followed task works in. Its
-    /// agent picked its checkouts, so the project's pages offer only the
-    /// repositories it works in, each without another branch or worktree to pick.
+    @ObservationIgnored private var followed: (taskID: String, checkout: TaskCheckout?)?
     private var worktreeRepository: URL?
 
-    /// The folders of the repositories a task working in a linked worktree
-    /// keeps as its agent left them: the one it works in and those it
-    /// changed files in. Empty for any other task.
-    private func lockedFolders(of folders: [ProjectFolder]) -> [ProjectFolder] {
-        guard let worktreeRepository else { return [] }
-        let repositories = changedRepositoryURLs.contains(worktreeRepository) ? changedRepositoryURLs : [worktreeRepository] + changedRepositoryURLs
-        return repositories.compactMap { repository in folders.first { $0.status?.mainRepositoryURL == repository } }
-    }
-
-    /// Whether a repository's branch and worktree stay as the followed task's agent left them.
     func isLocked(_ status: GitRepositoryStatus) -> Bool {
-        lockedFolders(of: folders).contains { $0.key == status.mainRepositoryURL }
+        status.mainRepositoryURL == worktreeRepository
     }
 
     /// Shows the task coming on screen unless it's the one followed, which
@@ -137,32 +102,22 @@ final class ProjectScope {
         if followed?.taskID != task.id { show(task) }
     }
 
-    /// Shows the checkouts a task works in as it opens: each repository it
-    /// changed files in through the checkout it changed them in, every other
-    /// one through its main checkout, and the one it works in now picked.
+    /// Select the checkout T3 reports when opening the task.
     func show(_ task: WireTask) {
         followed = nil
         update(task)
     }
 
-    /// Keeps up with the task shown as it works. What's shown changes again
-    /// only once it changes files in another checkout or moves to one, so a
-    /// checkout picked in between stays, and an agent going back and forth
-    /// between its checkouts doesn't switch them each time.
+    /// Preserve a manually selected folder until the task or its checkout changes.
     func update(_ task: WireTask) {
-        let changed = task.changedCheckouts ?? []
-        let repositories = changed.map(\.repository)
-        if repositories != changedRepositoryURLs { changedRepositoryURLs = repositories }
-        let worktreeRepository = task.checkout?.worktree == nil ? nil : task.checkout?.repository
-        if worktreeRepository != self.worktreeRepository { self.worktreeRepository = worktreeRepository }
-        // A task in none of the project's repositories shows them all through
-        // their main checkouts, not as the last task shown left them.
-        let checkouts = changed + (task.checkout.map { [$0] } ?? [])
-        if let followed, followed.taskID == task.id, followed.checkouts == Set(checkouts) { return }
-        followed = (task.id, Set(checkouts))
-        worktrees = [:]
-        for checkout in checkouts {
-            worktrees[checkout.repository] = checkout.worktree?.standardizedFileURL
+        if let followed, followed.taskID == task.id, followed.checkout == task.checkout { return }
+        followed = (task.id, task.checkout)
+        if let checkout = task.checkout, let worktree = checkout.worktree {
+            worktreeRepository = checkout.repository
+            worktrees = [checkout.repository: worktree.standardizedFileURL]
+        } else {
+            worktreeRepository = nil
+            worktrees = [:]
         }
         selectedFolder = task.checkout?.repository
     }
@@ -170,7 +125,6 @@ final class ProjectScope {
     /// Stops following the task shown, once another project's or none is.
     func release() {
         followed = nil
-        if !changedRepositoryURLs.isEmpty { changedRepositoryURLs = [] }
         if worktreeRepository != nil { worktreeRepository = nil }
     }
 

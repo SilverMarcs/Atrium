@@ -1,6 +1,10 @@
 import AppKit
 import SwiftUI
 
+private extension GitDiffLineKind {
+    var color: NSColor { self == .added ? .systemGreen : .systemRed }
+}
+
 /// One column of a diff ready to show: its lines and their highlighted text.
 struct DiffColumnText {
     let presentation: GitDiffPresentation

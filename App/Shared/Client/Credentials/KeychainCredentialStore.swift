@@ -1,4 +1,5 @@
 import Foundation
+import Security
 
 /// The apps' credentials. Tokens live in the Keychain; the hosts' relay IDs
 /// and public keys and this install's device id are not secret, so they live
@@ -31,20 +32,14 @@ final class KeychainCredentialStore: CredentialStore {
     }
 
     func token(for host: PairedHost) -> String? {
-        #if DEBUG
-        return defaults.string(forKey: debugTokenKey(for: host))
-        #else
         guard case .found(let data) = keychainItem(for: host).read() else { return nil }
         return String(data: data, encoding: .utf8)
-        #endif
     }
 
-    func save(_ host: PairedHost, token: String) {
-        #if DEBUG
-        defaults.set(token, forKey: debugTokenKey(for: host))
-        #else
-        keychainItem(for: host).save(Data(token.utf8))
-        #endif
+    func save(_ host: PairedHost, token: String) throws {
+        guard keychainItem(for: host).save(Data(token.utf8)) == errSecSuccess else {
+            throw HostClientError.rejected("Couldn’t save this pairing in Keychain. Unlock this device and pair again with a fresh link.")
+        }
         store(pairedHosts.adding(host))
     }
 
@@ -53,11 +48,7 @@ final class KeychainCredentialStore: CredentialStore {
     }
 
     func forget(_ host: PairedHost) {
-        #if DEBUG
-        defaults.removeObject(forKey: debugTokenKey(for: host))
-        #else
         keychainItem(for: host).delete()
-        #endif
         store(pairedHosts.filter { $0.id != host.id })
     }
 
@@ -66,11 +57,6 @@ final class KeychainCredentialStore: CredentialStore {
             defaults.set(data, forKey: Self.pairedHostsKey)
         }
     }
-
-    #if DEBUG
-    /// Development builds keep tokens in their own defaults, away from the Keychain.
-    private func debugTokenKey(for host: PairedHost) -> String { "debug.deviceToken.\(host.id)" }
-    #endif
 
     private func keychainItem(for host: PairedHost) -> KeychainItem {
         KeychainItem(service: keychainService, account: "deviceToken.\(host.id)")

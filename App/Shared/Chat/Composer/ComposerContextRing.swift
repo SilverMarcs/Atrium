@@ -1,10 +1,17 @@
 import SwiftUI
 
+private extension ThreadTokenUsage {
+    var usedPercent: Int {
+        guard let maxTokens, maxTokens > 0 else { return 0 }
+        return Int(min(100, Double(usedTokens) * 100 / Double(maxTokens)).rounded())
+    }
+}
+
 /// How much of the model's context the chat uses, as a thin ring just before
 /// the composer's model menu, in the menu's own color. Clicking it shows the
 /// share and the token counts.
 struct ComposerContextRing: View {
-    let usage: WireContextUsage
+    let usage: ThreadTokenUsage
     @State private var showsDetails = false
 
     // On the Mac, about as tall as the dictation waveform. On iPhone and
@@ -60,12 +67,12 @@ struct ComposerContextRing: View {
 
 /// The context popover: the share used, then the tokens against the window.
 private struct ContextUsageDetails: View {
-    let usage: WireContextUsage
+    let usage: ThreadTokenUsage
 
     var body: some View {
         VStack(alignment: .leading, spacing: 2) {
             Text("\(usage.usedPercent)% context used")
-            Text("\(Self.format(usage.tokens)) / \(Self.format(usage.window)) tokens")
+            Text("\(Self.format(usage.usedTokens)) / \(Self.format(usage.maxTokens ?? 0)) tokens")
                 .foregroundStyle(.secondary)
                 .monospacedDigit()
         }

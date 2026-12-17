@@ -7,14 +7,16 @@ nonisolated struct TaskDraft: Identifiable, Equatable, Sendable {
     /// return the task it already created.
     let key = UUID()
     var workspaceID: UUID
-    /// The agent the host creates the task with.
-    var provider: AgentProvider
+    /// Set only after choosing an account or model in the composer.
+    var providerOverride: AgentProvider?
+    /// Explicit user choices. Project defaults stay live until launch.
     var settings: TaskStartSettings?
+    /// T3's projection for the current choices, for display only.
+    var preview: WireTask?
+    var previewRevision: UUID?
     /// Where in the project's repository the task works. A folder that isn't
     /// a repository's main checkout has no choice; the task works in it.
-    var checkout: TaskStartCheckout
-    /// The order it sorts in while it stands in for its task.
-    let createdAt = Date.now
+    var checkoutOverride: TaskStartCheckout?
     /// The host is creating the task for the first prompt.
     var isCreating = false
     /// The task the host created, which the draft stands in for until the
@@ -23,7 +25,7 @@ nonisolated struct TaskDraft: Identifiable, Equatable, Sendable {
 
     private static let idPrefix = "draft-"
 
-    /// Stands in for the task's ID on this device; never sent to the host.
+    /// The runtime can project a draft under this ID without creating a thread.
     var id: String { Self.idPrefix + key.uuidString }
 
     /// Whether an ID is a draft's rather than one of the host's tasks.

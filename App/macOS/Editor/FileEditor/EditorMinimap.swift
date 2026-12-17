@@ -1,32 +1,14 @@
 import AppKit
 
 final class EditorMinimap: NSView {
-    var totalLines: Int = 1 { didSet { needsDisplay = true } }
     var width: CGFloat = 20
     var onScrollToFraction: ((CGFloat) -> Void)?
-
-    // Consolidated marker ranges for efficient drawing
-    private(set) var markerRanges: [(startLine: Int, endLine: Int, color: NSColor)] = []
 
     // Viewport fraction (0–1)
     var viewportStart: CGFloat = 0
     var viewportEnd: CGFloat = 0.1
 
     override var isFlipped: Bool { true }
-
-    func setMarkers(_ lineColors: [Int: NSColor]) {
-        let sorted = lineColors.sorted { $0.key < $1.key }
-        var ranges: [(startLine: Int, endLine: Int, color: NSColor)] = []
-        for (line, color) in sorted {
-            if let last = ranges.last, last.endLine == line - 1, last.color == color {
-                ranges[ranges.count - 1] = (last.startLine, line, color)
-            } else {
-                ranges.append((line, line, color))
-            }
-        }
-        markerRanges = ranges
-        needsDisplay = true
-    }
 
     func updateViewport(from scrollView: NSScrollView) {
         guard let documentView = scrollView.documentView else { return }
@@ -43,18 +25,7 @@ final class EditorMinimap: NSView {
 
     override func draw(_ dirtyRect: NSRect) {
         let height = bounds.height
-        guard totalLines > 0, height > 0 else { return }
-
-        // Markers
-        let pixelsPerLine = height / CGFloat(totalLines)
-        let markerHeight = max(pixelsPerLine, 1.5)
-
-        for (startLine, endLine, color) in markerRanges {
-            let y = CGFloat(startLine - 1) * pixelsPerLine
-            let h = CGFloat(endLine - startLine + 1) * pixelsPerLine
-            color.withAlphaComponent(0.5).setFill()
-            NSRect(x: 0, y: y, width: bounds.width, height: max(h, markerHeight)).fill()
-        }
+        guard height > 0 else { return }
 
         // Viewport indicator
         let vpY = viewportStart * height

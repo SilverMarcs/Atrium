@@ -15,18 +15,15 @@ struct TaskSelectionMenu: View {
 
     var body: some View {
         if items.count == 1, let item = items.first {
-            TaskContextMenu(state: item.menuState) { perform($0, [item]) }
+            TaskContextMenu(state: item.menuState, presets: item.host.tasks?.snoozePresets ?? []) { perform($0, [item]) }
         } else if items.count > 1 {
             ForEach(Self.groups, id: \.self) { group in
                 Section {
                     ForEach(group, id: \.self) { action in
-                        let targets = items.filter { $0.task.menuState.offers(action) }
+                        let targets = items.filter { $0.task.actions.allows(action) }
                         if case .snooze = action, !targets.isEmpty {
                             Menu(action.title(count: items.count), systemImage: action.systemImage) {
-                                snoozeButtons(SnoozeDuration.menu, targets)
-                                Menu("More") {
-                                    snoozeButtons(SnoozeDuration.more, targets)
-                                }
+                                snoozeButtons(targets.first?.host.tasks?.snoozePresets ?? [], targets)
                             }
                         } else if !targets.isEmpty {
                             Button(action.title(count: items.count), systemImage: action.systemImage,
@@ -40,7 +37,7 @@ struct TaskSelectionMenu: View {
         }
     }
 
-    private func snoozeButtons(_ durations: [SnoozeDuration], _ targets: [HostTask]) -> some View {
+    private func snoozeButtons(_ durations: [SnoozePreset], _ targets: [HostTask]) -> some View {
         ForEach(durations) { duration in
             Button(duration.title) { perform(.snooze(duration), targets) }
         }
@@ -57,7 +54,7 @@ extension TaskMenuAction {
         case .snooze: "Snooze Threads"
         case .unsnooze: "Unsnooze Threads"
         case .delete: "Delete Threads"
-        case .markRead, .markUnread, .fork, .forkInto, .rename: title
+        case .markRead, .markUnread, .fork, .rename: title
         }
     }
 }

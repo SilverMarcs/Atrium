@@ -43,7 +43,6 @@ private struct PullRequestPage: View {
         var isConnected: Bool
     }
 
-    /// The chat's project, whose checkout of the repository its files are compared in.
     private var workspaceID: UUID? { host.task(taskID)?.workspaceID }
 
     var body: some View {
@@ -78,7 +77,7 @@ private struct PullRequestPage: View {
         }
         .task(id: LoadKey(pullRequest: pullRequest, refreshes: model.refreshes, isConnected: host.isConnected)) {
             guard host.isConnected else { return }
-            await model.load(pullRequest, workspaceID: workspaceID)
+            await model.load()
         }
         .alert("Couldn’t Update \(pullRequest.numberText)", isPresented: $model.actionError.isPresent()) {
             Button("OK") {}
@@ -120,24 +119,21 @@ private struct PullRequestPage: View {
             switch pullRequest.state {
             case .draft:
                 Button("Ready for Review") { model.start(.markReady) }
+                    .disabled(model.details?.actions.contains("ready") != true)
             case .open:
                 let methods = model.details?.mergeMethods ?? []
-                let isConflicting = model.details?.mergeability == .conflicting
-                // Waits on its details for the ways its repository merges.
                 Menu("Merge") {
-                    Section {
-                        ForEach(methods, id: \.self) { method in
-                            Button(method.title) { confirming = .merge(method) }
-                                .disabled(isConflicting)
-                        }
-                    } header: {
-                        if isConflicting { Text("Resolve its conflicts first") }
+                    ForEach(methods, id: \.self) { method in
+                        Button(method.title) { confirming = .merge(method) }
                     }
-                    Toggle("Delete Branch After Merging", isOn: $model.deletesBranch)
+                    if model.details?.canDeleteBranch == true {
+                        Toggle("Delete Branch After Merging", isOn: $model.deletesBranch)
+                    }
                 }
                 .disabled(methods.isEmpty)
             case .closed:
                 Button("Reopen") { model.start(.reopen) }
+                    .disabled(model.details?.actions.contains("reopen") != true)
             case .merged:
                 EmptyView()
             }
@@ -173,15 +169,17 @@ private struct PullRequestPage: View {
         Menu {
             if pullRequest.isOpen {
                 Section {
-                    if pullRequest.state == .open {
+                    if model.details?.actions.contains("draft") == true {
                         Button("Convert to Draft", systemImage: "pencil") { model.start(.convertToDraft) }
                     }
-                    Button("Close Pull Request…", systemImage: "xmark.circle", role: .destructive) { confirming = .close }
+                    if model.details?.actions.contains("close") == true {
+                        Button("Close Pull Request…", systemImage: "xmark.circle", role: .destructive) { confirming = .close }
+                    }
                 }
                 .disabled(model.isUpdating)
             }
             Section {
-                Button("Open on GitHub", systemImage: "arrow.up.right") { host.openOnGitHub([pullRequest], of: taskID) }
+                Button("Open on GitHub", systemImage: "arrow.up.right") { host.openOnGitHub([pullRequest]) }
                 Button("Copy Link", systemImage: "link") { Pasteboard.copy(pullRequest.url.absoluteString) }
             }
         } label: {
@@ -193,7 +191,7 @@ private struct PullRequestPage: View {
 
     @ViewBuilder
     private var files: some View {
-        if let stage = model.stage, let repository = pullRequest.local?.repository, let workspaceID {
+        if let stage = model.stage, let workspaceID {
             if model.files.isEmpty {
                 ContentUnavailableView("No Changes", systemImage: "doc.richtext")
             } else {
@@ -201,7 +199,7 @@ private struct PullRequestPage: View {
                 List {
                     Section {
                         ForEach(model.files) { file in
-                            NavigationLink(value: Route.fileDiff(workspace, file: file, repository: repository, stage: stage)) {
+                            NavigationLink(value: Route.fileDiff(workspace, file: file, repository: model.url, stage: stage)) {
                                 ChangedFileLabel(file: file)
                             }
                         }
@@ -212,6 +210,8 @@ private struct PullRequestPage: View {
             }
         } else if let error = model.filesError {
             ContentUnavailableView("Files Unavailable", systemImage: "doc.questionmark", description: Text(error))
+        } else if model.stage != nil {
+            ContentUnavailableView("Project Unavailable", systemImage: "folder.badge.questionmark")
         } else {
             ProgressView()
         }

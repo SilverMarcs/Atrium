@@ -28,7 +28,6 @@ struct TaskMoreMenu: View {
                 Section {
                     ProjectLinks(
                         workspace: WorkspaceRef(hostID: item.host.id, workspaceID: workspaceID),
-                        taskID: item.task.id,
                         hasRunningCommands: item.runningCount > 0
                     )
                 } header: {

@@ -9,7 +9,6 @@ final class TaskComposer {
     let dictation = ComposerDictation()
     private var ordinaryDraft = ""
     private(set) var messageEdit: ConversationMessageEdit?
-    private(set) var editedPromptID: UUID?
     /// Editing uses a separate draft, leaving the ordinary composer untouched.
     var draft: String {
         get { messageEdit?.text ?? ordinaryDraft }
@@ -27,13 +26,6 @@ final class TaskComposer {
         ComposerSkillQuery(draft: draft, selection: selection)
     }
 
-    /// Every skill for a bare /, else those whose names contain what's typed.
-    func matchingSkills(in skills: [AgentSkill]) -> [AgentSkill] {
-        guard let name = skillQuery?.name else { return [] }
-        return skills.filter { name.isEmpty || $0.name.localizedStandardContains(name) }
-            .sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
-    }
-
     /// Replaces the slash name being typed with `skill`'s, the caret after it.
     func selectSkill(_ skill: AgentSkill) {
         guard let query = skillQuery else { return }
@@ -43,7 +35,6 @@ final class TaskComposer {
     }
 
     private(set) var isSubmittingDictation = false
-    private(set) var isQueueingPrompt = false
     private(set) var feedback: ComposerFeedback?
     /// Changes when a transcript lands in the draft, so the field can take focus.
     private(set) var focusRequestID: UUID?
@@ -124,7 +115,7 @@ final class TaskComposer {
     #if os(iOS)
     var isTakingPhoto = false
 
-    static let maxImages = 4
+    static let maxImages = min(4, HostProtocol.maxPromptImages)
     /// As in Relay, context-menu dismissal must finish before it restores keyboard focus.
     static let contextMenuDismissalDelay: Duration = .milliseconds(200)
     #else
@@ -135,19 +126,6 @@ final class TaskComposer {
     static let contextMenuDismissalDelay: Duration = .zero
     #endif
 
-    /// Not while an edit is saving, and not the message already being edited,
-    /// which would throw away its draft.
-    func canBeginEditing(_ messageID: String) -> Bool {
-        messageEdit?.isSubmitting != true && messageEdit?.messageID != messageID
-    }
-
-    func beginEditing(_ message: TranscriptMessage, in item: HostTask) {
-        guard canBeginEditing(message.id),
-              let edit = ConversationMessageEdit(message: message, item: item) else { return }
-        dictation.cancel()
-        messageEdit = edit
-    }
-
     func cancelEdit() {
         guard messageEdit?.isSubmitting != true else { return }
         dictation.cancel()
@@ -155,9 +133,9 @@ final class TaskComposer {
     }
 
     /// Starts recording, or stops and inserts its transcript at the editor's selection.
-    func toggleDictation(using settings: DictationSettings) {
-        guard !isSubmittingDictation, settings.isEnabled else { return }
-        dictation.toggle(provider: OpenAITranscriber(apiKey: settings.apiKey), feedback: { [weak self] kind in
+    func toggleDictation(on host: HostClient) {
+        guard !isSubmittingDictation else { return }
+        dictation.toggle(host: host, feedback: { [weak self] kind in
             self?.provideFeedback(kind)
         }) { [weak self] text in
             guard let self else { return }
@@ -175,11 +153,12 @@ final class TaskComposer {
         feedback = ComposerFeedback(kind: kind)
     }
 
-    var remainingImageSlots: Int { max(Self.maxImages - images.count - (messageEdit?.images.count ?? 0), 0) }
+    var remainingImageSlots: Int { max(Self.maxImages - images.count - (messageEdit?.queuedImageCount ?? 0), 0) }
 
     /// Whether there's a prompt, a quote or an image to send.
     var hasContent: Bool {
-        !draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || hasAttachments || messageEdit?.images.isEmpty == false
+        !draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || hasAttachments
+            || (messageEdit?.queuedImageCount ?? 0) > 0
     }
 
     /// Whether Send stands in for Stop: the agent is working and there's
@@ -189,11 +168,11 @@ final class TaskComposer {
     }
 
     /// Busy only while the draft itself isn't ready: a recording being
-    /// transcribed, an edit or a queued prompt on its way. A prompt already
+    /// transcribed, or a queued edit being saved. A prompt already
     /// sent is the timeline's to show, so Send stays ready for the next.
     func sendState(for item: HostTask?) -> ComposerSendState {
         ComposerSendState(
-            isBusy: isSubmittingDictation || messageEdit?.isSubmitting == true || isQueueingPrompt,
+            isBusy: isSubmittingDictation || messageEdit?.isSubmitting == true,
             offersStop: item.map { offersStop(for: $0.task.actions) } == true
         )
     }
@@ -274,7 +253,7 @@ final class TaskComposer {
         to item: HostTask,
         animator: any PromptSendAnimating,
         from sourceFrame: CGRect? = nil,
-        mode: SendMode = .steer
+        mode: SendMode = T3ComposerDefaults.followUpBehavior
     ) -> Bool {
         guard sendState(for: item) != .sending else { return false }
         if dictation.isActive {
@@ -295,10 +274,7 @@ final class TaskComposer {
     private func sendDraft(to item: HostTask, animator: any PromptSendAnimating, from sourceFrame: CGRect?, mode: SendMode) -> Bool {
         if let edit = messageEdit {
             Task {
-                _ = await edit.submit { text, images in
-                    messageEdit = nil
-                    editedPromptID = send(text, images: images, to: item, animator: animator, from: sourceFrame)
-                }
+                if await edit.submit() { messageEdit = nil }
             }
             return false
         }
@@ -307,6 +283,10 @@ final class TaskComposer {
         }
         guard hasContent else { return false }
         let text = ComposerQuote.prompt(quoting: quotes, draft: draft)
+        guard text.utf16.count <= T3ComposerDefaults.inputMaxCharacters else {
+            item.host.actionError = "Shorten this message to \(T3ComposerDefaults.inputMaxCharacters.formatted()) characters."
+            return false
+        }
         let task = item.task
         guard task.actions.contains(.prompt) else {
             item.host.actionError = task.status == .waiting
@@ -314,12 +294,11 @@ final class TaskComposer {
                 : "\(task.provider.name) can’t take a prompt right now."
             return false
         }
-        if mode == .queue, task.status.isWorking {
-            provideFeedback(.send)
-            queue(text, images: images, to: item)
-        } else {
-            _ = send(text, images: images.map(\.data), to: item, animator: animator, from: sourceFrame)
-        }
+        provideFeedback(.send)
+        let animationSource = sourceFrame ?? animator.sourceFrame?()
+        animator.willSend()
+        let promptID = item.host.sendPrompt(text, images: images.map(\.data), to: task.id, prefersQueue: mode == .queue)
+        animator.begin(promptID, text: text, hasImages: !images.isEmpty, from: animationSource)
         draft = ""
         images = []
         ordinaryQuotes = []
@@ -346,45 +325,14 @@ final class TaskComposer {
         return true
     }
 
-    /// Has the prompt wait for the agent's turn to end. One the host turns
-    /// down comes back to the composer, if it's still empty.
-    private func queue(_ text: String, images: [ComposerImage], to item: HostTask) {
-        isQueueingPrompt = true
-        Task {
-            defer { isQueueingPrompt = false }
-            do {
-                try await item.host.queuePrompt(text, images: images.map(\.data), to: item.task.id)
-            } catch {
-                if !hasContent {
-                    draft = text
-                    self.images = images
-                }
-                item.host.actionError = error.localizedDescription
-            }
-        }
+    func editQueuedPrompt(_ prompt: QueuedPrompt, of item: HostTask) {
+        guard messageEdit?.isSubmitting != true, messageEdit?.messageID != prompt.messageID else { return }
+        dictation.cancel()
+        messageEdit = ConversationMessageEdit(queued: prompt, item: item)
     }
 
-    /// Takes the task's queued prompt back into the composer to edit, ahead
-    /// of anything already drafted. Sending it again queues it again.
-    func editQueuedPrompt(of item: HostTask) {
-        guard messageEdit?.isSubmitting != true else { return }
-        Task {
-            do { restore(try await item.host.takeQueuedPrompt(from: item.task.id)) }
-            catch { item.host.actionError = error.localizedDescription }
-        }
-    }
-
-    /// Sends the waiting prompt through the ordinary steering path. One the
-    /// host doesn't take comes back to the composer with its images.
-    func sendQueuedPromptNow(of item: HostTask) {
-        Task {
-            do {
-                let prompt = try await item.host.takeQueuedPrompt(from: item.task.id)
-                item.host.sendPrompt(prompt.text, images: prompt.images, to: item.task.id)
-            } catch {
-                item.host.actionError = error.localizedDescription
-            }
-        }
+    func sendQueuedPromptNow(_ prompt: QueuedPrompt, of item: HostTask) {
+        item.host.send(.task(id: item.task.id, action: .sendQueued(runID: prompt.runID)))
     }
 
     /// Whether there's a draft to put aside in the scratchpad.
@@ -447,20 +395,18 @@ final class TaskComposer {
         }
     }
 
-    /// Stops the agent's turn. The prompt queued behind it comes back to the
-    /// composer rather than starting the next turn.
     func stop(_ item: HostTask) {
         provideFeedback(.stop)
         Task {
             do {
-                if let queued = try await item.host.interrupt(item.task.id) { restore(queued) }
+                try await item.host.interrupt(item.task.id)
             } catch {
                 item.host.actionError = error.localizedDescription
             }
         }
     }
 
-    /// Puts a prompt taken back from the queue or the scratchpad in the
+    /// Puts a prompt taken back from the scratchpad in the
     /// ordinary draft, ahead of anything already there.
     func restore(_ prompt: (text: String, images: [Data])) {
         if messageEdit?.isSubmitting != true { messageEdit = nil }
@@ -473,14 +419,5 @@ final class TaskComposer {
     func takeBack(_ text: String, images: [Data]) {
         draft = QueuedPrompt.joined(draft, to: text)
         self.images = images.map { ComposerImage(data: $0) } + self.images
-    }
-
-    private func send(_ text: String, images: [Data], to item: HostTask, animator: any PromptSendAnimating, from sourceFrame: CGRect?) -> UUID {
-        provideFeedback(.send)
-        let animationSource = sourceFrame ?? animator.sourceFrame?()
-        animator.willSend()
-        let promptID = item.host.sendPrompt(text, images: images, to: item.task.id)
-        animator.begin(promptID, text: text, hasImages: !images.isEmpty, from: animationSource)
-        return promptID
     }
 }

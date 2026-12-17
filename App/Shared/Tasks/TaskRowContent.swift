@@ -1,14 +1,9 @@
 import SwiftUI
 
-/// A task list row, shared by every client: the title and status, then the
-/// project and, when several hosts are listed, the host it's on, any snooze
-/// time, any background shell its agent left running, and the agent, grayed
-/// out once its session has ended.
-// TODO: Tapping a task that waits on an approval or question should offer
-// its answers right in the list (a popover or menu on the row), without
-// opening the chat.
+/// The title and status share the first line, with project, host, and provider below.
 struct TaskRowContent<ProjectIcon: View>: View {
     let title: String
+    var snippet: String?
     let projectName: String
     var hostName: String? = nil
     /// The symbol of the host it's on, shown with or instead of its name.
@@ -22,11 +17,8 @@ struct TaskRowContent<ProjectIcon: View>: View {
     let isSettled: Bool
     let snoozedUntil: Date?
     var pullRequests: [PullRequest] = []
-    /// Titles of the background shells its agent started that still run.
-    var backgroundShells: [String] = []
     var isDictating = false
     @ViewBuilder let projectIcon: ProjectIcon
-    @ScaledMetric(relativeTo: .subheadline) private var shellIconScale: CGFloat = 1
 
     var body: some View {
         VStack(alignment: .leading, spacing: 5) {
@@ -43,6 +35,12 @@ struct TaskRowContent<ProjectIcon: View>: View {
                 TaskStatusIndicator(status: status, hasUnreadResult: hasUnreadResult, isSettled: isSettled, waitingOn: waitingOn)
                     .controlSize(.mini)
                     .font(.caption2)
+            }
+            if let snippet, !snippet.isEmpty {
+                Text(verbatim: snippet)
+                    .font(.callout)
+                    .foregroundStyle(.secondary)
+                    .lineLimit(2)
             }
             HStack(spacing: 5) {
                 projectIcon
@@ -66,20 +64,6 @@ struct TaskRowContent<ProjectIcon: View>: View {
 
                 PullRequestIndicator(pullRequests: pullRequests)
 
-                if !backgroundShells.isEmpty {
-                    #if os(macOS)
-                    let shellIconSize = CGSize(width: 14, height: 11)
-                    #else
-                    let shellIconSize = CGSize(width: 15, height: 12)
-                    #endif
-                    ShellPromptGlyph()
-                        .stroke(.foreground, style: StrokeStyle(lineWidth: 1.25 * shellIconScale, lineCap: .round, lineJoin: .round))
-                        .frame(width: shellIconSize.width * shellIconScale, height: shellIconSize.height * shellIconScale)
-                        .accessibilityLabel("Background shell running")
-                        .accessibilityAddTraits(.isImage)
-                        .help(backgroundShells.joined(separator: "\n"))
-                }
-
                 ProviderIcon(provider: provider, isLive: status.isLive)
                     .help(provider.name)
             }
@@ -88,19 +72,6 @@ struct TaskRowContent<ProjectIcon: View>: View {
         }
         .padding(.vertical, 2)
         .padding(.horizontal, 1)
-    }
-}
-
-private struct ShellPromptGlyph: Shape {
-    func path(in rect: CGRect) -> Path {
-        var path = Path()
-        path.move(to: CGPoint(x: 2, y: 2.5))
-        path.addLine(to: CGPoint(x: 6.25, y: 6))
-        path.addLine(to: CGPoint(x: 2, y: 9.5))
-        path.move(to: CGPoint(x: 8.25, y: 9.5))
-        path.addLine(to: CGPoint(x: 13, y: 9.5))
-
-        return path.applying(CGAffineTransform(scaleX: rect.width / 15, y: rect.height / 12))
     }
 }
 

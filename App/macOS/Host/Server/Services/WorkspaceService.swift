@@ -6,21 +6,9 @@ import Foundation
 struct WorkspaceService {
     let workspaces: WorkspaceStore
 
-    func add(paths: [String]) -> HostReply {
-        guard let folders = Self.folders(paths) else { return .failed(message: "That folder no longer exists.") }
-        guard let primary = folders.first else { return .failed(message: "Choose a folder for the project.") }
-        if folders.count == 1, let existing = workspaces.workspaces.first(where: { $0.url.resolvingSymlinksInPath().filePath == primary }) {
-            return .workspace(id: existing.id)
-        }
-        let workspace = Workspace(name: URL(filePath: primary).lastPathComponent, folders: folders)
-        workspace.detectProjectType()
-        workspaces.addWorkspace(workspace)
-        return .workspace(id: workspace.id)
-    }
-
     /// The folders' paths as the host spells them, each once in the order
     /// given, or nil when one isn't a folder.
-    private static func folders(_ paths: [String]) -> [String]? {
+    static func folders(_ paths: [String]) -> [String]? {
         var folders: [String] = []
         for path in paths {
             var isDirectory: ObjCBool = false
@@ -31,12 +19,11 @@ struct WorkspaceService {
         return folders
     }
 
-    func perform(_ action: WorkspaceAction, on workspace: Workspace, isLocal: Bool) -> HostReply {
+    func perform(_ action: WorkspaceAction, on workspace: Workspace, isLocal: Bool) async -> HostReply {
         defer { workspaces.scheduleSave() }
         switch action {
-        case .rename(let name):
-            let name = name.trimmingCharacters(in: .whitespacesAndNewlines)
-            workspace.name = name.isEmpty ? workspace.url.lastPathComponent : name
+        case .setFolders, .remove:
+            return .unsupported
         case .addToScratchpad(let text, let images):
             guard images.count <= HostProtocol.maxPromptImages else {
                 return .failed(message: "A draft can have up to \(HostProtocol.maxPromptImages) images.")
@@ -68,11 +55,9 @@ struct WorkspaceService {
             guard let source = workspaces.workspaces.firstIndex(of: workspace) else { break }
             let destination = min(max(index, 0), workspaces.workspaces.count)
             workspaces.moveWorkspaces(from: IndexSet(integer: source), to: destination > source ? destination + 1 : destination)
-        case .remove:
-            guard isLocal else { return .hostOnly }
-            workspaces.deleteWorkspace(workspace)
         case .addCommand(let title, let script):
-            return .command(id: workspace.addCommand(title: title, script: script).id)
+            guard let script, !script.isEmpty else { return .command(id: workspace.addConsole(title: title).id) }
+            return await workspace.writeScripts(.init(workspaceID: workspace.id, create: .init(title: title, script: script)))
         case .runInTerminal(let directory, let script):
             guard workspace.access.allows(directory) else {
                 return .failed(message: "That folder isn’t part of this project.")
@@ -82,16 +67,17 @@ struct WorkspaceService {
             return .command(id: terminal.id)
         case .idleTerminal:
             return .command(id: workspace.idleTerminal().id)
-        case .setFolders(let paths):
-            guard isLocal else { return .hostOnly }
-            guard let folders = Self.folders(paths) else { return .failed(message: "That folder no longer exists.") }
-            guard !folders.isEmpty else { return .failed(message: "A project needs at least one folder.") }
-            workspace.setFolders(folders)
         }
         return .done
     }
 
-    func perform(_ action: CommandAction, on command: Command, in workspace: Workspace) -> HostReply {
+    func perform(_ action: CommandAction, on command: Command, in workspace: Workspace) async -> HostReply {
+        switch action {
+        case .update, .move, .remove, .setDefault:
+            let reply = await workspace.waitForImport(of: command)
+            guard case .done = reply else { return reply }
+        default: break
+        }
         switch action {
         case .run(let directory, let script):
             guard workspace.access.allows(directory) else {
@@ -100,29 +86,34 @@ struct WorkspaceService {
             command.run(in: directory, script: script)
         case .stop:
             command.stop()
-        case .input(let text):
-            guard command.reply(text) else { return .notRunning }
-        case .key(let key):
-            guard command.press(key) else { return .notRunning }
         case .clear:
             command.clearOutput()
         case .update(let title, let script):
-            command.title = title
-            command.script = script?.isEmpty == false ? script : nil
-            workspaces.scheduleSave()
+            if let script, !script.isEmpty {
+                let entry = WireProjectScript(id: command.id, title: title, script: script)
+                let change = command.isProjectScript ? ProjectScriptChange(workspaceID: workspace.id, edit: entry)
+                    : ProjectScriptChange(workspaceID: workspace.id, add: [entry])
+                return await workspace.writeScripts(change)
+            }
+            if command.isProjectScript {
+                let reply = await workspace.writeScripts(.init(workspaceID: workspace.id, remove: command.id))
+                guard case .done = reply else { return reply }
+            }
+            workspace.keepConsole(command, title: title)
         case .setDefault:
-            workspace.setDefaultCommand(command)
+            return await workspace.writeScripts(.init(workspaceID: workspace.id, primary: command.id))
         case .move(let index):
-            guard let source = workspace.commands.firstIndex(where: { $0.id == command.id }) else { break }
-            let destination = min(max(index, 0), workspace.commands.count)
-            workspace.moveCommands(from: IndexSet(integer: source), to: destination > source ? destination + 1 : destination)
+            if command.isProjectScript {
+                return await workspace.writeScripts(.init(workspaceID: workspace.id, move: .init(id: command.id, index: index)))
+            }
+            workspace.moveConsole(command, to: index)
         case .remove:
+            if command.isProjectScript {
+                let reply = await workspace.writeScripts(.init(workspaceID: workspace.id, remove: command.id))
+                guard case .done = reply else { return reply }
+            }
             workspace.removeCommand(command)
         }
         return .done
     }
-}
-
-private extension HostReply {
-    static let notRunning = HostReply.failed(message: "This command has finished. Run it again to reply.")
 }

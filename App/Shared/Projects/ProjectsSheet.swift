@@ -119,7 +119,7 @@ struct ProjectsSheet: View {
         ), presenting: renaming) { workspace in
             TextField("Name", text: $name)
             Button("Cancel", role: .cancel) {}
-            Button("Rename") { send(.rename(name), to: workspace) }
+            Button("Rename") { host?.send(T3Action.workspace(id: workspace.id, action: .rename(name))) }
         } message: { _ in
             Text("Leave it empty to use the primary folder’s name.")
         }
