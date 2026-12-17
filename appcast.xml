@@ -6,6 +6,21 @@
         <description>Diffs updates</description>
         <language>en</language>
         <item>
+            <title>Version 1.3.121</title>
+            <pubDate>Thu, 17 Dec 2026 13:50:23 +0000</pubDate>
+            <sparkle:version>186</sparkle:version>
+            <sparkle:shortVersionString>1.3.121</sparkle:shortVersionString>
+            <sparkle:minimumSystemVersion>26.0</sparkle:minimumSystemVersion>
+            <description><![CDATA[<ul>
+<li>Group subagents in one inspector tile and keep the selected chat open</li>
+</ul>]]></description>
+            <enclosure
+                url="https://github.com/SilverMarcs/Atrium/releases/download/v1.3.121/Diffs.dmg"
+                length="14381417"
+                type="application/x-apple-diskimage"
+                sparkle:edSignature="H6XkG4Mxvr/Igqx102zAoN5HZIgZkEY7n0OAQfsIME5kRbj8OTVrdU2asKhNXgcZLzWTbyR09o3Yp57N9MLRBA==" />
+        </item>
+        <item>
             <title>Version 1.3.120</title>
             <pubDate>Thu, 17 Dec 2026 07:50:42 +0000</pubDate>
             <sparkle:version>185</sparkle:version>
@@ -1695,6 +1710,6 @@
     </channel>
 </rss>
 <!-- sparkle-signatures:
-edSignature: 06cQtAXhljoyYv4crlrNXDfxPZp+IgXR9ZoyYsv4y5ZohPpMn6V3PlPTJIu0qOnSk+VQ/Ve7nC/bm4g6YTvmDQ==
-length: 95969
+edSignature: wCK/mSKPQPtGiVMzqvp5vsz9CSeYRfP06yos6ZkeeCVAt5yOLn0tvMFy96tJSRwColSznGjaVN0l7BPtSVuuDg==
+length: 96790
 -->
