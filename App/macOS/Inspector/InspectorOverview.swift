@@ -33,25 +33,45 @@ struct InspectorOverview: View {
                         }
                     }
                 }
-                if !tools.isEmpty {
+                if !tools.isEmpty || !subagents.isEmpty {
                     section("Tools") {
                         ForEach(tools) { tile($0) }
-                    }
-                }
-                if !subagents.isEmpty {
-                    section("Subagents") {
-                        ForEach(subagents) { subagent in
-                            OverviewTile(title: subagent.title, status: Text(subagent.status.isWorking ? "Working" : "Done")) {
-                                Image(systemName: Subagents.systemImage).overviewIcon(.purple)
-                            } action: {
-                                app.selection = TaskRef(hostID: item.host.id, taskID: subagent.id)
-                            }
-                        }
+                        if !subagents.isEmpty { subagentsTile(subagents) }
                     }
                 }
             }
             .padding(12)
         }
+    }
+
+    private func subagentsTile(_ subagents: [WireTask]) -> some View {
+        let running = subagents.count { $0.status == .processing }
+        return OverviewTile(title: "Subagents", status: subagentStatus(subagents, running: running)) {
+            Image(systemName: Subagents.systemImage).overviewIcon(.purple)
+                .overlay(alignment: .bottomTrailing) {
+                    if running > 0 {
+                        Image(systemName: AgentThreadStatus.processing.systemImage)
+                            .font(.caption)
+                            .symbolEffect(.rotate)
+                            .padding(2)
+                            .background(.background, in: Circle())
+                            .offset(x: 4, y: 4)
+                            .accessibilityHidden(true)
+                    }
+                }
+        } action: {
+            app.openSubagents()
+        }
+    }
+
+    private func subagentStatus(_ subagents: [WireTask], running: Int) -> Text {
+        let waiting = subagents.count { $0.status == .waiting }
+        if waiting > 0 { return Text("\(waiting) waiting").foregroundStyle(.orange) }
+        let failed = subagents.count { $0.status == .failed }
+        if failed > 0 { return Text("\(failed) failed").foregroundStyle(.red) }
+        if running > 0 { return Text("\(running) of \(subagents.count) working") }
+        if subagents.allSatisfy({ $0.status == .done }) { return Text("\(subagents.count) completed") }
+        return Text("\(subagents.count) total")
     }
 
     private func section<Content: View>(_ title: LocalizedStringKey, @ViewBuilder content: () -> Content) -> some View {

@@ -221,6 +221,14 @@ extension AppModel {
         }
     }
 
+    /// Select a lone subagent so its chat stays visible if another starts.
+    func openSubagents() {
+        guard let item = selectedTask else { return }
+        let agents = item.subagents
+        guard let first = agents.first else { return }
+        stageOpening()?.openSubagents(of: item.task.id, on: item.host, showing: agents.count == 1 ? first.id : nil)
+    }
+
     /// Shows a side chat in its tab, or a subagent in the Subagents tab, of
     /// the chat on screen, the one it works for: they never show on their own.
     func showInTab(_ child: HostTask) {
@@ -228,7 +236,7 @@ extension AppModel {
         if child.task.isSideChat {
             stage.openSideChat(of: parent.id, on: child.host)
         } else {
-            stage.openSubagent(child.task.id, of: parent.id, on: child.host)
+            stage.openSubagents(of: parent.id, on: child.host, showing: child.task.id)
         }
     }
 

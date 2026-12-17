@@ -2,7 +2,7 @@ import SwiftUI
 
 /// The Subagents tab: the chat's subagents as a list, with the chat of the
 /// one picked in it beside it while expanded, or the two taking turns in the
-/// inspector, a chat first. A chat with just one shows its chat alone.
+/// inspector. A chat with just one shows its chat alone.
 struct SubagentsTabView: View {
     @Bindable var tab: SubagentsTab
     let project: Project?

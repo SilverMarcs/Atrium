@@ -196,9 +196,8 @@ final class SubagentsTab {
     let parentID: String
     /// The subagent picked, by task ID; nil until one is.
     private(set) var selection: String?
-    /// In the inspector, whether the chat shows in the list's place; it
-    /// opens on a chat rather than the list.
-    var showsDetail = true
+    /// Whether the inspector shows the selected chat in place of the list.
+    var showsDetail = false
 
     init(host: HostClient, parentID: String) {
         self.host = host
@@ -391,12 +390,12 @@ final class ChatStage {
         select(tab)
     }
 
-    /// Shows a subagent in the Subagents tab, or in a new one after the tab shown.
-    func openSubagent(_ id: String, of parentID: String, on host: HostClient) {
+    /// Opens the chat's Subagents tab on the list or a specific subagent.
+    func openSubagents(of parentID: String, on host: HostClient, showing id: String?) {
         let existing = tabs.lazy.compactMap { if case .subagents(let tab) = $0 { tab } else { nil } }.first
         let tab = existing ?? SubagentsTab(host: host, parentID: parentID)
         if existing == nil { insert(.subagents(tab)) }
-        tab.show(id)
+        if let id { tab.show(id) } else { tab.showsDetail = false }
         select(.subagents(tab))
     }
 
