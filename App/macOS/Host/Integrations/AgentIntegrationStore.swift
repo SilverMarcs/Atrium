@@ -24,6 +24,9 @@ final class AgentIntegrationStore {
     var actionError: String?
     private(set) var settledThreadIDs: Set<String>
     private(set) var snoozedUntil: [String: Date]
+    /// Settled and snoozed threads whose agents work without bringing them
+    /// back, such as to clean up after a merge.
+    private(set) var asideThreadIDs: Set<String> = []
     /// The models each provider's threads can switch to, once listed.
     private(set) var models: [AgentProvider: [AgentModel]] = [:]
     private(set) var defaultSettings: [AgentProvider: TaskStartSettings] = [:]
@@ -33,6 +36,8 @@ final class AgentIntegrationStore {
     @ObservationIgnored var onAttention: ((AgentThread) -> Void)?
     /// Every status a thread reports that differs from the last, in order.
     @ObservationIgnored var onStatusChange: ((AgentThread) -> Void)?
+    /// The background commands running changed.
+    @ObservationIgnored var onBackgroundSessionsChange: (() -> Void)?
     /// A thread was deleted, by Atrium or its provider.
     @ObservationIgnored var onThreadRemoved: ((String) -> Void)?
     /// A thread was settled, by its ID.
@@ -81,8 +86,9 @@ final class AgentIntegrationStore {
         let sessions = availableProviders.flatMap { provider in
             let matching = threads.filter { $0.provider == provider && !$0.isSubagent && !$0.isSideChat }
                 .sorted(by: AgentThread.newestFirst)
-            // Snoozed threads stay reachable however far newer activity pushes them down.
-            return Array(matching.filter { snoozedUntil[$0.id] == nil }.prefix(25)) + matching.filter { snoozedUntil[$0.id] != nil }
+            // Snoozed threads and those working aside stay reachable however far newer activity pushes them down.
+            let isKept = { (thread: AgentThread) in self.snoozedUntil[thread.id] != nil || self.asideThreadIDs.contains(thread.id) }
+            return Array(matching.filter { !isKept($0) }.prefix(25)) + matching.filter(isKept)
         }
         var shown = Set(sessions.map(\.id))
         var children: [AgentThread] = []
@@ -261,6 +267,7 @@ final class AgentIntegrationStore {
         activity[id] = nil
         metadataRequests.remove(id)
         settledThreadIDs.remove(id)
+        asideThreadIDs.remove(id)
         revisions[id, default: 0] += 1
         if viewedThreadID == id { viewedThreadID = nil }
         defaults.set(settledThreadIDs.sorted(), forKey: "integration.settledThreadIDs")
@@ -289,10 +296,8 @@ final class AgentIntegrationStore {
             guard available.contains(provider) else { return }
             guard let index = threads.firstIndex(where: { $0.provider == provider && $0.sessionID == sessionID }) else { return }
             let previous = threads[index]
-            if update.startsNewTurn {
-                if settledThreadIDs.contains(previous.id) { restore(previous) }
-                if snoozedUntil[previous.id] != nil { unsnooze(previous) }
-                activity[previous.id, default: ThreadActivity(thread: previous)].resurface(markUnread: false)
+            if update.startsNewTurn, !asideThreadIDs.contains(previous.id) {
+                resurface(previous)
             }
             let thread = reconcile(update.applying(to: threads[index]))
             threads[index] = thread
@@ -367,6 +372,7 @@ final class AgentIntegrationStore {
         guard !deletedThreadIDs.contains(thread.id), !deletingThreadIDs.contains(thread.id), !renamingThreadIDs.contains(thread.id),
               let adapter = adapters[thread.provider] else { return nil }
         settledThreadIDs.insert(thread.id)
+        asideThreadIDs.remove(thread.id)
         defaults.set(settledThreadIDs.sorted(), forKey: "integration.settledThreadIDs")
         onThreadSettled?(thread.id)
         if snoozedUntil.removeValue(forKey: thread.id) != nil {
@@ -418,7 +424,7 @@ final class AgentIntegrationStore {
     private func releaseSettledSessions(of provider: AgentProvider, with adapter: any AgentProviderAdapter) {
         let running = threads.filter {
             $0.provider == provider && settledThreadIDs.contains($0.id) && $0.status.isLive && !$0.status.isWorking
-                && !$0.isSubagent && !$0.isSideChat
+                && !asideThreadIDs.contains($0.id) && !$0.isSubagent && !$0.isSideChat
                 && !deletingThreadIDs.contains($0.id) && !deletedThreadIDs.contains($0.id) && !renamingThreadIDs.contains($0.id)
         }
         for thread in running {
@@ -426,10 +432,17 @@ final class AgentIntegrationStore {
         }
     }
 
+    /// A thread's work aside is over. A settled one settles again, which ends
+    /// the session that work opened.
+    func finishAside(_ thread: AgentThread) {
+        if settledThreadIDs.contains(thread.id) { settle(thread) } else { asideThreadIDs.remove(thread.id) }
+    }
+
     func restore(_ thread: AgentThread, draft: AgentThread? = nil) {
         guard !deletedThreadIDs.contains(thread.id), !deletingThreadIDs.contains(thread.id) else { return }
         let draft = draft ?? settledDrafts.removeValue(forKey: thread.id)
         settledThreadIDs.remove(thread.id)
+        asideThreadIDs.remove(thread.id)
         defaults.set(settledThreadIDs.sorted(), forKey: "integration.settledThreadIDs")
         if let draft { drafts[thread.id] = draft }
         if !threads.contains(where: { $0.id == thread.id }) {
@@ -442,6 +455,12 @@ final class AgentIntegrationStore {
     /// Whether the user is alerted about the thread: it isn't settled, snoozed or being deleted.
     func alertsAbout(_ id: String) -> Bool {
         !settledThreadIDs.contains(id) && snoozedUntil[id] == nil && !deletingThreadIDs.contains(id) && !deletedThreadIDs.contains(id)
+    }
+
+    /// Whether what a thread needs or finishes is reported on: the user is
+    /// alerted about it, or it works aside, which a question brings it back from.
+    private func reportsAttention(_ id: String) -> Bool {
+        alertsAbout(id) || asideThreadIDs.contains(id)
     }
 
     func canSnooze(_ thread: AgentThread) -> Bool {
@@ -465,9 +484,10 @@ final class AgentIntegrationStore {
         resurface(thread)
     }
 
-    /// A successful prompt wakes the chat even when the provider doesn't
-    /// report the start of a new turn.
+    /// Takes a settled or snoozed chat back up, as the latest. A successful
+    /// prompt does so even when the provider doesn't report the start of a new turn.
     func resurface(_ thread: AgentThread) {
+        if settledThreadIDs.contains(thread.id) { restore(thread) }
         if snoozedUntil.removeValue(forKey: thread.id) != nil {
             saveSnoozes()
             scheduleSnoozeWake()
@@ -490,6 +510,7 @@ final class AgentIntegrationStore {
     }
 
     private func resurface(_ id: String, now: Date = .now, markUnread: Bool) {
+        asideThreadIDs.remove(id)
         guard let index = threads.firstIndex(where: { $0.id == id }) else {
             activity[id]?.resurface(now: now, markUnread: markUnread)
             return
@@ -593,7 +614,7 @@ final class AgentIntegrationStore {
         if let previous,
            previous.status != .unknown, previous.status != result.status,
            result.status == .done || result.status == .waiting,
-           available.contains(thread.provider), alertsAbout(thread.id) {
+           available.contains(thread.provider), reportsAttention(thread.id) {
             onAttention?(result)
         }
         return result
@@ -922,7 +943,7 @@ final class AgentIntegrationStore {
         hostResponders[request.id] = respond
         interactions.removeAll { $0.id == request.id }
         interactions.append(request)
-        if alertsAbout(thread.id) {
+        if reportsAttention(thread.id) {
             var waiting = thread
             waiting.status = .waiting
             onAttention?(waiting)
@@ -1005,7 +1026,9 @@ final class AgentIntegrationStore {
         return message
     }
 
-    func sendPrompt(_ text: String, images: [URL] = [], to thread: AgentThread) async throws {
+    /// Sends a prompt, which unsettles the chat unless its agent is to work
+    /// `aside`. Callers resurface it once the prompt is sent.
+    func sendPrompt(_ text: String, images: [URL] = [], to thread: AgentThread, aside: Bool = false) async throws {
         let text = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !text.isEmpty || !images.isEmpty else { return }
         guard !thread.isSubagent else { throw IntegrationError(message: "A subagent takes instructions only from its own agent.") }
@@ -1018,8 +1041,9 @@ final class AgentIntegrationStore {
         if let stopTask = stopTasks[thread.id] { await stopTask.value }
         try Task.checkCancellation()
         let adapter = try availableAdapter(for: thread.provider)
-        // A prompt takes a settled chat back up, before its session opens, so it isn't stopped again as settled.
-        if settledThreadIDs.contains(thread.id) { restore(thread) }
+        // Before its session opens, so it isn't stopped again as settled.
+        if aside { asideThreadIDs.insert(thread.id) }
+        else if settledThreadIDs.contains(thread.id) { restore(thread) }
         // A fork of another provider's chat hands its agent that chat's conversation with its first prompt.
         guard var conversation = inherited[thread.id], let handoff = conversation.handoff, !conversation.isDelivered else {
             return try await adapter.sendPrompt(text, images: images, to: thread)
@@ -1164,6 +1188,7 @@ final class AgentIntegrationStore {
         }
         guard updated != backgroundSessions else { return }
         backgroundSessions = updated
+        onBackgroundSessionsChange?()
     }
 
     private func isCurrent(_ provider: AgentProvider, generation: Int) -> Bool {

@@ -123,6 +123,7 @@ struct TaskService {
             guard queue.add(text, images: images, to: id, as: queueID) else {
                 return .failed(message: "Another session’s message is waiting for this turn to end. Send yours once it has gone.")
             }
+            integrations.resurface(thread)
             return .done
         }
         do {
@@ -130,7 +131,6 @@ struct TaskService {
             try await integrations.sendPrompt(text, images: imageURLs, to: thread)
             // A successful prompt wakes the task even before its provider reports
             // the new turn, matching the client's optimistic move.
-            sessions.restore(thread)
             integrations.resurface(thread)
             return .done
         } catch {

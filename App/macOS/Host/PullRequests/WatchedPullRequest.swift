@@ -189,6 +189,15 @@ nonisolated extension WatchedPullRequest {
             default: false
             }
         }
+
+        /// Whether the agent handles it alone, so a settled or snoozed chat
+        /// stays so. What people say, and a close without a merge, may need the user.
+        var isRoutine: Bool {
+            switch self {
+            case .checksFailed, .checksPassed, .conflicts, .behind, .merged: true
+            case .reviewed, .commented, .closed: false
+            }
+        }
     }
 
     /// Wakes in a row that bring only comments, after which comments wait for

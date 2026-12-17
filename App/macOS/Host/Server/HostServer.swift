@@ -196,6 +196,7 @@ final class HostServer {
             if case .failed(let message) = reply { throw IntegrationError(message: message) }
             feeds[.transcript(taskID: thread.id)]?.refresh()
         }
+        integrations.onBackgroundSessionsChange = { [orchestrator] in orchestrator.settleSoon() }
         integrations.onAttention = { [orchestrator] thread in orchestrator.attention(thread) }
         orchestrator.onAlert = { [weak self] thread in self?.alert(about: thread) }
         orchestrator.onSettleItself = { [weak self] thread in

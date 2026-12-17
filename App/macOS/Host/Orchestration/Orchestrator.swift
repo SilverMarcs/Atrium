@@ -191,6 +191,8 @@ final class Orchestrator {
     func attention(_ thread: AgentThread) {
         guard let target = attentionTarget(for: thread) else { return }
         if target.status == .waiting {
+            // Once the store holds the session as it is now.
+            if integrations.asideThreadIDs.contains(target.id) { Task { integrations.resurface(target) } }
             onAlert?(target)
         } else {
             finishing.insert(target.id)
@@ -213,7 +215,9 @@ final class Orchestrator {
     }
 
     /// Sends a session updates from outside any session, with whatever else
-    /// waits for it, once it's free. A settled session is taken back up.
+    /// waits for it, once it's free. A settled or snoozed session is taken
+    /// back up, unless every update is routine: then it stays where it is
+    /// while its agent works, and comes back only for a question or a failure.
     func notify(_ id: String, _ items: [RelayedMessage.Item]) {
         store.updates[id, default: []] += items
         settleSoon()
@@ -252,8 +256,8 @@ final class Orchestrator {
     }
 
     /// Once a session has stayed done a moment, alerts about it if it
-    /// finished a turn, ends the turn another session asked of it, and
-    /// settles it if it asked to.
+    /// finished a turn, ends the turn another session asked of it, settles
+    /// it if it asked to, and ends its work aside.
     private func stayedDone(_ id: String) async {
         guard staying.insert(id).inserted else { return }
         defer { staying.remove(id) }
@@ -269,11 +273,19 @@ final class Orchestrator {
             settlingThemselves.remove(id)
             onSettleItself?(latest)
         }
+        // A command left in the background can wake the agent again, and ends with a settled session.
+        if integrations.asideThreadIDs.contains(id), let latest = self.thread(id), isDone(latest) {
+            if latest.status == .failed {
+                integrations.resurface(latest)
+            } else if !integrations.backgroundSessions.contains(where: { $0.taskID == id }) {
+                integrations.finishAside(latest)
+            }
+        }
     }
 
-    /// Settles after any change to a session's status, once the change is
-    /// through and every session's status reads as reported.
-    private func settleSoon() {
+    /// Settles after any change to a session's status or background commands,
+    /// once the change is through and every session's status reads as reported.
+    func settleSoon() {
         guard !isSettleScheduled else { return }
         isSettleScheduled = true
         Task {
@@ -286,7 +298,7 @@ final class Orchestrator {
     /// the sessions that asked.
     private func settle() {
         let running = store.turns.filter { $0.value.state == .running }.keys
-        for id in settlingThemselves.union(finishing).union(running) {
+        for id in settlingThemselves.union(finishing).union(running).union(integrations.asideThreadIDs) {
             if let thread = self.thread(id), isDone(thread) { Task { await stayedDone(id) } }
         }
         let ready = store.turns.filter { $0.value.state == .finished || !newQuestions(from: $0.key).isEmpty }
@@ -364,8 +376,9 @@ final class Orchestrator {
         }
         guard let requester = thread(requesterID), !requester.status.isWorking else { return }
         let asked = store.turns.filter { $0.value.requester == requesterID }.keys.sorted()
-        // A settled session is done with: its results aren't sent, unless an update takes it back up.
-        if integrations.settledThreadIDs.contains(requesterID), store.updates[requesterID] == nil {
+        // A settled session is done with: its results aren't sent, unless an update wakes it or it's working aside.
+        let worksAside = integrations.asideThreadIDs.contains(requesterID)
+        if integrations.settledThreadIDs.contains(requesterID), !worksAside, store.updates[requesterID] == nil {
             for id in asked where store.turns[id]?.state == .finished { store.turns[id] = nil }
             return
         }
@@ -393,10 +406,12 @@ final class Orchestrator {
         let pendingUpdates = store.updates.removeValue(forKey: requesterID) ?? []
         items += pendingUpdates
         guard !items.isEmpty else { return }
+        let staysAside = !integrations.alertsAbout(requesterID) && (worksAside || !pendingUpdates.isEmpty)
+            && pendingUpdates.allSatisfy { $0.isRoutine == true }
         prompted.insert(requesterID)
         do {
-            try await integrations.sendPrompt(RelayedMessage.results(items), to: requester)
-            integrations.resurface(requester)
+            try await integrations.sendPrompt(RelayedMessage.results(items, aside: staysAside ? requesterID : nil), to: requester, aside: staysAside)
+            if !staysAside { integrations.resurface(requester) }
             if let latest = self.thread(requesterID) { observe(latest) }
         } catch {
             prompted.remove(requesterID)
