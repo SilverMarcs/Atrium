@@ -16,6 +16,8 @@ nonisolated struct AntigravityConversation {
         case tools(Int, latest: TranscriptToolCall?)
         /// A page shown with Atrium's `show_page` tool.
         case page(TranscriptBlock)
+        /// The turn was stopped, which a replay doesn't tell.
+        case stopped
     }
 
     private var entries: [Entry] = []
@@ -53,6 +55,7 @@ nonisolated struct AntigravityConversation {
                     case .text(let text): blocks.append(.text(text, id: "\(id).\(index)"))
                     case .tools(let count, let latest): blocks.append(.tools(count: count, latest: latest, id: "\(id).\(index)"))
                     case .page(let page): blocks.append(page)
+                    case .stopped: blocks.append(.event(.stopped, id: "\(id).\(index)"))
                     }
                 }
                 messages.append(TranscriptMessage(id: id, role: .assistant, blocks: blocks))
@@ -83,6 +86,10 @@ nonisolated struct AntigravityConversation {
             guard existing.isEmpty, thumbnailsByPrompt.indices.contains(ordinal), !thumbnailsByPrompt[ordinal].isEmpty else { continue }
             entries[index] = .prompt(text: text, thumbnails: thumbnailsByPrompt[ordinal], isSteer: isSteer)
         }
+    }
+
+    mutating func stop() {
+        appendToReply { $0.append(.stopped) }
     }
 
     /// Applies a `session/update`, and returns whether the messages changed.

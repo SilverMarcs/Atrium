@@ -2,8 +2,8 @@ import SwiftUI
 
 /// An agent's reply. One chip above its text counts every tool call it made,
 /// and opens its reports and the progress notes of a finished turn. While
-/// working, all text stays visible. Each turn's pages sit above its text, and
-/// a pill tells what woke the agent between two turns; Copy and Fork sit below.
+/// working, all text stays visible. Each section's pages sit above its text, and
+/// pills tell what happened between sections; Copy and Fork sit below.
 struct AssistantMessageView: View {
     let blocks: [TranscriptBlock]
     let isStreaming: Bool
@@ -22,15 +22,18 @@ struct AssistantMessageView: View {
                 AssistantStepsButton(steps: reply.steps)
             }
             ForEach(reply.sections) { section in
-                ReplyWakePill(wake: section.wake)
+                ReplyPill(blocks: section.opening)
                 ForEach(section.pages) { block in
                     if let page = block.page {
                         ChatPageView(page: page)
                     }
                 }
-                // A turn's notes read as one document, so they select together.
+                // A section's notes read as one document, so they select together.
                 if let text = section.text {
                     MarkdownText(text: text)
+                }
+                if let stop = section.stop {
+                    ReplyPill(blocks: [stop])
                 }
             }
             if !isStreaming, reply.text != nil || fork != nil {

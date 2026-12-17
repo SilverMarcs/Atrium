@@ -1,19 +1,19 @@
 import SwiftUI
 
-/// What woke the agent again, between its earlier answer and what it wrote
-/// after, so the two don't read as one text.
-struct ReplyWakePill: View {
-    let wake: [TranscriptBlock]
+/// What happened between two texts of a reply, so they don't read as one, such
+/// as what woke the agent again, or at its end, that it was stopped.
+struct ReplyPill: View {
+    let blocks: [TranscriptBlock]
 
     var body: some View {
         // Other work can finish along with a pull request's update, which is the news.
-        if let report = wake.first(where: { $0.reporter?.isPullRequestUpdate == true }) ?? wake.first {
+        if let block = blocks.first(where: { $0.reporter?.isPullRequestUpdate == true }) ?? blocks.first {
             HStack(spacing: 10) {
                 line
                 HStack(spacing: 6) {
-                    Image(systemName: report.symbolName)
+                    Image(systemName: block.symbolName)
                         .imageScale(.small)
-                    Text(wake.count > 1 ? "\(report.stepTitle) + \(wake.count - 1) more" : report.stepTitle)
+                    Text(blocks.count > 1 ? "\(block.title) + \(blocks.count - 1) more" : block.title)
                         .lineLimit(1)
                         .truncationMode(.middle)
                 }

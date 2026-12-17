@@ -491,6 +491,11 @@ final class ClaudeAgentAdapter: AgentProviderAdapter {
         try await openConversation(thread)
         guard let id = backgroundIDs[thread.sessionID] else { return }
         try await daemon.interrupt(jobID: id)
+        // No hook tells of an interruption.
+        if runningTurns.contains(thread.sessionID), let transcript = live[thread.sessionID] {
+            transcript.add(.stopped)
+            onEvent?(.transcriptChanged(sessionID: thread.sessionID))
+        }
         endTurn(sessionID: thread.sessionID)
         onEvent?(.threadUpdated(sessionID: thread.sessionID, update: AgentThreadUpdate(status: .stopped)))
     }
@@ -1056,6 +1061,7 @@ final class ClaudeAgentAdapter: AgentProviderAdapter {
             transcript.finish(event["last_assistant_message"] as? String ?? event["error_details"] as? String ?? "Claude could not complete this response.")
             endTurn(sessionID: sessionID)
             onEvent?(.threadUpdated(sessionID: sessionID, update: AgentThreadUpdate(status: .failed)))
+        case "PostCompact": transcript.add(.compacted)
         default: break
         }
         if name == "UserPromptSubmit" { onEvent?(.threadInvalidated(sessionID: sessionID)) }

@@ -69,10 +69,13 @@ nonisolated enum CodexTranscript {
                 } else if item["type"] as? String == "mcpToolCall",
                           let page = ChatPages.page(forTool: "\(item["server"] as? String ?? "")/\(item["tool"] as? String ?? "")", arguments: item["arguments"], id: id) {
                     blocks.append(page)
+                } else if item["type"] as? String == "contextCompaction" {
+                    blocks.append(.event(.compacted, id: id))
                 } else if toolTypes.contains(item["type"] as? String ?? "") {
                     blocks.appendToolCall(toolCall(item), id: id)
                 }
             }
+            if turn["status"] as? String == "interrupted" { blocks.append(.event(.stopped, id: "\(turnID).stopped")) }
             flushAssistant()
         }
         return messages

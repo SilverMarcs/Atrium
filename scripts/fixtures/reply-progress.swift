@@ -53,7 +53,7 @@ struct MessagePhaseTests {
 
     /// What the pill above each section of the latest reply names. Nil where there's none.
     static func pills(_ messages: [TranscriptMessage], status: AgentThreadStatus = .idle) -> [String?] {
-        sections(messages, status: status).map { $0.wake.first?.reporter?.title }
+        sections(messages, status: status).map { $0.opening.first.map { $0.event?.rawValue ?? $0.reporter?.title ?? "" } }
     }
 
     static func userPrompt(_ id: String, isSteer: Bool = false) -> TranscriptMessage {
@@ -256,6 +256,35 @@ struct MessagePhaseTests {
               "A page stays with its turn when the turn's answer folds")
         check(sections(woken).map(\.id) == sections(woken, status: .processing).suffix(1).map(\.id),
               "A section keeps its identity when the answer before it folds")
+
+        // A compaction separates the texts around it, and a stop closes the turn it ended.
+        let compacted = TranscriptBlock.event(.compacted, id: "c"), stopped = TranscriptBlock.event(.stopped, id: "s")
+        check(pills([userPrompt("p"), agent("a", [long, tools("t"), compacted, tools("t2"), answer])]) == [nil, "compacted"],
+              "A compaction sits between the texts around it")
+        let folded = [userPrompt("p"), agent("a", [note, tools("t"), compacted, tools("t2"), .event(.compacted, id: "c2"), tools("t3"), answer])]
+        check(pills(folded) == ["compacted"] && texts(folded) == [answer.text], "Compactions with nothing shown between them show once")
+        check(sections(folded).map(\.id) == sections(folded, status: .processing).suffix(1).map(\.id),
+              "A section keeps its identity when the notes before a compaction fold")
+        check(pills([userPrompt("p"), agent("c", [compacted])]) == ["compacted"] && pills([agent("a", [answer, compacted])]) == [nil, "compacted"],
+              "A compaction with nothing after it shows")
+        check(pills(opened + updated("u5", compacted, .text("Checks pass.", id: "u5-text"))) == [nil, "#7 checks passed"],
+              "A compaction before a wake's answer leaves what woke the agent in view")
+        check(texts([userPrompt("p"), agent("a", [note, tools("t"), answer, compacted])]) == [answer.text], "A compaction isn't work after the answer")
+        let cut = sections([userPrompt("p"), agent("a", [note, tools("t"), stopped])])
+        check(cut.map(\.text) == [note.text] && cut[0].stop == stopped, "A stopped turn keeps its notes and shows where it stopped")
+        check(sections([userPrompt("p"), agent("a", [stopped])]).map(\.stop) == [stopped], "A turn stopped before it said anything shows that")
+
+        func codexTurn(_ status: String, _ items: [[String: Any]]) -> [String: Any] { ["id": "turn", "status": status, "items": items] }
+        let asked: [String: Any] = ["id": "q", "type": "userMessage", "content": [["type": "text", "text": "Do it"]]]
+        let said: [String: Any] = ["id": "m", "type": "agentMessage", "text": "Looking."]
+        check(CodexTranscript.messages(fromTurns: [codexTurn("interrupted", [asked, said])]).last?.blocks.last?.event == .stopped, "An interrupted Codex turn ends stopped")
+        check(CodexTranscript.messages(fromTurns: [codexTurn("completed", [asked, said])]).last?.blocks.compactMap(\.event) == [], "A completed Codex turn doesn't")
+        let compacting = CodexLiveConversation(turns: [codexTurn("inProgress", [asked, said])])
+        let compaction: [String: Any] = ["turnId": "turn", "item": ["id": "cc", "type": "contextCompaction"]]
+        compacting.apply("item/started", params: compaction)
+        check(compacting.messages.last?.blocks.compactMap(\.event) == [], "A Codex compaction doesn't show while it runs")
+        compacting.apply("item/completed", params: compaction)
+        check(compacting.messages.last?.blocks.compactMap(\.event) == [.compacted], "A Codex compaction shows once done")
 
         print("Reply progress regressions passed")
     }

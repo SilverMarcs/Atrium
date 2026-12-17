@@ -238,10 +238,8 @@ actor ClaudeSessionHistory {
         guard let last = tail.split(separator: 10).last,
               let record = try? JSONSerialization.jsonObject(with: last) as? [String: Any],
               record["type"] as? String == "user",
-              let content = (record["message"] as? [String: Any])?["content"] else { return false }
-        let text = content as? String
-            ?? (content as? [[String: Any]])?.first { $0["type"] as? String == "text" }?["text"] as? String
-        return text?.hasPrefix("[Request interrupted") == true
+              let message = record["message"] as? [String: Any] else { return false }
+        return ClaudeTranscript.isInterruption(message["content"])
     }
 
     /// A subagent's whole conversation.
@@ -371,6 +369,8 @@ actor ClaudeSessionHistory {
             if !hasLeaf { expectedID = uuid; hasLeaf = true }
             guard uuid == expectedID else { return false }
             lines.append(line)
+            // A compaction starts a chain of its own, after the one that was active until then.
+            if record.isCompaction { hasLeaf = false; return false }
             expectedID = record.parentID
             // A prompt steered into a turn is saved as an attachment and doesn't start one.
             if record.type == "user", ClaudeTranscript.startsTurn(line) { promptIDs.append(uuid) }
@@ -817,9 +817,10 @@ private nonisolated struct ChainLink: Decodable {
     let isSidechain: Bool
     let hasLeaf: Bool
     let leafID: String?
+    let isCompaction: Bool
 
     private enum CodingKeys: String, CodingKey {
-        case type, uuid, parentUuid, isSidechain, leafUuid
+        case type, subtype, uuid, parentUuid, isSidechain, leafUuid
     }
 
     init(from decoder: any Decoder) throws {
@@ -831,6 +832,7 @@ private nonisolated struct ChainLink: Decodable {
         isSidechain = (try? container.decodeIfPresent(Bool.self, forKey: .isSidechain)) == true
         hasLeaf = container.contains(.leafUuid)
         leafID = try? container.decodeIfPresent(String.self, forKey: .leafUuid)
+        isCompaction = (try? container.decodeIfPresent(String.self, forKey: .subtype)) == "compact_boundary"
     }
 }
 

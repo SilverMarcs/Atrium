@@ -601,7 +601,10 @@ final class AntigravityAgentAdapter: AgentProviderAdapter {
             guard let self, self.sessions[id] === session else { return }
             session.prompts -= 1
             if session.prompts == 0 {
-                if status == .stopped { self.stoppedAt[id] = .now }
+                if status == .stopped {
+                    self.stoppedAt[id] = .now
+                    self.showStop(of: session, id: id)
+                }
                 // Commands left running show as the chat's background shells, as Claude's do,
                 // so only other tools keep the turn going. A later wake is a turn of its own.
                 if status == .done, session.activeToolCalls.values.contains(false) {
@@ -651,8 +654,14 @@ final class AntigravityAgentAdapter: AgentProviderAdapter {
         connection.notify("session/cancel", ["sessionId": targetID])
         if session.isWorkingInBackground {
             clearBackgroundWork(of: session)
+            showStop(of: session, id: targetID)
             update(session, id: targetID, status: .stopped)
         }
+    }
+
+    private func showStop(of session: Session, id: String) {
+        session.conversation.stop()
+        onEvent?(.transcriptChanged(sessionID: id))
     }
 
     /// Cancelling also stops the session's subagents and background tasks.

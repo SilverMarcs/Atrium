@@ -50,11 +50,18 @@ nonisolated enum ClaudeTranscript {
             if let assistant, !assistant.blocks.isEmpty { messages.append(assistant) }
             assistant = nil
         }
+        func add(_ event: TranscriptBlock.Event, id: String) {
+            if assistant == nil { assistant = TranscriptMessage(id: id, role: .assistant, blocks: []) }
+            assistant?.blocks.append(.event(event, id: id))
+        }
         for line in lines {
             guard let record = record(in: line, sidechain: sidechain), let uuid = record["uuid"] as? String else { continue }
             let message = record["message"] as? [String: Any]
             switch record["type"] as? String {
+            case "system":
+                if record["subtype"] as? String == "compact_boundary" { add(.compacted, id: uuid) }
             case "user":
+                if isInterruption(message?["content"]) { add(.stopped, id: uuid); continue }
                 let images = imageData(in: record).compactMap { TranscriptImage.thumbnail($0) }
                 let typed = prompt(message?["content"]).map { isCoordinatorMessage(record) ? (text: coordinatorText($0.text), relay: $0.relay) : $0 }
                 let text = images.isEmpty ? typed?.text ?? "" : PromptAttachments.references(in: typed?.text ?? "").text
@@ -171,14 +178,23 @@ nonisolated enum ClaudeTranscript {
         }
     }
 
-    /// The line's record, unless it was injected or belongs to a sub-agent
+    /// Whether a user turn is the notice Claude saves where it was stopped.
+    static func isInterruption(_ content: Any?) -> Bool {
+        let text = content as? String
+            ?? (content as? [[String: Any]])?.first { $0["type"] as? String == "text" }?["text"] as? String
+        return text?.hasPrefix("[Request interrupted") == true
+    }
+
+    /// The line's record, unless it was injected, is the summary Claude goes on
+    /// from after a compaction, or belongs to a sub-agent
     /// when reading its session, or to the session when reading a sub-agent.
     /// A subagent's later instructions from its session are kept, though Claude
     /// marks them injected.
     private static func record(in line: Data, sidechain: Bool = false) -> [String: Any]? {
         guard let record = (try? JSONSerialization.jsonObject(with: line)) as? [String: Any],
               (record["isSidechain"] as? Bool == true) == sidechain,
-              record["isMeta"] as? Bool != true || isCoordinatorMessage(record) else { return nil }
+              record["isMeta"] as? Bool != true || isCoordinatorMessage(record),
+              record["isCompactSummary"] as? Bool != true else { return nil }
         return record
     }
 
@@ -204,7 +220,7 @@ nonisolated enum ClaudeTranscript {
             return (notices.map(\.text).joined(separator: "\n\n---\n\n"), TranscriptRelay(kind: .results, senders: notices.map(\.sender)))
         }
         if let skill = skillInvocation(trimmed) { return (skill, nil) }
-        guard !trimmed.isEmpty, !isWrapped(trimmed), !trimmed.hasPrefix("[Request interrupted"), !isPeerMessage(trimmed) else { return nil }
+        guard !trimmed.isEmpty, !isWrapped(trimmed), !isInterruption(trimmed), !isPeerMessage(trimmed) else { return nil }
         return (trimmed, nil)
     }
 

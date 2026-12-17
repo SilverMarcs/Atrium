@@ -48,6 +48,10 @@ final class ClaudeLiveTranscript {
         block(.text(text, id: "claude-result-" + UUID().uuidString))
     }
 
+    func add(_ event: TranscriptBlock.Event) {
+        block(.event(event, id: "claude-event-" + UUID().uuidString))
+    }
+
     private func block(_ block: TranscriptBlock) {
         for index in messages.indices.reversed() {
             if let existing = messages[index].blocks.firstIndex(where: { $0.id == block.id }) {

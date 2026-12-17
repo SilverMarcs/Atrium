@@ -122,7 +122,7 @@ struct ConversationTurns {
             }
             // Otherwise a note before the answer is progress unless it reads as
             // an answer of its own, as a report written before a final check does.
-            let lastWork = blocks.lastIndex(where: { $0.text == nil && $0.page == nil })
+            let lastWork = blocks.lastIndex(where: { $0.text == nil && $0.page == nil && $0.event == nil })
             answer = Set(blocks[(lastWork ?? blocks.startIndex)...].filter { $0.text != nil }.map(\.id))
             if let lastWork, !answer.isEmpty {
                 notes = Set(blocks[..<lastWork].filter { $0.text.map(isProgressNote) == true }.map(\.id))

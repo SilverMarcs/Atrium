@@ -4,12 +4,20 @@ extension TranscriptBlock {
     var symbolName: String {
         if text != nil { return "text.bubble" }
         if let reporter { return reporter.event == nil ? "arrowshape.turn.up.backward" : "bell" }
-        return "wrench.and.screwdriver"
+        switch event {
+        case .stopped: return "stop.circle"
+        case .compacted: return "arrow.down.right.and.arrow.up.left"
+        case nil: return "wrench.and.screwdriver"
+        }
     }
 
-    /// What a step reads as.
-    var stepTitle: String {
-        reporter?.title ?? Self.toolCalls(toolCount)
+    /// What it reads as, as a step or a pill.
+    var title: String {
+        switch event {
+        case .stopped: "Stopped"
+        case .compacted: "Context compacted"
+        case nil: reporter?.title ?? Self.toolCalls(toolCount)
+        }
     }
 
     static func toolCalls(_ count: Int) -> String {

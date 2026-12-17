@@ -83,7 +83,9 @@ final class CodexLiveConversation {
         if let index = turns.firstIndex(where: { $0["id"] as? String == turnID }) { turnIndex = index }
         else { turns.append(["id": turnID, "items": [[String: Any]]()]); turnIndex = turns.count - 1 }
         var items = turns[turnIndex]["items"] as? [[String: Any]] ?? []
-        if let item = params["item"] as? [String: Any], item["id"] as? String != nil {
+        if let item = params["item"] as? [String: Any], item["id"] as? String != nil,
+           // A compaction shows once it's done, which can take most of a minute.
+           method != "item/started" || item["type"] as? String != "contextCompaction" {
             items = mergeItems(items, with: [item])
         } else if method == "item/agentMessage/delta", let id = params["itemId"] as? String,
                   let delta = params["delta"] as? String {

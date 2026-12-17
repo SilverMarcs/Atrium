@@ -8,7 +8,7 @@ struct AssistantStepRow: View {
         if let text = step.text {
             MarkdownText(text: text)
         } else {
-            Label(step.stepTitle, systemImage: step.symbolName)
+            Label(step.title, systemImage: step.symbolName)
                 .foregroundStyle(.secondary)
         }
     }

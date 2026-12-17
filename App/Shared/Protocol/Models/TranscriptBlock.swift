@@ -1,6 +1,14 @@
 import Foundation
 
 nonisolated enum TranscriptBlock: Codable, Sendable, Hashable, Identifiable {
+    /// What happened to the conversation at some point of a reply.
+    enum Event: String, Codable, Sendable {
+        /// The agent was stopped before it finished.
+        case stopped
+        /// The agent's context was full, so it went on from a summary of it.
+        case compacted
+    }
+
     /// The provider's distinction between progress and answer content. Nil on
     /// older messages and providers that don't classify their text.
     enum Phase: String, Codable, Sendable {
@@ -20,10 +28,12 @@ nonisolated enum TranscriptBlock: Codable, Sendable, Hashable, Identifiable {
     /// One of the agent's subagents reporting back while the agent worked.
     /// Only who it was is kept: what it said is the agent's input, not its reply.
     case report(TranscriptRelay.Sender, id: String)
+    /// Something that happened to the conversation, which neither side wrote.
+    case event(Event, id: String)
 
     var id: String {
         switch self {
-        case .text(_, let id, _), .tools(_, _, let id), .page(_, let id), .report(_, let id): id
+        case .text(_, let id, _), .tools(_, _, let id), .page(_, let id), .report(_, let id), .event(_, let id): id
         }
     }
 
@@ -56,6 +66,10 @@ nonisolated enum TranscriptBlock: Codable, Sendable, Hashable, Identifiable {
         if case .report(let agent, _) = self { agent } else { nil }
     }
 
+    var event: Event? {
+        if case .event(let event, _) = self { event } else { nil }
+    }
+
     private enum TextCodingKeys: String, CodingKey {
         case _0 = "text"
         case id
@@ -69,6 +83,11 @@ nonisolated enum TranscriptBlock: Codable, Sendable, Hashable, Identifiable {
 
     private enum ReportCodingKeys: String, CodingKey {
         case _0 = "agent"
+        case id
+    }
+
+    private enum EventCodingKeys: String, CodingKey {
+        case _0 = "event"
         case id
     }
 }

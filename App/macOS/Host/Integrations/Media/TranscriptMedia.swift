@@ -44,7 +44,7 @@ final class TranscriptMedia {
                 let images = Self.imagePaths(inPage: html, directory: thread.directory)
                 paths.formUnion(images)
                 pageImages[thread.id, default: [:]][key] = PageImageScope(html: html, directory: thread.directory, imagePaths: images)
-            case .tools, .report:
+            case .tools, .report, .event:
                 continue
             }
         }
