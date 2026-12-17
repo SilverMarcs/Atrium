@@ -198,7 +198,11 @@ final class ComposerDictation {
             NotificationCenter.default.removeObserver(interruptionObserver)
             self.interruptionObserver = nil
         }
-        try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
+        let session = AVAudioSession.sharedInstance()
+        try? session.setActive(false, options: .notifyOthersOnDeactivation)
+        // Back to the system's default: left on .record, the session would
+        // silence everything the app plays until it relaunches.
+        try? session.setCategory(.soloAmbient, mode: .default)
         #endif
     }
 
