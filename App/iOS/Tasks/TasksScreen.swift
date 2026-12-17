@@ -15,7 +15,7 @@ struct TasksScreen: View {
     @State private var isSnoozedExpanded = false
     @State private var search = TaskSearch()
     @State private var isSettledExpanded = false
-    @State private var showingProjects = false
+    @State private var showingSettings = false
     @State private var taskToRename: HostTask?
     @State private var tasksToDelete: [HostTask] = []
 
@@ -53,17 +53,18 @@ struct TasksScreen: View {
         .searchPresentationToolbarBehavior(.avoidHidingContent)
         .navigationTitle(hosts.filterTitle)
         .modifier(ConnectionStatusSubtitle(hosts: hosts.visibleHosts))
-        .navigationBarTitleDisplayMode(.inline)
+        .toolbarTitleDisplayMode(.inline)
         .toolbarTitleMenu {
-            HostFilterPicker(hosts: hosts)
-            Divider()
+            hostChoice(nil, title: "All Hosts", icon: "square.stack.3d.up")
+            ForEach(hosts.hosts) { host in
+                hostChoice(host.id, title: host.name,
+                           icon: host.isConnected ? host.icon.symbolName : "exclamationmark.triangle")
+            }
             Button("Edit Hosts…", systemImage: "pencil", action: onEditHosts)
+            Divider()
+            Button("Settings", systemImage: "gearshape") { showingSettings = true }
         }
         .toolbar {
-            ToolbarItem(placement: .topBarLeading) {
-                Button("Projects", systemImage: "folder") { showingProjects = true }
-                    .disabled(!hosts.hosts.contains(where: \.isConnected))
-            }
             // iPad leaves out the filter; new chats start from the detail toolbar.
             if isPhone {
                 ToolbarItem(placement: .topBarTrailing) {
@@ -96,10 +97,19 @@ struct TasksScreen: View {
                                  isEmpty: visibleTasksAreEmpty(sections))
             }
         }
-        .sheet(isPresented: $showingProjects) {
-            ProjectsSheet(hosts: hosts)
+        .sheet(isPresented: $showingSettings) {
+            CompanionSettingsSheet()
         }
         .taskConfirmations(rename: $taskToRename, delete: $tasksToDelete)
+    }
+
+    private func hostChoice(_ id: String?, title: String, icon: String) -> some View {
+        Toggle(isOn: Binding(
+            get: { hosts.filter == id },
+            set: { if $0 { hosts.filter = id } }
+        )) {
+            Label(title, systemImage: icon)
+        }
     }
 
     /// Searching, or filtering to this section alone, keeps it expanded, as the

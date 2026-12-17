@@ -52,7 +52,7 @@ final class ComposerDictation {
     static let maximumDuration = Duration.seconds(4 * 60)
 
     /// Stops recording and transcribes what was recorded into the draft.
-    private func finishAndTranscribe() {
+    func finishAndTranscribe() {
         guard isRecording else { return }
         finishRecording?()
     }
@@ -68,7 +68,7 @@ final class ComposerDictation {
         return Data(bytes: samples, count: Int(buffer.frameLength) * 2)
     }
 
-    private func stopRecording(on host: HostClient, append: @escaping @MainActor (String) -> Void) {
+    private func stopRecording(on host: HostClient, destination: VoiceDestination, locale: String?, append: @escaping @MainActor (String) -> Void) {
         guard let recorder else { return }
         finishRecording = nil
         let url = recorder.url
@@ -86,10 +86,16 @@ final class ComposerDictation {
                 hold.end()
             }
             do {
-                let pcm = try await Self.samples(from: url)
-                try Task.checkCancellation()
-                guard case .dictation(let text) = try await host.request(.dictation(pcm: pcm))
-                else { throw HostClientError.unexpectedReply }
+                let text: String
+                if let locale {
+                    text = try await AppleSpeechEngine.transcribe(locale, file: url)
+                } else {
+                    let pcm = try await Self.samples(from: url)
+                    try Task.checkCancellation()
+                    guard case .dictation(let transcript) = try await host.request(.dictation(destination: destination, pcm: pcm))
+                    else { throw HostClientError.unexpectedReply }
+                    text = transcript
+                }
                 try Task.checkCancellation()
                 if !text.isEmpty { append(text) }
             } catch {
@@ -98,27 +104,33 @@ final class ComposerDictation {
         }
     }
 
-    func toggle(
+    func start(
         host: HostClient,
+        destination: VoiceDestination,
         feedback: @escaping @MainActor (ComposerFeedback.Kind) -> Void,
         append: @escaping @MainActor (String) -> Void
     ) {
-        guard !isBusy else { return }
-        if isRecording {
-            finishAndTranscribe()
-            return
-        }
+        guard !isActive else { return }
         error = nil
         sessionID = UUID()
         takeMicrophone()
-        // Keep the original destination even if the user changes chats.
-        finishRecording = { [weak self] in self?.stopRecording(on: host, append: append) }
         isBusy = true
         operation = Task {
             defer { isBusy = false }
             do {
-                guard case .done = try await host.request(.dictation(pcm: nil)) else { throw HostClientError.unexpectedReply }
+                let locale: String?
+                if destination.kind == .device {
+                    locale = try await AppleSpeechEngine.prepare(Locale.preferredLanguages.first ?? Locale.current.identifier)
+                } else {
+                    guard case .done = try await host.request(.dictation(destination: destination, pcm: nil))
+                    else { throw HostClientError.unexpectedReply }
+                    locale = nil
+                }
                 try Task.checkCancellation()
+                // Pin the destination for the complete recording, including background completion.
+                finishRecording = { [weak self] in
+                    self?.stopRecording(on: host, destination: destination, locale: locale, append: append)
+                }
                 #if os(macOS)
                 let allowed = await AVCaptureDevice.requestAccess(for: .audio)
                 #else

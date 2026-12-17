@@ -39,7 +39,7 @@ private struct ThisMacSections: View {
         } header: {
             Text("T3 Connect")
         } footer: {
-            Text("Enabling remote access installs T3’s tunnel client, opens sign-in and restarts the local T3 server. Keep Diffs running on this Mac.")
+            Text("Keep Diffs running for remote access.")
         }
 
         if connect.endpoint != nil {
@@ -66,7 +66,9 @@ private struct ThisMacSections: View {
             } header: {
                 Text("Pair a Device")
             } footer: {
-                Text("Scan in Diffs on iPhone or paste the link on another Mac. It works once and expires in five minutes. A new T3 address may take a few minutes to become reachable.")
+                if connect.pairingURL != nil {
+                    Text("Single-use link. Expires in 5 minutes.")
+                }
             }
         }
         if connect.enabled {

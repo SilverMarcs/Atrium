@@ -8,9 +8,9 @@ Diffs is a native client for [T3 Code](https://github.com/pingdotgg/t3code) for 
 2. Open `Atrium.xcodeproj` in Xcode and run the `Atrium` scheme. On first launch Diffs downloads the pinned T3 executable and verifies its checksum.
 3. Choose **File → Open T3 Code** to configure providers or import projects. Add a project and start a chat in Diffs.
 
-**Settings → General → Open T3 Settings** opens provider and permission settings in a separate window. Project defaults take precedence. The Mac’s send mode also follows T3’s follow-up preference.
+**Settings → General → Open T3 Settings** opens provider and permission settings in a separate window. Project defaults take precedence. The Mac’s send mode follows T3’s local follow-up preference. T3 doesn’t publish that preference to companions, so iOS uses T3’s default (Steer).
 
-For optional dictation, go to **Settings → General → Open T3 Settings → Voice** on the host Mac. Choose OpenAI as the transcription destination and configure the key there. On iPhone and iPad, enable **Dictate with OpenAI** in Hosts. On a paired Mac, confirm the destination before recording. The host sends audio to OpenAI through T3 and inserts the result into the draft. Diffs leaves any older Keychain entry untouched.
+On Mac, choose a transcription destination in **Settings → General → Open T3 Settings → Voice**. On iPhone and iPad, open the task list title menu and choose **Settings → Transcription** to select a destination per host. Device transcription keeps audio on the device. Host models run on the selected host. Cloud destinations send audio through the host to the selected provider. Provider credentials stay with T3.
 
 ## Remote access
 

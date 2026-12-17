@@ -3,7 +3,7 @@
 <plist version="1.0">
 <dict>
 	<key>NSMicrophoneUsageDescription</key>
-	<string>Record your voice to transcribe a prompt with OpenAI.</string>
+	<string>Record your voice to transcribe a prompt using your selected dictation destination.</string>
 	<key>SUFeedURL</key>
 	<string>https://raw.githubusercontent.com/SilverMarcs/Atrium/main/appcast.xml</string>
 	<key>SUPublicEDKey</key>

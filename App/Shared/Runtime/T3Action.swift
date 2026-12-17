@@ -2,8 +2,9 @@ import Foundation
 
 /// Input to this device’s T3 client.
 nonisolated enum T3Action: Encodable, Sendable {
-    /// Nil checks OpenAI availability before recording. Audio is mono 16 kHz signed 16-bit PCM.
-    case dictation(pcm: Data?)
+    case voiceOptions
+    /// Nil checks availability before recording. Audio is mono 16 kHz signed 16-bit PCM.
+    case dictation(destination: VoiceDestination, pcm: Data?)
     case stage(method: String, fields: [String: String])
     case htmlRender(attachmentID: String, title: String)
     case media(taskID: String, path: String)
@@ -41,8 +42,10 @@ nonisolated enum T3Action: Encodable, Sendable {
     case prompt(taskID: String, text: String, images: [Data], queue: UUID? = nil)
     /// Stops the current turn and holds queued runs.
     case interrupt(taskID: String)
+    #if os(macOS)
     enum ProjectEdit: Encodable, Sendable { case rename(String) }
     case workspace(id: UUID, action: ProjectEdit)
+    #endif
     case git(workspaceID: UUID, repository: URL, operation: GitOperation)
     case files(workspaceID: UUID, request: FileRequest)
     case terminal(action: TerminalAction, workspaceID: UUID, commandID: UUID, runID: UUID, data: String? = nil)

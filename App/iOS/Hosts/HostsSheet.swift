@@ -23,14 +23,6 @@ struct HostsSheet: View {
                         Label("Pair New Host", systemImage: "plus")
                     }
                 }
-                SendModeSettingsSection()
-                Section("Task List") {
-                    TaskRowHostLabelPicker()
-                }
-                Section {
-                    DiffLayoutPicker()
-                }
-                DictationSettingsSection()
             }
             .navigationTitle("Hosts")
             .navigationBarTitleDisplayMode(.inline)

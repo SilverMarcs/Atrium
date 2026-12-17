@@ -2,7 +2,9 @@ import SwiftUI
 import UniformTypeIdentifiers
 
 struct NewChatProjectPicker: View {
+    #if os(macOS)
     @State private var showingFolderImporter = false
+    #endif
     let hosts: HostDirectory
     let host: HostClient
     let draft: TaskDraft
@@ -13,11 +15,12 @@ struct NewChatProjectPicker: View {
 
     var body: some View {
         Menu {
-            // Folders are added as projects on their own Mac, as in Projects.
+            #if os(macOS)
             if host.isLocal {
                 Button("Add Folder…", systemImage: "folder.badge.plus") { showingFolderImporter = true }
                 Divider()
             }
+            #endif
             Picker("Project", selection: Binding(
                 get: { draft.workspaceID },
                 set: { hosts.openNewChat(in: WorkspaceRef(hostID: host.id, workspaceID: $0)) }
@@ -34,10 +37,12 @@ struct NewChatProjectPicker: View {
             }
         }
         .menuOrder(.fixed)
+        #if os(macOS)
         .fileImporter(isPresented: $showingFolderImporter, allowedContentTypes: [.folder]) { result in
             guard case .success(let url) = result else { return }
             Task { await hosts.openNewChat(inFolder: url, on: host) }
         }
+        #endif
         .accessibilityLabel("Project")
         .accessibilityValue(projectName)
     }

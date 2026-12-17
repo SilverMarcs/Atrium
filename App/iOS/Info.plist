@@ -19,7 +19,7 @@
 	<key>CFBundleShortVersionString</key>
 	<string>$(MARKETING_VERSION)</string>
 	<key>NSMicrophoneUsageDescription</key>
-	<string>Record your voice to transcribe a prompt with OpenAI.</string>
+	<string>Record your voice to transcribe a prompt using your selected dictation destination.</string>
 	<key>NSCameraUsageDescription</key>
 	<string>Scan a host’s pairing QR code or take a photo to attach to a prompt.</string>
 	<key>ITSAppUsesNonExemptEncryption</key>

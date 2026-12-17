@@ -9,13 +9,9 @@ final class T3ClientPreferences: NSObject, WKScriptMessageHandler {
 
     init(port: Int) { self.port = port }
 
-    static func openAIGrant(_ raw: String, environment: String?) -> String? {
-        guard let environment, let grant = try? JSONSerialization.jsonObject(with: Data(raw.utf8)) as? [String: Any],
-              let destination = grant["destination"] as? [String: Any],
-              destination["environmentId"] as? String == environment,
-              destination["kind"] as? String == "cloud",
-              destination["provider"] as? String == "openai" else { return nil }
-        return grant["id"] as? String
+    static func destination(_ raw: String) -> VoiceDestination? {
+        struct Grant: Decodable { let destination: VoiceDestination }
+        return try? JSONDecoder().decode(Grant.self, from: Data(raw.utf8)).destination
     }
 
     func install(in controller: WKUserContentController) {

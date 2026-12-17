@@ -26,7 +26,7 @@ struct ReplySelectionActions: ViewModifier {
                 return actions
             }
             .sheet(item: $composer.editedQuote) { quote in
-                ComposerQuoteSheet(quote: quote, isNew: !composer.quotes.contains { $0.id == quote.id }) {
+                ComposerQuoteSheet(quote: quote, host: item?.host, isNew: !composer.quotes.contains { $0.id == quote.id }) {
                     composer.save($0)
                 }
             }

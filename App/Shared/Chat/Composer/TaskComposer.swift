@@ -133,9 +133,9 @@ final class TaskComposer {
     }
 
     /// Starts recording, or stops and inserts its transcript at the editor's selection.
-    func toggleDictation(on host: HostClient) {
+    func startDictation(on host: HostClient, destination: VoiceDestination) {
         guard !isSubmittingDictation else { return }
-        dictation.toggle(host: host, feedback: { [weak self] kind in
+        dictation.start(host: host, destination: destination, feedback: { [weak self] kind in
             self?.provideFeedback(kind)
         }) { [weak self] text in
             guard let self else { return }

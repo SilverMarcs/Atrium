@@ -5,18 +5,22 @@ nonisolated enum HostRequest: Codable, Sendable {
     case activity(ClientActivity)
     case subscribe(HostTopic)
     case unsubscribe(HostTopic)
+    #if os(macOS)
     /// Adds folders on the host as one project, the first being its primary
     /// folder. A single folder that's already a project's primary folder
     /// finds that project. Only the host itself may.
     case addWorkspace(paths: [String])
+    #endif
     case workspace(id: UUID, action: WorkspaceAction)
     case command(workspaceID: UUID, commandID: UUID, action: CommandAction)
     case localFile(workspaceID: UUID, request: FileRequest)
 }
 
 nonisolated enum WorkspaceAction: Codable, Sendable {
+    #if os(macOS)
     /// Removes the project from the host, leaving its folder alone. Only the host itself may.
     case remove
+    #endif
     case addCommand(title: String, script: String?)
     /// Runs a one-off script in `directory`, a folder of the project or of a
     /// linked worktree of it, in one of the project's terminals: a command
@@ -26,9 +30,11 @@ nonisolated enum WorkspaceAction: Codable, Sendable {
     /// One of the project's terminals to type into: one that isn't running,
     /// or a new one. Replies `.command` with its ID.
     case idleTerminal
+    #if os(macOS)
     /// Replaces the project's folders, the first becoming its primary one.
     /// Only the host itself may.
     case setFolders([String])
+    #endif
 }
 
 nonisolated enum CommandAction: Codable, Sendable {

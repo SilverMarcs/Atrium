@@ -1,5 +1,5 @@
 export * from './chat.ts'
-export { dictate } from './voice.ts'
+export { dictate, voiceOptions } from './voice.ts'
 export { connect } from './environment.ts'
 export { createTerminalPasteSession } from '../t3/apps/mobile/src/features/terminal/terminalPaste.ts'
 export { projectScripts } from './projectScripts.ts'

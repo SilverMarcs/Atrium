@@ -203,6 +203,7 @@ test('T3 companions pair independently, stream, load attachments, reconnect and 
   const second = await pair('Diffs Mac', 'desktop')
   assert.notEqual(first.id, second.id)
   const phone = first.client
+  const destination = { kind: 'cloud', provider: 'openai', environmentId }
   const mac = second.client
   await mac.waitFor(s => Array.isArray(s.devices?.sessions))
   for (const fields of [{ threadId: 'test', tabId: 'tab' }, { deviceId: 'test', hostId: 'local', platform: 'ios' }]) {
@@ -212,8 +213,8 @@ test('T3 companions pair independently, stream, load attachments, reconnect and 
     assert.ok(page.html.includes(fields.tabId ? 'T3PreviewStream.start(' : 'T3DeviceStream.start('))
   }
   await assert.rejects(phone.call({ requireDeviceApproval: {} }), /host Mac/)
-  assert.ok((await phone.call({ dictation: {} })).done)
-  const voice = await phone.call({ dictation: { pcm: Buffer.alloc(32000).toString('base64') } })
+  assert.ok((await phone.call({ dictation: { destination } })).done)
+  const voice = await phone.call({ dictation: { destination, pcm: Buffer.alloc(32000).toString('base64') } })
   assert.equal(voice.dictation.text, 'Companion voice')
   const { workspace: { id: workspaceID } } = await host.call({ addWorkspace: { paths: [workspace] } })
   await mac.waitFor((s) => s.snapshot.workspaces.some((p) => p.id === workspaceID))
@@ -223,7 +224,7 @@ test('T3 companions pair independently, stream, load attachments, reconnect and 
   const beforeDrop = phone.state.snapshot
   first.device.drop()
   await phone.waitFor(s => s.snapshot && s.snapshot !== beforeDrop && s.snapshot.workspaces.some(p => p.id === workspaceID))
-  assert.ok((await phone.call({ dictation: {} })).done)
+  assert.ok((await phone.call({ dictation: { destination } })).done)
   const provider = mac.state.snapshot.providers.find((p) => p.provider.driver === 'codex').provider
   const pixel = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII='
   const messageID = randomUUID()

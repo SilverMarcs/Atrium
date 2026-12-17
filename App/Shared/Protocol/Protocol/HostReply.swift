@@ -5,6 +5,7 @@ nonisolated enum HostReply: Codable, Sendable {
     case failed(message: String)
     /// The task a compose, fork or side chat created.
     case task(id: String)
+    case voiceOptions(options: [VoiceOption])
     case dictation(text: String)
     case draft(WireTask)
     case search([ThreadSearchHit])

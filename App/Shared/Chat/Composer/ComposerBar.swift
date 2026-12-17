@@ -16,16 +16,6 @@ import SwiftUI
 /// attachment button and its model menu before dictation.
 struct ComposerBar<Accessory: View>: View {
     @Environment(TaskComposer.self) private var composer
-    #if os(macOS)
-    @Environment(AppModel.self) private var app
-    @AppStorage(T3ClientPreferences.voiceKey) private var voice = "null"
-    private var dictationEnabled: Bool {
-        guard let item else { return false }
-        return !item.host.isLocal || T3ClientPreferences.openAIGrant(voice, environment: app.t3.environmentID) != nil
-    }
-    #else
-    @AppStorage(DictationSettingsSection.enabledKey) private var dictationEnabled = false
-    #endif
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.composerCollapsedEdge) private var collapsedEdge
     private var isCollapsed: Bool { collapsedEdge != nil }
@@ -236,7 +226,7 @@ struct ComposerBar<Accessory: View>: View {
                                     .composerBarPart(.permissions)
                             }
                         }
-                        if dictationEnabled, item != nil {
+                        if item != nil {
                             Color.clear.frame(width: 44).composerBarPart(.dictation)
                         }
                         #endif
@@ -303,8 +293,10 @@ struct ComposerBar<Accessory: View>: View {
                         }
                     }
 
-                    if dictationEnabled, let item {
-                        ComposerDictationButton(composer: composer, host: item.host, isInline: true, symbolScale: .large)
+                    if let item {
+                        ComposerDictationButton(dictation: composer.dictation, host: item.host,
+                                                isSubmitting: composer.isSubmittingDictation, isInline: true,
+                                                symbolScale: .large, start: composer.startDictation)
                             .buttonStyle(.plain)
                             .composerBarPart(.dictation)
                     }
@@ -367,6 +359,7 @@ struct ComposerBar<Accessory: View>: View {
         .padding(.top, 10)
         // Its top edge is where the timeline's safe area ends.
         .background(ComposerKeyboardAnchor())
+        .modifier(ComposerHaptics(composer: composer, item: item))
         #else
         .padding(.bottom, ComposerBarLayout.expandedMargin)
         .composerFocusRequests()
@@ -389,7 +382,6 @@ struct ComposerBar<Accessory: View>: View {
         // smoothly, and the timeline follows it.
         .animation(.smooth(duration: 0.25), value: expandedEditorHeight)
         .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
-        .modifier(ComposerHaptics(composer: composer, item: item))
         .task(id: skillLoadKey) {
             let key = skillLoadKey
             skillLoadFailed = false

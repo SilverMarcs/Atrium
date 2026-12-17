@@ -93,6 +93,7 @@ async function build() {
   verifyCalls(contracts.rpcModes, contracts.commandNames())
   outputs.set(join(shared, 'T3Contracts.swift'), contracts.swift)
   outputs.set(join(shared, 'T3Defaults.swift'), contracts.defaults)
+  outputs.set(join(shared, 'AppleSpeechEngine.swift'), readFileSync(join(scratch, 't3/native/apple-speech/AppleSpeechEngine.swift')))
   async function bundle(entry: string, output: string, options: BuildOptions) {
     const result = await compile({
       ...options, absWorkingDir: scratch, entryPoints: [entry], tsconfigRaw: {},

@@ -16,24 +16,17 @@ struct ProjectFoldersSheet: View {
         let folders = folders
         NavigationStack {
             List {
-                Section {
-                    ForEach(Array(folders.enumerated()), id: \.element) { index, folder in
-                        FolderRow(path: folder, isPrimary: index == 0, canRemove: host.isLocal && folders.count > 1) {
-                            send(folders.filter { $0 != folder })
-                        }
+                ForEach(Array(folders.enumerated()), id: \.element) { index, folder in
+                    FolderRow(path: folder, isPrimary: index == 0, canRemove: host.isLocal && folders.count > 1) {
+                        send(folders.filter { $0 != folder })
                     }
-                    .onMove(perform: host.isLocal ? { source, destination in
-                        var reordered = folders
-                        reordered.move(fromOffsets: source, toOffset: destination)
-                        send(reordered)
-                    } : nil)
-                } footer: {
-                    #if os(iOS)
-                    note
-                    #endif
                 }
+                .onMove(perform: host.isLocal ? { source, destination in
+                    var reordered = folders
+                    reordered.move(fromOffsets: source, toOffset: destination)
+                    send(reordered)
+                } : nil)
             }
-            #if os(macOS)
             // Mac list footers keep to one line, so the note sits under the list.
             .safeAreaInset(edge: .bottom) {
                 note
@@ -42,28 +35,13 @@ struct ProjectFoldersSheet: View {
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .padding()
             }
-            #endif
             .animation(.default, value: folders)
             .navigationTitle(host.workspace(workspaceID)?.name ?? "Folders")
-            #if os(iOS)
-            .navigationBarTitleDisplayMode(.inline)
-            #endif
             .toolbar {
-                #if os(iOS)
-                if host.isLocal {
-                    ToolbarItem(placement: .cancellationAction) {
-                        EditButton()
-                    }
-                }
-                ToolbarItem(placement: .confirmationAction) {
-                    Button("Done", role: .confirm) { dismiss() }
-                }
-                #else
                 ToolbarItem(placement: .cancellationAction) {
                     Button("Close", role: .close) { dismiss() }
                         .keyboardShortcut(.cancelAction)
                 }
-                #endif
                 if host.isLocal {
                     ToolbarItem {
                         Button("Add Folders…", systemImage: "folder.badge.plus") { showingFolderImporter = true }
@@ -71,9 +49,7 @@ struct ProjectFoldersSheet: View {
                 }
             }
         }
-        #if os(macOS)
         .frame(width: 420, height: 360)
-        #endif
         .fileImporter(isPresented: $showingFolderImporter, allowedContentTypes: [.folder], allowsMultipleSelection: true) { result in
             guard case .success(let urls) = result else { return }
             send(folders + urls.map { $0.path(percentEncoded: false) })
@@ -116,21 +92,12 @@ private struct FolderRow: View {
                     .font(.caption)
                     .foregroundStyle(.secondary)
             }
-            #if os(macOS)
             if canRemove {
                 Button("Remove", systemImage: "minus.circle.fill", action: remove)
                     .labelStyle(.iconOnly)
                     .buttonStyle(.borderless)
                     .foregroundStyle(.secondary)
             }
-            #endif
         }
-        #if os(iOS)
-        .swipeActions {
-            if canRemove {
-                Button("Remove", systemImage: "trash", role: .destructive, action: remove)
-            }
-        }
-        #endif
     }
 }

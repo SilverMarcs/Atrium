@@ -15,7 +15,6 @@ struct TaskDetailScreen: View {
     /// geometry it tracks survives switching tasks.
     @State private var sendAnimator = PromptFlights()
     @State private var links = PullRequestLinkOpener()
-    @AppStorage(SendMode.key) private var sendMode = T3ComposerDefaults.followUpBehavior
 
     private var host: HostClient? { hosts.host(ref.hostID) }
 
@@ -183,18 +182,6 @@ struct TaskDetailScreen: View {
 
     private func sendDraft(from sourceFrame: CGRect?) -> Bool {
         guard let item else { return false }
-        return composer.submit(to: item, animator: sendAnimator, from: sourceFrame, mode: sendMode)
-    }
-}
-
-/// Puts the inline chat title at the leading edge where the system supports it
-/// (iOS 27.2+); earlier versions keep it centered.
-private struct LeadingToolbarTitle: ViewModifier {
-    func body(content: Content) -> some View {
-        if #available(iOS 27.2, *) {
-            content.toolbarTitleAlignment(.leading)
-        } else {
-            content
-        }
+        return composer.submit(to: item, animator: sendAnimator, from: sourceFrame)
     }
 }

@@ -74,7 +74,8 @@ test(
     await call({ defaultPermission: mode })
     await until(() => snapshot.defaultPermissionMode === mode)
     // The disposable T3 home has no cloud speech key. Never send audio here.
-    await assert.rejects(call({ dictation: {} }), /OpenAI API key/)
+    const { voiceOptions } = await call({ voiceOptions: {} })
+    assert.ok(voiceOptions.options.every(option => option.destination.kind !== 'cloud'))
     const pixel =
       'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII='
     // A custom icon can live outside the repository. T3 signs and serves

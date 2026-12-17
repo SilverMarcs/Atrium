@@ -1,25 +1,5 @@
 import SwiftUI
 
-/// A project's icon, name and folder.
-struct ProjectRow: View {
-    let workspace: WireWorkspace
-    let host: HostClient
-
-    var body: some View {
-        HStack {
-            WorkspaceIcon(workspace, on: host)
-            VStack(alignment: .leading) {
-                Text(workspace.name)
-                Text(workspace.directory)
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-                    .truncationMode(.middle)
-            }
-            .lineLimit(1)
-        }
-    }
-}
-
 /// T3 signs the image URL on the project's host, including for companions.
 struct WorkspaceIcon: View {
     let host: HostClient

@@ -1,13 +1,15 @@
 import SwiftUI
 
-/// Dictates into the composer through the selected chat’s host.
+/// Dictates into the composer using the selected T3 destination.
 struct ComposerDictationButton: View {
-    let composer: TaskComposer
+    let dictation: ComposerDictation
     let host: HostClient
+    var isSubmitting = false
     var isInline = false
     /// The waveform's scale, which the iPhone composer enlarges to match
     /// the toolbar buttons it replaced.
     var symbolScale: Image.Scale = .small
+    let start: (HostClient, VoiceDestination) -> Void
 
     #if os(macOS)
     static let inlineWidth: CGFloat = 36
@@ -17,24 +19,40 @@ struct ComposerDictationButton: View {
     #endif
 
     #if os(macOS)
-    @State private var confirmRemote = false
+    @Environment(AppModel.self) private var app
+    @AppStorage(T3ClientPreferences.voiceKey) private var voice = "null"
     #endif
 
     private var state: ComposerDictationButtonState {
-        ComposerDictationButtonState(isRecording: composer.dictation.isRecording,
-                                    isBusy: composer.dictation.isBusy, isSending: composer.isSubmittingDictation)
+        ComposerDictationButtonState(isRecording: dictation.isRecording,
+                                    isBusy: dictation.isBusy, isSending: isSubmitting)
     }
     private var color: Color { state == .recording ? .accentColor : .secondary }
 
     var body: some View {
         Button {
-            #if os(macOS)
-            if !host.isLocal && !composer.dictation.isRecording {
-                confirmRemote = true
+            if dictation.isRecording {
+                dictation.finishAndTranscribe()
                 return
             }
+            #if os(macOS)
+            guard let destination = T3ClientPreferences.destination(voice) else {
+                dictation.error = "Choose a transcription destination in T3 Code → Settings → Voice."
+                return
+            }
+            let local = destination.kind == .device || destination.environmentId == app.t3.environmentID
+            guard let target = local ? app.localHost : app.hosts.host(destination.environmentId) else {
+                dictation.error = "Connect to the selected transcription host or choose another in T3 Code → Settings → Voice."
+                return
+            }
+            start(target, destination)
+            #else
+            guard let destination = host.voiceDestination else {
+                dictation.error = "Choose a destination in Settings → Transcription from the task list title menu."
+                return
+            }
+            start(host, destination)
             #endif
-            composer.toggleDictation(on: host)
         } label: {
             if isInline {
                 // The field's own line height, so this control can't make a
@@ -48,20 +66,18 @@ struct ComposerDictationButton: View {
                     .contentShape(.rect)
             } else {
                 DictationSymbol(state: state, scale: symbolScale)
+                    #if os(iOS)
+                    .contentShape(Rectangle().inset(by: -12))
+                    #endif
             }
         }
-        #if os(macOS)
-        .confirmationDialog("Send this recording through the remote Mac to OpenAI?", isPresented: $confirmRemote) {
-            Button("Record and Transcribe") { composer.toggleDictation(on: host) }
-        }
-        #endif
         .foregroundStyle(color)
         // Toolbar buttons take their color from the tint.
         .tint(color)
-        .disabled(composer.dictation.isBusy || composer.isSubmittingDictation)
+        .disabled(dictation.isBusy || isSubmitting)
         .accessibilityLabel(state == .transcribing ? "Transcribing" : state == .recording ? "Finish Dictation" : "Dictate")
         .accessibilityValue(state == .transcribing ? "Processing" : state == .recording ? "Recording" : "Ready")
-        .help(state == .recording ? "Finish dictation and transcribe" : "Dictate with OpenAI via this chat’s host")
+        .help(state == .recording ? "Finish dictation and transcribe" : "Dictate")
     }
 }
 

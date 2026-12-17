@@ -1,6 +1,7 @@
 import SwiftUI
 
 struct GeneralSettingsView: View {
+    @AppStorage(SendMode.key) private var sendMode = T3ComposerDefaults.followUpBehavior
     @Environment(AppModel.self) private var app
     @Environment(\.openWindow) private var openWindow
     @AppStorage(EditorWrapLines.key) private var editorWrapLines = EditorWrapLines.default
@@ -25,8 +26,12 @@ struct GeneralSettingsView: View {
             }
 
             Section {
-                SendModePicker(showsSubtitle: false)
-                TaskRowHostLabelPicker(title: "Host indicator", showsSubtitle: false)
+                Picker("Send mode", selection: $sendMode) {
+                    ForEach(SendMode.allCases) { mode in
+                        Text(mode.title).tag(mode)
+                    }
+                }
+                TaskRowHostLabelPicker(title: "Host indicator")
             }
 
             Section("Editor") {

@@ -34,9 +34,10 @@ struct HTMLRenderView: View {
             NavigationStack {
                 DiagramPage(render: render)
                     .navigationTitle(render.title)
+                    .toolbarTitleDisplayMode(.inline)
                     .toolbar {
-                        ToolbarItem(placement: .confirmationAction) {
-                            Button("Done") { expanded = false }
+                        ToolbarItem(placement: .close) {
+                            Button(role: .close) { expanded = false }
                         }
                     }
             }

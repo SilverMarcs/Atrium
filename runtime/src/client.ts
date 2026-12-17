@@ -414,10 +414,12 @@ export function start(connection, platform) {
         })
         return { asset: { url: connection.origin + relativeUrl } }
       }
+      case 'voiceOptions':
+        return runtime.voiceOptions({ ...connection, descriptor: config.environment }, platform.signal, platform.fetch)
       case 'dictation':
         return runtime.dictate(
           { ...connection, descriptor: config.environment },
-          input.pcm == null ? undefined : decode(input.pcm),
+          input.destination, input.pcm == null ? undefined : decode(input.pcm),
           platform.signal, platform.fetch,
         )
       case 'promptImage': {
