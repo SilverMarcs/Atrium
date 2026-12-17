@@ -2,13 +2,12 @@ import SwiftUI
 
 /// An agent's reply. One chip above its text counts every tool call it made,
 /// and opens its reports and the progress notes of a finished turn. While
-/// working, all text stays visible. Pages sit between the chip and text; Copy
-/// and Fork below it.
+/// working, all text stays visible. Each turn's pages sit above its text, and
+/// a pill tells what woke the agent between two turns; Copy and Fork sit below.
 struct AssistantMessageView: View {
     let blocks: [TranscriptBlock]
     let isStreaming: Bool
-    /// The notes that sit in its steps, from `ConversationTurns.progressIDs(in:)`.
-    let progressIDs: Set<String>
+    let outline: ReplyOutline
     /// Forks the chat through this reply; nil where it can't be forked.
     var fork: (() -> Void)?
     #if os(macOS)
@@ -17,19 +16,22 @@ struct AssistantMessageView: View {
     #endif
 
     var body: some View {
-        let reply = AssistantReply(blocks: blocks, progressIDs: progressIDs)
+        let reply = AssistantReply(blocks: blocks, outline: outline, isLive: isStreaming)
         VStack(alignment: .leading, spacing: 10) {
             if !reply.steps.isEmpty {
                 AssistantStepsButton(steps: reply.steps)
             }
-            ForEach(reply.pages) { block in
-                if let page = block.page {
-                    ChatPageView(page: page)
+            ForEach(reply.sections) { section in
+                ReplyWakePill(wake: section.wake)
+                ForEach(section.pages) { block in
+                    if let page = block.page {
+                        ChatPageView(page: page)
+                    }
                 }
-            }
-            // The notes read as one document, so they select together.
-            if let text = reply.text {
-                MarkdownText(text: text)
+                // A turn's notes read as one document, so they select together.
+                if let text = section.text {
+                    MarkdownText(text: text)
+                }
             }
             if !isStreaming, reply.text != nil || fork != nil {
                 #if os(macOS)

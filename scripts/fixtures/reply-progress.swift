@@ -33,14 +33,27 @@ struct MessagePhaseTests {
     /// A reply of a turn with no other replies, as the timeline shows it.
     static func reply(_ message: TranscriptMessage, streaming: Bool = false) -> AssistantReply {
         let turns = ConversationTurns(messages: [message], pendingPrompts: [], status: streaming ? .processing : .idle)
-        return AssistantReply(blocks: message.blocks, progressIDs: turns.progressIDs(in: message))
+        return AssistantReply(blocks: message.blocks, outline: turns.outline(of: message), isLive: streaming)
     }
 
     /// Each reply's visible text, as the timeline shows a conversation.
     static func texts(_ messages: [TranscriptMessage], status: AgentThreadStatus = .idle) -> [String?] {
         let turns = ConversationTurns(messages: messages, pendingPrompts: [], status: status)
         return turns.messages.filter { $0.role == .assistant }
-            .map { AssistantReply(blocks: $0.blocks, progressIDs: turns.progressIDs(in: $0)).text }
+            .map { AssistantReply(blocks: $0.blocks, outline: turns.outline(of: $0), isLive: turns.liveIDs.contains($0.id)).text }
+    }
+
+    /// The sections of the latest reply.
+    static func sections(_ messages: [TranscriptMessage], status: AgentThreadStatus = .idle) -> [AssistantReply.Section] {
+        let turns = ConversationTurns(messages: messages, pendingPrompts: [], status: status)
+        let reply = turns.messages.last!
+        return AssistantReply(blocks: reply.blocks, outline: turns.outline(of: reply), isLive: turns.liveIDs.contains(reply.id))
+            .sections
+    }
+
+    /// What the pill above each section of the latest reply names. Nil where there's none.
+    static func pills(_ messages: [TranscriptMessage], status: AgentThreadStatus = .idle) -> [String?] {
+        sections(messages, status: status).map { $0.wake.first?.reporter?.title }
     }
 
     static func userPrompt(_ id: String, isSteer: Bool = false) -> TranscriptMessage {
@@ -108,7 +121,7 @@ struct MessagePhaseTests {
         let pageBlocks = ChatPages.blocks(inReply: "Checking\n```atrium-page title=\"Chart\"\n<p>Chart</p>\n```", id: "page-note", phase: .commentary)
         check(pageBlocks.first?.page?.title == "Chart" && pageBlocks.last?.phase == .commentary, "Page extraction must preserve the remaining text's phase")
         let pageReply = reply(TranscriptMessage(id: "page", role: .assistant, blocks: pageBlocks + [.text("Done", id: "done", phase: .finalAnswer)]))
-        check(pageReply.pages.count == 1 && pageReply.text == "Done", "Pages stay visible when their surrounding progress folds")
+        check(pageReply.sections.flatMap(\.pages).count == 1 && pageReply.text == "Done", "Pages stay visible when their surrounding progress folds")
 
         let encoder = JSONEncoder()
         let decoder = JSONDecoder()
@@ -226,6 +239,23 @@ struct MessagePhaseTests {
         check(texts(opened + [woke("w1", .text("Review is in.", id: "w1-text"))] + checked + [woke("w2", .text("Docs are done.", id: "w2-text"))])
                 == ["Review is in.\n\nDocs are done."],
               "Other wakes still replace the answer before them, on both sides of an update")
+
+        // What woke the agent separates its answers.
+        check(pills(opened + checked) == [nil, "#7 checks passed"], "A pull request update sits between the answers around it")
+        check(pills(opened + checked + updated("u2", .text("Merged.", id: "u2-text"))) == [nil, "#7 checks passed", "#7 checks passed"],
+              "Each pull request update sits above its answer")
+        check(pills(plain + [woke("w1", .text("All done.", id: "w1-text"))]) == [nil], "A wake whose answer is the only one left splits nothing")
+        check(pills(plain + [agent("w", [.report(.init(name: "Reviewer"), id: "r1")], isWake: true)], status: .processing) == [nil, "Reviewer reported back"],
+              "A wake shows before the agent writes anything")
+        check(pills(opened + updated("u3", .text("Cleaning up.", id: "u3-text"), tools("u3-tools"))) == [nil], "A finished wake without an answer shows nothing")
+        check(pills([userPrompt("p"), agent("a", [note, .report(.init(name: "Reviewer"), id: "r"), answer])], status: .processing) == [nil],
+              "A report during a turn splits nothing")
+        let chart = TranscriptBlock.page(pageBlocks[0].page!, id: "chart")
+        let paged = [userPrompt("p"), agent("a", [chart, answer]), woke("w1", .text("All done.", id: "w1-text"))]
+        check(sections(paged).map(\.pages.count) == [1, 0] && sections(paged).map(\.text) == [nil, "All done."],
+              "A page stays with its turn when the turn's answer folds")
+        check(sections(woken).map(\.id) == sections(woken, status: .processing).suffix(1).map(\.id),
+              "A section keeps its identity when the answer before it folds")
 
         print("Reply progress regressions passed")
     }

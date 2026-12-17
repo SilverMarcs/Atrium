@@ -24,6 +24,8 @@ struct ConversationTurns {
     private let finishedTurns: [[TranscriptMessage]]
     /// The finished turns each reply shows, by reply ID.
     private let replyTurns: [String: [Int]]
+    /// The first block of each turn the agent woke up to, by the reply it continues.
+    private let replyWakes: [String: Set<String>]
 
     init(messages: [TranscriptMessage], pendingPrompts: [PendingPrompt], status: AgentThreadStatus) {
         // A prompt on its way that isn't a steer starts a new turn, so the one
@@ -35,12 +37,14 @@ struct ConversationTurns {
         var liveIDs = Set<String>()
         var turns: [[TranscriptMessage]] = []
         var replyTurns: [String: [Int]] = [:]
+        var replyWakes: [String: Set<String>] = [:]
         for (index, message) in messages.enumerated() {
             if message.startsTurn || turns.isEmpty { turns.append([]) }
             // A reply the agent woke up to continues the reply before it,
             // which runs again while it does.
             if message.isWake, joined.last?.role == .assistant {
                 joined[joined.count - 1].blocks += message.blocks
+                if let first = message.blocks.first { replyWakes[joined[joined.count - 1].id, default: []].insert(first.id) }
             } else {
                 joined.append(message)
             }
@@ -57,13 +61,19 @@ struct ConversationTurns {
         self.liveIDs = liveIDs
         finishedTurns = turns
         self.replyTurns = replyTurns
+        self.replyWakes = replyWakes
         let running = messages[start...]
         latestToolCall = isRunning && pendingPrompts.isEmpty && running.last?.role == .assistant
             ? running.last?.blocks.last?.latestToolCall : nil
     }
 
+    /// What of `reply` sits in its steps, and where the agent woke up again.
+    func outline(of reply: TranscriptMessage) -> ReplyOutline {
+        ReplyOutline(progressIDs: progressIDs(in: reply), wakeIDs: replyWakes[reply.id] ?? [])
+    }
+
     /// The text blocks of `reply` that sit in its steps.
-    func progressIDs(in reply: TranscriptMessage) -> Set<String> {
+    private func progressIDs(in reply: TranscriptMessage) -> Set<String> {
         let shown = Set(reply.blocks.map(\.id))
         let turns = (replyTurns[reply.id] ?? []).map { TurnText(finishedTurns[$0].flatMap(\.blocks)) }
         // The latest answer stays, and so does the latest before each pull request update.

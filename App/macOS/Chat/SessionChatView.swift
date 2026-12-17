@@ -73,7 +73,7 @@ struct SessionChatView: View {
             SessionChatMessageRow(
               message: row.message,
               isStreaming: turns.liveIDs.contains(row.id),
-              progressIDs: turns.progressIDs(in: row.message),
+              outline: turns.outline(of: row.message),
               isRewindable: row.pendingPrompt == nil && row.message.editTarget != nil,
               pendingPrompt: row.pendingPrompt,
               queuedPrompt: row.queuedPrompt,

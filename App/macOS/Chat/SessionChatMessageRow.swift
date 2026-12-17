@@ -9,8 +9,7 @@ import SwiftUI
 struct SessionChatMessageRow: View, Equatable {
   let message: TranscriptMessage
   let isStreaming: Bool
-  /// A finished reply's progress notes, which sit in its steps.
-  let progressIDs: Set<String>
+  let outline: ReplyOutline
   /// A prompt in the transcript the agent can rewind or fork at; pending ones can't be yet.
   let isRewindable: Bool
   let pendingPrompt: PendingPrompt?
@@ -21,7 +20,7 @@ struct SessionChatMessageRow: View, Equatable {
   @Environment(\.promptActions) private var actions
 
   nonisolated static func == (lhs: Self, rhs: Self) -> Bool {
-    lhs.isStreaming == rhs.isStreaming && lhs.progressIDs == rhs.progressIDs && lhs.isRewindable == rhs.isRewindable
+    lhs.isStreaming == rhs.isStreaming && lhs.outline == rhs.outline && lhs.isRewindable == rhs.isRewindable
       && lhs.pendingPrompt == rhs.pendingPrompt && lhs.queuedPrompt == rhs.queuedPrompt
       && lhs.replyFork == rhs.replyFork && lhs.message == rhs.message
   }
@@ -50,7 +49,7 @@ struct SessionChatMessageRow: View, Equatable {
     case .assistant:
       VStack(alignment: .leading, spacing: 8) {
         AssistantMessageView(
-          blocks: message.blocks, isStreaming: isStreaming, progressIDs: progressIDs,
+          blocks: message.blocks, isStreaming: isStreaming, outline: outline,
           fork: replyFork.map { point in { actions.forkAfter(point) } })
       }
       .contentShape(.rect)
