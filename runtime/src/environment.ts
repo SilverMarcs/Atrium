@@ -16,6 +16,7 @@ import * as Schema from 'effect/Schema'
 import { PrimaryConnectionTarget } from '../t3/packages/client-runtime/src/connection/model.ts'
 import { EnvironmentSupervisor } from '../t3/packages/client-runtime/src/connection/supervisor.ts'
 import { createProviderWorkspaceSnapshotRefreshAtomFamily, isProviderWorkspaceSnapshotScanning } from '../t3/packages/client-runtime/src/providerSkills.ts'
+import { createAuthEnvironmentAtoms } from '../t3/packages/client-runtime/src/state/auth.ts'
 import { createServerEnvironmentAtoms } from '../t3/packages/client-runtime/src/state/server.ts'
 import { makeEnvironmentShellState } from '../t3/packages/client-runtime/src/state/shell.ts'
 import { fetchEnvironmentThreadHistoryPage } from '../t3/packages/client-runtime/src/state/threadHistoryHttp.ts'
@@ -174,6 +175,14 @@ export function connect(connection, platform, ready) {
       if (last?.snapshot === snapshot && last.settings === settings && last.older === older) return
       last = { snapshot, settings, older }
       publish(snapshot, settings, older)
+    }
+    if (platform.host) {
+      // Live connections belong to the running server. Keep pairing credentials inside T3.
+      const auth = createAuthEnvironmentAtoms(runtime)
+      registry.subscribe(auth.accessChanges({ environmentId, input: null }), state => {
+        const sessions = AsyncResult.isSuccess(state) ? state.value.payload.clientSessions : undefined
+        platform.emit({ presence: { connected: sessions?.filter(s => s.connected).map(s => s.sessionId) } })
+      }, { immediate: true })
     }
     registry.subscribe(config, update)
     registry.subscribe(visible, update)

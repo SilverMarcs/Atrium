@@ -79,7 +79,7 @@ private struct ThisMacSections: View {
                         Button("Revoke", role: .destructive) { connect.revoke(device) }
                     } label: {
                         Text(device.name)
-                        Text(device.connected ? "Connected" : "Offline")
+                        Text(connect.connectionStatus(device))
                     }
                 }
             }

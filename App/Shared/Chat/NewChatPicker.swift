@@ -1,7 +1,6 @@
 import SwiftUI
 
-/// Start a chat in one row on a wide canvas. Keep the host and checkout
-/// beside their project when room permits, then wrap before clipping labels.
+/// Chooses where a new chat starts, above the composer.
 struct NewChatPicker: View {
     let hosts: HostDirectory
     let host: HostClient
@@ -31,17 +30,13 @@ struct NewChatPicker: View {
                 .font(.callout)
                 .padding(.bottom, 6)
             }
-            ViewThatFits(in: .horizontal) {
-                HStack(spacing: 20) { location; session }
-                VStack(alignment: .leading, spacing: 0) {
-                    HStack(spacing: 20) { location }
-                    HStack(spacing: 20) { session }
-                }
-                VStack(alignment: .leading, spacing: 0) {
-                    location
-                    session
-                }
+            if hosts.hosts.count > 1 || !host.isLocal {
+                NewChatHostPicker(hosts: hosts, host: host)
             }
+            NewChatProjectPicker(hosts: hosts, host: host, draft: draft)
+                .foregroundStyle(.primary)
+            NewChatCheckoutPicker(host: host, draft: draft)
+            NewChatAgentPicker(host: host, draft: draft)
         }
         .buttonStyle(.plain)
         .menuIndicator(.hidden)
@@ -55,18 +50,5 @@ struct NewChatPicker: View {
         .padding(.trailing, 16)
         .padding(.bottom, 12)
         #endif
-    }
-
-    @ViewBuilder private var location: some View {
-        if hosts.hosts.count > 1 || !host.isLocal {
-            NewChatHostPicker(hosts: hosts, host: host)
-        }
-        NewChatProjectPicker(hosts: hosts, host: host, draft: draft)
-            .foregroundStyle(.primary)
-    }
-
-    @ViewBuilder private var session: some View {
-        NewChatCheckoutPicker(host: host, draft: draft)
-        NewChatAgentPicker(host: host, draft: draft)
     }
 }

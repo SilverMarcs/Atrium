@@ -45,11 +45,9 @@ struct TaskActivityMenu: View {
                         }
                     }
                 }
-                if let project, !project.commands.isEmpty {
+                if let project, project.commands.contains(where: \.canToggle) {
                     Section("Commands") {
-                        CommandMenuButtons(project: project, runningCount: item.runningCount) {
-                            app.openNewTab(.commands)
-                        }
+                        CommandMenuButtons(project: project)
                     }
                 }
             }
@@ -82,12 +80,9 @@ private struct SubagentMenuButtons: View {
     }
 }
 
-/// The project's default command first, the others it can run in a menu of
-/// their own, then the Commands tab, with how many are running.
+/// Show the default command first and group the rest in a submenu.
 private struct CommandMenuButtons: View {
     let project: Project
-    let runningCount: Int
-    let showAll: () -> Void
 
     var body: some View {
         let primary = project.defaultCommand.flatMap { $0.canToggle ? $0 : nil }
@@ -103,10 +98,6 @@ private struct CommandMenuButtons: View {
             } label: {
                 Label(primary == nil ? "Run Command" : "Other Commands", systemImage: "apple.terminal")
             }
-        }
-        Button(action: showAll) {
-            MenuItemLabel(text: "Show Commands", detail: runningCount > 0 ? "\(runningCount) running" : nil,
-                          icon: Image(systemName: NewTabKind.commands.systemImage))
         }
     }
 

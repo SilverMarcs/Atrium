@@ -7,6 +7,7 @@ final class T3Backend {
     private(set) var status = "Starting T3 Code…"
     private(set) var failure: String?
     private(set) var version: String?
+    private(set) var connectedSessionIDs: Set<String>?
     private(set) var origin: URL?
     private(set) var environmentID: String?
     @ObservationIgnored var onAttention: ((WireTask, String) -> Void)?
@@ -89,6 +90,7 @@ final class T3Backend {
         let wasConnected = version != nil
         failure = message
         version = nil
+        connectedSessionIDs = nil
         origin = nil
         environmentID = nil
         cleanup = Task { [cleanup] in
@@ -104,8 +106,10 @@ final class T3Backend {
     }
 
     private func receive(_ update: T3Update) {
+        if let presence = update.presence { connectedSessionIDs = presence.connected }
         if update.reconnecting == true {
             version = nil
+            connectedSessionIDs = nil
             status = "Reconnecting to T3 Code…"
         }
         if let event = update.event {

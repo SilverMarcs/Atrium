@@ -64,6 +64,8 @@ nonisolated struct T3Update: Decodable {
     let previewList: PreviewList?
     let preview: T3Preview?
     let devices: T3DeviceList?
+    struct Presence: Decodable { let connected: Set<String>? }
+    let presence: Presence?
     struct Attention: Decodable {
         let id: String
         let body: String

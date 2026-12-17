@@ -50,9 +50,13 @@ final class UpdaterManager {
     @ObservationIgnored private var canCheckObservation: NSKeyValueObservation?
 
     init() {
+        #if DEBUG
+        isConfigured = false
+        #else
         let feedURL = Bundle.main.object(forInfoDictionaryKey: "SUFeedURL") as? String
         let signingKey = Bundle.main.object(forInfoDictionaryKey: "SUPublicEDKey") as? String
         isConfigured = feedURL?.isEmpty == false && signingKey?.isEmpty == false
+        #endif
 
         let channelDelegate = UpdateChannelDelegate()
         self.channelDelegate = channelDelegate

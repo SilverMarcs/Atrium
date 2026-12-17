@@ -90,6 +90,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { false }
 
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
+        #if !DEBUG
         let alert = NSAlert()
         alert.messageText = "Quit Diffs?"
         alert.informativeText = "Are you sure you want to quit?"
@@ -98,6 +99,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
         alert.addButton(withTitle: "Cancel")
 
         guard alert.runModal() == .alertFirstButtonReturn else { return .terminateCancel }
+        #endif
         guard let backend = AppModel.shared?.t3 else { return .terminateNow }
         Task {
             await backend.shutdown()

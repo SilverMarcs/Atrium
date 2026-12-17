@@ -24,6 +24,7 @@ function endpoint(send) {
     if (event.id) replies.set(event.id, event.reply)
     if (event.previewList) state.previewList = event.previewList
     if (event.devices) state.devices = event.devices
+    if (event.presence) state.connected = event.presence.connected
     if (event.git) state.git = event.git
     if (event.snapshot) Object.assign(state, { snapshot: event.snapshot, origin: event.origin })
     if (event.page) Object.assign(state, event.page, { thread: event.transcript })
@@ -203,6 +204,7 @@ test('T3 companions pair independently, stream, load attachments, reconnect and 
   const second = await pair('Diffs Mac', 'desktop')
   assert.notEqual(first.id, second.id)
   const phone = first.client
+  await host.waitFor(s => s.connected?.includes(first.id) && s.connected.includes(second.id))
   const destination = { kind: 'cloud', provider: 'openai', environmentId }
   const mac = second.client
   await mac.waitFor(s => Array.isArray(s.devices?.sessions))
@@ -312,6 +314,7 @@ test('T3 companions pair independently, stream, load attachments, reconnect and 
   await mac.waitFor((s) => s.messages.some((m) => m.id === queued))
   assert.deepEqual(queue(), [])
   await phone.close()
+  await host.waitFor(s => s.connected?.includes(second.id) && !s.connected.includes(first.id))
   await mac.call({ prompt: { taskID, text: 'Two', images: [pixel] } })
   assert.equal(mac.traffic.uploads, 3)
   const complete = (s) => s.messages?.some((m) => m.blocks[0]?.text?.text === 'Both steers arrived.')

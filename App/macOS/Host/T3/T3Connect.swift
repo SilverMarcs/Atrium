@@ -154,6 +154,11 @@ final class T3Connect {
         } catch { self.error = error.localizedDescription }
     }
 
+    func connectionStatus(_ device: T3Server.Device) -> String {
+        guard let connected = backend.connectedSessionIDs else { return "Paired" }
+        return connected.contains(device.id) ? "Connected" : "Offline"
+    }
+
     func revoke(_ device: T3Server.Device) {
         Task {
             do {

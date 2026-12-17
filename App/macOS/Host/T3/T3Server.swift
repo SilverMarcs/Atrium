@@ -153,7 +153,7 @@ final class T3Server {
             .trimmingCharacters(in: .whitespacesAndNewlines)
         struct Session: Decodable { let token, sessionId: String }
         let session: Session = try await command([
-            "auth", "session", "issue", "--label", "Diffs", "--ttl", "1d", "--scope", "settings:write", "--scope", "access:write", "--scope", "relay:read",
+            "auth", "session", "issue", "--label", "Diffs", "--ttl", "1d", "--scope", "settings:write", "--scope", "access:read", "--scope", "access:write", "--scope", "relay:read",
         ] + Self.scopes)
         sessionID = session.sessionId
         try Task.checkCancellation()
@@ -171,7 +171,6 @@ final class T3Server {
         struct Client: Decodable { let label: String? }
         let sessionId: String
         let client: Client?
-        let connected: Bool
         let expiresAt: String
         var id: String { sessionId }
         var label: String { client?.label ?? "" }

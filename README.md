@@ -12,6 +12,12 @@ Diffs is a native client for [T3 Code](https://github.com/pingdotgg/t3code) for 
 
 On Mac, choose a transcription destination in **Settings → General → Open T3 Settings → Voice**. On iPhone and iPad, open the task list title menu and choose **Settings → Transcription** to select a destination per host. Device transcription keeps audio on the device. Host models run on the selected host. Cloud destinations send audio through the host to the selected provider. Provider credentials stay with T3.
 
+## Local Mac development on the t3 branch
+
+Run `make run` from the checkout to build and restart Diffs T3. Use `make mac-debug` to build without restarting. The command uses xcslot when installed and Xcode directly otherwise. If the Mac uses a different Apple Development team, set it once per clone with `git config --local diffs.team YOUR_TEAM_ID`. Keep that team consistent for Keychain access.
+
+The Mac Debug scheme uses `com.SilverMarcs.DiffsT3` and skips Sparkle updates. Mac Release still uses the original Diffs identity. Each Mac creates its own T3 environment. Pair each one separately with the same iPhone and select **All Hosts** to see both. Pull the latest branch changes and run `make run` on each Mac to update it.
+
 ## Remote access
 
 1. On the host Mac, enable **Settings → Remote → Allow remote access**. Diffs uses T3’s installer and sign-in flow. Finish the account approval in your browser. Diffs restarts its local T3 server.

@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// Compact labels wrap together while retaining full-size touch targets.
+/// Keep the menu indicator beside the selected value.
 struct NewChatPickerLabel<Icon: View>: View {
     @ScaledMetric(relativeTo: .body) private var iconSize = 17
     @Environment(\.isEnabled) private var isEnabled
