@@ -34,7 +34,6 @@ struct NewChatPicker: View {
                 NewChatHostPicker(hosts: hosts, host: host)
             }
             NewChatProjectPicker(hosts: hosts, host: host, draft: draft)
-                .foregroundStyle(.primary)
             NewChatCheckoutPicker(host: host, draft: draft)
             NewChatAgentPicker(host: host, draft: draft)
         }
