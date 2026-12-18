@@ -19,7 +19,7 @@ struct TaskChatStatusFooter: View {
                 }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
-            .padding(.top, toolCall?.isCommand == true ? ChatMessageSpacing.command : ChatMessageSpacing.standard)
+            .padding(.top, ChatMessageSpacing.standard)
         default:
             EmptyView()
         }
