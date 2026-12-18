@@ -237,7 +237,10 @@ export function createSidebarOutput(environmentId) {
     const inputs = composerInputs(config, projects, threads, now)
     const minute = now - now % 60000
     const wakeAt = Math.min(inputs.reset, minute + 60000)
-    const sidebar = { tasks, olderSettled, snoozePresets: snoozeChoices(config.settings, new Date(minute)) }
+    const sidebar = {
+      tasks, olderSettled, snoozePresets: snoozeChoices(config.settings, new Date(minute)),
+      hostName: config.environment?.label,
+    }
     if (!sameData(inputs, previousInputs)) {
       const next = composerSnapshot(inputs, environmentId, now)
       previousInputs = inputs

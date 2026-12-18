@@ -85,12 +85,13 @@ const workspace = named('WireWorkspace', struct({
 const preset = named('SnoozePreset', struct({ id: text, label: text, whenLabel: text, snoozedUntil: text }))
 const sidebarFields = {
   tasks: list(task), snoozePresets: list(preset), olderSettled: S.NullOr(named('SettledPage', SettledPage)),
+  hostName: opt(text),
 }
 export const sidebar = named('T3Sidebar', struct(sidebarFields))
 export const snapshot = named('WireTasksSnapshot', struct({
   tasks: sidebarFields.tasks, workspaces: list(workspace), providers: list(catalog),
   providerOverrides: opt(S.Record(text, list(catalog))), snoozePresets: sidebarFields.snoozePresets,
-  olderSettled: sidebarFields.olderSettled, defaultPermissionMode: opt(mode),
+  olderSettled: sidebarFields.olderSettled, hostName: sidebarFields.hostName, defaultPermissionMode: opt(mode),
 }))
 const tool = named('TranscriptToolCall', struct({
   name: text, argument: opt(text), summary: opt(text), isCommand: opt(bool),

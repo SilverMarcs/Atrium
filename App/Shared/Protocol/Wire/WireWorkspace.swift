@@ -10,5 +10,6 @@ nonisolated extension WireTasksSnapshot {
         tasks = sidebar.tasks
         snoozePresets = sidebar.snoozePresets
         olderSettled = sidebar.olderSettled
+        hostName = sidebar.hostName
     }
 }

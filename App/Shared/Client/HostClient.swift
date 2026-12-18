@@ -99,7 +99,7 @@ final class HostClient: Identifiable {
         link.client = self
     }
 
-    var name: String { hello?.hostName ?? localName }
+    var name: String { tasks?.hostName ?? hello?.hostName ?? localName }
     var icon: HostIcon { hello?.hostIcon ?? localIcon }
     var isConnected: Bool { state == .connected }
     var hasLiveTasks: Bool { link.hasLiveTasks }

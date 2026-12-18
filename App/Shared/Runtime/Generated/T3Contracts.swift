@@ -249,6 +249,7 @@ nonisolated struct WireTasksSnapshot: Codable, Sendable, Hashable {
     var providerOverrides: [String: [WireProvider]]?
     var snoozePresets: [SnoozePreset]
     var olderSettled: SettledPage?
+    var hostName: String?
     var defaultPermissionMode: PermissionMode?
 }
 
@@ -256,6 +257,7 @@ nonisolated struct T3Sidebar: Codable, Sendable, Hashable {
     var tasks: [WireTask]
     var snoozePresets: [SnoozePreset]
     var olderSettled: SettledPage?
+    var hostName: String?
 }
 
 nonisolated struct TranscriptToolCall: Codable, Sendable, Hashable {
