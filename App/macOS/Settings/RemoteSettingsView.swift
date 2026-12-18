@@ -39,7 +39,7 @@ private struct ThisMacSections: View {
         } header: {
             Text("T3 Connect")
         } footer: {
-            Text("Keep Diffs running for remote access.")
+            Text("T3 stays online while this Mac is awake. Keep Diffs open for push notifications.")
         }
 
         if connect.endpoint != nil {

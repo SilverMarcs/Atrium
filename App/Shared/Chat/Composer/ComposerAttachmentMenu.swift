@@ -48,7 +48,7 @@ struct ComposerAttachmentMenu<MenuLabel: View>: View {
         Menu {
             ForEach(PromptStash.shared.entries.prefix(Self.menuDraftLimit)) { draft in
                 Button {
-                    composer.restore(draft)
+                    Task { await composer.restore(draft) }
                 } label: {
                     // Its text, then its images.
                     MenuItemLabel(text: draft.title, detail: draft.imageSummary,

@@ -12,7 +12,6 @@ import * as Effect from 'effect/Effect'
 import * as Option from 'effect/Option'
 import * as Stream from 'effect/Stream'
 import * as SubscriptionRef from 'effect/SubscriptionRef'
-import * as Schema from 'effect/Schema'
 import { PrimaryConnectionTarget } from '../t3/packages/client-runtime/src/connection/model.ts'
 import { EnvironmentSupervisor } from '../t3/packages/client-runtime/src/connection/supervisor.ts'
 import { createProviderWorkspaceSnapshotRefreshAtomFamily, isProviderWorkspaceSnapshotScanning } from '../t3/packages/client-runtime/src/providerSkills.ts'
@@ -23,8 +22,6 @@ import { fetchEnvironmentThreadHistoryPage } from '../t3/packages/client-runtime
 import { fetchEnvironmentBoundedThreadSnapshot } from '../t3/packages/client-runtime/src/state/boundedThreadSnapshotHttp.ts'
 import { ShellSnapshotLoader } from '../t3/packages/client-runtime/src/state/shellSnapshotHttp.ts'
 import { EnvironmentCacheStore } from '../t3/packages/client-runtime/src/platform/persistence.ts'
-import { makeStoredShellSnapshotEncoder } from '../t3/packages/client-runtime/src/platform/shellCacheEncoding.ts'
-import { StoredOrchestrationShellSnapshot, ORCHESTRATION_CACHE_SCHEMA_VERSION } from '../t3/packages/client-runtime/src/platform/orchestrationCache.ts'
 import { AsyncResult, Atom, AtomRegistry } from 'effect/reactivity'
 import * as Layer from 'effect/Layer'
 import * as SecureRandom from 'effect/crypto/SecureRandom'
@@ -33,9 +30,7 @@ import { createOutbox } from './outbox.ts'
 import { layer as pullRequestDiffLayer } from '../t3/packages/client-runtime/src/state/pullRequestDiffHttp.ts'
 import { createThreadEnvironmentAtoms } from '../t3/packages/client-runtime/src/state/threadCommands.ts'
 
-export function environmentCache(storage) {
-  const encode = makeStoredShellSnapshotEncoder()
-  const decode = Schema.decodeUnknownEffect(Schema.fromJsonString(StoredOrchestrationShellSnapshot))
+export function environmentCache() {
   return {
     // Always use the live server's settings and provider capabilities.
     loadServerConfig: () => Effect.succeedNone,
@@ -46,18 +41,8 @@ export function environmentCache(storage) {
     // The native branch picker uses live readRefs, with no persisted ref list.
     clearVcsRefs: () => Effect.void,
     saveServerConfig: () => Effect.void,
-    loadShell: (environmentId) => !storage ? Effect.succeedNone : Effect.gen(function* () {
-      const cached = yield* Effect.tryPromise(() => storage.read())
-      const entry = yield* decode(cached)
-      return entry.environmentId === environmentId
-        ? Option.some({ ...entry.snapshot, origin: entry.origin })
-        : Option.none()
-    }).pipe(Effect.catch(() => Effect.succeedNone)),
-    saveShell: (environmentId, snapshot, origin) => !storage ? Effect.void : Effect.gen(function* () {
-      const data = yield* encode({ environmentId, snapshot, schemaVersion: ORCHESTRATION_CACHE_SCHEMA_VERSION,
-        ...(origin ? { origin } : {}) })
-      yield* Effect.tryPromise(() => storage.write(data))
-    }).pipe(Effect.catch(() => Effect.void)),
+    loadShell: () => Effect.succeedNone,
+    saveShell: () => Effect.void,
   }
 }
 
@@ -82,7 +67,7 @@ export function connect(connection, platform, ready) {
       Layer.succeed(EnvironmentSupervisor, supervisor),
       Layer.succeed(ManagedRelayDpopSigner, platform.signer),
       Layer.succeed(RemoteEnvironmentAuthorization, platform.auth),
-      Layer.succeed(EnvironmentCacheStore, environmentCache(platform.shellCache)),
+      Layer.succeed(EnvironmentCacheStore, environmentCache()),
     )
     const shell = yield* makeEnvironmentShellState().pipe(
       Effect.provide(services),

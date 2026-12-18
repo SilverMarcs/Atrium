@@ -22,7 +22,11 @@ struct T3ConnectionView: View {
             } description: {
                 Text(message).textSelection(.enabled)
             } actions: {
-                Button("Try Again") { backend.connect() }
+                if backend.upgradeAvailable {
+                    Button("Update and Restart T3") { backend.connect(upgrade: true) }
+                } else {
+                    Button("Try Again") { backend.connect() }
+                }
             }
         } else {
             ProgressView(backend.status)

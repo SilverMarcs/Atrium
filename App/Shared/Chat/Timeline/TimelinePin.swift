@@ -6,6 +6,7 @@
 /// the timeline's rows.
 final class TimelinePin {
     var isPinned = true
+    var keepsPromptAtTop = false
     /// The reader's finger is down, or the scroll they started is still
     /// coasting. Content growing meanwhile mustn't scroll under them.
     var isReaderScrolling = false

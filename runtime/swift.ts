@@ -3,7 +3,7 @@ import {
   ClientSettingsSchema, DEFAULT_CLIENT_SETTINGS, ProviderApprovalDecision, RuntimeMode,
   PullRequestChecksState, PullRequestReviewDecision, PullRequestMergeMethod,
   PROVIDER_SEND_TURN_MAX_ATTACHMENTS, PROVIDER_SEND_TURN_MAX_IMAGE_BYTES,
-  PROVIDER_SEND_TURN_MAX_INPUT_CHARS,
+  PROVIDER_SEND_TURN_MAX_INPUT_CHARS, ORCHESTRATION_PROTOCOL_VERSION,
 } from '@t3tools/contracts'
 import { IMAGE_ATTACHMENT_MAX_EDGE } from './t3/packages/client-runtime/src/imageAttachmentSize.ts'
 import { WsRpcClientGroup } from './t3/packages/client-runtime/src/rpc/clientGroup.ts'
@@ -91,6 +91,7 @@ export const swift = [
 
 export const defaults = [
   header,
+  'nonisolated let t3OrchestrationProtocol = ' + ORCHESTRATION_PROTOCOL_VERSION,
   enumeration('SendMode', followUp.anyOf.find(s => s.enum).enum),
   'nonisolated enum T3ComposerDefaults {',
   '    static let followUpBehavior = SendMode.' + DEFAULT_CLIENT_SETTINGS.followUpBehavior,

@@ -9,17 +9,15 @@ struct T3Connection: Sendable {
     let token: String
 }
 
-/// Owns one local client session. A server started outside Diffs survives disconnects and shutdown.
+/// A scoped client of the per-user T3 service. Only the login session belongs to Diffs.
 @MainActor
 final class T3Server {
-    let home: URL
-    let environment: [String: String]
+    private(set) var home: URL
+    private(set) var environment: [String: String]
     private let bundle: Bundle
     private var startup: Task<T3Connection, Error>?
     private var shutdown: Task<Void, Never>?
-    private var child: Process?
     private(set) var executable: URL?
-    var managesProcess: Bool { child?.isRunning == true }
     private var sessionID: String?
 
     private static let scopes = [
@@ -44,9 +42,9 @@ final class T3Server {
         self.environment = env
     }
 
-    func start(status: @escaping @MainActor (String) -> Void) async throws -> T3Connection {
+    func start(upgrade: Bool = false, status: @escaping @MainActor (String) -> Void) async throws -> T3Connection {
         guard shutdown == nil else { throw CancellationError() }
-        let task = startup ?? Task { try await connect(status: status) }
+        let task = startup ?? Task { try await connect(upgrade: upgrade, status: status) }
         startup = task
         do {
             return try await withTaskCancellationHandler {
@@ -67,10 +65,6 @@ final class T3Server {
             // Let an in-flight session issue finish so it can be revoked.
             _ = try? await startup?.value
             if let sessionID { try? await revoke(sessionID) }
-            guard let child, child.isRunning else { return }
-            child.terminate()
-            for _ in 0..<80 where child.isRunning { try? await Task.sleep(for: .milliseconds(100)) }
-            if child.isRunning { kill(child.processIdentifier, SIGKILL) }
         }
         shutdown = task
         await task.value
@@ -79,6 +73,7 @@ final class T3Server {
     private struct Record: Decodable {
         let origin: URL
         let serverVersion: String
+        let serviceManaged: Bool?
         let pid: Int32
         let port: UInt16
     }
@@ -88,32 +83,83 @@ final class T3Server {
         guard let data = try? Data(contentsOf: file),
               let record = try? JSONDecoder().decode(Record.self, from: data),
               record.origin.absoluteString == "http://127.0.0.1:\(record.port)",
-              record.pid > 0, kill(record.pid, 0) == 0,
-              child == nil || child?.processIdentifier == record.pid else { return nil }
+              record.pid > 0, kill(record.pid, 0) == 0 else { return nil }
         return record
     }
 
-    // T3 rejects port 0. Concurrent launches with separate data directories can
-    // both choose its default port before either has bound it.
-    private func availablePort() throws -> UInt16 {
-        let socket = Darwin.socket(AF_INET, SOCK_STREAM, 0)
-        guard socket >= 0 else { throw Failure("Could not open a local socket for T3 Code.") }
-        defer { close(socket) }
-        var address = sockaddr_in()
-        address.sin_len = UInt8(MemoryLayout<sockaddr_in>.size)
-        address.sin_family = sa_family_t(AF_INET)
-        address.sin_addr.s_addr = INADDR_LOOPBACK.bigEndian
-        var size = socklen_t(address.sin_len)
-        let bound = withUnsafeMutablePointer(to: &address) {
-            $0.withMemoryRebound(to: sockaddr.self, capacity: 1) {
-                bind(socket, $0, size) == 0 && getsockname(socket, $0, &size) == 0
-            }
+    struct UpgradeAvailable: LocalizedError {
+        let version: String
+        var errorDescription: String? {
+            "This version of Diffs needs T3 \(version). Finish terminal work before updating. T3 will restart and disconnect paired devices briefly."
         }
-        guard bound else { throw Failure("Could not select a local port for T3 Code.") }
-        return UInt16(bigEndian: address.sin_port)
     }
 
-    private func connect(status: @MainActor (String) -> Void) async throws -> T3Connection {
+    // Use the running server's protocol to check work, even when our client
+    // cannot connect. Unknown states or a failed read must prevent a restart.
+    struct Shell: Decodable {
+        struct Thread: Decodable {
+            let status: String
+            let activeRunId: String?
+            let runningSubagentCount: Int?
+            let pendingBackgroundTasks: [BackgroundTask]?
+            struct BackgroundTask: Decodable {}
+            var idle: Bool {
+                ["idle", "completed", "interrupted", "failed", "cancelled", "rolled_back"].contains(status)
+                    && activeRunId == nil && (runningSubagentCount ?? 0) == 0 && pendingBackgroundTasks?.isEmpty != false
+            }
+        }
+        let threads, archivedThreads: [Thread]
+        var idle: Bool { threads.allSatisfy(\.idle) && archivedThreads.allSatisfy(\.idle) }
+    }
+
+    private func checkIdle(_ connection: T3Connection, protocolVersion: Int) async throws {
+        var request = URLRequest(url: connection.origin.appending(path: "api/orchestration/shell"))
+        request.setValue("Bearer " + connection.token, forHTTPHeaderField: "Authorization")
+        request.setValue(String(protocolVersion), forHTTPHeaderField: "x-t3-orchestration-protocol")
+        let (data, response) = try await Self.loopback.data(for: request)
+        guard (response as? HTTPURLResponse)?.statusCode == 200,
+              let shell = try? JSONDecoder().decode(Shell.self, from: data) else {
+            throw Failure("Could not check T3 activity. The service was left running.")
+        }
+        guard shell.idle else {
+            throw Failure("T3 is still working. Try again after all active and queued turns finish.")
+        }
+        try Task.checkCancellation()
+    }
+
+    private struct Setup: Decodable {
+        struct Service: Decodable {
+            let installed: Bool
+            let otherBaseDir: String?
+        }
+        let service: Service
+    }
+
+    func checkConnectSetup() async throws {
+        guard running()?.serviceManaged == true else {
+            throw Failure("Enable Connect in the T3 installation running this environment.")
+        }
+        guard let connection = try await startup?.value else { throw CancellationError() }
+        try await checkIdle(connection, protocolVersion: t3OrchestrationProtocol)
+    }
+
+    func restartForConnect() async throws {
+        guard let executable, let pid = running()?.pid else { throw CancellationError() }
+        try await checkConnectSetup()
+        guard running()?.pid == pid else { throw CancellationError() }
+        _ = try await Self.run(executable, ["service", "restart", "--base-dir", home.path], environment, timeout: 120)
+        try await waitForService(replacing: pid)
+    }
+
+    private func waitForService(replacing pid: Int32? = nil) async throws {
+        for _ in 0..<300 {
+            if let record = running(), record.pid != pid { return }
+            try await Task.sleep(for: .milliseconds(100))
+        }
+        throw Failure("T3 did not start. Check the service logs in \(home.path)/userdata/logs.")
+    }
+
+    func prepareCLI(status: @MainActor (String) -> Void) async throws -> (url: URL, version: String) {
         guard let manifest = bundle.url(forResource: "T3Release", withExtension: "json") else {
             throw Failure("The T3 release manifest is missing from this build.")
         }
@@ -124,30 +170,33 @@ final class T3Server {
             status("Downloading T3 Code \(release.version)…")
             try await release.install(in: folder)
         }
+        return (cli, release.version)
+    }
+
+    private func connect(upgrade: Bool, status: @MainActor (String) -> Void) async throws -> T3Connection {
+        let (cli, version) = try await prepareCLI(status: status)
         executable = cli
         try Task.checkCancellation()
         status("Connecting to T3 Code…")
+        // T3 has one launch agent per user. Never reconcile a live server:
+        // even an install can restart it when the CLI version changes.
+        let originalHome = home
         if running() == nil {
-            let server = Process()
-            server.executableURL = cli
-            server.environment = environment
-            server.currentDirectoryURL = home
-            server.arguments = ["serve", "--host", "127.0.0.1", "--port", String(try availablePort()), "--base-dir", home.path]
-            server.standardInput = FileHandle.nullDevice
-            server.standardOutput = FileHandle.nullDevice
-            server.standardError = FileHandle.nullDevice
-            try server.run()
-            child = server
-            for _ in 0..<300 {
-                if !server.isRunning || running() != nil { break }
-                try await Task.sleep(for: .milliseconds(100))
+            let setup: Setup = try await command(["status"])
+            if let other = setup.service.otherBaseDir {
+                guard !FileManager.default.fileExists(atPath: home.appending(path: "userdata/environment-id").path) else {
+                    throw Failure("T3 already serves \(other). Your separate Diffs data remains at \(home.path). Choose which home to serve in T3 before continuing.")
+                }
+                home = URL(filePath: other, directoryHint: .isDirectory)
+                environment["T3CODE_HOME"] = other
+            } else if !setup.service.installed && running() == nil {
+                status("Installing the T3 background service…")
+                _ = try await Self.run(cli, ["service", "install", "--base-dir", home.path], environment, timeout: 120)
             }
+            try await waitForService()
         }
         guard let record = running() else {
             throw Failure("T3 Code could not start. Check its logs in \(home.path)/userdata/logs.")
-        }
-        guard record.serverVersion == release.version else {
-            throw Failure("Diffs needs T3 Code \(release.version). This server is running \(record.serverVersion).")
         }
         let id = try String(contentsOf: home.appending(path: "userdata/environment-id"), encoding: .utf8)
             .trimmingCharacters(in: .whitespacesAndNewlines)
@@ -157,7 +206,29 @@ final class T3Server {
         ] + Self.scopes)
         sessionID = session.sessionId
         try Task.checkCancellation()
-        return T3Connection(origin: record.origin, environmentId: id, version: record.serverVersion, token: session.token)
+        let connection = T3Connection(origin: record.origin, environmentId: id, version: record.serverVersion, token: session.token)
+        guard record.serverVersion != version else { return connection }
+
+        struct Descriptor: Decodable { let environmentId: String; let orchestrationProtocolVersion: Int }
+        let (data, _) = try await Self.loopback.data(from: record.origin.appending(path: ".well-known/t3/environment"))
+        let descriptor = try JSONDecoder().decode(Descriptor.self, from: data)
+        guard descriptor.environmentId == id else { throw Failure("T3 environment changed. Reconnect to continue.") }
+        let current = descriptor.orchestrationProtocolVersion
+        guard current != t3OrchestrationProtocol else { return connection }
+        guard record.serviceManaged == true, home == originalHome,
+              version.compare(record.serverVersion, options: .numeric) == .orderedDescending else {
+            throw Failure("This T3 installation runs \(record.serverVersion). Connect with a compatible Diffs release or update T3 separately when work finishes.")
+        }
+        try await checkIdle(connection, protocolVersion: current)
+        guard upgrade else { throw UpgradeAvailable(version: version) }
+        try await revoke(session.sessionId)
+        sessionID = nil
+        try Task.checkCancellation()
+        guard running()?.pid == record.pid else { throw Failure("T3 changed. Reconnect to continue.") }
+        status("Updating T3 Code…")
+        _ = try await Self.run(cli, ["service", "install", "--base-dir", home.path], environment, timeout: 120)
+        try await waitForService(replacing: record.pid)
+        return try await connect(upgrade: false, status: status)
     }
 
     func command<T: Decodable>(_ args: [String]) async throws -> T {

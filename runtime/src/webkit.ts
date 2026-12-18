@@ -24,7 +24,6 @@ export function client(post, input, service) {
   }
   const { origin, environmentId, version } = input
   const host = !!input.bearer
-  const shellCache = host ? { read: () => service('readCache'), write: data => service('writeCache', data) } : undefined
   function changed(session, context) {
     notify = context.notify
     if (active) {
@@ -37,7 +36,7 @@ export function client(post, input, service) {
     const { signal } = active
     const { transfer } = context
     start({ origin, environmentId, version }, {
-      ...context, session, host, desktop: input.deviceType === 'desktop', signal, shellCache, uuid: () => crypto.randomUUID(),
+      ...context, session, host, desktop: input.deviceType === 'desktop', signal, uuid: () => crypto.randomUUID(),
       emit: value => { if (!signal.aborted) emit(value) },
       fatal: error => { if (!signal.aborted) fatal(error) },
       viewer: input => viewer(origin, input, async method => {
@@ -54,7 +53,7 @@ export function client(post, input, service) {
       },
     })
   }
-  Effect.runPromise(access(input, service, lifetime.signal, environmentCache(shellCache), changed).pipe(Effect.scoped),
+  Effect.runPromise(access(input, service, lifetime.signal, environmentCache(), changed).pipe(Effect.scoped),
     { signal: lifetime.signal }).catch(fatal)
   return Object.assign(action => dispatch ? dispatch(action) : pending.push(action), {
     stop, notify: reason => notify?.(reason)?.catch(fatal),

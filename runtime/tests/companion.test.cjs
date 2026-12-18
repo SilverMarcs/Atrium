@@ -51,12 +51,16 @@ function endpoint(send) {
 }
 
 async function hostProcess(t, home) {
-  const { child } = await startHost(t, home)
+  const { child, exit } = await startHost(t, home)
   const host = endpoint((input) => child.stdin.write(JSON.stringify(input) + '\n'))
   child.once('exit', () => { host.state.failed = true })
   createInterface({ input: child.stdout }).on('line', (line) => host.receive(JSON.parse(line)))
   await host.waitFor((s) => s.snapshot, 120000)
   assert.match(host.state.origin, /^http:\/\/127\.0\.0\.1:\d+$/)
+  host.close = async () => {
+    child.stdin.end()
+    assert.equal((await exit)[0], 0)
+  }
   return host
 }
 
@@ -67,7 +71,7 @@ async function route(t, origin) {
   const http = require('node:http')
   const target = new URL(origin)
   const connections = new Set()
-  const log = { uploads: 0, history: [] }
+  const log = { tickets: 0, uploads: 0, history: [] }
   const proxy = http.createServer(async (req, res) => {
     function reply(status, value = {}) {
       req.resume()
@@ -110,6 +114,7 @@ async function route(t, origin) {
       const upstream = http.request({ hostname: target.hostname, port: target.port, method: req.method,
         path: req.url, headers: req.headers }, response => {
         if (req.method === 'POST' && url.pathname === '/api/auth/websocket-ticket/rpc') {
+          log.tickets++
           log.ticketStatus = response.statusCode
         }
         res.writeHead(response.statusCode, response.headers)
@@ -429,6 +434,16 @@ test('T3 companions pair independently, stream, load attachments, reconnect and 
   assert.ok(surviving.some(s => s.sessionId === second.id))
   await mac.call({ task: { id: taskID, action: { rename: { title: 'Still connected' } } } })
   await host.waitFor((s) => s.snapshot.tasks.some((task) => task.title === 'Still connected'))
+
+  // Closing the Mac frontend must leave both the turn and remote socket alive.
+  const live = (await mac.call({ compose: { workspaceID, provider, checkout: 'current',
+    initial: { id: randomUUID(), text: 'Exercise streaming', images: [] } } })).task.id
+  await mac.call({ follow: { taskID: live } })
+  await mac.waitFor(s => s.thread === live && s.messages.at(-1)?.blocks[0]?.text?.text.startsWith('Chunk'))
+  const tickets = second.device.log.tickets
+  await host.close()
+  await mac.waitFor(s => s.thread === live && s.messages.at(-1)?.blocks[0]?.text?.text === 'Stream finished.')
+  assert.equal(second.device.log.tickets, tickets)
 })
 
 async function companionWorkspace(host, client, workspaceID, workspace, home) {

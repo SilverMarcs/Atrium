@@ -1,5 +1,7 @@
 // Generated from T3 contracts by runtime/swift.ts. Run npm --prefix runtime run build.
 
+nonisolated let t3OrchestrationProtocol = 2
+
 nonisolated enum SendMode: String, Codable, Sendable, CaseIterable {
     case queue = "queue"
     case steer = "steer"

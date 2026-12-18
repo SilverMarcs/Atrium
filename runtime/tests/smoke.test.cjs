@@ -29,7 +29,7 @@ test(
         workspace,
       ])
     } else await fs.mkdir(workspace)
-    const { child, exit } = await startHost(t, home)
+    const { child, exit, server } = await startHost(t, home)
     const replies = new Map()
     const terminalEvents = []
     const gitEvents = []
@@ -269,16 +269,8 @@ test(
     child.stdin.end()
     const [code] = await exit
     assert.equal(code, 0)
-    for (let i = 0; i < 80; i++) {
-      if (
-        !(await fetch(origin).then(
-          () => true,
-          () => false,
-        ))
-      )
-        return
-      await sleep(100)
-    }
-    assert.fail('Managed server still running')
+    assert.equal(server.exitCode, null)
+    assert.equal(JSON.parse(await fs.readFile(path.join(home, 'userdata/server-runtime.json'))).pid, server.pid)
+    assert.ok((await fetch(origin)).ok)
   },
 )

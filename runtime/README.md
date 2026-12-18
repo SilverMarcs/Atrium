@@ -1,6 +1,6 @@
 # T3 Code in Diffs
 
-The host Mac runs the pinned T3 server on loopback. Every Mac, iPhone and iPad runs the same bundled client in one nonpersistent WebKit context per app. Diffs needs no system Node.js installation. SwiftUI presents the results. **File → Open T3 Code** opens the upstream UI on the host.
+The Mac connects over loopback to the per-user T3 background service. Every Mac, iPhone and iPad runs the same bundled client in one nonpersistent WebKit context per app. Diffs needs no system Node.js installation. SwiftUI presents the results. **File → Open T3 Code** opens the upstream UI on the host.
 
 ## Where an operation belongs
 
@@ -23,7 +23,7 @@ A T3 feature enters through the shared client on each device. Use the upstream s
 
 ## Runtime
 
-- `src/environment.ts` runs T3's supervisor, RPC session, shell state, server configuration subscription and command scheduler. The host Mac persists T3's versioned shell cache.
+- `src/environment.ts` runs T3's supervisor, RPC session, shell state, server configuration subscription and command scheduler. Both platforms load the live shell from T3 on connection.
 - `src/client.ts` uses T3's project turn builder and queued settings to launch each chat with its first message. Preview and launch share the project and provider selection.
 - `src/outbox.ts` connects T3 mobile's outbox manager to the shared client's delivery, thread family and retry rules. Each thread prepares one send at a time, including its uploads. Duplicate requests share the in-flight result. The server's turn queue and steer actions take over after delivery.
 - The outbox lives in the WebKit session. Swift retains pending text, attachment bytes and temporary bubbles for animation and recovery. On a route change, Swift can retry a send once with the original command ID. Each transcript page includes the server queue and acknowledged prompt IDs. Unsent messages do not survive app termination.
@@ -38,20 +38,20 @@ A T3 feature enters through the shared client on each device. Use the upstream s
 - New chats use T3 project settings, carry-over, provider readiness, usage limits and checkout-specific models. The server configuration stream supplies provider changes. Workspace scans run on demand. Before launching a worktree, the client checks T3’s repository status and tracked folders and passes the project’s origin preference to T3.
 - `src/voice.ts` uses T3’s destination schema, host model status and cloud APIs. The client checks the destination before capture and sends signed mono 16 kHz PCM to the chosen environment. On-device transcription uses T3’s AppleSpeechEngine from the pinned source archive. The Mac follows the T3 voice grant and iOS stores a separate selection per host.
 - `src/webkit.ts` uses WebKit’s WebSocket, fetch and WebCrypto APIs. `src/access.ts` uses the upstream pairing, proof, renewal and WebSocket ticket code. Swift keeps paired credentials in Keychain. A replacement pairing only replaces the saved credential after its first snapshot.
-- `App/macOS/Host/T3/T3Server.swift` verifies the pinned download, reuses a compatible server in the app's T3 home and stops only a process it started. Pairing and session revocation stay in Swift.
-- `T3LocalClient.swift` supplies the local scoped session, shell cache and terminal launcher. Each Mac loads the bundled viewers, requests media tickets from the selected host and streams directly from that T3 server.
+- `App/macOS/Host/T3/T3Server.swift` verifies the CLI, discovers the service with `t3 status --json` and installs it through `t3 service install`. Shutdown revokes only the local client session. Pairing and session revocation stay in Swift.
+- `T3LocalClient.swift` supplies the local scoped session and terminal launcher. Each Mac loads the bundled viewers, requests media tickets from the selected host and streams directly from that T3 server.
 - `host/deviceStream.ts` runs T3's device stream client in the simulator tab's web view. `App/macOS/Simulator/` draws the bezel and controls. `build.ts` adds one line to that client so it presses buttons by HID usage: the host's named buttons other than Home do nothing on iOS 27.
 - `src/workspaceCommands.ts` uses T3's project, filesystem, terminal, VCS, review and pull request state. Git writes check the current device's T3 session grants. `src/workspace.ts` handles file and source control requests. `src/review.ts` uses T3 mobile’s diff parser and PR paging logic to provide the same rows on Mac and iOS. The shared runtime resolves project roots, reads project-relative files and follows T3’s status subscription for each visible checkout. The local Mac also watches its filesystem. Companions request listings from T3 when opening or refreshing a folder.
 - Commit sends the selected whole files, including both paths of a rename. T3 validates the current branch, chooses the push remote and performs fast-forward pulls. Branch history starts at the merge base. Comparisons use the current checkout and the selected base. Removing a linked worktree keeps its branch and refuses dirty or multi-repository task folders.
 - T3's pull request loader fetches diffs and, where supported, individual withheld patches. If no patch is available, Diffs reconstructs one from T3's file contents RPC. No checkout of the PR branch is needed. Configure a source-control account in T3 for these operations.
 - `src/projectScripts.ts` reads and updates T3 project scripts. T3 selects the primary script and supplies the effective order, including inherited scripts. `src/projectCommands.ts` combines scripts with live terminal metadata. Unsaved console names are session-local.
 - `src/terminal.ts` attaches visible terminals to T3 for replay, output, input and clear. The Mac installs the one-shot shell beside T3’s keybindings file. Both clients launch it through the same T3 PTY API. Hidden terminals have no Diffs bell alerts.
-- `src/stash.ts` uses T3’s web prompt stash store in a separate JavaScriptCore context. `PromptStash.swift` persists its serialized state per installation and imports the previous Mac scratchpad once.
+- `src/stash.ts` uses T3’s web prompt stash store with WebKit localStorage on a stable offline origin. `PromptStash.swift` reads the old file only for migration.
 - `src/notifications.ts` uses T3’s notification gate. The Mac checks current T3 session labels before sending alerts to the [push Worker](../relay/README.md).
 
 ## Pairing
 
-The host runs `t3 connect link --headless` in its own T3 home, opens the official device sign-in and restarts the owned server. T3 installs cloudflared and reports the managed HTTPS endpoint and reachability. Turning remote access off invokes `t3 connect unlink`.
+The host runs `t3 connect link --headless` in its own T3 home, opens the official device sign-in and requests `t3 service restart` after checking for active work. T3 installs cloudflared and reports the managed HTTPS endpoint and reachability. Turning remote access off invokes `t3 connect unlink`.
 
 Scan in Diffs or paste a direct T3 Connect HTTPS pairing URL. The fragment carries the single-use token. Links generated in Diffs also include the environment ID, host name, symbol and public notification identifier. Use a Diffs-generated code for iOS push notifications. Treat the whole URL as a secret. A companion verifies the endpoint and registers its own key through T3. It reconnects with the saved DPoP credential. The Mac lists and revokes sessions through the T3 CLI. An existing Diffs relay pairing cannot be reused.
 

@@ -337,40 +337,46 @@ final class TaskComposer {
 
     var stashError: String?
 
-    /// Clear the draft only after T3 and the local file have accepted it.
+    private var savingStash = false
+
     func addToStash() {
-        guard messageEdit == nil, hasContent else { return }
+        guard messageEdit == nil, hasContent, !savingStash else { return }
+        savingStash = true
         let text = ComposerQuote.prompt(quoting: ordinaryQuotes, draft: draft)
-        do {
-            try PromptStash.shared.stash(text, images: images.map(\.data))
-            draft = ""
-            images = []
-            ordinaryQuotes = []
-            provideFeedback(.stash)
-        } catch {
-            stashError = error.localizedDescription
+        let savedImages = images
+        Task {
+            defer { savingStash = false }
+            do {
+                try await PromptStash.shared.stash(text, images: savedImages.map(\.data))
+                guard messageEdit == nil, images == savedImages,
+                      text == ComposerQuote.prompt(quoting: ordinaryQuotes, draft: draft) else { return }
+                draft = ""
+                images = []
+                ordinaryQuotes = []
+                provideFeedback(.stash)
+            } catch { stashError = error.localizedDescription }
         }
     }
 
     func stashSelection(_ text: String) {
-        do {
-            try PromptStash.shared.stash(text)
-            provideFeedback(.stash)
-        } catch {
-            stashError = error.localizedDescription
+        Task {
+            do {
+                try await PromptStash.shared.stash(text)
+                provideFeedback(.stash)
+            } catch { stashError = error.localizedDescription }
         }
     }
 
     func stashOrRestoreNewest() {
-        if hasContent {
-            addToStash()
-        } else if let newest = PromptStash.shared.entries.first {
-            restore(newest)
+        if hasContent { addToStash(); return }
+        Task {
+            try? await PromptStash.shared.ready()
+            if let newest = PromptStash.shared.entries.first { await restore(newest) }
         }
     }
 
     @discardableResult
-    func restore(_ entry: StashedPrompt) -> Bool {
+    func restore(_ entry: StashedPrompt) async -> Bool {
         guard messageEdit == nil else { return false }
         guard entry.attachments.count <= remainingImageSlots else {
             stashError = "Remove some images from the composer before restoring this prompt."
@@ -382,9 +388,9 @@ final class TaskComposer {
             return false
         }
         do {
-            try PromptStash.shared.remove(entry.id)
-            draft = QueuedPrompt.joined(entry.prompt, to: draft)
-            images += restored.map { ComposerImage(data: $0) }
+            try await PromptStash.shared.remove(entry.id)
+            ordinaryDraft = QueuedPrompt.joined(entry.prompt, to: ordinaryDraft)
+            ordinaryImages += restored.map { ComposerImage(data: $0) }
             focusRequestID = UUID()
             return true
         } catch {

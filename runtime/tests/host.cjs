@@ -25,10 +25,12 @@ async function buildHost(home) {
 }
 
 module.exports = async function startHost(t, home) {
-  let child, exit
+  let child, exit, server, stopped
   t.after(async () => {
     child?.stdin.end()
     await exit
+    server?.kill()
+    await stopped
     await fs.rm(home, { recursive: true, force: true, maxRetries: 8 })
   })
 
@@ -56,14 +58,25 @@ module.exports = async function startHost(t, home) {
     await fs.mkdir(install, { recursive: true })
     await fs.symlink(path.resolve(process.env.DIFFS_TEST_CLI), path.join(install, 't3'))
   }
-  child = spawn(await buildHost(home), [], {
-    cwd: home,
-    stdio: ['pipe', 'pipe', 'inherit'],
-    env: {
-      HOME: home,
-      PATH: bin + ':/usr/bin:/bin:/usr/sbin:/sbin',
-    },
+  // The test owns an isolated T3 process. Never install a user launch agent in CI.
+  const executable = await buildHost(home)
+  const options = { cwd: home, env: { HOME: home, PATH: bin + ':/usr/bin:/bin:/usr/sbin:/sbin' } }
+  const { stdout } = await promisify(execFile)(executable, ['--cli'], options)
+  const socket = require('node:net').createServer().listen(0, '127.0.0.1')
+  await once(socket, 'listening')
+  const port = socket.address().port
+  socket.close()
+  await once(socket, 'close')
+  server = spawn(stdout.trim(), ['serve', '--base-dir', home, '--host', '127.0.0.1', '--port', String(port)], {
+    ...options, stdio: 'ignore',
   })
+  stopped = once(server, 'exit')
+  const record = path.join(home, 'userdata/server-runtime.json')
+  for (let i = 0; !require('node:fs').existsSync(record); i++) {
+    if (server.exitCode !== null || i >= 300) throw Error('T3 fixture did not start')
+    await new Promise(resolve => setTimeout(resolve, 100))
+  }
+  child = spawn(executable, [], { ...options, stdio: ['pipe', 'pipe', 'inherit'] })
   exit = once(child, 'exit')
-  return { child, exit }
+  return { child, exit, server }
 }

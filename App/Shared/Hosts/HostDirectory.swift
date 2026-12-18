@@ -239,14 +239,13 @@ final class HostDirectory {
     @discardableResult
     func prepareNewChat() -> TaskRef? {
         let selected = newChatHosts.first { $0.id == filter }
-        if let newChat, newChat == lastShownTask || selected == nil || newChat.hostID == selected?.id {
-            return newChat
-        }
+        if let newChat, newChat == lastShownTask { return newChat }
         if let lastShownTask, let item = task(lastShownTask), item.host.canStartTask,
            selected == nil || selected?.id == item.host.id,
            let project = item.host.workspace(item.task.workspaceID), project.defaultDraft != nil {
             return prepareNewChat(in: WorkspaceRef(hostID: item.host.id, workspaceID: project.id), sourceThreadID: item.task.id)
         }
+        if let newChat, selected == nil || newChat.hostID == selected?.id { return newChat }
         guard let host = selected ?? newChatHosts.first, let workspaceID = host.defaultWorkspaceID else { return nil }
         return prepareNewChat(in: WorkspaceRef(hostID: host.id, workspaceID: workspaceID))
     }
@@ -261,8 +260,10 @@ final class HostDirectory {
         let current = newChat
         if let current, current.hostID == host.id {
             host.updateDraft(current.taskID) { draft in
+                if draft.workspaceID != workspace.workspaceID { draft.checkoutOverride = nil }
                 draft.workspaceID = workspace.workspaceID
-                draft.settings?.sourceThreadID = nil
+                if draft.settings == nil, sourceThreadID != nil { draft.settings = TaskStartSettings() }
+                draft.settings?.sourceThreadID = sourceThreadID
             }
             return current
         }

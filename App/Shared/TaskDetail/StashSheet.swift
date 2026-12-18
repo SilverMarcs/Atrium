@@ -54,7 +54,7 @@ struct StashSheet: View {
     private func row(_ entry: StashedPrompt) -> some View {
         HStack(spacing: 12) {
             Button {
-                if composer.restore(entry) { dismiss() }
+                Task { if await composer.restore(entry) { dismiss() } }
             } label: {
                 HStack {
                     Text(entry.title)
@@ -75,8 +75,10 @@ struct StashSheet: View {
             .accessibilityHint("Move to Composer")
             .disabled(composer.messageEdit != nil)
             Button("Delete", systemImage: "trash", role: .destructive) {
-                do { try stash.remove(entry.id) }
-                catch { composer.stashError = error.localizedDescription }
+                Task {
+                    do { try await stash.remove(entry.id) }
+                    catch { composer.stashError = error.localizedDescription }
+                }
             }
             .buttonStyle(.borderless)
             .labelStyle(.iconOnly)

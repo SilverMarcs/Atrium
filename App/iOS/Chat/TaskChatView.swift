@@ -106,6 +106,15 @@ struct TaskChatView: View {
                                 anchorSpace.setTurnHeight(height)
                             }
                             .frame(minHeight: anchorSpace.turnMinimumHeight, alignment: .top)
+                            // A command group can finish or fold above an already landed steer.
+                            // Follow changes to the history height, never the reader's scroll offset.
+                            .onGeometryChange(for: CGFloat.self) {
+                                $0.frame(in: .named("timelineContent")).minY
+                            } action: { old, new in
+                                guard abs(new - old) > 0.5, pin.keepsPromptAtTop, !pin.isReaderScrolling,
+                                      anchorID == anchorSpace.anchorID, composer.messageEdit == nil else { return }
+                                scrollToLatest(with: proxy, holdingPrompt: true, animated: false)
+                            }
                             .id(TimelineAnchorSpace.turnID)
                         } else {
                             ForEach(queue) { queuedPrompt in
@@ -127,6 +136,7 @@ struct TaskChatView: View {
                             .id(Self.bottomID)
                             .accessibilityHidden(true)
                     }
+                    .coordinateSpace(name: "timelineContent")
                     .id(timelineID)
                     .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { flights.rowWidth = $0 }
                 }
@@ -274,6 +284,7 @@ struct TaskChatView: View {
                     pin.isReaderScrolling = true
                 case .interacting, .decelerating:
                     pin.isReaderScrolling = true
+                    pin.keepsPromptAtTop = false
                     // A jump's layout corrections expire when the reader takes over.
                     pin.endChecks = 0
                 case .idle where pin.isReaderScrolling:
@@ -348,6 +359,7 @@ struct TaskChatView: View {
 
     private func scrollToEditingMessage(_ id: String, with proxy: ScrollViewProxy) {
         pin.isPinned = false
+        pin.keepsPromptAtTop = false
         withAnimation(reduceMotion ? nil : .easeOut(duration: 0.25)) {
             // A timeline that fits shows the message where it rests; see
             // `scrollToLatest`.
@@ -368,6 +380,7 @@ struct TaskChatView: View {
     private func scrollToLatest(with proxy: ScrollViewProxy, holdingPrompt: Bool? = nil, animated: Bool = true) {
         pin.isPinned = true
         let holdsPrompt = holdingPrompt ?? anchorSpace.isHolding
+        pin.keepsPromptAtTop = holdsPrompt
         let shouldAnimate = animated && !reduceMotion
         var transaction = Transaction(animation: shouldAnimate ? .easeOut(duration: 0.25) : nil)
         transaction.disablesAnimations = !shouldAnimate

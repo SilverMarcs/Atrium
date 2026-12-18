@@ -72,6 +72,20 @@ func handle(_ line: String, client: T3LocalClient) async throws {
     }
 }
 
+func checkUpgradeGate() {
+    for status in ["idle", "completed", "running", "waiting", "queued", "unknown"] {
+        let json = #"{"threads":[],"archivedThreads":[{"status":"\#(status)"}]}"#
+        let shell = try! JSONDecoder().decode(T3Server.Shell.self, from: Data(json.utf8))
+        precondition(shell.idle == (status == "idle" || status == "completed"))
+    }
+    for field in [#""activeRunId":"a""#, #""runningSubagentCount":1"#, #""pendingBackgroundTasks":[{}]"#] {
+        let json = #"{"threads":[{"status":"completed",\#(field)}],"archivedThreads":[]}"#
+        let shell = try! JSONDecoder().decode(T3Server.Shell.self, from: Data(json.utf8))
+        precondition(!shell.idle)
+    }
+}
+
+checkUpgradeGate()
 checkConversationStore()
 let app = NSApplication.shared
 app.setActivationPolicy(.prohibited)
@@ -111,7 +125,12 @@ Task {
     }
     let client = T3LocalClient(home: home, environment: ProcessInfo.processInfo.environment, bundle: resources)
     do {
-        try checkPromptStash(home: home, resources: resources)
+        if CommandLine.arguments.contains("--cli") {
+            let cli = try await client.server.prepareCLI { _ in }
+            output(cli.url.path)
+            exit(0)
+        }
+        try await checkPromptStash(home: home, resources: resources)
         try await client.start(
             status: { emit(["status": $0]) },
             output: output,

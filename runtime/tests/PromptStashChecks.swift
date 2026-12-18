@@ -1,8 +1,9 @@
 import Foundation
+import WebKit
 
-/// Exercise JavaScriptCore and the real disk adapter in the disposable test home.
+/// Exercise T3 localStorage and the one-time import in the disposable test home.
 @MainActor
-func checkPromptStash(home: URL, resources: Bundle) throws {
+func checkPromptStash(home: URL, resources: Bundle) async throws {
     let directory = home.appending(path: "stash-test")
     let legacy = directory.appending(path: "TaskWorkspace")
     let images = legacy.appending(path: "Scratchpad")
@@ -15,21 +16,24 @@ func checkPromptStash(home: URL, resources: Bundle) throws {
     {"workspaces":[{"scratchpad":[{"id":"\(UUID())","text":"Imported","imageFiles":["test.jpg"]}]}]}
     """
     try Data(fixture.utf8).write(to: legacy.appending(path: "t3-workspaces.json"))
-    let stash = PromptStash(directory: directory, bundle: resources)
+    let store = WKWebsiteDataStore.nonPersistent()
+    let stash = PromptStash(directory: directory, bundle: resources, store: store)
+    try await stash.ready()
     precondition(stash.entries.first?.attachments.first?.data == image)
-    try stash.remove(stash.entries[0].id)
-    try stash.stash("Keep me")
-
-    // Simulate an unwritable destination. A failed take or add must not
-    // change what the next save persists, even after relaunch.
-    let backup = file.appendingPathExtension("backup")
-    try fm.moveItem(at: file, to: backup)
-    try fm.createDirectory(at: file, withIntermediateDirectories: false)
-    precondition((try? stash.remove(stash.entries[0].id)) == nil)
-    precondition((try? stash.stash("Failed")) == nil)
-    try fm.removeItem(at: file)
-    try fm.moveItem(at: backup, to: file)
-    try stash.stash("Latest")
-    let restored = PromptStash(directory: directory, bundle: resources)
+    try await stash.remove(stash.entries[0].id)
+    try await stash.stash("Keep me")
+    try await stash.stash("Latest")
+    let restored = PromptStash(directory: directory, bundle: resources, store: store)
+    try await restored.ready()
     precondition(restored.entries.map(\.prompt) == ["Latest", "Keep me"])
+    precondition(!fm.fileExists(atPath: file.path))
+    let raw = """
+    {"version":2,"state":{"entries":[{"id":"a","createdAt":"now","prompt":"Migrated","attachments":[],"droppedImageNames":[]}]}}
+    """
+    try Data(raw.utf8).write(to: file)
+    let migrated = PromptStash(directory: directory, bundle: resources, store: .nonPersistent())
+    try await migrated.ready()
+    precondition(migrated.entries.first?.prompt == "Migrated")
+    let original = try String(contentsOf: file, encoding: .utf8)
+    precondition(original == raw)
 }

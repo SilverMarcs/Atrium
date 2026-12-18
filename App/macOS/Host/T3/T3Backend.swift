@@ -5,6 +5,7 @@ import Observation
 @MainActor @Observable
 final class T3Backend {
     private(set) var status = "Starting T3 Code…"
+    private(set) var upgradeAvailable = false
     private(set) var failure: String?
     private(set) var version: String?
     private(set) var connectedSessionIDs: Set<String>?
@@ -47,10 +48,11 @@ final class T3Backend {
         connect()
     }
 
-    func connect() {
+    func connect(upgrade: Bool = false) {
         guard client == nil, !stopped else { return }
         retry?.cancel()
         failure = nil
+        upgradeAvailable = false
         status = "Starting T3 Code…"
         // Launch Services supplies a minimal PATH. Keep common provider install locations.
         var env = ProcessInfo.processInfo.environment
@@ -71,12 +73,16 @@ final class T3Backend {
             do {
                 try Task.checkCancellation()
                 try await local.start(
+                    upgrade: upgrade,
                     status: { [weak self] in self?.status = $0 },
                     output: session.receive,
                     failed: failed
                 )
                 session.awaitSnapshot()
-            } catch { failed(error.localizedDescription) }
+            } catch {
+                if self?.client === local { self?.upgradeAvailable = error is T3Server.UpgradeAvailable }
+                failed(error.localizedDescription)
+            }
         }
     }
 

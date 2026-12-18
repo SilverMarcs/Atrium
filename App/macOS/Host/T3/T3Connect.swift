@@ -86,9 +86,7 @@ final class T3Connect {
             defer { busy = false; signIn = nil; setup = nil }
             do {
                 if value {
-                    guard server.managesProcess else {
-                        throw ConnectError("Enable T3 Connect on the server that started this environment.")
-                    }
+                    try await server.checkConnectSetup()
                     guard case .done = await backend.send(T3Action.requireDeviceApproval) else {
                         throw ConnectError("T3 could not enable device approval.")
                     }
@@ -100,7 +98,8 @@ final class T3Connect {
                     }
                     setEnabled(true)
                     status = "Restarting T3 Code…"
-                    backend.restart()
+                    try await server.restartForConnect()
+                    if backend.server === server { backend.restart() }
                 } else {
                     error = try await server.unlink()
                     setEnabled(false)

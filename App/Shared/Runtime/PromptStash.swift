@@ -1,5 +1,5 @@
 import Foundation
-import JavaScriptCore
+import WebKit
 import Observation
 
 /// The subset of a T3 prompt stash entry produced by the native composer.
@@ -18,9 +18,8 @@ struct StashedPrompt: Decodable, Identifiable {
     }
 }
 
-/// One stash per app installation, across projects and paired Macs. T3's
-/// promptStashStore owns the entries, limits and serialized storage format.
-/// All mutations are synchronous so a failed save leaves the composer intact.
+/// T3's web stash uses localStorage on each device. A fixed, offline origin
+/// keeps it independent of the selected host and its current loopback port.
 @MainActor @Observable
 final class PromptStash {
     #if os(macOS)
@@ -31,83 +30,60 @@ final class PromptStash {
 
     private(set) var entries: [StashedPrompt] = []
     private(set) var warning: String?
-    private let file: URL
-    @ObservationIgnored private var context: JSContext?
+    private let page: WebPage
+    @ObservationIgnored private var loading: Task<Void, Error>!
 
-    private struct Document: Decodable {
-        struct State: Decodable { let entries: [StashedPrompt] }
-        let version: Int
-        let state: State
-    }
-
-    init(directory: URL, bundle: Bundle = .main) {
-        file = directory.appending(path: "prompt-stash-v2.json")
-        do {
-            try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
-            guard let script = bundle.url(forResource: "T3Stash", withExtension: "js"),
-                  let context = JSContext() else { throw Failure("The T3 stash is unavailable.") }
-            let hasFile = FileManager.default.fileExists(atPath: file.path)
-            if hasFile {
-                let data = try Data(contentsOf: file)
-                entries = try Self.decode(data)
-                context.setObject(String(decoding: data, as: UTF8.self), forKeyedSubscript: "stashContents" as NSString)
+    init(directory: URL, bundle: Bundle = .main, store: WKWebsiteDataStore? = nil) {
+        var configuration = WebPage.Configuration()
+        configuration.websiteDataStore = store ?? .default()
+        page = WebPage(configuration: configuration)
+        loading = Task {
+            do {
+                let request = URLRequest(url: URL(string: "https://stash.invalid/")!)
+                for try await _ in page.load(simulatedRequest: request, responseHTML: "<!doctype html>") {}
+                guard let url = bundle.url(forResource: "T3Stash", withExtension: "js") else {
+                    throw Failure("The T3 stash is unavailable.")
+                }
+                let script = try String(contentsOf: url, encoding: .utf8)
+                _ = try await page.callJavaScript(script + "\nwindow.stash = T3Stash;")
+                let exists = try await page.callJavaScript("return localStorage.getItem(stash.key) !== null")
+                if exists as? Bool == false {
+                    let file = directory.appending(path: "prompt-stash-v2.json")
+                    if FileManager.default.fileExists(atPath: file.path) {
+                        let raw = try String(contentsOf: file, encoding: .utf8)
+                        try await update("stash.migrate(raw)", ["raw": raw])
+                    } else {
+                        #if os(macOS)
+                        try await importDrafts(directory.appending(path: "TaskWorkspace"))
+                        #endif
+                    }
+                }
+                try await update("")
+            } catch {
+                warning = error.localizedDescription
+                throw error
             }
-            context.evaluateScript(try String(contentsOf: script, encoding: .utf8))
-            guard context.exception == nil else { throw Failure("The T3 stash could not load.") }
-            self.context = context
-            #if os(macOS)
-            if !hasFile { try importDrafts(directory.appending(path: "TaskWorkspace")) }
-            #endif
-        } catch {
-            warning = error.localizedDescription
         }
     }
 
-    private static func decode(_ data: Data) throws -> [StashedPrompt] {
-        let doc = try JSONDecoder().decode(Document.self, from: data)
-        guard doc.version == 2 else { throw Failure("The saved stash needs a newer version of Diffs.") }
-        return doc.state.entries
+    func ready() async throws { try await loading.value }
+
+    func stash(_ prompt: String, images: [Data] = []) async throws {
+        try await ready()
+        try await update("stash.add(id, prompt, images)", [
+            "id": UUID().uuidString, "prompt": prompt, "images": images.map { $0.base64EncodedString() }
+        ])
     }
 
-    func stash(_ prompt: String, images: [Data] = []) throws {
-        try commit(expectedCount: entries.count + 1) {
-            try call("add", [UUID().uuidString, prompt, images.map { $0.base64EncodedString() }])
-        }
+    func remove(_ id: String) async throws {
+        try await ready()
+        try await update("stash.take(id)", ["id": id])
     }
 
-    func remove(_ id: String) throws {
-        try commit(expectedCount: entries.count - 1) { try call("take", [id]) }
-    }
-
-    private func commit(expectedCount: Int, _ operation: () throws -> Void) throws {
-        guard let context else { throw Failure(warning ?? "The stash is unavailable.") }
-        let key = "stashContents" as NSString
-        let previous = context.objectForKeyedSubscript(key)
-        do {
-            try operation()
-            guard let value = context.objectForKeyedSubscript(key), value.isString else {
-                throw Failure("Could not save the stash.")
-            }
-            let data = Data(value.toString().utf8)
-            let next = try Self.decode(data)
-            // The web store falls back to an empty stash if its schema rejects
-            // a document. Never replace the original on a partial decode.
-            guard next.count == expectedCount else { throw Failure("Could not read all saved prompts.") }
-            try data.write(to: file, options: .atomic)
-            entries = next
-        } catch {
-            context.setObject(previous, forKeyedSubscript: key)
-            throw error
-        }
-    }
-
-    private func call(_ name: String, _ arguments: [Any]) throws {
-        guard let context else { throw Failure("The stash is unavailable.") }
-        context.objectForKeyedSubscript("T3Stash")?.invokeMethod(name, withArguments: arguments)
-        if let exception = context.exception {
-            context.exception = nil
-            throw Failure(exception.forProperty("message")?.toString() ?? "Could not update the stash.")
-        }
+    private func update(_ action: String, _ arguments: [String: Any] = [:]) async throws {
+        guard let json = try await page.callJavaScript(action + "; return stash.entries()", arguments: arguments) as? String
+        else { throw Failure("Could not read the prompt stash.") }
+        entries = try JSONDecoder().decode([StashedPrompt].self, from: Data(json.utf8))
     }
 
     private struct Failure: LocalizedError {
@@ -118,7 +94,7 @@ final class PromptStash {
 
     #if os(macOS)
     /// Import once without modifying the old workspace file or deleting its images.
-    private func importDrafts(_ directory: URL) throws {
+    private func importDrafts(_ directory: URL) async throws {
         struct Draft: Decodable { let id: UUID; let text: String; let imageFiles: [String] }
         struct Project: Decodable { let scratchpad: [Draft] }
         struct Store: Decodable { let workspaces: [Project]; let archived: [Project]? }
@@ -128,17 +104,16 @@ final class PromptStash {
         let drafts = (store.workspaces + (store.archived ?? [])).flatMap(\.scratchpad)
         guard !drafts.isEmpty else { return }
         let folder = directory.appending(path: "Scratchpad")
-        try commit(expectedCount: drafts.count) {
-            for draft in drafts.reversed() {
-                let images = try draft.imageFiles.map { filename in
-                    guard filename == (filename as NSString).lastPathComponent, filename.hasSuffix(".jpg") else {
-                        throw Failure("Could not import the old scratchpad images.")
-                    }
-                    return try Data(contentsOf: folder.appending(path: filename)).base64EncodedString()
+        let rows = try drafts.reversed().map { draft -> [String: Any] in
+            let images = try draft.imageFiles.map { filename in
+                guard filename == (filename as NSString).lastPathComponent, filename.hasSuffix(".jpg") else {
+                    throw Failure("Could not import the old scratchpad images.")
                 }
-                try call("add", [draft.id.uuidString, draft.text, images])
+                return try Data(contentsOf: folder.appending(path: filename)).base64EncodedString()
             }
+            return ["id": draft.id.uuidString, "text": draft.text, "images": images]
         }
+        try await update("stash.importDrafts(rows)", ["rows": rows])
     }
     #endif
 }

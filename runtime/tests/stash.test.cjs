@@ -5,8 +5,13 @@ const vm = require('node:vm')
 
 const source = fs.readFileSync(require.resolve('../../App/Shared/Runtime/Generated/T3Stash.js'), 'utf8')
 function open(stashContents) {
-  // JavaScriptCore has no browser globals. Inject only the persisted document.
-  const context = { stashContents }
+  const context = { stashContents, localStorage: {
+    getItem: key => key === 't3code:prompt-stash:v2' ? context.stashContents ?? null : null,
+    setItem(key, value) {
+      if (key === 't3code:prompt-stash:v2') context.stashContents = value
+    },
+    removeItem() {},
+  } }
   vm.runInNewContext(source, context)
   return context
 }
