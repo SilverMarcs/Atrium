@@ -19,5 +19,5 @@ mac-debug:
 	else \
 		set -- xcodebuild -derivedDataPath "$(CURDIR)/build/DerivedData" "SYMROOT=$(PRODUCTS)"; \
 	fi; \
-	"$$@" -project Atrium.xcodeproj -scheme Atrium -configuration Debug \
+	"$$@" -project Atrium.xcodeproj -scheme Atrium -configuration Debug -allowProvisioningUpdates \
 		-destination 'platform=macOS' $(if $(TEAM),DEVELOPMENT_TEAM="$(TEAM)") -quiet build

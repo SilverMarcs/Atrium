@@ -32,8 +32,15 @@ final class KeychainCredentialStore {
     }
 
     func save(_ host: PairedHost, token: String) throws {
-        guard keychainItem(for: host).save(Data(token.utf8)) == errSecSuccess else {
-            throw HostClientError.rejected("Couldn’t save this pairing in Keychain. Unlock this device and pair again with a fresh link.")
+        let status = keychainItem(for: host).save(Data(token.utf8))
+        switch status {
+        case errSecSuccess: break
+        case errSecInteractionNotAllowed:
+            throw HostClientError.rejected("Unlock this device and pair again with a fresh link.")
+        case errSecMissingEntitlement:
+            throw HostClientError.rejected("This build lacks Keychain access. Install a correctly signed build, then pair again.")
+        default:
+            throw HostClientError.rejected("Couldn’t save this pairing in Keychain (error \(status)).")
         }
         var hosts = pairedHosts
         if let index = hosts.firstIndex(where: { $0.id == host.id }) {
