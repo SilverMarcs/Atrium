@@ -37,9 +37,8 @@ final class PromptFlights: PromptSendAnimating {
     @ObservationIgnored private var sentAt: CFTimeInterval = 0
     /// The scroll that makes room for a sent prompt, until it lands.
     @ObservationIgnored private var room: Task<Void, Never>?
-    /// Whether the scroll for a sent prompt is yet to be asked for, so the
-    /// timeline moving meanwhile isn't it landing.
-    @ObservationIgnored private var awaitsRoomScroll = false
+    /// Only the first offset change from our scroll should slide the timeline.
+    @ObservationIgnored private var roomScrollPending = false
     /// The timeline as it was just before the latest send.
     @ObservationIgnored private var snapshot: TimelineSnapshot?
 
@@ -87,7 +86,6 @@ final class PromptFlights: PromptSendAnimating {
             fly(flight, to: destination)
             // Where the row lays out counts once the timeline has scrolled for it.
             if room == nil {
-                awaitsRoomScroll = true
                 settleRoom(after: .milliseconds(250))
             }
         }
@@ -146,24 +144,26 @@ final class PromptFlights: PromptSendAnimating {
     /// update, the timeline above it is still being measured, and a scroll
     /// to hold a prompt sent while the agent works fell short of the top.
     func makeRoom(by scroll: @escaping () -> Void) {
-        awaitsRoomScroll = true
-        settleRoom(after: .milliseconds(250))
-        Task {
+        room?.cancel()
+        roomScrollPending = false
+        room = Task { [weak self] in
             await Task.yield()
-            scroll()
-            awaitsRoomScroll = false
+            guard !Task.isCancelled, let self else { return }
             // The timeline may already be where the scroll takes it.
             settleRoom(after: .milliseconds(100))
+            roomScrollPending = true
+            scroll()
         }
     }
 
     /// The timeline's offset moved by `delta` points. While a sent prompt's
     /// scroll is landing, the content slides from where it was instead.
     func noteScroll(by delta: CGFloat) {
-        guard room != nil, abs(delta) > 0.5 else { return }
-        if !reduceMotion { slide(by: delta) }
-        // Landed once the update that moved it has laid out the rows there.
-        if !awaitsRoomScroll { settleRoom(after: nil) }
+        guard roomScrollPending, abs(delta) > 0.5 else { return }
+        // Ignore subsequent layout corrections even before the rows settle.
+        roomScrollPending = false
+        settleRoom(after: nil)
+        if delta > 0.5, !reduceMotion { slide(by: delta) }
     }
 
     /// Lands the room after `delay`, or once the current update is done.
@@ -173,7 +173,7 @@ final class PromptFlights: PromptSendAnimating {
             if let delay { try? await Task.sleep(for: delay) } else { await Task.yield() }
             guard !Task.isCancelled, let self else { return }
             room = nil
-            awaitsRoomScroll = false
+            roomScrollPending = false
             for flight in flights {
                 if flight.awaitsRoom {
                     flight.awaitsRoom = false
@@ -276,7 +276,7 @@ final class PromptFlights: PromptSendAnimating {
     func cancelAll() {
         room?.cancel()
         room = nil
-        awaitsRoomScroll = false
+        roomScrollPending = false
         for flight in flights { land(flight, drawingNow: false) }
     }
 
