@@ -6,6 +6,21 @@
         <description>Diffs updates</description>
         <language>en</language>
         <item>
+            <title>Version 1.3.122</title>
+            <pubDate>Sat, 19 Dec 2026 11:24:28 +0000</pubDate>
+            <sparkle:version>187</sparkle:version>
+            <sparkle:shortVersionString>1.3.122</sparkle:shortVersionString>
+            <sparkle:minimumSystemVersion>26.0</sparkle:minimumSystemVersion>
+            <description><![CDATA[<ul>
+<li>Keep live chat steps in order and add Jump to Latest on Mac and iOS</li>
+</ul>]]></description>
+            <enclosure
+                url="https://github.com/SilverMarcs/Atrium/releases/download/v1.3.122/Diffs.dmg"
+                length="14382394"
+                type="application/x-apple-diskimage"
+                sparkle:edSignature="ZV7sAFZk763hmEF3FD7m8GQ2k9TylPFPIj0WDvwcNmSU6upouu53kxaSI+01AJOMhdepyK5eMCiT0O5wUMoUCg==" />
+        </item>
+        <item>
             <title>Version 1.3.121</title>
             <pubDate>Thu, 17 Dec 2026 13:50:23 +0000</pubDate>
             <sparkle:version>186</sparkle:version>
@@ -1710,6 +1725,6 @@
     </channel>
 </rss>
 <!-- sparkle-signatures:
-edSignature: wCK/mSKPQPtGiVMzqvp5vsz9CSeYRfP06yos6ZkeeCVAt5yOLn0tvMFy96tJSRwColSznGjaVN0l7BPtSVuuDg==
-length: 96790
+edSignature: ycuqc9ICtj+Vx+xXXdEEibJLygOidwlxbgvhdgUbWiffeGPL6L1coqZsRCT9yvJjMyrOOstGOekNQmZUBmh6Cg==
+length: 97609
 -->
