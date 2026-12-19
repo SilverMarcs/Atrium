@@ -4,6 +4,7 @@ import SwiftUI
 struct PairingScreen: View {
     @Environment(HostDirectory.self) private var hosts
 
+    var repairingNotifications = false
     @State private var pairingLink = ""
     @State private var showsScanner = false
 
@@ -51,17 +52,25 @@ struct PairingScreen: View {
         .sheet(isPresented: $showsScanner) {
             PairingScannerSheet { link in
                 showsScanner = false
-                hosts.pair(with: link)
+                pair(link)
             }
             .presentationDetents([.medium, .large])
             .presentationDragIndicator(.visible)
         }
     }
 
+    private func pair(_ link: PairingLink) {
+        if repairingNotifications, let problem = PushSubscriptions.shared.repairProblem(for: link) {
+            hosts.pairingFailed(message: problem)
+            return
+        }
+        hosts.pair(with: link)
+    }
+
     private func pairWithEnteredLink() {
         guard !hosts.isPairing,
               let url = URL(string: pairingLink.trimmingCharacters(in: .whitespacesAndNewlines)),
               let link = PairingLink(url: url) else { return }
-        hosts.pair(with: link)
+        pair(link)
     }
 }

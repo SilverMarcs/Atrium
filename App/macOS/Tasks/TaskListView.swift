@@ -28,7 +28,7 @@ struct TaskListView: View {
 
         // A subagent on screen isn't listed, so no row is selected and choosing its session's row goes back.
         List(selection: Bindable(app).selectedTasks) {
-            rows(sections.active)
+            ActiveTaskRows(hosts: hosts.visibleHosts, tasks: sections.active, isSearching: isSearching, row: taskRow)
             if !sections.snoozed.isEmpty {
                 Section("Snoozed", isExpanded: Binding(get: { isShown(.snoozed) }, set: { isSnoozedExpanded = $0 }).animation()) {
                     rows(sections.snoozed)
@@ -79,11 +79,13 @@ struct TaskListView: View {
     }
 
     private func rows(_ items: [HostTask]) -> some View {
-        ForEach(items) { item in
-            TaskRow(item: item, snippet: search.snippet(searchText, for: item), showsHost: hosts.showsHostNames)
-                .tag(item.id)
-                .taskSwipeActions(item.task.menuState) { perform($0, on: [item]) }
-        }
+        ForEach(items, content: taskRow)
+    }
+
+    private func taskRow(_ item: HostTask) -> some View {
+        TaskRow(item: item, snippet: search.snippet(searchText, for: item), showsHost: hosts.showsHostNames)
+            .tag(item.id)
+            .taskSwipeActions(item.task.menuState) { perform($0, on: [item]) }
     }
 
     /// Whether the section's rows are on screen: active always, the others

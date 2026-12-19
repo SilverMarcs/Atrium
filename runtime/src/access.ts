@@ -54,6 +54,8 @@ export const subscription = {
 // Re-pairing must not touch an existing session until its replacement is live.
 export function access(input, service, signal: AbortSignal, cache, ready) {
   const { origin, environmentId, label, deviceType } = input
+  // Device metadata describes authorship. Permissions come from the session.
+  const creationSource = deviceType === 'mobile' ? 'mobile' : 'web'
   const metadata = { label, deviceType, os: deviceType === 'mobile' ? 'iOS' : 'macOS' }
   const wsBaseUrl = origin.replace(/^http/, 'ws')
   function request(url, init) {
@@ -154,7 +156,7 @@ export function access(input, service, signal: AbortSignal, cache, ready) {
         Stream.runForEach(SubscriptionRef.changes(supervisor.state), state =>
           state.phase === 'blocked' ? Effect.fail(state.lastFailure) : Effect.void),
         Stream.runForEach(SubscriptionRef.changes(supervisor.session), session =>
-          Effect.sync(() => ready(Option.getOrUndefined(session), { supervisor, registry, transfer, notify, signer, auth }))),
+          Effect.sync(() => ready(Option.getOrUndefined(session), { supervisor, registry, transfer, notify, signer, auth, creationSource }))),
       ], { concurrency: 'unbounded' })
     }).pipe(Effect.provide(layers))
   })

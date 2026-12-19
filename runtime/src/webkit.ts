@@ -36,7 +36,7 @@ export function client(post, input, service) {
     const { signal } = active
     const { transfer } = context
     start({ origin, environmentId, version }, {
-      ...context, session, host, desktop: input.deviceType === 'desktop', signal, uuid: () => crypto.randomUUID(),
+      ...context, session, host, signal, uuid: () => crypto.randomUUID(),
       emit: value => { if (!signal.aborted) emit(value) },
       fatal: error => { if (!signal.aborted) fatal(error) },
       viewer: input => viewer(origin, input, async method => {

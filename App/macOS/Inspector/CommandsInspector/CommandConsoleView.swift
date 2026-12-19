@@ -16,7 +16,10 @@ struct CommandConsoleView: View {
                 project.openLink($0, from: command.directory, browse: app.browse(in: app.selectedTask))
             }
             Divider()
-            CommandInputBar(command: command, console: console, tab: tab, fontSize: fontSize)
+            CommandInputBar(command: command, console: console, tab: tab, fontSize: fontSize, project: project)
+        }
+        .onChange(of: command.taskID, initial: true) { _, taskID in
+            if let taskID { project.host.activeTerminalByTask[taskID] = command.id }
         }
         .task(id: command.id) { await project.host.follow(console.topic) }
     }
@@ -56,6 +59,7 @@ private struct CommandInputBar: View {
     @Bindable var console: CommandConsole
     let tab: CommandsTab
     let fontSize: Double
+    let project: Project
     @FocusState private var isFocused: Bool
 
     var body: some View {
@@ -77,7 +81,7 @@ private struct CommandInputBar: View {
                     .foregroundStyle(.secondary)
                     .focused($isFocused)
                     .onSubmit {
-                        console.submit()
+                        console.submit { project.run(command, script: $0) }
                         isFocused = true
                     }
                     .onKeyPress(phases: .down, action: handle)

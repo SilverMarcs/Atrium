@@ -68,6 +68,9 @@ private struct ThisMacSections: View {
             } footer: {
                 if connect.pairingURL != nil {
                     Text("Single-use link. Expires in 5 minutes.")
+                    if PushHost.shared.publicKey == nil {
+                        Text("Push notifications are unavailable because Diffs couldn’t access the Mac’s Keychain.")
+                    }
                 }
             }
         }
@@ -80,6 +83,9 @@ private struct ThisMacSections: View {
                     } label: {
                         Text(device.name)
                         Text(connect.connectionStatus(device))
+                        if device.client?.deviceType == "mobile", PushHost.deviceKey(device.label) == nil {
+                            Text("Pair again with this Mac to enable push notifications.")
+                        }
                     }
                 }
             }

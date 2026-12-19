@@ -15,7 +15,7 @@ import * as Layer from 'effect/Layer'
 import { RpcSchema } from 'effect/rpc'
 import { decodeUnknownSync, toJsonSchemaDocument } from 'effect/Schema'
 import {
-  TaskCapability, TaskSection, TaskStartCheckout, statusLabels, SettledPage,
+  FollowUpChoice, TaskCapability, TaskSection, TaskStartCheckout, statusLabels, SettledPage,
   MessageRole, records, page, snapshot, pullRequestStates,
 } from './src/presentation.ts'
 
@@ -78,6 +78,7 @@ export const swift = [
   enumeration('ProviderApprovalDecision', ProviderApprovalDecision.literals),
   enumeration('AgentThreadStatus', Object.keys(statusLabels), statusLabels),
   enumeration('TaskStartCheckout', TaskStartCheckout.literals),
+  enumeration('FollowUpChoice', FollowUpChoice.literals),
   enumeration('TaskCapability', TaskCapability.literals),
   enumeration('TaskSection', TaskSection.literals),
   enumeration('SettledPage', SettledPage.literals),

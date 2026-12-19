@@ -48,9 +48,10 @@ export const TaskStartCheckout = S.Literals(['worktree', 'current'])
 const lineage = named('ThreadLineage', OrchestrationV2AppThreadLineage)
 const hit = named('ThreadSearchHit', struct({ id: text, snippet: text }))
 export const TaskCapability = S.Literals([
-  'settle', 'restore', 'snooze', 'unsnooze', 'fork', 'rename', 'markRead', 'markUnread', 'delete',
+  'reorder', 'settle', 'restore', 'snooze', 'unsnooze', 'fork', 'rename', 'markRead', 'markUnread', 'delete',
   'prompt', 'interrupt', 'selectModel', 'sideChat', 'attachImages',
 ])
+export const FollowUpChoice = S.Literals(['steer', 'queue', 'preference'])
 export const TaskSection = S.Literals(['active', 'snoozed', 'settled'])
 export const SettledPage = S.Literals(['available', 'pending', 'failed'])
 export const MessageRole = S.Literals(['user', 'assistant'])
@@ -69,6 +70,7 @@ export const task = named('WireTask', struct({
   id: text, title: text, provider, status,
   projectName: text, path: text, directory: text, workspaceID: opt(uuid), updatedAt: date,
   hasUnreadResult: bool, runningSubagentCount: S.Int, section: named('TaskSection', TaskSection), snoozedUntil: opt(date),
+  followUp: opt(named('FollowUpChoice', FollowUpChoice)),
   listed: bool, actions: named('TaskActions', list(TaskCapability)), model: opt(text),
   reasoningEffort: opt(text), isFastMode: opt(bool), permissionMode: opt(mode),
   contextUsage: opt(usage), interactions: list(interaction), checkout: opt(checkout),
@@ -105,7 +107,7 @@ const htmlRender = named('T3HTMLRender', struct({ attachmentId: text, title: tex
 const presentation = named('T3Presentation', struct({
   html: opt(htmlRender),
   streaming: opt(bool), showReplyActions: opt(bool), forkRunID: opt(text), folded: opt(bool), label: opt(text),
-  activity: opt(tool), attribution: opt(text), grouped: opt(bool),
+  workingSince: opt(date), activity: opt(tool), attribution: opt(text), grouped: opt(bool),
 }))
 const message = named('TranscriptMessage', struct({
   id: text, role: named('MessageRole', MessageRole), blocks: list(block),

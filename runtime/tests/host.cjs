@@ -40,9 +40,7 @@ module.exports = async function startHost(t, home) {
   await fs.mkdir(resources)
   const host = path.resolve(__dirname, '../../App/macOS/Host/T3')
   await fs.copyFile(path.join(host, 'T3Release.json'), path.join(resources, 'T3Release.json'))
-  for (const file of ['T3DeviceStream.js', 'T3PreviewStream.js'])
-    await fs.copyFile(path.join(host, 'Generated', file), path.join(resources, file))
-  for (const file of ['T3Runtime.js', 'T3Stash.js'])
+  for (const file of ['T3Runtime.js', 'T3Stash.js', 'T3DeviceStream.js', 'T3PreviewStream.js'])
     await fs.copyFile(require.resolve('../../App/Shared/Runtime/Generated/' + file), path.join(resources, file))
 
   const bin = path.join(home, 'bin')

@@ -3,6 +3,8 @@ import Foundation
 /// A saved command from a project on the host, and its latest run.
 nonisolated struct WireCommand: Codable, Sendable, Hashable, Identifiable {
     var id: UUID
+    /// Saved commands belong to the project. T3 terminals belong to one chat.
+    var taskID: String?
     var title: String
     /// Nil for a command with nothing saved to run yet.
     var script: String?

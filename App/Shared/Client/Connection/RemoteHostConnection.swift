@@ -29,14 +29,7 @@ final class RemoteHostConnection: HostConnection {
     }
 
     func start() {
-        #if os(iOS)
-        let label = PushSubscriptions.shared.clientLabel(credentials.deviceName, host: host)
-        let type = "mobile"
-        #else
-        let label = credentials.deviceName
-        let type = "desktop"
-        #endif
-        var options = ["label": "Diffs " + label, "deviceType": type]
+        var options = host.clientMetadata
         if let code { options["pairingCode"] = code }
         else if let saved = credentials.token(for: host) { options["saved"] = saved }
         else { onClose?("Unlock your device to access the saved T3 session."); return }

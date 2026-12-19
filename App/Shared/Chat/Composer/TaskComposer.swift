@@ -314,7 +314,7 @@ final class TaskComposer {
         provideFeedback(.send)
         Task {
             do {
-                let commandID = try await item.host.runInTerminal(command, in: item.task.path, of: workspaceID)
+                let commandID = try await item.host.newTerminal(in: workspaceID, taskID: item.task.id, script: command)
                 CommandConsole.of(commandID, in: workspaceID, on: item.host).remember(command)
                 terminalRun = TerminalRun(workspaceID: workspaceID, commandID: commandID)
             } catch {

@@ -24,6 +24,6 @@ final class AppDelegate: NSObject, UIApplicationDelegate {
     }
 
     func application(_ application: UIApplication, didFailToRegisterForRemoteNotificationsWithError error: any Error) {
-        print("Couldn’t register for push notifications: \(error.localizedDescription)")
+        PushSubscriptions.shared.registrationFailed(error)
     }
 }

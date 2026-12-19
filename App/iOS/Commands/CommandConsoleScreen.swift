@@ -33,15 +33,18 @@ struct CommandConsoleScreen: View {
                     ToolbarItem(placement: .primaryAction) {
                         Button("Clear Output", systemImage: "clear") { console.clear() }
                     }
-                    if command.canToggle {
+                    if command.isRunning {
                         ToolbarItem(placement: .primaryAction) {
-                            Button(command.isRunning ? "Stop" : "Run", systemImage: command.isRunning ? "stop.fill" : "play.fill") {
-                                console.host.toggle(command, in: console.workspaceID)
+                            Button("Stop", systemImage: "stop.fill") {
+                                console.host.stop(command, in: console.workspaceID)
                             }
                             .contentTransition(.symbolEffect(.replace))
                         }
                     }
                 }
+            }
+            .onChange(of: command?.taskID, initial: true) { _, taskID in
+                if let taskID { console.host.activeTerminalByTask[taskID] = console.commandID }
             }
             .task(id: console.workspaceID) { await console.host.follow(.commands(workspaceID: console.workspaceID)) }
             .task(id: console.topic) { await console.host.follow(console.topic) }

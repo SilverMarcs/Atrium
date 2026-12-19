@@ -60,7 +60,11 @@ private struct PushIdentity {
 }
 
 #if os(iOS)
-@MainActor
+import Observation
+import UIKit
+import UserNotifications
+
+@MainActor @Observable
 final class PushSubscriptions {
     static let shared = PushSubscriptions()
     // Retain only public routing data so forgetting a host offline can be retried.
@@ -78,12 +82,46 @@ final class PushSubscriptions {
     private var registration: [String: String]?
     private var pending: [UUID: Task<Void, Never>] = [:]
 
+    private var subscriptionStatus: [UUID: String] = [:]
+    private(set) var registrationError: String?
+
+    func register() async {
+        registrationError = nil
+        do {
+            guard try await UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound, .badge]) else { return }
+            UIApplication.shared.registerForRemoteNotifications()
+        } catch {
+            registrationFailed(error)
+        }
+    }
+
+    func registrationFailed(_ error: Error) {
+        registrationError = error.localizedDescription
+    }
+
+    func status(for host: HostClient) -> String {
+        guard let paired = host.pairedHost, paired.pushKey != nil else { return "Pair again" }
+        guard host.isConnected else { return "Offline" }
+        return subscriptionStatus[paired.pushNonce] ?? "Waiting for registration"
+    }
+
+    func repairProblem(for link: PairingLink) -> String? {
+        guard link.pushKey?.wholeMatch(of: #/[A-Za-z0-9_-]{43}/#) != nil else {
+            return "This link has no push address. Use Pair Device in Diffs on your Mac."
+        }
+        guard PushIdentity(role: "phone") != nil else {
+            return "Unlock your device and retry. Diffs couldn’t access the Keychain."
+        }
+        return nil
+    }
+
     func clientLabel(_ name: String, host: PairedHost) -> String {
         guard host.pushKey != nil, let device = PushIdentity(role: "phone", nonce: host.pushNonce) else { return name }
         return name + " • " + device.identifier
     }
 
     func registered(_ token: Data, hosts: [HostClient]) {
+        registrationError = nil
         #if DEBUG
         let environment = "sandbox"
         #else
@@ -108,18 +146,26 @@ final class PushSubscriptions {
     }
 
     private func update(_ nonce: UUID, _ address: Address, _ registration: [String: String]?) {
-        guard let device = PushIdentity(role: "phone", nonce: nonce) else { return }
         pending[nonce]?.cancel()
+        guard let device = PushIdentity(role: "phone", nonce: nonce) else {
+            subscriptionStatus[nonce] = "Keychain unavailable"
+            return
+        }
+        subscriptionStatus[nonce] = registration == nil ? nil : "Subscribing…"
         pending[nonce] = Task {
             let action = registration == nil ? "unsubscribe" : "subscribe"
             var payload = registration ?? [:]
             payload["hostID"] = address.hostID
             for delay in [0, 5, 30, 120] {
                 do { try await Task.sleep(for: .seconds(delay)) } catch { return }
-                if await device.send(action, hostKey: address.hostKey, deviceKey: device.identifier, data: payload) {
+                let success = await device.send(action, hostKey: address.hostKey, deviceKey: device.identifier, data: payload)
+                guard !Task.isCancelled else { return }
+                if success {
+                    if registration != nil { subscriptionStatus[nonce] = "Subscribed" }
                     if registration == nil { addresses[nonce] = nil }
                     break
                 }
+                if registration != nil { subscriptionStatus[nonce] = delay == 120 ? "Subscription failed" : "Retrying…" }
             }
             if !Task.isCancelled { pending[nonce] = nil }
         }
@@ -129,10 +175,14 @@ final class PushSubscriptions {
 @MainActor
 final class PushHost {
     static let shared = PushHost()
-    private let identity = PushIdentity(role: "host")
+    private var cachedIdentity: PushIdentity?
+    private var identity: PushIdentity? {
+        if cachedIdentity == nil { cachedIdentity = PushIdentity(role: "host") }
+        return cachedIdentity
+    }
     var publicKey: String? { identity?.identifier }
 
-    private static func deviceKey(_ label: String) -> String? {
+    static func deviceKey(_ label: String) -> String? {
         guard let match = label.firstMatch(of: #/ • ([A-Za-z0-9_-]{22})$/#) else { return nil }
         return String(match.1)
     }

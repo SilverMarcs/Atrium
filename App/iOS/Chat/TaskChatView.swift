@@ -344,6 +344,9 @@ struct TaskChatView: View {
                     ContentUnavailableView("No Messages Yet", systemImage: "bubble.left", description: Text("Send a prompt to start."))
                 }
             }
+            .modifier(JumpToLatest(enabled: messages != nil && composer.messageEdit == nil) {
+                scrollToLatest(with: proxy, holdingPrompt: false)
+            })
         }
 
     }

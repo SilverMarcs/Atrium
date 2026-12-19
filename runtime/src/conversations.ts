@@ -1,9 +1,10 @@
+import { toServerClock } from '@t3tools/client-runtime/clock'
 import { createChatFeed, transcriptPage } from './chat.ts'
 import * as map from './mapping.ts'
 
 // T3 separates the timeline structure from a streaming item's text. Keep just
 // the live rows here. The T3 registry retains thread history and resume state.
-export function createTimeline() {
+export function createTimeline(environmentId?) {
   const present = createChatFeed()
   let structure, cursor
   const live = new Map()
@@ -35,6 +36,8 @@ export function createTimeline() {
     // visible, approval changes, and writes whose acknowledgements just arrived.
     live.clear()
     const messages = map.transcript(visible(state), present, (itemId, row) => live.set(itemId, row))
+    const offset = environmentId ? toServerClock(environmentId, 0) / 1000 : 0
+    if (offset) for (const { t3 } of messages) if (t3.workingSince != null) t3.workingSince -= offset
     const queue = map.queue(state.projection, state.queue, state.pending)
     const page = transcriptPage(state, messages, queue, writes)
     structure = state.structure
@@ -63,7 +66,7 @@ export function conversations(api, platform, publish) {
   function follow(threadId) {
     const existing = streams.get(threadId)
     if (existing) return existing.refresh()
-    const timeline = createTimeline()
+    const timeline = createTimeline(api.environmentId)
     const releaseFamily = api.source.mountFamily(threadId)
     let timer
     let reset = true
@@ -99,10 +102,6 @@ export function conversations(api, platform, publish) {
         releaseFamily()
       },
     })
-    if (platform.host) api.call('preview.list', { threadId }).then(result => {
-      if (streams.get(threadId)?.read !== detail.read) return
-      for (const preview of result.sessions) if (preview.runtime === 'server') platform.emit({ preview })
-    }).catch(() => {})
   }
 
   function unfollow(id) {

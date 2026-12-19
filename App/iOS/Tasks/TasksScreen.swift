@@ -31,7 +31,7 @@ struct TasksScreen: View {
         List(selection: $selection) {
             if filter == .all || filter == .active {
                 Section {
-                    rows(sections.active)
+                    ActiveTaskRows(hosts: hosts.visibleHosts, tasks: sections.active, isSearching: isSearching, row: taskRow)
                 }
             }
             if filter == .all || filter == .snoozed {
@@ -129,14 +129,16 @@ struct TasksScreen: View {
     }
 
     private func rows(_ tasks: [HostTask]) -> some View {
-        ForEach(tasks) { item in
-            TaskRow(item: item, snippet: search.snippet(searchText, for: item), showsHost: hosts.showsHostNames, isDictating: hosts.isDictating(in: item.id))
-                .tag(item.id)
-                .contextMenu {
-                    TaskContextMenu(state: item.menuState, presets: item.host.tasks?.snoozePresets ?? []) { perform($0, on: item) }
-                }
-                .taskSwipeActions(item.task.menuState) { perform($0, on: item) }
-        }
+        ForEach(tasks, content: taskRow)
+    }
+
+    private func taskRow(_ item: HostTask) -> some View {
+        TaskRow(item: item, snippet: search.snippet(searchText, for: item), showsHost: hosts.showsHostNames, isDictating: hosts.isDictating(in: item.id))
+            .tag(item.id)
+            .contextMenu {
+                TaskContextMenu(state: item.menuState, presets: item.host.tasks?.snoozePresets ?? []) { perform($0, on: item) }
+            }
+            .taskSwipeActions(item.task.menuState) { perform($0, on: item) }
     }
 
     private func perform(_ action: TaskMenuAction, on item: HostTask) {

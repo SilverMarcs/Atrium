@@ -75,15 +75,5 @@ struct ContentView: View {
         .focusedSceneValue(\.isMainWindow, true)
         // Opened from the sidebar menu, which a hidden sidebar takes away.
         .sheet(isPresented: $app.showingProjects) { ProjectsSheet(hosts: app.hosts) }
-        .alert(
-            "Replace running command?",
-            isPresented: Binding(get: { app.pendingRunReplacement != nil }, set: { if !$0 { app.pendingRunReplacement = nil } }),
-            presenting: app.pendingRunReplacement
-        ) { pending in
-            Button("Replace", role: .confirm) { pending.project.run(pending.command) }
-            Button("Cancel", role: .cancel) {}
-        } message: { pending in
-            Text("“\(pending.command.title)” is currently running. Replacing will stop it and start a new instance.")
-        }
     }
 }

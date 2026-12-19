@@ -9,7 +9,14 @@ import Observation
 final class Project: Identifiable {
     let host: HostClient
     let workspaceID: UUID
-    var selectedCommand: UUID?
+    weak var app: AppModel?
+    private var commandSelections: [String: UUID] = [:]
+    var selectedCommand: UUID? {
+        get { app?.selectedTask.flatMap { commandSelections[$0.task.id] } }
+        set {
+            if let id = app?.selectedTask?.task.id { commandSelections[id] = newValue }
+        }
+    }
     let editor = ProjectEditor()
     @ObservationIgnored private(set) lazy var fileTree = FileTreeModel(project: self)
     @ObservationIgnored private(set) lazy var git = GitInspectorState(project: self)
@@ -25,11 +32,15 @@ final class Project: Identifiable {
     /// The checkouts shown, shared with the host's other pages of the project.
     var scope: ProjectScope { host.scope(for: workspaceID) }
     var gitScope: GitScope { scope.gitScope }
-    /// The project folder through its chosen checkout, where commands run.
+    /// The project folder through its chosen checkout.
     var root: URL { scope.root }
     /// The project's repositories, once its host has sent their status.
     var repositories: [GitRepositoryStatus]? { scope.repositories }
-    var commands: [WireCommand] { host.commands[workspaceID] ?? [] }
+    var commands: [WireCommand] {
+        let taskID = app?.selectedTask?.task.id
+        return host.commands[workspaceID]?.filter { $0.taskID == nil || $0.taskID == taskID } ?? []
+    }
+    var selectedTerminal: WireCommand? { commands.first { $0.taskID != nil && $0.id == selectedCommand } }
     var defaultCommand: WireCommand? { commands.first(where: \.isDefault) }
     /// Whether the project has commands, counting ones its host hasn't sent
     /// yet, so what shows for them doesn't flash in once they load.
@@ -53,9 +64,24 @@ final class Project: Identifiable {
         host.send(.command(workspaceID: workspaceID, commandID: command.id, action: action))
     }
 
-    /// Runs a command in the checkout shown, restarting it if it's running.
-    func run(_ command: WireCommand) {
-        host.run(command.id, in: workspaceID)
+    func run(_ command: WireCommand, script: String? = nil) {
+        guard let app, let item = app.selectedTask, !TaskDraft.isDraftID(item.task.id) else {
+            host.actionError = "Choose an active chat to run a command."
+            return
+        }
+        Task {
+            do {
+                let id: UUID
+                if let script {
+                    id = try await host.newTerminal(in: workspaceID, taskID: item.task.id, script: script)
+                } else {
+                    id = try await host.run(command.id, in: workspaceID, taskID: item.task.id)
+                }
+                guard app.selectedTask?.id == item.id else { return }
+                selectedCommand = id
+                app.showCommandOutput(in: self)
+            } catch { host.actionError = error.localizedDescription }
+        }
     }
 
     func console(for command: WireCommand) -> CommandConsole {
@@ -64,7 +90,7 @@ final class Project: Identifiable {
 
     /// Stops a running command, or runs one that isn't.
     func toggle(_ command: WireCommand) {
-        host.toggle(command, in: workspaceID)
+        if command.isRunning { send(.stop, to: command) } else { run(command) }
     }
 
     /// Selects a file in the file tree, which the caller then shows.

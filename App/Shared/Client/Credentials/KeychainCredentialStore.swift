@@ -5,19 +5,15 @@ import Security
 /// environment directory and the public registration identifiers go in defaults.
 @MainActor
 final class KeychainCredentialStore {
-    let deviceName: String
     private let defaults: UserDefaults
     private let keychainService: String
 
     private static let pairedHostsKey = "t3.pairedEnvironments"
 
-    /// - Parameter deviceName: What paired hosts list this device as.
     init(
-        deviceName: String,
         defaults: UserDefaults = .standard,
         keychainService: String = KeychainItem.service("client")
     ) {
-        self.deviceName = deviceName
         self.defaults = defaults
         self.keychainService = keychainService
     }

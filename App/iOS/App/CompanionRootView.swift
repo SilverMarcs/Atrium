@@ -137,8 +137,8 @@ private struct RouteDestination: View {
             if let host = hosts.host(ref.hostID) {
                 FileDiffScreen(host: host, workspaceID: ref.workspaceID, file: file, repository: repository, stage: stage)
             }
-        case .commands(let ref):
-            if let host = hosts.host(ref.hostID) { CommandsScreen(host: host, workspaceID: ref.workspaceID) }
+        case .commands(let ref, let taskID):
+            if let host = hosts.host(ref.hostID) { CommandsScreen(host: host, workspaceID: ref.workspaceID, taskID: taskID) }
         case .command(let ref, let commandID):
             if let host = hosts.host(ref.hostID) { CommandConsoleScreen(host: host, workspaceID: ref.workspaceID, commandID: commandID) }
         case .files(let ref, let folder):
@@ -147,6 +147,10 @@ private struct RouteDestination: View {
             if let host = hosts.host(ref.hostID) { FilePreviewScreen(host: host, workspaceID: ref.workspaceID, path: path, line: line) }
         case .search(let ref):
             if let host = hosts.host(ref.hostID) { SearchScreen(host: host, workspaceID: ref.workspaceID) }
+        case .livePreview(let ref, let source):
+            if let host = hosts.host(ref.hostID) {
+                LivePreviewScreen(host: host, taskID: ref.taskID, source: source)
+            }
         case .task(let ref):
             TaskDetailScreen(ref: ref)
         case .pullRequest(let ref, let url):

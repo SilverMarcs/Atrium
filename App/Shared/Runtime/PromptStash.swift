@@ -18,8 +18,7 @@ struct StashedPrompt: Decodable, Identifiable {
     }
 }
 
-/// T3's web stash uses localStorage on each device. A fixed, offline origin
-/// keeps it independent of the selected host and its current loopback port.
+/// Keep T3's v2 document on this device, independent of any connected host.
 @MainActor @Observable
 final class PromptStash {
     #if os(macOS)
@@ -30,35 +29,35 @@ final class PromptStash {
 
     private(set) var entries: [StashedPrompt] = []
     private(set) var warning: String?
-    private let page: WebPage
+    private static let empty = #"{"version":2,"state":{"entries":[]}}"#
+    private let file: URL
+    private let bundle: Bundle
     @ObservationIgnored private var loading: Task<Void, Error>!
+    @ObservationIgnored private var pending: Task<Void, Error>?
 
     init(directory: URL, bundle: Bundle = .main, store: WKWebsiteDataStore? = nil) {
-        var configuration = WebPage.Configuration()
-        configuration.websiteDataStore = store ?? .default()
-        page = WebPage(configuration: configuration)
+        self.bundle = bundle
+        file = directory.appending(path: "t3-prompt-stash-v2.json")
         loading = Task {
             do {
-                let request = URLRequest(url: URL(string: "https://stash.invalid/")!)
-                for try await _ in page.load(simulatedRequest: request, responseHTML: "<!doctype html>") {}
-                guard let url = bundle.url(forResource: "T3Stash", withExtension: "js") else {
-                    throw Failure("The T3 stash is unavailable.")
+                if FileManager.default.fileExists(atPath: file.path) {
+                    entries = try decode(Data(contentsOf: file))
+                    return
                 }
-                let script = try String(contentsOf: url, encoding: .utf8)
-                _ = try await page.callJavaScript(script + "\nwindow.stash = T3Stash;")
-                let exists = try await page.callJavaScript("return localStorage.getItem(stash.key) !== null")
-                if exists as? Bool == false {
-                    let file = directory.appending(path: "prompt-stash-v2.json")
-                    if FileManager.default.fileExists(atPath: file.path) {
-                        let raw = try String(contentsOf: file, encoding: .utf8)
-                        try await update("stash.migrate(raw)", ["raw": raw])
-                    } else {
-                        #if os(macOS)
-                        try await importDrafts(directory.appending(path: "TaskWorkspace"))
-                        #endif
+                try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+                let legacy = directory.appending(path: "prompt-stash-v2.json")
+                if let saved = try await readWebStash(store ?? .default()) {
+                    try save(Data(saved.utf8))
+                } else if FileManager.default.fileExists(atPath: legacy.path) {
+                    try save(Data(contentsOf: legacy))
+                } else {
+                    #if os(macOS)
+                    try await importDrafts(directory.appending(path: "TaskWorkspace"))
+                    #endif
+                    if !FileManager.default.fileExists(atPath: file.path) {
+                        try save(Data(Self.empty.utf8))
                     }
                 }
-                try await update("")
             } catch {
                 warning = error.localizedDescription
                 throw error
@@ -80,10 +79,94 @@ final class PromptStash {
         try await update("stash.take(id)", ["id": id])
     }
 
+    // Only the first launch needs the old persistent origin. Never delete its contents.
+    private func readWebStash(_ store: WKWebsiteDataStore) async throws -> String? {
+        var config = WebPage.Configuration()
+        config.websiteDataStore = store
+        let page = WebPage(configuration: config)
+        let request = URLRequest(url: URL(string: "https://stash.invalid/")!)
+        for try await _ in page.load(simulatedRequest: request, responseHTML: "<!doctype html>") {}
+        return try await page.callJavaScript("return localStorage.getItem('t3code:prompt-stash:v2')") as? String
+    }
+
+    private func decode(_ data: Data) throws -> [StashedPrompt] {
+        struct Document: Decodable {
+            struct State: Decodable { let entries: [StashedPrompt] }
+            let version: Int
+            let state: State
+        }
+        let document = try JSONDecoder().decode(Document.self, from: data)
+        guard document.version == 2 else { throw Failure("Unsupported prompt stash version.") }
+        return document.state.entries
+    }
+
+    private func save(_ data: Data) throws {
+        let next = try decode(data)
+        try data.write(to: file, options: .atomic)
+        entries = next
+    }
+
+    @ObservationIgnored private weak var installed: WKWebView?
+    private let world = WKContentWorld.world(name: "DiffsPromptStash")
+
+    private func engine() async throws -> WKWebView {
+        let web: WKWebView
+        if let runtime = T3WebClient.stashEngine {
+            if installed === runtime { return runtime }
+            web = runtime
+        } else {
+            // Before pairing or during a reconnect, release the temporary engine after the edit.
+            let config = WKWebViewConfiguration()
+            config.websiteDataStore = .nonPersistent()
+            web = WKWebView(frame: .zero, configuration: config)
+        }
+        guard let url = bundle.url(forResource: "T3Stash", withExtension: "js") else {
+            throw Failure("The T3 stash is unavailable.")
+        }
+        // Private storage adapter. Neither the page nor a host channel sees the document.
+        let script = """
+        const window = new EventTarget();
+        const values = new Map();
+        const localStorage = {
+            getItem: key => values.get(key) ?? null,
+            setItem: (key, value) => values.set(key, value),
+            removeItem: key => values.delete(key)
+        };
+        \(try String(contentsOf: url, encoding: .utf8))
+        globalThis.editStash = (raw, edit) => {
+            try {
+                if (raw !== null) T3Stash.migrate(raw);
+                edit(T3Stash);
+                return values.get(T3Stash.key);
+            } finally {
+                // Release images even after a failed edit. Swift owns the visible entries.
+                values.set(T3Stash.key, '\(Self.empty)');
+                window.dispatchEvent(new StorageEvent("storage", { key: T3Stash.key }));
+                values.clear();
+            }
+        };
+        """
+        _ = try await web.callAsyncJavaScript(script, contentWorld: world)
+        installed = web
+        return web
+    }
+
     private func update(_ action: String, _ arguments: [String: Any] = [:]) async throws {
-        guard let json = try await page.callJavaScript(action + "; return stash.entries()", arguments: arguments) as? String
-        else { throw Failure("Could not read the prompt stash.") }
-        entries = try JSONDecoder().decode([StashedPrompt].self, from: Data(json.utf8))
+        // Serialize read-modify-write across the await. A failed write leaves both
+        // the previous document and the visible entries intact.
+        let operation = Task { [pending] in
+            _ = await pending?.result
+            let web = try await engine()
+            var input = arguments
+            input["raw"] = try FileManager.default.fileExists(atPath: file.path)
+                ? String(contentsOf: file, encoding: .utf8) : NSNull()
+            let script = "return editStash(raw, stash => \(action))"
+            guard let json = try await web.callAsyncJavaScript(script, arguments: input, contentWorld: world) as? String
+            else { throw Failure("Could not read the prompt stash.") }
+            try save(Data(json.utf8))
+        }
+        pending = operation
+        try await operation.value
     }
 
     private struct Failure: LocalizedError {

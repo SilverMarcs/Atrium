@@ -31,3 +31,29 @@ struct TaskRow: View {
         )
     }
 }
+
+/// Each host owns its own active order. Search results and pinned rows stay fixed.
+struct ActiveTaskRows<Row: View>: View {
+    let hosts: [HostClient]
+    let tasks: [HostTask]
+    let isSearching: Bool
+    let row: (HostTask) -> Row
+
+    var body: some View {
+        if isSearching {
+            ForEach(tasks, content: row)
+        } else {
+            ForEach(hosts) { host in
+                let items = tasks.filter { $0.host === host }
+                let movable = items.filter { $0.task.actions.contains(.reorder) }
+                ForEach(items.filter { !$0.task.actions.contains(.reorder) }, content: row)
+                ForEach(movable, content: row)
+                    .onMove { source, destination in
+                        let ids = source.map { movable[$0].task.id }
+                        let next = movable.indices.dropFirst(destination).first { !source.contains($0) }
+                        host.send(.moveTasks(ids: ids, before: next.map { movable[$0].task.id }))
+                    }
+            }
+        }
+    }
+}

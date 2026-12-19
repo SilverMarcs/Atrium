@@ -1,3 +1,6 @@
+import { T3_PROJECT_FILE_NAME } from '@t3tools/contracts'
+import { parseT3ProjectFile } from '@t3tools/shared/t3ProjectFile'
+import { resolveProjectSettings } from '@t3tools/shared/projectSettings'
 import { htmlRenderFileName } from '@t3tools/shared/htmlRender'
 import { earlierMedia } from './attachments.ts'
 import { conversations } from './conversations.ts'
@@ -9,7 +12,7 @@ import { findProjectByPath, inferProjectTitleFromPath, resolveProjectPathForDisp
 import { appendTrackedFolders } from '../t3/packages/client-runtime/src/state/projectTrackedFolders.ts'
 import { projectFaviconResource } from '../t3/packages/client-runtime/src/state/assets.ts'
 import { resolveTrackedFolderInput } from '../t3/apps/web/src/components/settings/trackedFolders.logic.ts'
-import { sidebar, searchRows, snoozeWake } from './sidebar.ts'
+import { moveTasks, sidebar, searchRows, snoozeWake } from './sidebar.ts'
 export { sidebar, searchRows, snoozeChoices, snoozeWake } from './sidebar.ts'
 // All Apple clients run this entry point in WebKit.
 // Only the transport, media loader and host-only services vary by environment.
@@ -25,26 +28,28 @@ export * from './runtime.ts'
 export { threadShells } from './sidebarSource.ts'
 export { map as mapping, workspaceRequest, createGitFeeds, worktreeBootstrap }
 
-import { threadNotifications } from './notifications.ts'
-export { threadNotifications }
+export { threadNotifications } from './notifications.ts'
 
 const reason = (error) => (error?.message || String(error)).slice(0, 650)
 
 export function start(connection, platform) {
-  const { emit, fatal, uuid } = platform
+  const { emit, fatal, uuid, creationSource } = platform
   let api, config, shell, olderSettled
   let chats: ReturnType<typeof conversations>
   const lookup = (id) => shell.threads.find((t) => t.id === id)
   const projectFor = (id) => shell.projects.find((p) => map.projectKey(p.id) === id.toLowerCase())
   const writeScript = createScriptWriter(() => api, projectFor, waitFor, () => config.settings, () => shell.projects)
   const commands = createProjectCommands({
+    environmentId: connection.environmentId,
     getAPI: () => api, projectFor, settings: () => config.settings, threads: () => shell.threads,
     writeScript, emit, uuid, configPath: () => config.keybindingsConfigPath,
   })
   const feeds = createGitFeeds(() => api, projectFor, emit, () => shell.threads)
-  const notify = platform.host ? threadNotifications(attention => emit({ attention }), platform.signal) : undefined
   const instance = (id, cwd?) => resolveProvidersForCwd(config.providers, cwd).find(p => p.instanceId === id)
   const threadProvider = t => instance(t.providerInstanceId, t.worktreePath ?? projects.get(t.projectId)?.workspaceRoot)
+  // A draft opens immediately. Refresh only its project, keeping the last
+  // successful read across a transient failure as T3 does.
+  const projectFiles = new Map()
   const sidebarOutput = map.createSidebarOutput(connection.environmentId)
   let wake, rows = [], projects = new Map()
   platform.signal?.addEventListener('abort', () => clearTimeout(wake), { once: true })
@@ -58,13 +63,12 @@ export function start(connection, platform) {
       const detail = chats.read(t.id)
       return map.task(t, projects.get(t.projectId), threadProvider(t), detail?.projection, row, detail?.requests)
     })
-    const { event, wakeAt } = sidebarOutput(config, projects, shell.threads, tasks, olderSettled)
+    const { event, wakeAt } = sidebarOutput({ ...config, projectFiles }, projects, shell.threads, tasks, olderSettled)
     clearTimeout(wake)
     const nextWake = list.nextWake ? Math.min(wakeAt, Date.parse(list.nextWake)) : wakeAt
     wake = setTimeout(publish, Math.max(100, nextWake - Date.now()))
     wake.unref?.()
     if (event) emit({ ...event, version: connection.version, origin: connection.origin, environmentId: connection.environmentId })
-    notify?.(rows)
   }
   const confirmations = new Set()
   function waitFor(predicate) {
@@ -176,7 +180,7 @@ export function start(connection, platform) {
       case 'startSideChat':
       case 'fork': {
         const targetThreadId = key
-        const fork = { sourceThreadId: id, targetThreadId, commandId: key }
+        const fork = { sourceThreadId: id, targetThreadId, commandId: key, creationSource }
         if (kind === 'startSideChat') await api.command('forkSideChat', fork)
         else if (arg.runID) await api.command('forkFromRun', { ...fork, runId: arg.runID })
         else {
@@ -185,7 +189,6 @@ export function start(connection, platform) {
             ...fork,
             type: 'thread.fork',
             createdBy: 'user',
-            creationSource: 'web',
             sourcePoint: { type: 'latest_stable' },
           })
         }
@@ -219,7 +222,7 @@ export function start(connection, platform) {
     switch (method) {
       case 'follow':
         chats.follow(input.taskID)
-        if (platform.desktop) void listPreviews(input.taskID)
+        void listPreviews(input.taskID)
         break
       case 'loadSteps':
         return { steps: { _0: await chats.loadSteps(input.taskID, input.foldID) } }
@@ -231,7 +234,6 @@ export function start(connection, platform) {
         chats.unfollow(input.taskID)
         break
       case 'viewer':
-        if (!platform.desktop) throw Error('Use a Mac to open a viewer.')
         return { page: { html: await platform.viewer(input), origin: connection.origin } }
       case 'preview.open':
       case 'device.open':
@@ -258,6 +260,9 @@ export function start(connection, platform) {
       case 'files':
       case 'pullRequest':
         return (await workspaceRequest(api, request, shell, platform, feeds, connection.origin)) ?? { unknown: {} }
+      case 'moveTasks':
+        await moveTasks(api, connection.environmentId, input)
+        break
       case 'moreSettled':
         api.source.moreSettled()
         break
@@ -284,7 +289,7 @@ export function start(connection, platform) {
       case 'addWorkspace':
       case 'workspace': {
         const action = input.action
-        if (action?.addCommand || action?.runInTerminal || action?.idleTerminal)
+        if (action?.addCommand || action?.newTerminal)
           return commands.handle(request, key)
         if (!platform.host && !action?.rename) throw Error('Change project folders on the host Mac.')
         const current = input.id && projectFor(input.id)
@@ -331,6 +336,15 @@ export function start(connection, platform) {
         if (!current) return { workspace: { id: map.projectKey(projectId) } }
         break
       }
+      case 'refreshProjectDefaults': {
+        const project = projectFor(input.workspaceID)
+        if (!project || resolveProjectSettings(config.settings, project.id, project).settings.defaultThreadEnvMode !== null) break
+        const cwd = project.workspaceRoot
+        const file = await api.command('readFile', { cwd, relativePath: T3_PROJECT_FILE_NAME, allowMissing: true })
+        projectFiles.set(cwd, file.exists === false || file.truncated ? null : parseT3ProjectFile(file.contents))
+        publish()
+        break
+      }
       case 'previewDraft':
       case 'compose': {
         const project = projectFor(input.workspaceID)
@@ -351,7 +365,7 @@ export function start(connection, platform) {
             worktreeBranchName: buildTemporaryWorktreeBranchName(n => key.replaceAll('-', '').slice(0, n * 2)),
             uploadedAttachments: await api.uploadImages(images),
           })
-          return { ...turn, creationSource: platform.host ? 'web' : turn.creationSource, resendAfterSocketLoss: false }
+          return { ...turn, creationSource, resendAfterSocketLoss: false }
         })
         await waitFor(() => lookup(key))
         return { task: { id: key } }
@@ -365,7 +379,7 @@ export function start(connection, platform) {
           const current = lookup(id) ?? thread
           const detail = queue || current.activeRunId ? (await chats.current(id)).projection : chats.projection(id)
           return {
-            threadId: id, commandId: key, createdAt: message.createdAt,
+            threadId: id, commandId: key, createdAt: message.createdAt, creationSource,
             message: { messageId, role: 'user', text, attachments },
             ...resolveQueuedThreadSettings(message, current, server.providers),
             dispatchMode: runtime.dispatchMode(detail, !!queue),
@@ -449,7 +463,7 @@ export function start(connection, platform) {
     (client) => {
       api = client
       chats = conversations(api, platform, publish)
-      if (platform.desktop) api.watch(
+      api.watch(
         'subscribePreviewEvents',
         {},
         (event) => {
@@ -464,7 +478,7 @@ export function start(connection, platform) {
         },
         (error) => console.error('Preview events:', reason(error)),
       )
-      if (platform.desktop) api.watch('subscribeDeviceState', {}, (devices) => emit({ devices }),
+      api.watch('subscribeDeviceState', {}, (devices) => emit({ devices }),
         (error) => console.error('Device state:', reason(error)))
       api.subscribe((snapshot, settings, older) => {
         olderSettled = older

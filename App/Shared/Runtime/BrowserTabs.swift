@@ -3,7 +3,7 @@ import Observation
 
 /// A browser tab displays the page and navigation state provided by T3.
 @MainActor @Observable
-final class BrowserTab {
+final class BrowserTab: Identifiable {
     let stream: T3Stream
     private(set) var url: URL?
     private(set) var title = ""

@@ -7,7 +7,7 @@ import {
   formatTerminalOutput,
   terminalOutputPlainText,
 } from '@t3tools/shared/terminalOutput'
-import { projectScriptCwd, projectScriptRuntimeEnv } from '@t3tools/shared/projectScripts'
+import { projectScriptCwd, projectScriptRuntimeEnv, projectScriptTerminalInput } from '@t3tools/shared/projectScripts'
 import {
   applyTerminalAttachStreamEvent,
   INITIAL_TERMINAL_OUTPUT_CURSOR,
@@ -50,6 +50,7 @@ export function terminalStream() {
 }
 
 type ConsoleSession = {
+  key: { threadId: string, terminalId: string }
   runID: string
   pid?: number | null
   input: ReturnType<typeof createTerminalPasteSession>
@@ -86,11 +87,8 @@ export function createTerminals(getAPI, emit, configPath: () => string) {
   const sessions = new Map<string, ConsoleSession>()
   const pending = new Map<string, Promise<unknown>>()
 
-  async function perform({ action, workspaceID, commandID, runID, directory, projectRoot, script, data, pid: expectedPid }) {
+  async function perform({ action, workspaceID, commandID, runID, worktreePath, projectRoot, script, data, target, saved, reuse, pid: expectedPid }) {
     const api = getAPI()
-    // Project consoles outlive individual chats. T3 accepts a client-chosen
-    // thread scope for terminals without a corresponding orchestration thread.
-    const key = { threadId: 'diffs-project-' + workspaceID, terminalId: commandID }
     const id = workspaceID + '/' + commandID
     const current = sessions.get(id)
     if (action === 'detach') {
@@ -104,39 +102,38 @@ export function createTerminals(getAPI, emit, configPath: () => string) {
       if (current?.runID !== runID) throw Error('This command is no longer running.')
       if (action === 'clear') {
         if (!current.pid) throw Error('This command is still connecting.')
-        return api.command('clearTerminal', key)
+        return api.command('clearTerminal', current.key)
       }
       if (action !== 'input') throw Error('Unknown terminal operation.')
       if (!current.pid) throw Error('This command is still connecting.')
       const expectedPid = current.pid
       return current.input.write(data, async (chunk, plainWrite) => {
         if (sessions.get(id) !== current) return false
-        await api.command('writeTerminal', { ...key, data: chunk, ...(plainWrite && { plainWrite }), expectedPid })
+        await api.command('writeTerminal', { ...current.key, data: chunk, ...(plainWrite && { plainWrite }), expectedPid })
         return true
       })
     }
 
-    current?.cancel?.()
-    sessions.delete(id)
+    const key = { threadId: target.threadId, terminalId: target.terminalId }
     if (action === 'launch') {
-      // Clear any previous execution before opening a fresh session. A
-      // resumed observation must never open a shell or execute the script.
-      await api.command('closeTerminal', { ...key, deleteHistory: true })
-      const root = projectRoot ?? directory
-      const location = { project: { cwd: root }, worktreePath: directory === root ? null : directory }
-      const extraEnv = runnerEnvironment(configPath(), script)
+      const location = { project: { cwd: projectRoot }, worktreePath }
+      const extraEnv = script ? runnerEnvironment(configPath(), script) : {}
       const result = await api.command('openTerminal', {
         ...key,
         cwd: projectScriptCwd(location),
+        ...(location.worktreePath && { worktreePath: location.worktreePath }),
         env: projectScriptRuntimeEnv({ ...location, extraEnv }),
-        cols: 120,
-        rows: 32,
+        ...(saved && { stopOnSettle: saved.stopOnSettle ?? false }),
+        ...(!reuse && { cols: 120, rows: saved ? 30 : 32 }),
       })
       if (result.error) throw Error(result.error)
+      if (saved) await api.command('writeTerminal', { ...key, data: projectScriptTerminalInput(saved.script) })
       return
     }
 
-    const session: ConsoleSession = { runID, input: createTerminalPasteSession() }
+    current?.cancel?.()
+    sessions.delete(id)
+    const session: ConsoleSession = { key, runID, input: createTerminalPasteSession() }
     session.input.reset(true)
     sessions.set(id, session)
     function publish(update: Update) {

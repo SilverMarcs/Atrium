@@ -38,8 +38,6 @@ final class AppModel {
     var chatCorner: HorizontalEdge = .trailing
     /// Bumped to put the cursor in the sidebar's filter field.
     var sidebarSearchFocusRequest = 0
-    /// A running command the user asked to run again, awaiting confirmation.
-    var pendingRunReplacement: (project: Project, command: WireCommand)?
 
     @ObservationIgnored private var projects: [WorkspaceRef: Project] = [:]
     @ObservationIgnored let server: HostServer
@@ -75,6 +73,7 @@ final class AppModel {
         if let project = projects[ref] { return project }
         guard let host = hosts.host(ref.hostID) else { return nil }
         let project = Project(host: host, workspaceID: ref.workspaceID)
+        project.app = self
         project.editor.open = { [weak self, weak project] request in
             guard let self, let project else { return }
             open(request, from: project)

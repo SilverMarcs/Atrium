@@ -31,7 +31,14 @@ nonisolated enum TaskStartCheckout: String, Codable, Sendable, CaseIterable {
     case current = "current"
 }
 
+nonisolated enum FollowUpChoice: String, Codable, Sendable, CaseIterable {
+    case steer = "steer"
+    case queue = "queue"
+    case preference = "preference"
+}
+
 nonisolated enum TaskCapability: String, Codable, Sendable, CaseIterable {
+    case reorder = "reorder"
     case settle = "settle"
     case restore = "restore"
     case snooze = "snooze"
@@ -204,6 +211,7 @@ nonisolated struct WireTask: Codable, Sendable, Hashable, Identifiable {
     var runningSubagentCount: Int
     var section: TaskSection
     var snoozedUntil: Date?
+    var followUp: FollowUpChoice?
     var listed: Bool
     var actions: TaskActions
     var model: String?
@@ -281,6 +289,7 @@ nonisolated struct T3Presentation: Codable, Sendable, Hashable {
     var forkRunID: String?
     var folded: Bool?
     var label: String?
+    var workingSince: Date?
     var activity: TranscriptToolCall?
     var attribution: String?
     var grouped: Bool?

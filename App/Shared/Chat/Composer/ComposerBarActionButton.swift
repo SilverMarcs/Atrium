@@ -8,6 +8,7 @@ struct ComposerBarActionButton: View {
     let action: Action
     let isExpanded: Bool
     let isEditing: Bool
+    let followUp: SendMode?
     /// Whether Send runs the draft's command in the project's terminal.
     let runsInTerminal: Bool
     let isEnabled: Bool
@@ -34,8 +35,19 @@ struct ComposerBarActionButton: View {
                 .overlay {
                     // The symbol stays centered in the same cell and keeps the
                     // same font while only the circle changes size.
-                    Label(title, systemImage: symbol)
-                        .labelStyle(.iconOnly)
+                    Group {
+                        if let delivery {
+                            Image(systemName: "arrow.up")
+                                .hidden()
+                                .overlay {
+                                    Image(systemName: delivery == .steer ? "arrow.turn.up.right" : "text.append")
+                                        .resizable()
+                                        .scaledToFit()
+                                }
+                        } else {
+                            Image(systemName: symbol)
+                        }
+                    }
                         .font(symbolFont)
                         .bold(action == .send)
                         .foregroundStyle(action == .stop && !isExpanded ? .red : .white)
@@ -66,9 +78,13 @@ struct ComposerBarActionButton: View {
         #endif
     }
 
+    private var delivery: SendMode? {
+        action == .send && !isEditing && !runsInTerminal ? followUp : nil
+    }
+
     private var title: String {
         switch action {
-        case .send: isEditing ? "Save and Continue" : runsInTerminal ? "Run in Terminal" : "Send"
+        case .send: isEditing ? "Save and Continue" : runsInTerminal ? "Run in Terminal" : delivery?.title ?? "Send"
         case .stop: "Stop"
         }
     }

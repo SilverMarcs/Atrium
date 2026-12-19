@@ -196,12 +196,16 @@ test('T3 settles live activity into a disclosure and retains the final answer', 
     present,
   )
   assert.ok(active.at(-1).t3.activity?.name)
-  assert.equal(active[1].blocks[0].text.text, note.text)
-  assert.equal(active[1].t3.showReplyActions, false)
-  assert.equal(active[1].t3.forkRunID, undefined)
+  assert.equal(active[1].t3.workingSince, Date.parse('2026-06-20T00:00:00Z') / 1000)
+  assert.equal(active[1].t3.folded, undefined)
+  assert.equal(active[2].blocks[0].text.text, note.text)
+  assert.equal(active[2].t3.showReplyActions, false)
+  assert.equal(active[2].t3.forkRunID, undefined)
   const p = projection([user, note, tool, tool, answer])
   const rows = map.transcript(p, present)
   assert.equal(rows.length, 3)
+  assert.equal(rows[1].id, active[1].id)
+  assert.equal(rows[1].t3.workingSince, undefined)
   assert.equal(rows[1].t3.folded, true)
   assert.deepEqual(rows[1].blocks, [])
   const steps = await map.loadSteps(rows[1].id, () => p, assert.fail, present)
@@ -241,6 +245,8 @@ test('T3 separates work around a steer and omits queued inputs', async () => {
 test('composer resolves start, steer, queue and provider startup through T3', () => {
   const p = projection([user], true)
   assert.equal(runtime.dispatchMode(projection([user]), false), 'auto')
+  assert.equal(runtime.followUpChoice(p), 'preference')
+  assert.equal(runtime.followUpChoice(projection([user])), undefined)
   // T3 web permits a steer while a session is still attaching.
   assert.equal(runtime.dispatchMode(p, false), 'steer')
   p.providerTurns.push({ runAttemptId: 'attempt', status: 'running' })
@@ -249,10 +255,12 @@ test('composer resolves start, steer, queue and provider startup through T3', ()
   assert.equal(runtime.dispatchMode(p, true), 'queue')
   p.runtimeRequests.push({ id: 'a', kind: 'approval', createdAt: now, status: 'pending', responseCapability: { type: 'live' } })
   p.turnItems.push({ type: 'approval_request', requestId: 'a', prompt: 'Allow?' })
+  assert.equal(runtime.followUpChoice(p), 'steer')
   assert.equal(runtime.dispatchMode(p, true), 'steer')
   p.runtimeRequests.pop()
   p.turnItems.pop()
   p.providerSessions[0].capabilities.turns.supportsActiveSteering = false
+  assert.equal(runtime.followUpChoice(p), 'queue')
   assert.equal(runtime.dispatchMode(p, false), 'queue')
   p.providerSessions[0].capabilities.turns.supportsActiveSteering = true
   p.turnItems.push({ type: 'run_interrupt_request', runId: 'run', status: 'pending' })
@@ -357,13 +365,26 @@ test('native task rows expose read actions, interrupts and status labels', () =>
   assert.equal(task({ pendingGuestMessageCount: 1 }).status, 'Needs input')
 })
 
-test('T3 notification gate ignores startup and silent completions, and keys alerts by pending request', () => {
+function notifications(t, alerts) {
+  const Option = require('effect/Option')
+  const registry = AtomRegistry.make()
+  const current = Atom.make({ status: 'connecting', snapshot: Option.none() })
+  const snapshot = Atom.make(get => Option.getOrNull(get(current).snapshot))
+  const shells = runtime.threadShells('local', snapshot, current)
+  const stop = runtime.threadNotifications(registry, current, shells, 'local', event => alerts.push(event))
+  t.after(() => { stop(); registry.dispose() })
+  return threads => registry.set(current, threads
+    ? { status: 'live', snapshot: Option.some({ threads }) }
+    : { status: 'connecting', snapshot: Option.none() })
+}
+
+test('T3 notification gate ignores startup and silent completions, and keys alerts by pending request', t => {
   const alerts = []
-  const observe = runtime.threadNotifications(event => alerts.push(event))
-  const show = (changes) => observe(sidebar([{
+  const observe = notifications(t, alerts)
+  const show = (changes) => observe([{
     ...thread, projectId: project.id, title: 'Demo', latestRunId: 'r', status: 'completed',
     latestRunCompletedAt: now, ...changes,
-  }], 'local').rows)
+  }])
   show({})
   show({ latestRunCompletedAt: runtime.utc('2026-06-20T00:01:00Z'), latestRunStopRequested: true })
   show({ latestRunCompletedAt: runtime.utc('2026-06-20T00:01:00Z') })
@@ -371,24 +392,35 @@ test('T3 notification gate ignores startup and silent completions, and keys aler
   show({ latestRunCompletedAt: runtime.utc('2026-06-20T00:02:00Z') })
   const pendingRuntimeRequest = { id: 'question', kind: 'user_input', createdAt: now }
   show({ pendingRuntimeRequest })
+  observe(null)
   show({ pendingRuntimeRequest, latestRunId: 'other' })
   show({ pendingRuntimeRequest: { ...pendingRuntimeRequest, id: 'second' } })
   show({ status: 'failed' })
-  assert.deepEqual(alerts.map(event => event.body), ['Done', 'Needs your input', 'Needs your input', 'Failed'])
+  assert.deepEqual(alerts.map(event => event.body), ['Thread completed', 'Input needed', 'Input needed', 'Thread failed'])
 })
 
-test('T3 notification and sidebar roll a user-only child question up to the visible parent', () => {
+test('T3 announces guest requests distinctly and suppresses archived threads', t => {
   const alerts = []
-  const observe = runtime.threadNotifications(event => alerts.push(event))
+  const observe = notifications(t, alerts)
+  const idle = { ...thread, projectId: project.id, status: 'idle' }
+  observe([idle])
+  observe([{ ...idle, pendingGuestMessageCount: 1 }])
+  observe([{ ...idle, archivedAt: now, status: 'failed', latestRunId: 'failed' }])
+  assert.deepEqual(alerts, [{ id: thread.id, body: 'Guest request' }])
+})
+
+test('T3 notification and sidebar roll a user-only child question up to the visible parent', t => {
+  const alerts = []
+  const observe = notifications(t, alerts)
   const parent = { ...thread, projectId: project.id, title: 'Parent', status: 'idle' }
   const child = { ...parent, id: 'child', title: 'Child', status: 'running', activeRunId: 'r',
     lineage: { relationshipToParent: 'subagent', parentThreadId: parent.id } }
-  observe(sidebar([parent, child], 'local').rows)
+  observe([parent, child])
   const pendingRuntimeRequest = { id: 'question', kind: 'user_input', createdAt: now, userOnly: true }
   const { rows } = sidebar([parent, { ...child, pendingRuntimeRequest }], 'local')
   assert.equal(rows.find(row => row.thread.id === parent.id).thread.pendingSubagentRequest, 'user_input')
-  observe(rows)
-  assert.deepEqual(alerts, [{ id: parent.id, body: 'Needs your input' }])
+  observe([parent, { ...child, pendingRuntimeRequest }])
+  assert.deepEqual(alerts, [{ id: parent.id, body: 'Input needed' }])
 })
 
 test('T3 hides prompt-only model traits and uses workspace-scoped invocation filters', () => {

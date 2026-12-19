@@ -89,12 +89,21 @@ struct T3WorkspaceView: View {
         @AppStorage(SendMode.key) private var mode = T3ComposerDefaults.followUpBehavior
         @AppStorage(T3ClientPreferences.voiceKey) private var voice = "null"
 
+        @AppStorage(EditorWrapLines.key) private var wrap = EditorWrapLines.default
+        @AppStorage(DiffLayout.key) private var layout = DiffLayout.standard
+        @AppStorage(ChatFontSize.key) private var size = ChatFontSize.default
+
+        private var preferences: [String: String] {
+            ["mode": mode.rawValue, "voice": voice, "wrap": String(wrap),
+             "layout": layout == .sideBySide ? "split" : "stacked", "size": String(size)]
+        }
+
         func makeCoordinator() -> Navigation { Navigation(self) }
         func makeNSView(context: Context) -> WKWebView {
             let config = WKWebViewConfiguration()
             config.websiteDataStore = .nonPersistent()
             if let port = link.port {
-                T3ClientPreferences(port: port).install(in: config.userContentController)
+                T3ClientPreferences(port: port).install(in: config.userContentController, preferences: preferences)
             }
             let view = WKWebView(frame: .zero, configuration: config)
             view.navigationDelegate = context.coordinator
@@ -102,8 +111,8 @@ struct T3WorkspaceView: View {
             return view
         }
         func updateNSView(_ view: WKWebView, context: Context) {
-            view.callAsyncJavaScript("window.applyT3Preference?.(mode, voice)",
-                arguments: ["mode": mode.rawValue, "voice": voice], in: nil, in: .defaultClient,
+            view.callAsyncJavaScript("window.applyT3Preference?.(preferences)",
+                arguments: ["preferences": preferences], in: nil, in: .defaultClient,
                 completionHandler: nil)
         }
 

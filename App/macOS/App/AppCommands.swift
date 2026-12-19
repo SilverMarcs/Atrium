@@ -181,11 +181,7 @@ struct AppCommands: Commands {
 
                 Button {
                     guard let project = app.selectedProject, let command = project.defaultCommand else { return }
-                    if command.isRunning {
-                        app.pendingRunReplacement = (project, command)
-                    } else {
-                        project.run(command)
-                    }
+                    project.run(command)
                 } label: {
                     Label("Run", systemImage: "play.fill")
                 }
@@ -193,13 +189,13 @@ struct AppCommands: Commands {
                 .disabled(app.selectedProject?.defaultCommand == nil)
 
                 Button {
-                    guard let project = app.selectedProject, let command = project.defaultCommand else { return }
+                    guard let project = app.selectedProject, let command = project.selectedTerminal else { return }
                     project.send(.stop, to: command)
                 } label: {
                     Label("Stop", systemImage: "stop.fill")
                 }
                 .keyboardShortcut("d", modifiers: .command)
-                .disabled(app.selectedProject?.defaultCommand?.isRunning != true)
+                .disabled(app.selectedProject?.selectedTerminal?.isRunning != true)
 
                 Divider()
 

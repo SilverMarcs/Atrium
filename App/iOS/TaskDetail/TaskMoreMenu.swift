@@ -28,6 +28,7 @@ struct TaskMoreMenu: View {
                 Section {
                     ProjectLinks(
                         workspace: WorkspaceRef(hostID: item.host.id, workspaceID: workspaceID),
+                        taskID: item.task.id,
                         hasRunningCommands: item.runningCount > 0
                     )
                 } header: {
@@ -36,6 +37,16 @@ struct TaskMoreMenu: View {
                         Text(title)
                     }
                 }
+            }
+            if item.canPreview {
+                Section {
+                    ForEach(LivePreviewSource.allCases, id: \.self) { source in
+                        NavigationLink(value: Route.livePreview(item.id, source)) {
+                            Label(source.rawValue, systemImage: source.symbol)
+                        }
+                    }
+                }
+                .disabled(!item.host.isConnected)
             }
             if item.sideChat != nil || item.task.actions.contains(.sideChat) {
                 Section {

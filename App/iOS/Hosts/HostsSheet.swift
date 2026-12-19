@@ -19,6 +19,8 @@ struct HostsSheet: View {
                                     .tint(.red)
                             }
                     }
+                }
+                Section {
                     NavigationLink(value: HostsRoute.pair) {
                         Label("Pair New Host", systemImage: "plus")
                     }

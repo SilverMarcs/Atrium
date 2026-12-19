@@ -2,11 +2,9 @@ import Foundation
 
 /// Presentation events stay on the device running this T3 client.
 nonisolated enum T3Event: Sendable {
-    #if os(macOS)
     case preview(T3Preview)
     case previewList(T3Update.PreviewList)
     case devices(T3DeviceList)
-    #endif
     case runtimeReady
     case tasks(WireTasksSnapshot)
     case sidebar(T3Sidebar)
@@ -37,11 +35,9 @@ nonisolated struct T3Update: Decodable {
     }
 
     var event: T3Event? {
-        #if os(macOS)
         if let preview { return .preview(preview) }
         if let previewList { return .previewList(previewList) }
         if let devices { return .devices(devices) }
-        #endif
         if let snapshot { return .tasks(snapshot) }
         if let sidebar { return .sidebar(sidebar) }
         if let git { return .git(git.scope, repositories: git.repositories) }
@@ -52,7 +48,6 @@ nonisolated struct T3Update: Decodable {
         return nil
     }
 
-    #if os(macOS)
     let version: String?
     let origin: URL?
     let environmentId: String?
@@ -71,5 +66,4 @@ nonisolated struct T3Update: Decodable {
         let body: String
     }
     let attention: Attention?
-    #endif
 }

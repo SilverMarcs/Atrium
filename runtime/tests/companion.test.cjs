@@ -212,12 +212,14 @@ test('T3 companions pair independently, stream, load attachments, reconnect and 
   await host.waitFor(s => s.connected?.includes(first.id) && s.connected.includes(second.id))
   const destination = { kind: 'cloud', provider: 'openai', environmentId }
   const mac = second.client
-  await mac.waitFor(s => Array.isArray(s.devices?.sessions))
-  for (const fields of [{ threadId: 'test', tabId: 'tab' }, { deviceId: 'test', hostId: 'local', platform: 'ios' }]) {
-    const { page } = await mac.call({ stage: { method: 'viewer', fields } })
-    assert.equal(page.origin, second.device.origin)
-    assert.ok(page.html.includes(second.device.origin.replace(/^http/, 'ws')))
-    assert.ok(page.html.includes(fields.tabId ? 'T3PreviewStream.start(' : 'T3DeviceStream.start('))
+  for (const { client, device } of [first, second]) {
+    await client.waitFor(s => Array.isArray(s.devices?.sessions))
+    for (const fields of [{ threadId: 'test', tabId: 'tab' }, { deviceId: 'test', hostId: 'local', platform: 'ios' }]) {
+      const { page } = await client.call({ stage: { method: 'viewer', fields } })
+      assert.equal(page.origin, device.origin)
+      assert.ok(page.html.includes(device.origin.replace(/^http/, 'ws')))
+      assert.ok(page.html.includes(fields.tabId ? 'T3PreviewStream.start(' : 'T3DeviceStream.start('))
+    }
   }
   await assert.rejects(phone.call({ requireDeviceApproval: {} }), /host Mac/)
   assert.ok((await phone.call({ dictation: { destination } })).done)
@@ -225,8 +227,13 @@ test('T3 companions pair independently, stream, load attachments, reconnect and 
   assert.equal(voice.dictation.text, 'Companion voice')
   const { workspace: { id: workspaceID } } = await host.call({ addWorkspace: { paths: [workspace] } })
   await mac.waitFor((s) => s.snapshot.workspaces.some((p) => p.id === workspaceID))
+  await phone.waitFor(s => s.snapshot.workspaces.some(p => p.id === workspaceID))
+  await phone.call({ workspace: { id: workspaceID, action: { rename: { _0: 'From phone' } } } })
+  await mac.waitFor(s => s.snapshot.workspaces.some(p => p.id === workspaceID && p.name === 'From phone'))
+  for (const client of [phone, mac]) {
+    await assert.rejects(client.call({ workspace: { id: workspaceID, action: { remove: {} } } }), /host Mac/)
+  }
   await companionWorkspace(host, mac, workspaceID, workspace, home)
-  await require('./terminal.cjs').paired(host, phone, mac, workspaceID, workspace)
   // The same WebKit client must recover without another code or Swift retry.
   const beforeDrop = phone.state.snapshot
   first.device.drop()
@@ -260,6 +267,7 @@ test('T3 companions pair independently, stream, load attachments, reconnect and 
   assert.equal((await mac.call(launch, taskID)).task.id, taskID)
   assert.equal(mac.traffic.uploads, 1)
   await phone.waitFor((s) => s.snapshot.tasks.some((task) => task.id === taskID))
+  await require('./terminal.cjs').paired(host, phone, mac, workspaceID, taskID, workspace)
   const launched = phone.state.snapshot.tasks.find(task => task.id === taskID)
   assert.equal(launched.model, draft._0.model)
   assert.equal(launched.path, draft._0.path)
@@ -268,7 +276,7 @@ test('T3 companions pair independently, stream, load attachments, reconnect and 
   assert.equal(launched.isFastMode, draft._0.isFastMode)
   assert.equal(launched.permissionMode, draft._0.permissionMode)
   await Promise.all([phone, mac].map((c) => c.call({ follow: { taskID } })))
-  await mac.waitFor(s => s.previewList?.threadId === taskID)
+  await Promise.all([phone, mac].map(c => c.waitFor(s => s.previewList?.threadId === taskID)))
   const skills = await phone.call({ skills: { taskID, provider, workspaceID } })
   assert.ok(Array.isArray(skills.skills._0))
   await phone.waitFor((s) => s.messages?.at(-1)?.t3?.activity?.name?.includes('pwd'))
@@ -277,6 +285,17 @@ test('T3 companions pair independently, stream, load attachments, reconnect and 
   assert.equal(phone.state.messages.filter(m => m.id === messageID).length, 1)
   const side = await phone.call({ task: { id: taskID, action: { startSideChat: {} } } })
   assert.ok(side.task.id)
+  // Check what the isolated T3 server persisted for the same client role
+  // on two different devices. Never read a user's T3 database.
+  const { DatabaseSync } = require('node:sqlite')
+  const db = new DatabaseSync(path.join(home, 'userdata/statev2.sqlite'), { readOnly: true })
+  try {
+    const source = db.prepare("SELECT json_extract(payload_json, '$.creationSource') AS source FROM orchestration_v2_projection_threads WHERE thread_id = ?")
+    assert.equal(source.get(taskID).source, 'web')
+    assert.equal(source.get(side.task.id).source, 'mobile')
+  } finally {
+    db.close()
+  }
   const image = await phone.call({ promptImage: { taskID, messageID, index: 0, maxPixelSize: 1024 } })
   assert.equal(image.image.data, pixel)
 
@@ -360,6 +379,15 @@ test('T3 companions pair independently, stream, load attachments, reconnect and 
   const large = (await mac.call({ compose: { workspaceID, provider, checkout: 'current', initial } })).task.id
   await mac.call({ unfollow: { taskID } })
   await mac.waitFor(s => s.snapshot.tasks.find(t => t.id === large)?.status === 'Done')
+  const active = s => s.snapshot.tasks.filter(t => t.actions.includes('reorder')).map(t => t.id)
+  await resumed.waitFor(s => active(s).includes(large))
+  const prior = active(resumed.state)
+  assert.ok(prior.length >= 2)
+  const last = prior.at(-1)
+  await resumed.call({ moveTasks: { ids: [last], before: prior[0] } })
+  await host.waitFor(s => active(s)[0] === last)
+  await mac.call({ moveTasks: { ids: [last] } })
+  await resumed.waitFor(s => active(s).at(-1) === last)
   // Retrieve an older prompt image before loading the full transcript.
   const oldImage = await mac.call({ promptImage: { taskID: large, messageID: initial.id, index: 0, maxPixelSize: 256 } })
   assert.equal(oldImage.image.data, pixel)

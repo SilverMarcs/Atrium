@@ -47,7 +47,7 @@ struct InspectorOverview: View {
     private func subagentsTile(_ subagents: [WireTask]) -> some View {
         let running = subagents.count { $0.status == .processing }
         return OverviewTile(title: "Subagents", status: subagentStatus(subagents, running: running)) {
-            Image(systemName: Subagents.systemImage).overviewIcon(.purple)
+            Image(systemName: Subagents.systemImage).overviewIcon(.purple.mix(with: .indigo, by: 0.18))
                 .overlay(alignment: .bottomTrailing) {
                     if running > 0 {
                         Image(systemName: AgentThreadStatus.processing.systemImage)

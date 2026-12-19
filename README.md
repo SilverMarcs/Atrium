@@ -31,7 +31,7 @@ T3 supports one launch agent per macOS user. A fresh Diffs installation connects
 3. On iPhone or iPad, run the `AtriumiOS` scheme and scan the code in Diffs. On another Mac, choose **Settings → Remote → Connect to Another Mac…** and paste the link. Only the host signs in to T3 Connect.
 4. Keep the Mac awake and online. Keep Diffs open for iOS push alerts. You can close its window. Revoke individual devices under **Settings → Remote**.
 
-On a paired Mac, open a chat on the host and choose **Browser** or **Simulator** from the new tab menu. Both run on the host. Finish browser and device setup in T3 Code on that Mac.
+Finish browser and device setup in T3 Code on the host Mac. Open an existing project chat and choose **Browser** or **Simulator** from the **…** menu on iPhone and iPad, or the new tab menu on a paired Mac. Both run on the host. Going back to the chat on iPhone or iPad leaves the remote session open.
 
 Previous Diffs relay and earlier Diffs T3 preview pairings need a fresh link. T3 Connect links from T3 also work for chat. Pair from Diffs to include the notification key for iOS alerts. A paired device can run commands and operate on projects as your Mac user. Only pair devices you trust. The [notification Worker](relay/README.md) delivers iOS pushes separately. Deploy it and configure APNs to receive alerts while the app is suspended.
 
@@ -50,7 +50,7 @@ T3 runs Git operations on the host Mac. Select whole files when committing. A se
 ## Project layout
 
 - `App/Shared` contains the SwiftUI chat and project views, client state and the shared runtime bridge.
-- `App/macOS` contains the desktop shell, editor, inspector and Mac services. The generated T3 preferences bridge and viewers live in `App/macOS/Host/T3/Generated`.
+- `App/macOS` contains the desktop shell, editor, inspector and Mac services. The T3 preferences bridge lives in `App/macOS/Host/T3/Generated`. Both viewer scripts ship with the client in `App/Shared/Runtime/Generated`.
 - `App/iOS` contains the native companion and its notification handling.
 - [runtime](runtime/README.md) contains the shared TypeScript client, build tools and integration tests.
 - [relay](relay/README.md) contains the APNs notification Worker.

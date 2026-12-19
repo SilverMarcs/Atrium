@@ -4,7 +4,7 @@ extension TranscriptBlock {
     var symbolName: String {
         if text != nil { return "text.bubble" }
         if latestToolCall?.isCommand == true { return "terminal" }
-        return "gearshape"
+        return "hammer"
     }
 
     /// What a step reads as.

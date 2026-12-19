@@ -59,7 +59,13 @@ export function skillMenu(provider, cwd, query = '') {
 // the server resolves "auto" against its authoritative state.
 export function dispatchMode(projection: OrchestrationV2ThreadProjection | undefined, queue: boolean) {
   if (!projection) return queue ? 'queue' : 'auto'
+  return followUpChoice(projection, queue ? 'queue' : 'steer') ?? 'auto'
+}
+
+// The same T3 decision drives the glyph and the send, rechecked after uploads.
+export function followUpChoice(projection: OrchestrationV2ThreadProjection, preference?: 'steer' | 'queue') {
   const runtime = deriveThreadStructureRuntime(projection)
+  if (!threadRuntimeIsActive(runtime)) return undefined
   const activeRun = resolveActiveThreadRun(projection)
   const prompt = projection.messages.find((m) => m.id === activeRun?.userMessageId)
   const compactions = projection.visibleTurnItems.filter(
@@ -71,13 +77,13 @@ export function dispatchMode(projection: OrchestrationV2ThreadProjection | undef
       !compactions.some(({ item }) => ['completed', 'failed', 'interrupted', 'cancelled'].includes(item.status)),
     compactionRunning: compactions.some(({ item }) => item.status === 'running'),
   })
-  return resolveComposerDispatchMode({
-    running: threadRuntimeIsActive(runtime),
-    canSteer,
-    alternateModifier: false,
-    // Like T3 web, a response to a visible approval belongs to the active turn.
-    activeTurnDefault: queue && !derivePendingThreadRequests(projection).approvals.length ? 'queue' : 'steer',
+  // A response to a visible approval belongs to the active turn.
+  const approval = derivePendingThreadRequests(projection).approvals.length > 0
+  const mode = (activeTurnDefault: 'queue' | 'steer') => resolveComposerDispatchMode({
+    running: true, canSteer, alternateModifier: false, activeTurnDefault: approval ? 'steer' : activeTurnDefault,
   })
+  if (preference) return mode(preference)
+  return mode('steer') === mode('queue') ? mode('steer') : 'preference'
 }
 
 // Keep the timeline collapsed. Only a request for steps needs the expanded rows.

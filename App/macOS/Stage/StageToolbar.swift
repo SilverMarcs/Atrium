@@ -117,11 +117,13 @@ struct StageToolbar: ToolbarContent {
             ToolbarItem {
                 Menu("New Terminal", systemImage: "plus") {
                     Button("New Terminal", systemImage: "apple.terminal") { openTerminal(commands, in: project) }
+                        .disabled(app.selectedTask?.canPreview != true)
                     Button("New Command…", systemImage: "square.and.pencil") { commands.editing = .new }
                 } primaryAction: {
-                    openTerminal(commands, in: project)
+                    if app.selectedTask?.canPreview == true { openTerminal(commands, in: project) }
+                    else { commands.editing = .new }
                 }
-                .help("New Terminal")
+                .help(app.selectedTask?.canPreview == true ? "New Terminal" : "New Command")
             }
         }
         if !isCompact { ToolbarSpacer(.flexible) }
@@ -151,12 +153,12 @@ struct StageToolbar: ToolbarContent {
         }
     }
 
-    /// Shows a terminal that isn't running anything, a new one if each is,
-    /// with its input ready to type a command in.
     private func openTerminal(_ commands: CommandsTab, in project: Project) {
+        guard let item = app.selectedTask, item.canPreview else { return }
         Task {
             do {
-                let id = try await project.host.idleTerminal(in: project.workspaceID)
+                let id = try await project.host.newTerminal(in: project.workspaceID, taskID: item.task.id)
+                guard app.selectedTask?.id == item.id else { return }
                 project.selectedCommand = id
                 commands.focusesInput = id
                 app.showCommandOutput(in: project)

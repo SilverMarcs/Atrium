@@ -53,7 +53,9 @@ struct CommandEntryRow: View {
                     project.send(.move(toIndex: 0), to: command)
                 }
             }
-            Button("Edit", systemImage: "pencil", action: edit)
+            if command.taskID == nil {
+                Button("Edit", systemImage: "pencil", action: edit)
+            }
             Divider()
             Button("Delete", systemImage: "trash", role: .destructive) { project.send(.remove, to: command) }
         }

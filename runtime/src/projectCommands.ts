@@ -1,15 +1,19 @@
 // All devices observe the same T3 terminal metadata. Attach to PTY output
 // only while a native console is visible. No command state is saved in Swift.
+import { nextTerminalId, getTerminalLabel } from '@t3tools/shared/terminalLabels'
+import { projectKey } from './runtime.ts'
 import type { TerminalSummary } from '@t3tools/contracts'
 import { applyTerminalMetadataStreamEvent } from '../t3/packages/client-runtime/src/state/terminalSession.ts'
 import { projectScripts } from './projectScripts.ts'
 import { createTerminals, exitStatus } from './terminal.ts'
-import { resolveRoot } from './workspace.ts'
+import { closingTerminalIds, holdTerminalIdWhileClosing } from '../t3/apps/web/src/components/terminal/closingTerminals.ts'
+import { findReusableProjectScriptTerminal } from '../t3/apps/web/src/lib/projectScriptTerminal.ts'
 
-const validID = /^[a-f\d]{8}-(?:[a-f\d]{4}-){3}[a-f\d]{12}$/
 const running = (t?: TerminalSummary) => t?.status === 'running' || t?.status === 'starting'
-const scope = (workspaceID: string) => 'diffs-project-' + workspaceID
-
+// Chat terminals use the actual
+// T3 pair, with a stable UUID only for the native command list.
+const nativeID = (t: Pick<TerminalSummary, 'threadId' | 'terminalId'>) =>
+  projectKey(JSON.stringify([t.threadId, t.terminalId]))
 type Console = {
   workspaceID: string
   commandID: string
@@ -19,15 +23,18 @@ type Console = {
   history: string
 }
 
-export function createProjectCommands({ getAPI, projectFor, settings, threads, writeScript, emit, uuid, configPath }) {
+export function createProjectCommands({ environmentId, getAPI, projectFor, settings, threads, writeScript, emit, uuid, configPath }) {
   let terminals: readonly TerminalSummary[] = []
   const lists = new Map<string, string>()
   const consoles = new Map<string, Console>()
   const unsaved = new Map<string, Map<string, string>>()
   const interrupted = new Map<string, number>()
   const publish = commandEvent => emit({ commandEvent })
-  const find = (workspaceID, commandID) =>
-    terminals.find(t => t.threadId === scope(workspaceID) && t.terminalId === commandID)
+  const targets = new Map<string, TerminalSummary>()
+  function find(workspaceID, commandID) {
+    const t = targets.get(commandID)
+    if (t && threads().some(row => row.id === t.threadId && row.projectId === projectFor(workspaceID)?.id)) return t
+  }
 
   function rows(workspaceID: string) {
     const project = projectFor(workspaceID)
@@ -36,15 +43,16 @@ export function createProjectCommands({ getAPI, projectFor, settings, threads, w
     for (const [id, title] of unsaved.get(workspaceID) ?? []) {
       if (!commands.has(id)) commands.set(id, { id, title, script: '' })
     }
-    for (const { threadId, terminalId: id } of terminals) {
-      if (threadId === scope(workspaceID) && validID.test(id) && !commands.has(id))
-        commands.set(id, { id, title: 'Terminal', script: '' })
+    const owners = new Set(threads().filter(t => t.projectId === project.id).map(t => t.id))
+    for (const [id, t] of targets) {
+      if (owners.has(t.threadId))
+        commands.set(id, { id, title: t.label || getTerminalLabel(t.terminalId), script: '' })
     }
     return [...commands.values()].map(({ id, title, script, primary }) => {
       const t = find(workspaceID, id)
       return {
         id, title, script: script || undefined, isDefault: !!primary,
-        directory: t?.cwd, isRunning: running(t), exitCode: t && !running(t) ? exitStatus(t) : undefined,
+        taskID: targets.get(id)?.threadId, directory: t?.cwd, isRunning: running(t), exitCode: t && !running(t) ? exitStatus(t) : undefined,
       }
     })
   }
@@ -83,7 +91,7 @@ export function createProjectCommands({ getAPI, projectFor, settings, threads, w
     if (view.runID && (!t.pid || t.pid === view.pid)) return
     const runID = view.runID = uuid().toLowerCase()
     view.pid = t.pid
-    void terminal({ action: 'resume', workspaceID, commandID, runID, pid: t.pid })
+    void terminal({ action: 'resume', target: t, workspaceID, commandID, runID, pid: t.pid })
       .catch(error => { if (view.runID === runID) display(view, { error: error.message }) })
   }
 
@@ -104,6 +112,10 @@ export function createProjectCommands({ getAPI, projectFor, settings, threads, w
     watching = true
     getAPI().watch('subscribeTerminalMetadata', {}, event => {
       terminals = applyTerminalMetadataStreamEvent(terminals, event)
+      targets.clear()
+      for (const t of terminals) {
+        targets.set(nativeID(t), t)
+      }
       sync()
     }, error => {
       watching = false
@@ -149,25 +161,38 @@ export function createProjectCommands({ getAPI, projectFor, settings, threads, w
     const change = fields => writeScript({ workspaceID, ...fields }, key)
     const drafts = unsaved.get(workspaceID) ?? new Map()
     unsaved.set(workspaceID, drafts)
-    const commands = rows(workspaceID)
     if (action.addCommand?.script?.trim()) return change({ create: action.addCommand })
+    const open = action.newTerminal ?? action.run
+    if (open) {
+      const thread = threads().find(t => t.id === open.taskID && t.projectId === project.id)
+      if (!thread) throw Error('Choose an active chat in this project to run a command.')
+      const saved = action.run && projectScripts(settings(), project).find(s => s.id === commandID)
+      if (action.run && !saved) throw Error('This command is no longer available.')
+      const sessions = terminals.filter(t => t.threadId === thread.id)
+      const ids = sessions.map(t => t.terminalId)
+      const closing = closingTerminalIds({ environmentId, threadId: thread.id })
+      const active = targets.get(open.activeCommandID?.toLowerCase())
+      const reuse = saved && !saved.stopOnSettle ? findReusableProjectScriptTerminal({
+        drawerTerminalIds: ids,
+        activeTerminalId: active?.threadId === thread.id ? active.terminalId : '',
+        runningTerminalIds: sessions.filter(t => t.hasRunningSubprocess || t.status === 'starting').map(t => t.terminalId),
+        panelTerminalIds: new Set(), closingTerminalIds: closing,
+      }) : null
+      const target = { threadId: thread.id, terminalId: reuse ?? nextTerminalId([...ids, ...closing], uuid()) }
+      commandID = nativeID(target)
+      await terminal({ action: 'launch', workspaceID, commandID, target,
+        worktreePath: thread.worktreePath ?? null, projectRoot: project.workspaceRoot,
+        saved, reuse: reuse !== null, script: action.newTerminal?.script })
+      return { command: { id: commandID } }
+    }
     if (request.workspace) {
-      const idle = action.addCommand ? undefined : commands.find(c => !c.script && !c.isRunning)
-      commandID = idle?.id ?? uuid().toLowerCase()
-      drafts.set(commandID, action.addCommand?.title || idle?.title || 'Terminal')
+      if (!action.addCommand) throw Error('Choose a chat to open a terminal.')
+      commandID = uuid().toLowerCase()
+      drafts.set(commandID, action.addCommand?.title || 'Terminal')
       sync()
-      if (!action.runInTerminal) return { command: { id: commandID } }
+      return { command: { id: commandID } }
     }
-    const command = commands.find(c => c.id === commandID)
-    const run = action.run ?? action.runInTerminal
-    if (run) {
-      const script = run.script ?? command?.script
-      if (!script?.trim()) throw Error('Enter a command to run.')
-      await resolveRoot(getAPI(), project, run.directory, false, threads())
-      await terminal({ action: 'launch', workspaceID, commandID, directory: run.directory,
-        projectRoot: project.workspaceRoot, script })
-      return request.workspace ? { command: { id: commandID } } : undefined
-    }
+    const command = rows(workspaceID).find(c => c.id === commandID)
     if (!command) throw Error('This command is no longer available.')
     if (action.move) {
       if (command.script) await change({ move: { id: commandID, index: action.move.toIndex } })
@@ -185,7 +210,7 @@ export function createProjectCommands({ getAPI, projectFor, settings, threads, w
       return sync()
     }
     const t = find(workspaceID, commandID)
-    const target = { threadId: scope(workspaceID), terminalId: commandID }
+    const target = { threadId: t?.threadId, terminalId: t?.terminalId }
     if (action.stop) {
       if (!t?.pid || !running(t)) return
       if (interrupted.get(id) !== t.pid) {
@@ -200,7 +225,8 @@ export function createProjectCommands({ getAPI, projectFor, settings, threads, w
       await getAPI().command('clearTerminal', target)
       return
     } else if (!action.clear) throw Error('Unknown command action.')
-    if (t) await getAPI().command('closeTerminal', { ...target, deleteHistory: true })
+    if (t) await holdTerminalIdWhileClosing({ environmentId, threadId: t.threadId }, t.terminalId,
+      () => getAPI().command('closeTerminal', { ...target, deleteHistory: true }))
     interrupted.delete(id)
     sync()
   }

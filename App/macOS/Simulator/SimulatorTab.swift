@@ -80,8 +80,7 @@ final class SimulatorTab {
     /// Takes in a device T3 already has open in the chat, such as the agent's.
     func attach(_ session: T3DeviceSession, device: T3Device) {
         choose(device)
-        stream.attach(["threadId": taskID, "hostId": session.hostId,
-                       "deviceId": session.deviceId, "platform": session.platform])
+        stream.attach(session)
     }
 
     /// Opens a device in the tab in place of the one it showed, booting it if needed.
@@ -96,11 +95,7 @@ final class SimulatorTab {
         guard let device, !isStreaming else { return }
         let stream = stream
         changePower {
-            let request = ["deviceId": device.id, "hostId": device.hostId, "threadId": self.taskID, "platform": device.platform]
-            if let session: T3DeviceSession = await stream.request("device.open", request) {
-                stream.attach(["threadId": self.taskID, "hostId": session.hostId,
-                               "deviceId": session.deviceId, "platform": session.platform])
-            } else if stream === self.stream {
+            if await stream.open(device) == nil, stream === self.stream {
                 self.report("Couldn’t Open the Simulator", stream.failure)
                 stream.failure = nil
             }
@@ -128,7 +123,7 @@ final class SimulatorTab {
 
     /// Reads T3's list of devices again.
     func refresh() async {
-        let _: T3DeviceList? = await stream.request("device.list", [:])
+        await stream.refreshDevices()
     }
 
     private func choose(_ device: T3Device) {
@@ -207,17 +202,5 @@ final class SimulatorTab {
 
     private func report(_ title: String, _ message: String?) {
         problem = Problem(title: title, message: message ?? "")
-    }
-}
-
-extension T3Device {
-    /// Unique among every machine's devices.
-    var key: String { Self.key(hostId, id) }
-
-    static func key(_ host: String, _ id: String) -> String { host + "/" + id }
-
-    var symbol: String {
-        if name.contains("iPad") { return "ipad" }
-        return name.contains("Duo") && platform == "ios" ? "iphone.duo" : "iphone"
     }
 }

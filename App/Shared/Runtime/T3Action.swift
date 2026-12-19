@@ -11,6 +11,7 @@ nonisolated enum T3Action: Encodable, Sendable {
     case projectIcon(workspaceID: UUID)
     case previewImage(workspaceID: UUID, path: String)
     case requireDeviceApproval
+    case refreshProjectDefaults(workspaceID: UUID)
     case previewDraft(id: String, provider: AgentProvider?, workspaceID: UUID, settings: TaskStartSettings?, checkout: TaskStartCheckout)
     case loadEarlier(taskID: String)
     case loadSteps(taskID: String, foldID: String)
@@ -24,6 +25,7 @@ nonisolated enum T3Action: Encodable, Sendable {
     /// taller than `maxPixelSize` come back scaled down to fit it.
     case promptImage(taskID: String, messageID: String, index: Int, maxPixelSize: Int)
     case search(query: String, hostName: String)
+    case moveTasks(ids: [String], before: String?)
     case moreSettled
     /// Reads a pull request on GitHub in full, or changes it there, by its
     /// URL. A change replies with it read again, which the badges of the
@@ -42,10 +44,6 @@ nonisolated enum T3Action: Encodable, Sendable {
     case prompt(taskID: String, text: String, images: [Data], queue: UUID? = nil)
     /// Stops the current turn and holds queued runs.
     case interrupt(taskID: String)
-    #if os(macOS)
-    enum ProjectEdit: Encodable, Sendable { case rename(String) }
-    case workspace(id: UUID, action: ProjectEdit)
-    #endif
     case git(workspaceID: UUID, repository: URL, operation: GitOperation)
     case files(workspaceID: UUID, request: FileRequest)
     case terminal(action: TerminalAction, workspaceID: UUID, commandID: UUID, runID: UUID, data: String? = nil)

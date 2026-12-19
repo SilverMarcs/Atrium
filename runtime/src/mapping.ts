@@ -47,7 +47,7 @@ function selection(instance, settings, prior) {
 // Use the same accounts and model options in the picker, preview and first send.
 // An explicit account must never silently switch to another one.
 function defaults(project, config, entries, now, carry?, explicit?) {
-  const resolved = resolveProjectSettings(config.settings, project.id, project, null)
+  const resolved = resolveProjectSettings(config.settings, project.id, project, config.projectFiles?.[project.workspaceRoot] ?? null)
   const ready = entries.filter(e => e.isAvailable && e.permissionModes.some(
     mode => !isRuntimeModeAbove(mode, resolved.settings.defaultRuntimeMode),
   )).map(e => e.snapshot)
@@ -196,7 +196,7 @@ function composerInputs(config, projects, threads, now) {
       if (at > now) reset = Math.min(reset, at)
     }
   }
-  return { settings, providers, newProjectsRoot, projects: [...projects.values()], used, worktrees, reset }
+  return { settings, providers, newProjectsRoot, projectFiles: Object.fromEntries(config.projectFiles ?? []), projects: [...projects.values()], used, worktrees, reset }
 }
 
 // Most checkouts use the machine catalog. Send only entries that differ.
@@ -396,6 +396,7 @@ function task(t, p, instance, projection, row?, requests?): (typeof presentation
       reasoningEffort: value(effort),
       isFastMode: fast ? (value(fast) ?? false) : undefined,
       permissionMode: t.runtimeMode,
+      followUp: projection && runtime.followUpChoice(projection),
       interactions: pending(projection, requests),
       runningSubagentCount: shell.runningSubagentCount,
       pullRequests: pullRequests(t.pullRequests),
@@ -403,7 +404,7 @@ function task(t, p, instance, projection, row?, requests?): (typeof presentation
       listed: row?.listed ?? true,
       section: row?.settled ? 'settled' : row?.snoozed ? 'snoozed' : 'active',
       snoozedUntil: row?.snoozed === false ? undefined : epoch(t.snoozedUntil),
-      actions: rowActions(shell, row?.settled ?? !!t.settledAt, row?.snoozed ?? !!t.snoozedUntil, t.lineage.relationshipToParent === 'subagent'),
+      actions: [...(row?.reorderable ? ['reorder'] : []), ...rowActions(shell, row?.settled ?? !!t.settledAt, row?.snoozed ?? !!t.snoozedUntil, t.lineage.relationshipToParent === 'subagent')],
       hasUnreadResult: runtime.hasUnseenCompletion(shell),
       checkout: {
         repository: runtime.fileURL(p.workspaceRoot),
@@ -469,7 +470,9 @@ function renderRows(projection, entries, onStreaming?, replies?) {
       continue
     }
     if (row.type === 'run-fold') {
-      if (!row.workingSince) messages.push(assistant(id, [], { folded: true, label: row.label }))
+      messages.push(assistant(id, [], row.workingSince
+        ? { workingSince: epoch(row.workingSince) }
+        : { folded: true, label: row.label }))
       continue
     }
     if (row.type === 'thinking') {

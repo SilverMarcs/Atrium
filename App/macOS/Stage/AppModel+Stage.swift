@@ -49,7 +49,7 @@ extension AppModel {
     }
 
     private func canBrowse(in item: HostTask) -> Bool {
-        item.task.workspaceID != nil && !TaskDraft.isDraftID(item.task.id)
+        item.canPreview
     }
 
     /// The chat in a card over the tab shown, with its timeline and composer

@@ -1,3 +1,4 @@
+import { threadNotifications } from './notifications.ts'
 import { ManagedRelayDpopSigner } from '../t3/packages/client-runtime/src/relay/managedRelay.ts'
 import { RemoteEnvironmentAuthorization } from '../t3/packages/client-runtime/src/authorization/service.ts'
 import { subscription } from './access.ts'
@@ -107,7 +108,7 @@ export function connect(connection, platform, ready) {
     const request = effect => Effect.runPromise(effect.pipe(Effect.timeout('90 seconds')), { signal: platform.signal })
     let publish
     ready({
-      source, followThread,
+      environmentId, source, followThread,
       // An action can target a thread with no open timeline on this device.
       boundedThread: threadId => request(fetchEnvironmentBoundedThreadSnapshot({
         prepared, threadId, signer: Option.none(),
@@ -172,6 +173,11 @@ export function connect(connection, platform, ready) {
     registry.subscribe(config, update)
     registry.subscribe(visible, update)
     registry.subscribe(source.status, update)
+    if (platform.host) {
+      const unsubscribe = threadNotifications(registry, current, shells, environmentId,
+        attention => platform.emit({ attention }))
+      yield* Effect.addFinalizer(() => Effect.sync(unsubscribe))
+    }
     yield* Stream.runForEach(SubscriptionRef.changes(shell), next => Effect.sync(() => {
       registry.set(current, next)
       update()

@@ -1,6 +1,6 @@
 // Runs only in WebKit's isolated client world. T3 owns settings decoding and
 // the two-phase microphone grant. No key, cookies or pairing URL leave the page.
-import { DEFAULT_CLIENT_SETTINGS } from '@t3tools/contracts'
+import { DEFAULT_CLIENT_SETTINGS, MIN_INTERFACE_FONT_SIZE, MAX_INTERFACE_FONT_SIZE } from '@t3tools/contracts'
 import {
   CLIENT_SETTINGS_STORAGE_KEY as settingsKey, readBrowserClientSettings, writeBrowserClientSettings,
 } from '../t3/apps/web/src/clientPersistenceStorage.ts'
@@ -27,13 +27,25 @@ function update(key: string, write: () => void) {
     dispatchEvent(new StorageEvent('storage', { key, oldValue, newValue, storageArea: localStorage }))
 }
 
-export function install(port: number, mode: string, voice: string) {
+// Mac zoom supports half points and a wider range than T3. Only round the
+// web setting, and only change native zoom when the user changes that setting.
+function settings({ mode, wrap, layout, size }) {
+  return {
+    followUpBehavior: mode, wordWrap: wrap === 'true', diffLayout: layout,
+    fontSizeInterface: Math.max(MIN_INTERFACE_FONT_SIZE, Math.min(MAX_INTERFACE_FONT_SIZE, Math.round(Number(size)))),
+  }
+}
+
+export function install(port: number, preferences) {
+  const { voice } = preferences
   if (location.origin !== 'http://127.0.0.1:' + port) return
   const post = message => window.webkit.messageHandlers.preferences.postMessage(message)
   if (!localStorage.getItem(settingsKey))
-    writeBrowserClientSettings({ ...DEFAULT_CLIENT_SETTINGS, followUpBehavior: mode })
+    writeBrowserClientSettings({ ...DEFAULT_CLIENT_SETTINGS, ...settings(preferences) })
   if (!localStorage.getItem(audioKey) && voice !== 'null')
     localStorage.setItem(audioKey, voice)
+
+  let previous = readBrowserClientSettings() ?? DEFAULT_CLIENT_SETTINGS
 
   // Storage events reach other documents only. A blank same-origin frame can
   // observe T3's own writes without replacing any of its storage methods.
@@ -42,17 +54,25 @@ export function install(port: number, mode: string, voice: string) {
     observer.hidden = true
     document.body.appendChild(observer)
     observer.contentWindow.addEventListener('storage', ({ key }) => {
-      if (!key || key === settingsKey)
-        post({ mode: (readBrowserClientSettings() ?? DEFAULT_CLIENT_SETTINGS).followUpBehavior })
+      if (!key || key === settingsKey) {
+        const next = readBrowserClientSettings() ?? DEFAULT_CLIENT_SETTINGS
+        post({
+          mode: next.followUpBehavior, wrap: String(next.wordWrap), layout: next.diffLayout,
+          ...(previous.fontSizeInterface !== next.fontSizeInterface ? { size: String(next.fontSizeInterface) } : {}),
+        })
+        previous = next
+      }
       if (!key || key === audioKey || key.startsWith(savedKey('')))
         post({ voice: JSON.stringify(readAudio().grant) })
     })
   }, { once: true })
 
-  window.applyT3Preference = (mode, voice) => {
+  window.applyT3Preference = preferences => {
+    const { voice } = preferences
+    const patch = settings(preferences)
     const current = readBrowserClientSettings() ?? DEFAULT_CLIENT_SETTINGS
-    if (current.followUpBehavior !== mode)
-      update(settingsKey, () => writeBrowserClientSettings({ ...current, followUpBehavior: mode }))
+    if (Object.entries(patch).some(([key, value]) => current[key] !== value))
+      update(settingsKey, () => writeBrowserClientSettings({ ...current, ...patch }))
     if (!readAudio().pending && localStorage.getItem(audioKey) !== voice)
       update(audioKey, () => localStorage.setItem(audioKey, voice))
   }

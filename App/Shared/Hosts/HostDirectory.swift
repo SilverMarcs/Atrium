@@ -1,11 +1,6 @@
 import Foundation
 import Observation
 import SwiftMediaViewer
-#if os(iOS)
-import UIKit
-#else
-import SystemConfiguration
-#endif
 
 /// Every host this app is connected to, as its windows show them: on a Mac its
 /// own host first, then every paired one, all connected at once. The
@@ -48,7 +43,7 @@ final class HostDirectory {
     private static let filterKey = "hostFilter"
 
     init(localHost: HostClient? = nil) {
-        connections = HostConnections(localHost: localHost, credentials: KeychainCredentialStore(deviceName: Self.deviceName))
+        connections = HostConnections(localHost: localHost, credentials: KeychainCredentialStore())
         let filter = UserDefaults.standard.string(forKey: Self.filterKey)
         self.filter = connections.hosts.contains { $0.id == filter } ? filter : nil
         connections.delegate = self
@@ -64,15 +59,6 @@ final class HostDirectory {
             guard let data else { throw URLError(.fileDoesNotExist) }
             return data
         }
-    }
-
-    /// What paired hosts list this device as.
-    private static var deviceName: String {
-        #if os(iOS)
-        UIDevice.current.name
-        #else
-        (SCDynamicStoreCopyComputerName(nil, nil) as String?) ?? "Mac"
-        #endif
     }
 
     func start() {

@@ -40,16 +40,16 @@ enum NewTabKind: CaseIterable, Identifiable {
         }
     }
 
-    /// The tile's colour in the overview, as System Settings colours its icons.
+    /// Keep the white symbol legible at the light end of the tile gradient.
     var tint: Color {
         switch self {
-        case .files: .blue
-        case .changes: .orange
+        case .files: Color(red: 0.08, green: 0.52, blue: 0.94)
+        case .changes: Color(red: 0.94, green: 0.52, blue: 0.10)
         case .pullRequests: .purple // Unused: the overview shows each pull request.
         case .commands: .gray
-        case .browser: .cyan
+        case .browser: Color(red: 0.06, green: 0.63, blue: 0.81)
         case .simulator: .indigo
-        case .sideChat: .green
+        case .sideChat: Color(red: 0.12, green: 0.67, blue: 0.38)
         }
     }
 

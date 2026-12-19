@@ -21,8 +21,11 @@ struct HostTask: Identifiable {
 
     var id: TaskRef { TaskRef(hostID: host.id, taskID: task.id) }
     var workspace: WireWorkspace? { host.workspace(task.workspaceID) }
+    /// T3 opens browsers and simulators against an existing project thread.
+    var canPreview: Bool { task.workspaceID != nil && !TaskDraft.isDraftID(task.id) }
+
     var runningCount: Int {
         guard let id = task.workspaceID else { return 0 }
-        return host.commands[id]?.count(where: \.isRunning) ?? 0
+        return host.commands[id]?.count { $0.isRunning && ($0.taskID == nil || $0.taskID == task.id) } ?? 0
     }
 }

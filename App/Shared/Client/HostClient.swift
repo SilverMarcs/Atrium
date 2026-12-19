@@ -33,6 +33,7 @@ final class HostClient: Identifiable {
     /// T3's shell already includes pending lifecycle changes.
     private(set) var tasks: WireTasksSnapshot?
     private(set) var gitStatuses: [GitScope: [GitRepositoryStatus]] = [:]
+    @ObservationIgnored var activeTerminalByTask: [String: UUID] = [:]
     private(set) var commands: [UUID: [WireCommand]] = [:]
     /// What followed commands printed, by command. Kept after they're no longer
     /// followed, until the host sends them again.
@@ -46,10 +47,8 @@ final class HostClient: Identifiable {
     /// for its composer, so the skill menu opens with them at once and
     /// prompts can tint them.
     var listedSkills: [SkillScope: [AgentSkill]] = [:]
-    #if os(macOS)
     let browsers = AgentBrowsers()
     private(set) var devices: T3DeviceList?
-    #endif
     let conversations = ConversationStore()
     /// Why a followed conversation couldn't be loaded, by task.
     private(set) var transcriptErrors: [String: String] = [:]
@@ -338,11 +337,9 @@ final class HostClient: Identifiable {
 
     func apply(_ event: T3Event) {
         switch event {
-        #if os(macOS)
         case .devices(let list): devices = list
         case .previewList(let list): browsers.receive(list, on: self)
         case .preview(let preview): browsers.receive(preview, on: self)
-        #endif
         case .runtimeReady:
             for topic in topicCounts.keys {
                 switch topic {
@@ -352,9 +349,7 @@ final class HostClient: Identifiable {
             }
         case .tasks(let snapshot):
             let previous = tasks
-            #if os(macOS)
-            browsers.closeSettled(previous: previous?.tasks, current: snapshot.tasks)
-            #endif
+            if isLocal { browsers.closeSettled(previous: previous?.tasks, current: snapshot.tasks) }
             tasks = snapshot
             if !drafts.isEmpty, previous?.providers != snapshot.providers ||
                 previous?.providerOverrides != snapshot.providerOverrides || previous?.workspaces != snapshot.workspaces {
@@ -363,9 +358,7 @@ final class HostClient: Identifiable {
             dropListedDrafts()
             connections?.delegate?.hostDidLoadTasks(self)
         case .sidebar(let sidebar):
-            #if os(macOS)
-            browsers.closeSettled(previous: tasks?.tasks, current: sidebar.tasks)
-            #endif
+            if isLocal { browsers.closeSettled(previous: tasks?.tasks, current: sidebar.tasks) }
             tasks?.apply(sidebar)
             dropListedDrafts()
             connections?.delegate?.hostDidLoadTasks(self)

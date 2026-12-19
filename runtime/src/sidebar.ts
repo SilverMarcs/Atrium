@@ -8,13 +8,37 @@ import { canSnooze, resolveSnoozePresets, pickSnoozePreset } from '../t3/package
 import { threadRuntimeHasInterruptibleRun } from './chat.ts'
 import { hasUnseenCompletion } from '../t3/packages/client-runtime/src/state/threadStatus.ts'
 
+import { createThreadMovePlanner } from '../t3/packages/client-runtime/src/state/threadOrder.ts'
+import { scopedThreadKey, parseScopedThreadKey } from '../t3/packages/client-runtime/src/environment/scoped.ts'
+
+export async function moveTasks(api, environmentId, { ids, before }) {
+  const key = threadId => scopedThreadKey({ environmentId, threadId })
+  // Each accepted move updates T3's optimistic shell before the next selected row.
+  for (const id of ids) {
+    const allThreads = api.presentedThreads()
+    const { activeThreads } = partitionThreadList({ threads: allThreads, now: new Date().toISOString() })
+    if (!activeThreads.some(t => t.id === id) || (before && !activeThreads.some(t => t.id === before)))
+      throw Error('The active chat list changed. Try moving the chat again.')
+    const plan = createThreadMovePlanner({
+      ordered: activeThreads, allThreads, section: 'active', reorderableEnvironmentIds: new Set([environmentId]),
+    })
+    const assignments = plan(key(id), { section: 'active', targetId: before ? key(before) : null,
+      placement: before ? 'before' : 'after' })
+    for (const assignment of assignments ?? []) {
+      const { threadId } = parseScopedThreadKey(assignment.id)!
+      await api.command('reorderActive', { threadId, orderKey: assignment.orderKey })
+    }
+  }
+}
+
 export function sidebar(presented, now = new Date()) {
   const list = partitionThreadList({ threads: presented, now: now.toISOString() })
+  const active = new Set(list.activeThreads)
   const settled = new Set(list.settledThreads)
   const snoozed = new Set(list.snoozedThreads)
   const listed = new Set(list.searchableThreads)
   const rows = list.searchableThreads.map(thread => ({
-    thread, listed: true, settled: settled.has(thread), snoozed: snoozed.has(thread),
+    thread, listed: true, reorderable: active.has(thread), settled: settled.has(thread), snoozed: snoozed.has(thread),
   }))
   for (const thread of presented) {
     if (!listed.has(thread)) rows.push({ thread, listed: false, settled: false, snoozed: false })

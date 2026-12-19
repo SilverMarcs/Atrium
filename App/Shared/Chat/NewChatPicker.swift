@@ -11,6 +11,9 @@ struct NewChatPicker: View {
             pickers
             ScrollView { pickers }
         }
+        .task(id: draft.workspaceID) {
+            _ = try? await host.request(.refreshProjectDefaults(workspaceID: draft.workspaceID))
+        }
         .task(id: GitScope(workspaceID: draft.workspaceID)) {
             await host.follow(.git(GitScope(workspaceID: draft.workspaceID)))
         }

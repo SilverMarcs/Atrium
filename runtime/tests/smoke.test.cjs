@@ -116,8 +116,16 @@ test(
     await until(() => snapshot.workspaces.length === 0)
     const restored = await call({ addWorkspace: { paths: [workspace] } })
     assert.equal(restored.workspace.id, workspaceID)
-    await require('./terminal.cjs')(call, until, terminalEvents, workspaceID, workspace)
     await until(() => snapshot.workspaces.length === 1)
+    const defaultsFile = path.join(workspace, 't3.json')
+    const prior = await fs.readFile(defaultsFile, 'utf8').catch(() => null)
+    await fs.writeFile(defaultsFile, JSON.stringify({ defaultThreadEnvMode: 'worktree' }))
+    await call({ refreshProjectDefaults: { workspaceID } })
+    await until(() => snapshot.workspaces[0]?.defaultCheckout === 'worktree')
+    if (prior === null) await fs.unlink(defaultsFile)
+    else await fs.writeFile(defaultsFile, prior)
+    await call({ refreshProjectDefaults: { workspaceID } })
+    if (prior === null) await until(() => snapshot.workspaces[0]?.defaultCheckout === 'current')
     // No provider account. The real server still accepts and projects the user message.
     const messageID = randomUUID()
     const {
@@ -132,6 +140,10 @@ test(
       },
     })
     if (repo) await until(() => snapshot.tasks.some((t) => t.id === id && t.checkout.worktree))
+    const worktree = snapshot.tasks.find(t => t.id === id)?.checkout.worktree
+    await require('./terminal.cjs')(call, until, terminalEvents, workspaceID, workspace, id)
+    await require('./terminal.cjs').thread(call, until, terminalEvents, workspaceID, id,
+      worktree ? require('node:url').fileURLToPath(worktree) : workspace)
     const action = (action) => call({ task: { id, action } })
     await call({ follow: { taskID: id } })
     await until(() => messages?.some(m => m.id === messageID))

@@ -8,7 +8,7 @@ import {
 import { projectKey } from './runtime.ts'
 
 type Draft = { title: string; script: string }
-type Script = Draft & { id: string; primary?: boolean }
+type Script = Draft & { id: string; primary?: boolean; stopOnSettle?: boolean }
 type Change = {
   workspaceID: string
   create?: Draft
@@ -38,8 +38,8 @@ function consoleId(id: string) {
 export function projectScripts(settings: ServerSettings, project: Project): Script[] {
   const scripts = resolveProjectScripts(settings, project)
   const primary = primaryProjectScript(scripts)
-  return scripts.map(({ id, name, command }) => ({
-    id: consoleId(id), title: name, script: command, primary: primary?.id === id,
+  return scripts.map(({ id, name, command, stopOnSettle }) => ({
+    id: consoleId(id), title: name, script: command, stopOnSettle, primary: primary?.id === id,
   }))
 }
 

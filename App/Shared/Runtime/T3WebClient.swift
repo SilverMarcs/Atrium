@@ -23,13 +23,11 @@ final class T3WebClient {
         let endpoint = origin.scheme! + "://" + host + (origin.port.map { ":\($0)" } ?? "")
         configuration = options.merging(["origin": endpoint, "environmentId": environmentID]) { _, new in new }
         self.service = { method, value in
-            #if os(macOS)
             if method == "deviceStream" || method == "previewStream" {
                 let name = method == "deviceStream" ? "T3DeviceStream" : "T3PreviewStream"
                 guard let url = bundle.url(forResource: name, withExtension: "js") else { throw CocoaError(.fileNoSuchFile) }
                 return try String(contentsOf: url, encoding: .utf8)
             }
-            #endif
             return try await service(method, value)
         }
         self.output = output
@@ -49,17 +47,23 @@ final class T3WebClient {
 
     func retry() { runtime.run("channels.get(id)?.notify('application-active')", ["id": id]) }
 
+    /// Borrow the engine without keeping a disconnected client alive.
+    static var stashEngine: WKWebView? {
+        guard let runtime = T3WebRuntime.current, runtime.loaded else { return nil }
+        return runtime.web
+    }
+
     static func resume() { T3WebRuntime.current?.notify("application-active-probe") }
 }
 
 @MainActor
 private final class T3WebRuntime: NSObject, WKScriptMessageHandler, WKScriptMessageHandlerWithReply, WKNavigationDelegate {
     static weak var current: T3WebRuntime?
-    private let web: WKWebView
+    let web: WKWebView
     private let monitor = NWPathMonitor()
     private var network = "unknown"
     private var clients = [String: T3WebClient]()
-    private var loaded = false
+    private(set) var loaded = false
 
     init(bundle: Bundle) throws {
         guard let url = bundle.url(forResource: "T3Runtime", withExtension: "js") else {

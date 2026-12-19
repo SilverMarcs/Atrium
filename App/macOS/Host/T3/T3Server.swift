@@ -239,7 +239,10 @@ final class T3Server {
     }
 
     struct Device: Decodable, Identifiable {
-        struct Client: Decodable { let label: String? }
+        struct Client: Decodable {
+            let label: String?
+            let deviceType: String?
+        }
         let sessionId: String
         let client: Client?
         let expiresAt: String

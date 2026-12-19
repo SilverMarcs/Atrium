@@ -178,6 +178,10 @@ struct SessionChatView: View {
           ProgressView()
         }
       }
+      .modifier(JumpToLatest(enabled: transcript != nil && composer.messageEdit == nil && !composerOnly) {
+        turnFill.keepsPromptAtTop = false
+        scrollToLatest(proxy, holding: nil)
+      })
       .font(.system(size: chatFontSize))
       // With only the composer showing, over the stage, once the card's
       // animation has faded the timeline.
@@ -185,7 +189,7 @@ struct SessionChatView: View {
       .safeAreaInset(edge: .bottom) {
         // A subagent answers only to its own agent.
         if !task.isSubagent {
-          ComposerBar(item: item, prompt: composerPrompt(status: footerStatus, toolCall: transcript?.last?.t3?.activity)) { frame in
+          ComposerBar(item: item, prompt: composerPrompt(status: footerStatus, toolCall: transcript?.last?.t3?.activity), sendMode: sendMode) { frame in
             send(composer, from: frame, mode: sendMode)
           } accessory: {
             if let draft = host.newChatDraft(task.id) {
@@ -273,8 +277,9 @@ struct SessionChatView: View {
       // A "! " draft's command shows running in the project's terminal.
       .onChange(of: composer.terminalRun) { _, run in
         guard let run, let project, project.workspaceID == run.workspaceID else { return }
+        guard app.selectedTask?.id == item.id else { return }
         project.selectedCommand = run.commandID
-        if app.selectedTask?.id == item.id { app.showCommandOutput(in: project) }
+        app.showCommandOutput(in: project)
       }
       .onChange(of: chatFontSize, initial: true) { flights.fontSize = chatFontSize }
       // Nor does a sent prompt fly anywhere with only the composer showing.

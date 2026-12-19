@@ -15,11 +15,7 @@ struct AtriumiOSApp: App {
                 .onOpenURL(prefersInApp: true)
                 .task { hosts.start() }
                 .task(id: hosts.hosts.isEmpty) {
-                    // Asks once to show alerts, then registers with APNs, which
-                    // answers through the app delegate on every launch.
-                    guard !hosts.hosts.isEmpty,
-                          (try? await UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound, .badge])) == true else { return }
-                    UIApplication.shared.registerForRemoteNotifications()
+                    if !hosts.hosts.isEmpty { await PushSubscriptions.shared.register() }
                 }
         }
         .onChange(of: scenePhase, initial: true) { _, phase in

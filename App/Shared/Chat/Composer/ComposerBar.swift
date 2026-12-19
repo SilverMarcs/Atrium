@@ -21,6 +21,7 @@ struct ComposerBar<Accessory: View>: View {
     private var isCollapsed: Bool { collapsedEdge != nil }
     let item: HostTask?
     let prompt: String
+    var sendMode = T3ComposerDefaults.followUpBehavior
     /// Sends the draft from the field at the given frame, if known, returning
     /// whether it was sent.
     let submit: (CGRect?) -> Bool
@@ -106,6 +107,15 @@ struct ComposerBar<Accessory: View>: View {
     private var action: ComposerBarActionButton.Action {
         composer.sendState(for: item) == .stop ? .stop : .send
     }
+    private var followUp: SendMode? {
+        switch item?.task.followUp {
+        case .steer: .steer
+        case .queue: .queue
+        case .preference: sendMode
+        case nil: nil
+        }
+    }
+
     private var skillLoadKey: String {
         guard let query = composer.skillQuery else { return "" }
         return taskSkillsKey + "/" + query.name
@@ -315,6 +325,7 @@ struct ComposerBar<Accessory: View>: View {
                         action: action,
                         isExpanded: isExpanded,
                         isEditing: composer.messageEdit != nil,
+                        followUp: followUp,
                         runsInTerminal: composer.shellCommand(for: item) != nil,
                         isEnabled: action == .stop || (item != nil && composer.canSend),
                         isBusy: composer.sendState(for: item) == .sending

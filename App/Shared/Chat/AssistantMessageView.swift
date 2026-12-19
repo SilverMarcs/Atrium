@@ -16,6 +16,17 @@ struct AssistantMessageView: View {
     @State private var hover = ReplyHover()
     #endif
 
+    /// Match T3's whole-second live clock. Completed labels come from its feed.
+    private func workingDuration(since start: Date, at now: Date) -> String {
+        let elapsed = max(0, Int(now.timeIntervalSince(start)))
+        let hours = elapsed / 3600
+        let minutes = elapsed / 60 % 60
+        let seconds = elapsed % 60
+        if hours == 0 { return minutes == 0 ? "\(seconds)s" : "\(minutes)m \(seconds)s" }
+        if minutes == 0 { return seconds == 0 ? "\(hours)h" : "\(hours)h \(seconds)s" }
+        return "\(hours)h \(minutes)m \(seconds)s"
+    }
+
     var body: some View {
         let foldID = message.t3?.folded == true ? message.id : nil
         let text = message.replyText
@@ -23,6 +34,15 @@ struct AssistantMessageView: View {
         VStack(alignment: .leading, spacing: 10) {
             if let render = message.t3?.html {
                 HTMLRenderView(render: render)
+            } else if let start = message.t3?.workingSince {
+                TimelineView(.periodic(from: start, by: 1)) { tick in
+                    Text("Working for \(workingDuration(since: start, at: tick.date))")
+                        .font(.caption.monospacedDigit())
+                        .foregroundStyle(.secondary)
+                        .padding(.horizontal, 10)
+                        .padding(.vertical, 6)
+                        .background(.background.secondary, in: .capsule)
+                }
             } else if let foldID {
                 AssistantStepsButton(summary: message.t3?.label, foldID: foldID)
             } else {

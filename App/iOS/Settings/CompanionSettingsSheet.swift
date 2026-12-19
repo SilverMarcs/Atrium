@@ -1,4 +1,5 @@
 import SwiftUI
+import UserNotifications
 
 struct CompanionSettingsSheet: View {
     @Environment(HostDirectory.self) private var hosts
@@ -13,6 +14,7 @@ struct CompanionSettingsSheet: View {
                 Section {
                     DiffLayoutPicker()
                 }
+                NotificationSettingsSection()
                 Section("Transcription") {
                     ForEach(hosts.hosts) { host in
                         TranscriptionPicker(host: host, title: hosts.hosts.count == 1 ? "Transcribe with" : host.name)
@@ -26,22 +28,6 @@ struct CompanionSettingsSheet: View {
                     Button(role: .close) { dismiss() }
                 }
             }
-        }
-    }
-}
-
-extension HostClient {
-    private var voiceKey: String { "voice.destination." + id }
-
-    var voiceDestination: VoiceDestination? {
-        get {
-            if let data = UserDefaults.standard.data(forKey: voiceKey) {
-                return try? JSONDecoder().decode(VoiceDestination.self, from: data)
-            }
-            return AppleSpeechEngine.isAvailable ? VoiceDestination(kind: .device) : nil
-        }
-        set {
-            UserDefaults.standard.set(newValue.flatMap { try? JSONEncoder().encode($0) }, forKey: voiceKey)
         }
     }
 }
@@ -84,14 +70,75 @@ private struct TranscriptionPicker: View {
             }
             status = "Loading…"
             do {
-                guard case .voiceOptions(let choices) = try await host.request(.voiceOptions)
-                else { throw HostClientError.unexpectedReply }
+                let choices = try await host.voiceOptions()
                 try Task.checkCancellation()
                 options += choices
                 status = options.isEmpty ? "Set up transcription in T3 Voice settings." : nil
             } catch {
                 if !Task.isCancelled { status = error.localizedDescription }
             }
+        }
+    }
+}
+
+private struct NotificationSettingsSection: View {
+    @Environment(HostDirectory.self) private var hosts
+    @Environment(\.scenePhase) private var phase
+    @State private var permission: UNAuthorizationStatus?
+    @State private var pairing = false
+    private let push = PushSubscriptions.shared
+
+    var body: some View {
+        Section {
+            LabeledContent("Permission", value: permissionDescription)
+            if permission == .denied {
+                Button("Open Notification Settings") {
+                    if let url = URL(string: UIApplication.openNotificationSettingsURLString) {
+                        UIApplication.shared.open(url)
+                    }
+                }
+            } else if permission != nil {
+                Button(permission == .notDetermined ? "Enable Notifications" : "Retry Registration") {
+                    Task {
+                        await push.register()
+                        await refresh()
+                    }
+                }
+            }
+            if let error = push.registrationError {
+                Text(error).font(.footnote).foregroundStyle(.secondary)
+            }
+            ForEach(hosts.remoteHosts) { host in
+                LabeledContent(host.name, value: push.status(for: host))
+            }
+            Button("Pair Again", systemImage: "qrcode.viewfinder") { pairing = true }
+        } header: {
+            Text("Notifications")
+        } footer: {
+            Text("If either device says to pair again, scan a new code from Diffs on your Mac under Settings → Remote → Pair Device. No need to forget the Mac first.")
+        }
+        .navigationDestination(isPresented: $pairing) { PairingScreen(repairingNotifications: true) }
+        .onChange(of: hosts.pairingCount) { pairing = false }
+        .task(id: phase) {
+            guard phase == .active else { return }
+            let previous = permission
+            await refresh()
+            if previous == .denied && permission == .authorized { await push.register() }
+        }
+    }
+
+    private func refresh() async {
+        permission = await UNUserNotificationCenter.current().notificationSettings().authorizationStatus
+    }
+
+    private var permissionDescription: String {
+        switch permission {
+        case .authorized: "Allowed"
+        case .denied: "Off"
+        case .notDetermined: "Not requested"
+        case .provisional: "Quiet delivery"
+        case .ephemeral: "Temporary"
+        default: "Checking…"
         }
     }
 }

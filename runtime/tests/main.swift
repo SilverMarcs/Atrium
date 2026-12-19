@@ -1,4 +1,5 @@
 import AppKit
+import WebKit
 
 // Exercise both Diffs WebKit paths in a disposable T3 home.
 func output(_ line: String) {
@@ -136,6 +137,15 @@ Task {
             output: output,
             failed: { emit(["failure": $0]) }
         )
+        // Repeat with the real client loaded, including isolation from the host channel.
+        for _ in 0..<200 where T3WebClient.stashEngine == nil {
+            try await Task.sleep(for: .milliseconds(25))
+        }
+        guard let engine = T3WebClient.stashEngine else { throw CocoaError(.fileReadUnknown) }
+        try await checkPromptStash(home: home.appending(path: "connected"), resources: resources)
+        let isolated = try await engine.callAsyncJavaScript(
+            "return typeof editStash === 'undefined' && typeof channels === 'object'", contentWorld: .page)
+        precondition(isolated as? Bool == true)
         for try await line in FileHandle.standardInput.bytes.lines {
             try await handle(line, client: client)
         }

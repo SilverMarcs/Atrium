@@ -108,6 +108,15 @@ async function build() {
     }
   }
 
+  // Reuse the web coordinator without importing its React and desktop presentation.
+  const coordinator = readFileSync(join(scratch, 't3/apps/web/src/components/ThreadNotificationCoordinator.tsx'), 'utf8')
+  const watcher = coordinator.match(/  const observeThreads = [\s\S]+?  const watchEnvironment = [\s\S]+?(?=  const syncEnvironments = )/)?.[0]
+  const title = coordinator.match(/    const title =\s+kind === "completion"[\s\S]+?;/)?.[0]
+  if (!watcher || !title) throw Error('Review T3 thread notification coordinator.')
+  const adapter = join(scratch, 'src/notifications.ts')
+  writeFileSync(adapter, readFileSync(adapter, 'utf8')
+    .replace('/* T3 title */', () => title).replace('/* T3 watcher */', () => watcher))
+
   await bundle('src/webkit.ts', join(shared, 'T3Runtime.js'), {
     alias: { 'gt-react': './src/mobileMessages.ts', 'gt-react-native': './src/mobileMessages.ts' },
     platform: 'neutral', mainFields: ['module', 'main'], target: 'safari18',
@@ -155,7 +164,7 @@ async function build() {
     ['T3PreviewStream', 't3/apps/mobile/src/features/browser/preview-stream.browser.ts'],
     ['T3DeviceStream', 'host/deviceStream.ts'],
   ]) {
-    await bundle(path, join(generated, name + '.js'), {
+    await bundle(path, join(shared, name + '.js'), {
       platform: 'browser', target: 'safari26', globalName: name,
       // Let the device host press buttons by HID usage, which T3 has no call for.
       plugins: [{ name: 't3-device-buttons', setup(builder) {

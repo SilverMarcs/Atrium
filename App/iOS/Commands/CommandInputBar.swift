@@ -6,6 +6,7 @@ struct CommandInputBar: View {
     @Bindable var console: CommandConsole
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.openCommand) private var openCommand
     @FocusState private var isFocused: Bool
 
     var body: some View {
@@ -45,7 +46,15 @@ struct CommandInputBar: View {
 
     /// Submits the draft and closes the keyboard.
     private func submit() {
-        console.submit()
+        console.submit { script in
+            guard let taskID = command.taskID else { return }
+            Task {
+                do {
+                    let id = try await console.host.newTerminal(in: console.workspaceID, taskID: taskID, script: script)
+                    openCommand(WorkspaceRef(hostID: console.host.id, workspaceID: console.workspaceID), id)
+                } catch { console.host.actionError = error.localizedDescription }
+            }
+        }
         isFocused = false
     }
 }

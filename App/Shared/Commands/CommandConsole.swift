@@ -1,9 +1,8 @@
 import Foundation
 import Observation
 
-/// Typing into one of a project's saved commands, on whichever host it's on:
-/// a reply while it runs, or a one-off script in the checkout the project shows
-/// while it doesn't. One-off scripts can be recalled; replies aren't kept, as
+/// A reply to a running terminal or a one-off script in the active chat.
+/// One-off scripts can be recalled. Replies aren't kept, as
 /// they may be passwords. Each command has one, kept while other pages show.
 @MainActor
 @Observable
@@ -42,10 +41,8 @@ final class CommandConsole {
     var command: WireCommand? { host.commands[workspaceID]?.first { $0.id == commandID } }
     var output: WireCommandOutput? { host.commandOutputs[topic] }
     var topic: HostTopic { .commandOutput(workspaceID: workspaceID, commandID: commandID) }
-    /// Where a run starts: the project folder in the checkout the project shows.
-    var directory: String { host.scope(for: workspaceID).root.filePath }
 
-    func submit() {
+    func submit(launch: (String) -> Void) {
         guard let command else { return }
         if command.isRunning {
             guard let run = output?.live else {
@@ -61,7 +58,7 @@ final class CommandConsole {
         guard !script.isEmpty else { return }
         remember(script)
         draft = ""
-        host.run(commandID, in: workspaceID, script: script)
+        launch(script)
     }
 
     /// Keeps a one-off script that ran, typed here or in a chat, to recall.
