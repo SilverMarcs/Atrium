@@ -79,7 +79,10 @@ struct MessagePhaseTests {
         check(message.blocks.compactMap(\.phase) == [.commentary, .partialAnswer, .commentary, .finalAnswer], "Parser must retain all phases")
         let live = reply(message, streaming: true)
         check(live.text == "Checking stderr.\n\nThe path is valid.\n\nChecking the fixture.\n\nThe fixture is missing.", "Live transcript must show all text, even after a final item arrives")
-        check(live.steps.reduce(0) { $0 + $1.toolCount } == 1, "Live tool count must remain correct")
+        check(live.sections.flatMap(\.content).reduce(0) { $0 + $1.toolCount } == 1, "Live tool count must remain correct")
+        check(live.sections.flatMap(\.content).map(\.id) == ["note", "tool", "partial"], "Live tools stay between notes")
+        let trailing = reply(agent("a", Array(message.blocks.prefix(2))), streaming: true)
+        check(trailing.sections.flatMap(\.content).map(\.id) == ["note"], "The footer shows the running tool only once")
         let finished = reply(message)
         check(finished.text == "The path is valid.\n\nThe fixture is missing.", "Partial answers must remain alongside final answers")
         check(finished.steps.map(\.id) == ["note", "tool", "note2"], "Folded commentary must retain its position among tools")
@@ -121,7 +124,7 @@ struct MessagePhaseTests {
         let pageBlocks = ChatPages.blocks(inReply: "Checking\n```atrium-page title=\"Chart\"\n<p>Chart</p>\n```", id: "page-note", phase: .commentary)
         check(pageBlocks.first?.page?.title == "Chart" && pageBlocks.last?.phase == .commentary, "Page extraction must preserve the remaining text's phase")
         let pageReply = reply(TranscriptMessage(id: "page", role: .assistant, blocks: pageBlocks + [.text("Done", id: "done", phase: .finalAnswer)]))
-        check(pageReply.sections.flatMap(\.pages).count == 1 && pageReply.text == "Done", "Pages stay visible when their surrounding progress folds")
+        check(pageReply.sections.flatMap { $0.content.compactMap(\.page) }.count == 1 && pageReply.text == "Done", "Pages stay visible when their surrounding progress folds")
 
         let encoder = JSONEncoder()
         let decoder = JSONDecoder()
@@ -186,6 +189,9 @@ struct MessagePhaseTests {
         check(texts(steeredPlain) == [nil, "Build passes."], "A steered turn folds notes on both sides of the steer")
 
         let wakeBlocks: [TranscriptBlock] = [.report(.init(name: "Reviewer"), id: "wake-report"), .text("Applying the review.", id: "w1"), tools("t3")]
+        let waking = sections(plain + [agent("w", wakeBlocks, isWake: true)], status: .processing)
+        check(waking.flatMap(\.content).map(\.id) == ["answer", "w1", "t3"],
+              "A wake keeps earlier tools folded and shows its report only in the pill")
         check(texts(plain + [agent("w", wakeBlocks, isWake: true)], status: .processing) == ["Build passes.\n\nApplying the review."],
               "A running wake leaves the turn before it folded")
         check(texts(plain + [agent("w", wakeBlocks + [.text("Applied.", id: "w2")], isWake: true)]) == ["Applied."],
@@ -250,9 +256,14 @@ struct MessagePhaseTests {
         check(pills(opened + updated("u3", .text("Cleaning up.", id: "u3-text"), tools("u3-tools"))) == [nil], "A finished wake without an answer shows nothing")
         check(pills([userPrompt("p"), agent("a", [note, .report(.init(name: "Reviewer"), id: "r"), answer])], status: .processing) == [nil],
               "A report during a turn splits nothing")
+        let reported = agent("a", [note, .report(.init(name: "Reviewer"), id: "r"), answer])
+        check(reply(reported, streaming: true).sections.flatMap(\.content).map(\.id) == ["note", "r", "answer"],
+              "Live reports stay between the notes around them")
         let chart = TranscriptBlock.page(pageBlocks[0].page!, id: "chart")
+        check(reply(agent("a", [long, chart, answer])).sections.flatMap(\.content).map(\.id) == [long.id, chart.id, answer.id],
+              "A page stays between the texts around it")
         let paged = [userPrompt("p"), agent("a", [chart, answer]), woke("w1", .text("All done.", id: "w1-text"))]
-        check(sections(paged).map(\.pages.count) == [1, 0] && sections(paged).map(\.text) == [nil, "All done."],
+        check(sections(paged).map { $0.content.compactMap(\.page).count } == [1, 0] && sections(paged).map { $0.content.first?.text } == [nil, "All done."],
               "A page stays with its turn when the turn's answer folds")
         check(sections(woken).map(\.id) == sections(woken, status: .processing).suffix(1).map(\.id),
               "A section keeps its identity when the answer before it folds")
@@ -271,7 +282,7 @@ struct MessagePhaseTests {
               "A compaction before a wake's answer leaves what woke the agent in view")
         check(texts([userPrompt("p"), agent("a", [note, tools("t"), answer, compacted])]) == [answer.text], "A compaction isn't work after the answer")
         let cut = sections([userPrompt("p"), agent("a", [note, tools("t"), stopped])])
-        check(cut.map(\.text) == [note.text] && cut[0].stop == stopped, "A stopped turn keeps its notes and shows where it stopped")
+        check(cut.map { $0.content.first?.text } == [note.text] && cut[0].stop == stopped, "A stopped turn keeps its notes and shows where it stopped")
         check(sections([userPrompt("p"), agent("a", [stopped])]).map(\.stop) == [stopped], "A turn stopped before it said anything shows that")
 
         func codexTurn(_ status: String, _ items: [[String: Any]]) -> [String: Any] { ["id": "turn", "status": status, "items": items] }

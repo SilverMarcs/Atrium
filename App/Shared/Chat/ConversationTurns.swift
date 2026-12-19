@@ -69,7 +69,8 @@ struct ConversationTurns {
 
     /// What of `reply` sits in its steps, and where the agent woke up again.
     func outline(of reply: TranscriptMessage) -> ReplyOutline {
-        ReplyOutline(progressIDs: progressIDs(in: reply), wakeIDs: replyWakes[reply.id] ?? [])
+        ReplyOutline(endsInFooter: latestToolCall != nil && messages.last?.id == reply.id,
+                     progressIDs: progressIDs(in: reply), wakeIDs: replyWakes[reply.id] ?? [])
     }
 
     /// The text blocks of `reply` that sit in its steps.

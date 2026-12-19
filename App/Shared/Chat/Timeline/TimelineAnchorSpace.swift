@@ -24,8 +24,8 @@ final class TimelineAnchorSpace {
     /// hidden: the tallest it has been at this width, since the keyboard only
     /// ever takes from it.
     private(set) var restingViewportHeight: CGFloat = 0
-    /// The latest turn's own height, which only closures read.
-    @ObservationIgnored private(set) var turnHeight: CGFloat = 0
+    /// The latest turn's own height before the space below it.
+    private(set) var turnHeight: CGFloat = 0
     @ObservationIgnored private var viewportWidth: CGFloat = 0
     @ObservationIgnored private var viewportHeight: CGFloat = 0
 
@@ -39,6 +39,13 @@ final class TimelineAnchorSpace {
     /// rather than having grown past the viewport.
     var isHolding: Bool {
         anchorID != nil && turnHeight <= turnMinimumHeight
+    }
+
+    /// Align the visible end of a padded turn when the keyboard covers part of it.
+    var jumpAnchor: UnitPoint {
+        let travel = turnMinimumHeight - viewportHeight
+        guard travel > 0 else { return .top }
+        return UnitPoint(x: 0.5, y: max(0, min(1, (turnHeight - viewportHeight) / travel)))
     }
 
     func setTurnHeight(_ height: CGFloat) {

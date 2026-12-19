@@ -4,33 +4,41 @@ import Foundation
 /// Its progress notes, which `ConversationTurns` picks once their turn has
 /// finished, sit in the steps; every other note stays in the timeline.
 struct AssistantReply {
-    /// What the reply shows up to the next wake or compaction, its pages above its text.
+    /// What the reply shows up to the next wake or compaction, in transcript order.
     struct Section: Identifiable {
         /// Its place in the reply. Block IDs can change once a provider saves the turn.
         let id: Int
         /// What it follows: the reports that woke the agent to it, or the
         /// compaction before it. Empty for a wake with nothing shown before it.
         fileprivate(set) var opening: [TranscriptBlock] = []
-        /// The pages the agent showed, in order.
-        fileprivate(set) var pages: [TranscriptBlock] = []
-        /// The visible text as one document.
-        fileprivate(set) var text: String?
+        /// Adjacent text stays selectable as one document.
+        fileprivate(set) var content: [TranscriptBlock] = []
+
+        fileprivate mutating func append(_ block: TranscriptBlock) {
+            if let text = block.text, case .text(let previous, let id, _)? = content.last {
+                content[content.endIndex - 1] = .text(previous + "\n\n" + text, id: id)
+            } else {
+                content.append(block)
+            }
+        }
 
         /// Where the agent was stopped.
         fileprivate(set) var stop: TranscriptBlock?
 
-        fileprivate var isEmpty: Bool { pages.isEmpty && text == nil && stop == nil }
+        fileprivate var isEmpty: Bool { content.isEmpty && stop == nil }
     }
 
-    /// Tool calls, reports and progress notes, in order.
+    /// Completed tool calls, reports and progress notes, in order.
     let steps: [TranscriptBlock]
     /// The sections with something to show. The last may have nothing yet while
     /// the reply is live, or after a compaction.
     let sections: [Section]
 
+    var texts: [String] { sections.flatMap { $0.content.compactMap(\.text) } }
+
     /// All the visible text, for Copy.
     var text: String? {
-        let texts = sections.compactMap(\.text)
+        let texts = self.texts
         return texts.isEmpty ? nil : texts.joined(separator: "\n\n")
     }
 
@@ -43,6 +51,8 @@ struct AssistantReply {
             if sections[sections.endIndex - 1].isEmpty { sections.removeLast() }
             sections.append(Section(id: openings, opening: Array(opening)))
         }
+        // A wake continues an older reply. Only its newest turn is live.
+        let liveStart = isLive ? (blocks.lastIndex { outline.wakeIDs.contains($0.id) } ?? 0) : blocks.endIndex
         for (index, block) in blocks.enumerated() {
             if outline.wakeIDs.contains(block.id) {
                 open(after: blocks[index...].prefix { $0.reporter != nil })
@@ -60,12 +70,15 @@ struct AssistantReply {
             case nil:
                 break
             }
-            if let text = block.text, !outline.progressIDs.contains(block.id) {
-                sections[section].text = sections[section].text.map { $0 + "\n\n" + text } ?? text
+            if block.page != nil || (block.text != nil && !outline.progressIDs.contains(block.id)) {
+                sections[section].append(block)
                 continue
             }
-            if block.page != nil {
-                sections[section].pages.append(block)
+            if index >= liveStart, block.text == nil {
+                // A wake pill and the running footer each take the place of their own steps.
+                let inPill = section > 0 && sections[section].opening.contains { $0.id == block.id }
+                let inFooter = outline.endsInFooter && index == blocks.count - 1
+                if !inPill && !inFooter { sections[section].append(block) }
                 continue
             }
             if case .tools(let count, let latest, _) = block, case .tools(let previous, _, let id)? = steps.last {
@@ -83,6 +96,7 @@ struct AssistantReply {
 
 /// Where a reply's blocks go, from `ConversationTurns.outline(of:)`.
 nonisolated struct ReplyOutline: Equatable {
+    var endsInFooter = false
     /// The text blocks that sit in its steps.
     var progressIDs: Set<String> = []
     /// The first block of each turn the agent woke up to, continuing the reply.

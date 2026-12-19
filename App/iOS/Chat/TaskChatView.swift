@@ -373,6 +373,11 @@ struct TaskChatView: View {
                     ContentUnavailableView("No Messages Yet", systemImage: "bubble.left", description: Text("Send a prompt to start."))
                 }
             }
+            .modifier(JumpToLatest(enabled: messages != nil && composer.messageEdit == nil,
+                                   turn: sections.hasTurn ? anchorSpace : nil) {
+                scrollToLatest(with: proxy, holdingPrompt: sections.hasTurn && anchorSpace.isHolding,
+                               turnAnchor: anchorSpace.jumpAnchor)
+            })
         }
 
     }
@@ -405,7 +410,7 @@ struct TaskChatView: View {
 
     /// Scrolls to the newest message: to the prompt held at the top, while
     /// its turn fits below it, else to the end.
-    private func scrollToLatest(with proxy: ScrollViewProxy, holdingPrompt: Bool? = nil, animated: Bool = true) {
+    private func scrollToLatest(with proxy: ScrollViewProxy, holdingPrompt: Bool? = nil, turnAnchor: UnitPoint = .top, animated: Bool = true) {
         pin.isPinned = true
         let holdsPrompt = holdingPrompt ?? anchorSpace.isHolding
         let shouldAnimate = animated && !reduceMotion
@@ -413,7 +418,7 @@ struct TaskChatView: View {
         transaction.disablesAnimations = !shouldAnimate
         withTransaction(transaction) {
             if holdsPrompt {
-                proxy.scrollTo(TimelineAnchorSpace.turnID, anchor: .top)
+                proxy.scrollTo(TimelineAnchorSpace.turnID, anchor: turnAnchor)
             } else if pin.contentFits {
                 // SwiftUI takes a short timeline asked to show its end past
                 // its top, by as much as the top inset, and asks for that

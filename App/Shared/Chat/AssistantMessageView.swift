@@ -1,9 +1,6 @@
 import SwiftUI
 
-/// An agent's reply. One chip above its text counts every tool call it made,
-/// and opens its reports and the progress notes of a finished turn. While
-/// working, all text stays visible. Each section's pages sit above its text, and
-/// pills tell what happened between sections; Copy and Fork sit below.
+/// Live calls appear between notes. Finished work folds into one steps capsule.
 struct AssistantMessageView: View {
     let blocks: [TranscriptBlock]
     let isStreaming: Bool
@@ -23,14 +20,15 @@ struct AssistantMessageView: View {
             }
             ForEach(reply.sections) { section in
                 ReplyPill(blocks: section.opening)
-                ForEach(section.pages) { block in
+                ForEach(section.content) { block in
                     if let page = block.page {
                         ChatPageView(page: page)
+                    } else if let text = block.text {
+                        MarkdownText(text: text)
+                    } else {
+                        AssistantStepRow(step: block)
+                            .lineLimit(1)
                     }
-                }
-                // A section's notes read as one document, so they select together.
-                if let text = section.text {
-                    MarkdownText(text: text)
                 }
                 if let stop = section.stop {
                     ReplyPill(blocks: [stop])

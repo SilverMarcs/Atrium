@@ -183,6 +183,9 @@ struct SessionChatView: View {
           ProgressView()
         }
       }
+      .modifier(JumpToLatest(enabled: transcript != nil && composer.messageEdit == nil && !composerOnly) {
+        scrollToLatest(proxy, holding: nil)
+      })
       .font(.system(size: chatFontSize))
       // With only the composer showing, over the stage, once the card's
       // animation has faded the timeline.
@@ -190,7 +193,7 @@ struct SessionChatView: View {
       .safeAreaInset(edge: .bottom) {
         // A subagent answers only to its own agent.
         if !task.isSubagent {
-          ComposerBar(item: item, prompt: composerPrompt(status: footerStatus, toolCall: turns.latestToolCall)) { frame in
+          ComposerBar(item: item, sendMode: sendMode, prompt: composerPrompt(status: footerStatus, toolCall: turns.latestToolCall)) { frame in
             send(composer, from: frame, mode: sendMode)
           } accessory: {
             if let draft = host.newChatDraft(task.id) {

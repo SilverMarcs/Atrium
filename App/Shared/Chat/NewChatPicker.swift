@@ -22,7 +22,9 @@ struct NewChatPicker: View {
                     .foregroundStyle(.secondary)
                     .padding(.bottom)
             }
-            NewChatHostPicker(hosts: hosts, host: host)
+            if hosts.hosts.count > 1 || !host.isLocal {
+                NewChatHostPicker(hosts: hosts, host: host)
+            }
             NewChatProjectPicker(hosts: hosts, host: host, draft: draft)
             NewChatCheckoutPicker(host: host, draft: draft)
             NewChatAgentPicker(host: host, draft: draft)
@@ -30,16 +32,16 @@ struct NewChatPicker: View {
         .buttonStyle(.plain)
         .foregroundStyle(.secondary)
         .frame(maxWidth: .infinity, alignment: .leading)
-        #if os(macOS)
         .menuIndicator(.hidden)
+        #if os(macOS)
         .padding(.horizontal)
-        .padding(.bottom, 12.5)
+        .padding(.bottom, 8)
         #else
         // Its icons line up with the timeline's text: the timeline's 15 pt
         // margin and 16 more.
         .padding(.leading, 31)
         .padding(.trailing, 16)
-        .padding(.bottom, 26)
+        .padding(.bottom, 12)
         #endif
         // The project folder's own checkout, which the checkout picker reads
         // whichever worktree the project's pages show.

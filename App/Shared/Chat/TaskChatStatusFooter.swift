@@ -28,7 +28,7 @@ struct TaskChatStatusFooter: View {
 /// A tool call's name and argument on one line. In a wide chat it stops at
 /// `maxLength` characters with the name, so a long command doesn't span the
 /// chat; on iPhone it fills the line.
-private struct ToolCallLine: View {
+struct ToolCallLine: View {
     let call: TranscriptToolCall
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     #if os(iOS)
@@ -44,7 +44,7 @@ private struct ToolCallLine: View {
     }
 
     var body: some View {
-        Text("\(Text(call.name).bold())\(argument.map { " \($0)" } ?? "")")
+        Text(verbatim: call.name + (argument.map { " \($0)" } ?? ""))
             .font(.body)
             .foregroundStyle(.secondary)
             .lineLimit(1)

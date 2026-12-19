@@ -135,17 +135,19 @@ struct CapsuleTabBar<ID: Hashable, NewTab: View>: View {
     @ViewBuilder
     private func leadingMark(_ tab: CapsuleTab<ID>) -> some View {
         if hovered == tab.id {
-            Button("Close Tab", systemImage: "xmark") {
+            Button {
                 hovered = nil
                 hoveredClose = nil
                 close(tab.id)
+            } label: {
+                Label("Close Tab", systemImage: "xmark")
+                    .labelStyle(.iconOnly)
+                    .font(.caption2)
+                    .foregroundStyle(.secondary)
+                    .frame(width: 16, height: 16)
+                    .contentShape(.circle)
             }
-            .labelStyle(.iconOnly)
-            .font(.caption2)
-            .foregroundStyle(.secondary)
-            .frame(width: 16, height: 16)
             .background(Circle().fill(hoveredClose == tab.id ? AnyShapeStyle(.quaternary) : AnyShapeStyle(.clear)))
-            .contentShape(.circle)
             .buttonStyle(.plain)
             .onHover { hoveredClose = $0 ? tab.id : (hoveredClose == tab.id ? nil : hoveredClose) }
         } else if tab.status == .unsaved {

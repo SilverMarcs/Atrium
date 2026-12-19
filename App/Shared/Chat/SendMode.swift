@@ -10,6 +10,13 @@ nonisolated enum SendMode: String, CaseIterable, Identifiable {
 
     var id: Self { self }
 
+    var symbol: String {
+        switch self {
+        case .steer: "arrow.turn.up.right"
+        case .queue: "text.append"
+        }
+    }
+
     var title: String {
         switch self {
         case .steer: "Steer"

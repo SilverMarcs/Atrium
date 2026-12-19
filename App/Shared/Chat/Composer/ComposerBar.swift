@@ -21,6 +21,7 @@ struct ComposerBar<Accessory: View>: View {
     @Environment(\.composerCollapsedEdge) private var collapsedEdge
     private var isCollapsed: Bool { collapsedEdge != nil }
     let item: HostTask?
+    let sendMode: SendMode
     let prompt: String
     /// Sends the draft from the field at the given frame, if known, returning
     /// whether it was sent.
@@ -312,6 +313,7 @@ struct ComposerBar<Accessory: View>: View {
                         isExpanded: isExpanded,
                         isEditing: composer.messageEdit != nil,
                         runsInTerminal: composer.shellCommand(for: item) != nil,
+                        followUp: item?.task.status.isWorking == true ? sendMode : nil,
                         isEnabled: action == .stop || (item != nil && composer.canSend),
                         isBusy: composer.sendState(for: item) == .sending
                     ) {
@@ -455,12 +457,6 @@ struct ComposerBar<Accessory: View>: View {
     /// About as long as the sent prompt takes to fly up to the top.
     private static var keyboardCloseDelay: Duration { .milliseconds(200) }
 
-}
-
-extension ComposerBar where Accessory == EmptyView {
-    init(item: HostTask?, prompt: String, submit: @escaping (CGRect?) -> Bool) {
-        self.init(item: item, prompt: prompt, submit: submit) { EmptyView() }
-    }
 }
 
 extension View {
