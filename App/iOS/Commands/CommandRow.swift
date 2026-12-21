@@ -20,6 +20,7 @@ struct CommandRow: View {
                         .lineLimit(1)
                     if command.isRunning {
                         ProgressView()
+                            .controlSize(.small)
                     }
                 }
                 if let script = command.script, !script.isEmpty {
