@@ -87,16 +87,25 @@ nonisolated enum ForkHandoff {
 
     private static func entry(for message: TranscriptMessage, agent: String) -> Entry? {
         var lines: [String] = []
+        // A handoff needs just one count for adjacent tools, regardless of kind.
+        var calls = 0
+        func flushCalls() {
+            guard calls > 0 else { return }
+            lines.append(calls == 1 ? "[1 tool call]" : "[\(calls) tool calls]")
+            calls = 0
+        }
         for block in message.blocks {
+            if block.toolCount == 0 { flushCalls() }
             switch block {
             case .text(let text, _, _): lines.append(text)
-            case .tools(let count, _, _): lines.append(count == 1 ? "[1 tool call]" : "[\(count) tool calls]")
+            case .tools(let count, _, _): calls += count
             case .page(let page, _): lines.append("[Showed a page: \(page.title)]")
             case .report(let sender, _): lines.append("[\(sender.title)]")
             case .event(.stopped, _): lines.append("[Stopped]")
             case .event(.compacted, _): break
             }
         }
+        flushCalls()
         if let count = message.images?.count, count > 0 {
             lines.append(count == 1 ? "[1 image attached]" : "[\(count) images attached]")
         }

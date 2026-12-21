@@ -46,6 +46,7 @@ struct AssistantReply {
         var steps: [TranscriptBlock] = []
         var sections = [Section(id: 0)]
         var openings = 0
+        var agents = Set<String>()
         func open(after opening: some Sequence<TranscriptBlock>) {
             openings += 1
             if sections[sections.endIndex - 1].isEmpty { sections.removeLast() }
@@ -55,6 +56,7 @@ struct AssistantReply {
         let liveStart = isLive ? (blocks.lastIndex { outline.wakeIDs.contains($0.id) } ?? 0) : blocks.endIndex
         for (index, block) in blocks.enumerated() {
             if outline.wakeIDs.contains(block.id) {
+                agents.removeAll()
                 open(after: blocks[index...].prefix { $0.reporter != nil })
             }
             let section = sections.endIndex - 1
@@ -81,8 +83,13 @@ struct AssistantReply {
                 if !inPill && !inFooter { sections[section].append(block) }
                 continue
             }
-            if case .tools(let count, let latest, _) = block, case .tools(let previous, _, let id)? = steps.last {
-                steps[steps.endIndex - 1] = .tools(count: previous + count, latest: latest, id: id)
+            // A finished turn already lists its agents where they started.
+            // Keep unmatched reports and anything that woke a new turn.
+            if let sender = block.reporter, sender.event == nil, !sender.asksQuestion,
+               let id = sender.sessionID, agents.remove(id) != nil { continue }
+            if case .tools(let count, let latest, let id) = block {
+                if let session = latest?.agentSessionID { agents.insert(session) }
+                steps.appendToolCall(latest, count: count, id: id)
             } else {
                 steps.append(block)
             }

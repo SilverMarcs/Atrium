@@ -139,7 +139,7 @@ nonisolated struct AntigravityConversation {
             }
             let call = TranscriptToolCall(name: update["name"] as? String, arguments: update["rawInput"])
             appendToReply { parts in
-                if case .tools(let count, _)? = parts.last {
+                if case .tools(let count, let latest)? = parts.last, TranscriptToolCall.canGroup(latest, call) {
                     parts[parts.count - 1] = .tools(count + 1, latest: call)
                 } else {
                     parts.append(.tools(1, latest: call))

@@ -10,7 +10,7 @@ struct AssistantStepsButton: View {
         } label: {
             HStack(spacing: 6) {
                 Image(systemName: "list.bullet")
-                Text(label)
+                Text(steps.count == 1 ? "1 step" : "\(steps.count) steps")
                     .font(.caption.monospacedDigit())
                 Image(systemName: "chevron.right")
                     .foregroundStyle(.secondary)
@@ -24,11 +24,5 @@ struct AssistantStepsButton: View {
         .sheet(isPresented: $showingSteps) {
             AssistantStepsSheet(steps: steps)
         }
-    }
-
-    private var label: String {
-        let toolCount = steps.reduce(0) { $0 + $1.toolCount }
-        guard toolCount == 0 else { return TranscriptBlock.toolCalls(toolCount) }
-        return steps.count == 1 ? "1 step" : "\(steps.count) steps"
     }
 }

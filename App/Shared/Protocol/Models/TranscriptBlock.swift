@@ -93,12 +93,11 @@ nonisolated enum TranscriptBlock: Codable, Sendable, Hashable, Identifiable {
 }
 
 nonisolated extension [TranscriptBlock] {
-    /// Counts a tool call into the run it continues, or starts a run after text.
-    mutating func appendToolCall(_ call: TranscriptToolCall?, id: String) {
-        if case .tools(let count, _, let runID)? = last {
-            self[endIndex - 1] = .tools(count: count + 1, latest: call, id: runID)
+    mutating func appendToolCall(_ call: TranscriptToolCall?, count: Int = 1, id: String) {
+        if case .tools(let previous, let latest, let runID)? = last, TranscriptToolCall.canGroup(latest, call) {
+            self[endIndex - 1] = .tools(count: previous + count, latest: call, id: runID)
         } else {
-            append(.tools(count: 1, latest: call, id: id))
+            append(.tools(count: count, latest: call, id: id))
         }
     }
 }

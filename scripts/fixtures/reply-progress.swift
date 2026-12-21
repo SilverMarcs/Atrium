@@ -66,8 +66,65 @@ struct MessagePhaseTests {
 
     static func tools(_ id: String) -> TranscriptBlock { .tools(count: 1, latest: nil, id: id) }
 
+    static func toolRows() throws {
+        func agentEvent(_ name: String, _ kind: String) -> [String: Any] {
+            ["id": name + kind, "type": "subAgentActivity", "kind": kind, "agentPath": "/root/" + name, "agentThreadId": name]
+        }
+        func command(_ id: String) -> [String: Any] {
+            ["id": id, "type": "commandExecution", "command": "/bin/zsh -lc \"git status\""]
+        }
+        let items = [
+            agentEvent("architecture", "started"), agentEvent("code_review", "started"),
+            command("one"), command("two"), item("note", "Verifying.", "commentary"),
+            command("three"), agentEvent("architecture", "completed"), command("four"), command("five"),
+            agentEvent("code_review", "completed"), command("six"), command("seven"), item("answer", "Done.", "final_answer")
+        ]
+        let messages = CodexTranscript.messages(fromTurns: [turn([["id": "prompt", "type": "userMessage"]] + items)]).foldingReports()
+        let message = try JSONDecoder().decode(TranscriptMessage.self, from: JSONEncoder().encode(messages.last!))
+        let steps = reply(message).steps
+        check(steps.map { $0.text ?? $0.title } == ["Architecture", "Code Review", "Ran 2 commands", "Verifying.", "Ran 5 commands"],
+              "Matching reports must leave one named row per agent and preserve command groups")
+        check(steps.last?.id == "three" && steps.last?.symbolName == "terminal", "Grouped commands keep their first ID and a terminal icon")
+        check(reply(message, streaming: true).sections.flatMap(\.content).compactMap(\.reporter).count == 2, "Live reports remain visible")
+        let live = agent("running", [message.blocks.dropLast().last!])
+        let turns = ConversationTurns(messages: [live], pendingPrompts: [], status: .processing)
+        let activity = TranscriptToolCall.activity(for: turns.latestToolCall, status: .processing)
+        check(activity?.title == "Running" && activity?.command == "git status", "The spinner shows the unwrapped command")
+        let waiting = ConversationTurns(messages: [live], pendingPrompts: [], status: .waiting)
+        let pending = TranscriptToolCall.activity(for: waiting.latestToolCall, status: .waiting)
+        check(waiting.outline(of: live).endsInFooter && pending?.title == "Needs input" && pending?.command == nil,
+              "A command awaiting approval is neither running nor finished")
+        let legacy = try JSONDecoder().decode(TranscriptToolCall.self, from: Data(#"{"name":"commandExecution","argument":"pwd"}"#.utf8))
+        check(legacy.summary(count: 4) == "4 tool calls" && legacy.commandLine == "pwd",
+              "A legacy host provides only the last kind in a mixed run")
+        let bash = TranscriptToolCall(name: "Bash", arguments: ["command": "bash -c 'make test\nsecond line'"])
+        check(bash?.commandLine == "make test", "Multiline wrappers must not expose the script body")
+        let setup = TranscriptToolCall(name: "commandExecution", argument: "/bin/zsh -lc 'export D=/tmp/build; export DIR=\"$D\"; U=test-1; git diff --stat'")
+        check(setup.commandLine == "git diff --stat",
+              "The live command should start after shell setup")
+        let script = TranscriptToolCall(name: "commandExecution", argument: #"/bin/zsh -lc 'python3 - <<'"'PY'"#)
+        check(script.commandLine == "python3 - <<'PY'", "Keep quoted arguments when a multiline command is clipped")
+        let quoted = TranscriptToolCall(name: "Bash", argument: "echo 'D=/tmp/build; git status'")
+        check(quoted.commandLine == quoted.argument, "Keep assignments inside arguments intact")
+        let image = TranscriptToolCall(name: "imageView", arguments: ["path": "/tmp/preview.png"])
+        check(image?.summary(count: 1) == "Viewed preview.png" && image?.summary(count: 2) == "Viewed 2 images",
+              "Image tools have readable single and grouped titles")
+        var mixed: [TranscriptBlock] = []
+        for (index, name) in ["Bash", "Read", "Edit", "run_command", "run_command"].enumerated() {
+            let argument = name == "Read" || name == "Edit" ? "/src/App.swift" : "pwd"
+            mixed.appendToolCall(.init(name: name, argument: argument), id: String(index))
+        }
+        check(reply(agent("mixed", mixed)).steps.map(\.title) == ["Ran pwd", "Read App.swift", "Edited App.swift", "Ran 2 commands"],
+              "Different kinds stay distinct in the transcript and in Steps")
+        let fork = agent("fork", mixed + [.text("Checking.", id: "note"), tools("last")])
+        let handoff = ForkHandoff.text(of: [fork], from: .codex, fittingIn: 1_000)
+        check(handoff?.contains("[5 tool calls]\n\nChecking.\n\n[1 tool call]") == true,
+              "Forks count consecutive tools once across group boundaries")
+    }
+
     @MainActor
     static func main() throws {
+        try toolRows()
         let prompt: [String: Any] = ["id": "prompt", "type": "userMessage", "content": [["type": "text", "text": "Check fixture"]]]
         let work: [String: Any] = ["id": "tool", "type": "commandExecution", "command": "check fixture"]
         let items = [prompt, item("note", "Checking stderr.", "commentary"), work,

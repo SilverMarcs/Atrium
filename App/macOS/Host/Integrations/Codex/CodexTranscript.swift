@@ -101,6 +101,11 @@ nonisolated enum CodexTranscript {
     /// with the arguments the call was given or the item's own fields.
     private static func toolCall(_ item: [String: Any]) -> TranscriptToolCall? {
         let tool = item["tool"] as? String
+        if item["type"] as? String == "subAgentActivity" {
+            let path = item["agentPath"] as? String
+            let role = path?.split(separator: "/").last.map(String.init)
+            return TranscriptToolCall(name: "subAgentActivity", argument: role, agentSessionID: item["agentThreadId"] as? String)
+        }
         let name = [item["server"] as? String, tool].compactMap(\.self).joined(separator: "/")
         let arguments = item["arguments"] ?? (item["changes"] as? [[String: Any]])?.first ?? item
         return TranscriptToolCall(name: name.isEmpty ? item["type"] as? String : name, arguments: arguments)

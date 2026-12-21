@@ -8,9 +8,10 @@ xcrun swiftc -swift-version 6 -parse-as-library \
   App/Shared/Protocol/Models/{TranscriptBlock,TranscriptMessage,TranscriptPage,TranscriptToolCall,TranscriptRelay,TranscriptQuestionAnswer,AgentQuestion,AgentInteraction,AgentProvider,AgentThreadStatus,MediaSource}.swift \
   App/Shared/Protocol/Wire/WireTranscriptDelta.swift \
   App/Shared/Client/Conversations/PendingPrompt.swift \
-  App/Shared/Chat/{AssistantReply,ConversationTurns}.swift \
+  App/Shared/Chat/{AssistantReply,ConversationTurns,TranscriptBlock+Presentation}.swift \
   App/macOS/Host/Integrations/Codex/{CodexTranscript,CodexLiveConversation,CodexAsyncQuestion,CodexQuestionReply}.swift \
   App/macOS/Host/Orchestration/RelayedMessage.swift \
+  App/macOS/Host/Integrations/Forks/ForkHandoff.swift \
   App/macOS/Host/Integrations/TranscriptToolCalls.swift \
   App/macOS/Host/Integrations/Media/ChatPages.swift \
   scripts/fixtures/reply-progress.swift \

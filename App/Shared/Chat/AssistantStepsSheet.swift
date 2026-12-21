@@ -10,8 +10,9 @@ struct AssistantStepsSheet: View {
         NavigationStack {
             List(steps) { step in
                 AssistantStepRow(step: step)
-                .listRowSeparator(.hidden, edges: .top)
-                .listRowSeparator(.visible, edges: .bottom)
+                    .lineLimit(step.toolCount > 0 ? 2 : nil)
+                    .listRowSeparator(.hidden, edges: .top)
+                    .listRowSeparator(.visible, edges: .bottom)
             }
             .listStyle(.inset)
             .navigationTitle("Steps")

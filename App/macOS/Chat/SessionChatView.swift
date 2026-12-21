@@ -337,11 +337,9 @@ struct SessionChatView: View {
   /// The empty field's text. With only the composer showing, it says what
   /// the agent's doing, as the timeline's footer would.
   private func composerPrompt(status: AgentThreadStatus, toolCall: TranscriptToolCall?) -> String {
-    guard composerOnly, status == .processing || status == .waiting else { return "Message \(task.provider.name)…" }
-    guard let toolCall else { return "\(task.provider.name) is working…" }
-    // The field cuts a long line off.
-    let argument = toolCall.argument?.split(whereSeparator: \.isNewline).first.map(String.init)
-    return [toolCall.name, argument].compactMap { $0 }.joined(separator: " ") + "…"
+    guard composerOnly, status.isWorking else { return "Message \(task.provider.name)…" }
+    guard let activity = TranscriptToolCall.activity(for: toolCall, status: status) else { return "\(task.provider.name) is working…" }
+    return [activity.title, activity.command].compactMap { $0 }.joined(separator: " ") + "…"
   }
 
   /// Reads the task's state when a bubble's menu asks, rather than handing
