@@ -21,6 +21,27 @@ final class ComposerPasteDelegate: NSObject, UITextPasteDelegate {
         field.pasteDelegate = self
     }
 
+    /// UIKit has resolved ordinary text and text files by this point.
+    /// Keep its default concatenation and insertion for small pastes.
+    func textPasteConfigurationSupporting(
+        _ textPasteConfigurationSupporting: any UITextPasteConfigurationSupporting,
+        combineItemAttributedStrings strings: [NSAttributedString],
+        for textRange: UITextRange
+    ) -> NSAttributedString {
+        let result: NSAttributedString
+        if strings.count == 1 {
+            result = strings[0]
+        } else {
+            let combined = NSMutableAttributedString()
+            for string in strings { combined.append(string) }
+            result = combined
+        }
+        if textRange.isEmpty, composer?.attachLargePaste(result.string) == true {
+            return NSAttributedString()
+        }
+        return result
+    }
+
     func textPasteConfigurationSupporting(
         _ textPasteConfigurationSupporting: any UITextPasteConfigurationSupporting,
         transform item: any UITextPasteItem

@@ -37,12 +37,12 @@ struct ComposerTextView: UIViewRepresentable {
         editor.delegate = context.coordinator
         editor.text = text
         context.coordinator.bind(editor, to: composer)
-        pasteDelegate.configure(editor)
         return editor
     }
 
     func updateUIView(_ editor: ComposerEditor, context: Context) {
         context.coordinator.bind(editor, to: composer)
+        pasteDelegate.configure(editor)
         context.coordinator.text = $text
         context.coordinator.isFocused = $isFocused
         context.coordinator.isEditing = $isEditing

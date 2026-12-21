@@ -56,18 +56,17 @@ final class TaskComposer {
         }
     }
 
-    private var ordinaryQuotes: [ComposerQuote] = []
-    /// Passages of the chat quoted with a reply, sent ahead of the draft.
-    /// An edit doesn't take them, so they wait in the ordinary draft.
-    var quotes: [ComposerQuote] { messageEdit == nil ? ordinaryQuotes : [] }
-    /// The quote whose reply is being written or changed in its sheet.
-    var editedQuote: ComposerQuote?
+    private var ordinaryTextAttachments: [ComposerTextAttachment] = []
+    /// Quotes and large pastes stay with the ordinary draft during a message edit.
+    var textAttachments: [ComposerTextAttachment] { messageEdit == nil ? ordinaryTextAttachments : [] }
+    /// The quote or paste being edited in its sheet.
+    var presentedTextAttachment: ComposerTextAttachment?
 
-    /// Whether quotes or images sit above the composer.
-    var hasAttachments: Bool { !quotes.isEmpty || !images.isEmpty }
+    /// Whether text or images sit above the composer.
+    var hasAttachments: Bool { !textAttachments.isEmpty || !images.isEmpty }
 
     /// Whether a "! " draft runs in the project's terminal: only in a chat in
-    /// a project, and not while editing a message, or with quotes or images,
+    /// a project, and not while editing a message, or with attachments,
     /// which only a prompt takes.
     func allowsShellCommand(in item: HostTask?) -> Bool {
         item?.task.workspaceID != nil && messageEdit == nil && !hasAttachments
@@ -93,20 +92,36 @@ final class TaskComposer {
     func quote(_ text: String) {
         let text = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !text.isEmpty, messageEdit == nil else { return }
-        editedQuote = ComposerQuote(text: text)
+        presentedTextAttachment = .quote(text)
     }
 
-    /// Adds a new quote, or keeps a changed reply.
-    func save(_ quote: ComposerQuote) {
-        if let index = ordinaryQuotes.firstIndex(where: { $0.id == quote.id }) {
-            ordinaryQuotes[index] = quote
+    /// Keep large pastes out of the editor's per-keystroke layout. Replacing
+    /// selected text and editing a sent message still use native paste.
+    func attachLargePaste(_ text: String) -> Bool {
+        let threshold = 4_000
+        guard messageEdit == nil, (selection?.length ?? 0) == 0,
+              !text.dropFirst(threshold - 1).isEmpty,
+              let first = text.first(where: { !$0.isWhitespace }) else { return false }
+        // An attachment would turn a terminal command into an agent prompt.
+        if !hasAttachments {
+            if ShellCommandDraft.prefixLocation(in: draft) != nil { return false }
+            if first == "!", draft.allSatisfy(\.isWhitespace), ShellCommandDraft(text) != nil { return false }
+        }
+        ordinaryTextAttachments.append(ComposerTextAttachment(kind: .paste, text: text))
+        return true
+    }
+
+    /// Adds a new quote or updates an existing card in place.
+    func save(_ attachment: ComposerTextAttachment) {
+        if let index = ordinaryTextAttachments.firstIndex(where: { $0.id == attachment.id }) {
+            ordinaryTextAttachments[index] = attachment
         } else {
-            ordinaryQuotes.append(quote)
+            ordinaryTextAttachments.append(attachment)
         }
     }
 
-    func remove(_ quote: ComposerQuote) {
-        ordinaryQuotes.removeAll { $0.id == quote.id }
+    func remove(_ attachment: ComposerTextAttachment) {
+        ordinaryTextAttachments.removeAll { $0.id == attachment.id }
     }
 
     /// Why an image or item couldn't be attached, until it's been shown.
@@ -177,7 +192,7 @@ final class TaskComposer {
 
     var remainingImageSlots: Int { max(Self.maxImages - images.count - (messageEdit?.images.count ?? 0), 0) }
 
-    /// Whether there's a prompt, a quote or an image to send.
+    /// Whether there's a prompt or an attachment to send.
     var hasContent: Bool {
         !draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || hasAttachments || messageEdit?.images.isEmpty == false
     }
@@ -250,7 +265,7 @@ final class TaskComposer {
     func receive(_ content: ComposerPasteContent) throws {
         switch content {
         case .text(let text):
-            draft += text
+            if !attachLargePaste(text) { draft += text }
         case .image(let image):
             try attachPastedImage(image)
         }
@@ -306,7 +321,7 @@ final class TaskComposer {
             return runInTerminal(shellCommand.command, in: workspaceID, for: item)
         }
         guard hasContent else { return false }
-        let text = ComposerQuote.prompt(quoting: quotes, draft: draft)
+        let text = ComposerTextAttachment.prompt(attachments: textAttachments, draft: draft)
         let task = item.task
         guard task.actions.contains(.prompt) else {
             item.host.actionError = task.status == .waiting
@@ -316,13 +331,13 @@ final class TaskComposer {
         }
         if mode == .queue, task.status.isWorking {
             provideFeedback(.send)
-            queue(text, images: images, to: item)
+            queue(text, to: item)
         } else {
             _ = send(text, images: images.map(\.data), to: item, animator: animator, from: sourceFrame)
         }
         draft = ""
         images = []
-        ordinaryQuotes = []
+        ordinaryTextAttachments = []
         return true
     }
 
@@ -348,17 +363,14 @@ final class TaskComposer {
 
     /// Has the prompt wait for the agent's turn to end. One the host turns
     /// down comes back to the composer, if it's still empty.
-    private func queue(_ text: String, images: [ComposerImage], to item: HostTask) {
+    private func queue(_ text: String, to item: HostTask) {
         isQueueingPrompt = true
-        Task {
+        Task { [draft, images, textAttachments] in
             defer { isQueueingPrompt = false }
             do {
                 try await item.host.queuePrompt(text, images: images.map(\.data), to: item.task.id)
             } catch {
-                if !hasContent {
-                    draft = text
-                    self.images = images
-                }
+                restoreIfEmpty(draft, images: images, attachments: textAttachments)
                 item.host.actionError = error.localizedDescription
             }
         }
@@ -390,25 +402,31 @@ final class TaskComposer {
     /// Whether there's a draft to put aside in the scratchpad.
     var hasScratchpadContent: Bool { messageEdit == nil && hasContent }
 
-    /// Moves the draft, its quotes and its images into the project's
+    /// Moves the draft, its text attachments and its images into the project's
     /// scratchpad. One the host turns down comes back to the composer, if
     /// it's still empty.
     func addToScratchpad(of item: HostTask) {
         guard hasScratchpadContent, let workspaceID = item.task.workspaceID else { return }
-        let (draft, images, quotes) = (draft, images, ordinaryQuotes)
+        let (draft, images, textAttachments) = (draft, images, ordinaryTextAttachments)
         self.draft = ""
         self.images = []
-        ordinaryQuotes = []
+        ordinaryTextAttachments = []
         provideFeedback(.scratchpad)
         Task {
             do {
-                let text = ComposerQuote.prompt(quoting: quotes, draft: draft)
+                let text = ComposerTextAttachment.prompt(attachments: textAttachments, draft: draft)
                 _ = try await item.host.request(.workspace(id: workspaceID, action: .addToScratchpad(text: text, images: images.map(\.data))))
             } catch {
-                if !hasContent { (self.draft, self.images, ordinaryQuotes) = (draft, images, quotes) }
+                restoreIfEmpty(draft, images: images, attachments: textAttachments)
                 item.host.actionError = error.localizedDescription
             }
         }
+    }
+
+    /// Keep the original cards on failure, even if a message edit is now on screen.
+    private func restoreIfEmpty(_ text: String, images: [ComposerImage], attachments: [ComposerTextAttachment]) {
+        guard ordinaryDraft.isEmpty, ordinaryImages.isEmpty, ordinaryTextAttachments.isEmpty else { return }
+        (ordinaryDraft, ordinaryImages, ordinaryTextAttachments) = (text, images, attachments)
     }
 
     /// Puts text, such as a reply's selection or a draft written in the

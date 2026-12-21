@@ -14,19 +14,26 @@ nonisolated struct ShellCommandDraft: Equatable, Sendable {
     /// From the "!" to the end of the command, in UTF-16 offsets, for the editor to tint.
     let range: NSRange
 
-    init?(_ draft: String) {
+    /// Also recognizes a bare "! " before the user pastes a command.
+    static func prefixLocation(in draft: String) -> Int? {
         let text = draft as NSString
         // A draft starting on a blank line still counts.
         let start = text.rangeOfCharacter(from: CharacterSet.whitespacesAndNewlines.inverted)
         guard start.location != NSNotFound, text.character(at: start.location) == Self.bang,
               start.location + 1 < text.length,
               Self.isBlank(text.character(at: start.location + 1)) else { return nil }
-        let rest = text.substring(from: start.location + 1)
+        return start.location
+    }
+
+    init?(_ draft: String) {
+        guard let start = Self.prefixLocation(in: draft) else { return nil }
+        let text = draft as NSString
+        let rest = text.substring(from: start + 1)
         let command = rest.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !command.isEmpty, Self.looksLikeCommand(command) else { return nil }
         self.command = command
         let end = text.rangeOfCharacter(from: CharacterSet.whitespacesAndNewlines.inverted, options: .backwards).upperBound
-        range = NSRange(location: start.location, length: end - start.location)
+        range = NSRange(location: start, length: end - start)
     }
 
     // MARK: - Reading it

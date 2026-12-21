@@ -12,12 +12,14 @@ final class ComposerPasteDelegate {
         self.composer = composer
     }
 
-    /// Takes the pasteboard's images and files, returning whether there
-    /// were any. Anything else is left for the editor to paste as text.
+    /// Leave ordinary text to the editor for native insertion and undo.
     func paste(from pasteboard: NSPasteboard, into editor: NSTextView) -> Bool {
         guard let composer else { return false }
         let items = Self.attachableItems(on: pasteboard)
-        guard !items.isEmpty else { return false }
+        guard !items.isEmpty else {
+            guard let text = pasteboard.string(forType: .string) else { return false }
+            return composer.attachLargePaste(text)
+        }
         Task { [weak editor] in
             for item in items {
                 do {
@@ -41,6 +43,7 @@ final class ComposerPasteDelegate {
                     }
                     switch content {
                     case .text(let text):
+                        if composer.attachLargePaste(text) { continue }
                         // The editor may have moved on to another chat's draft meanwhile.
                         if let editor, editor.window?.firstResponder === editor, editor.string == composer.draft {
                             editor.insertText(text, replacementRange: editor.selectedRange())

@@ -2,7 +2,7 @@ import SwiftMarkdownView
 import SwiftUI
 
 /// Offers Quote and Scratchpad for text selected in the agent's replies, and
-/// presents the sheet that writes or changes a quote's reply. A subagent
+/// presents the editor for quotes and pasted text. A subagent
 /// answers only to its own agent, so it offers neither.
 struct ReplySelectionActions: ViewModifier {
     @Bindable var composer: TaskComposer
@@ -28,10 +28,8 @@ struct ReplySelectionActions: ViewModifier {
                 }
                 return actions
             }
-            .sheet(item: $composer.editedQuote) { quote in
-                ComposerQuoteSheet(quote: quote, isNew: !composer.quotes.contains { $0.id == quote.id }) {
-                    composer.save($0)
-                }
+            .sheet(item: $composer.presentedTextAttachment) { attachment in
+                ComposerTextAttachmentSheet(attachment: attachment, save: composer.save)
             }
     }
 }
