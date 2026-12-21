@@ -86,20 +86,12 @@ struct ComposerBar<Accessory: View>: View {
         true
         #endif
     }
-    private var isModelMenuCompact: Bool {
+    private var usesCompactControls: Bool {
         #if os(macOS)
         !isExpanded
         #else
         // Keep the context ring laid out with the model picker while both are hidden.
         false
-        #endif
-    }
-    /// The Mac's smaller resting circle takes a smaller plus.
-    private var attachFont: Font {
-        #if os(macOS)
-        isExpanded ? .title2 : .title3
-        #else
-        .title2
         #endif
     }
     private var showsAttach: Bool { item?.task.actions.contains(.attachImages) != false }
@@ -169,7 +161,7 @@ struct ComposerBar<Accessory: View>: View {
                             ComposerAttachmentMenu(item: item) {
                                 Label { Text("Attach") } icon: { ComposerAttachGlyph(composer: composer) }
                                     .labelStyle(.iconOnly)
-                                    .font(attachFont)
+                                    .font(usesCompactControls ? .title3 : .title2)
                                     .hiddenWhileComposerCollapsed()
                                     .frame(maxWidth: .infinity, maxHeight: .infinity)
                                     .contentShape(.circle)
@@ -265,7 +257,7 @@ struct ComposerBar<Accessory: View>: View {
                     .composerBarPart(.editor)
 
                     if let item, item.offersComposerMenus {
-                        ComposerModelMenu(item: item, isCompact: isModelMenuCompact)
+                        ComposerModelMenu(item: item, isCompact: usesCompactControls)
                             .opacity(isModelMenuVisible ? 1 : 0)
                             .allowsHitTesting(isModelMenuVisible)
                             .accessibilityHidden(!isModelMenuVisible)
@@ -300,6 +292,7 @@ struct ComposerBar<Accessory: View>: View {
                     // composer states, outside Liquid Glass's content animation.
                     ComposerBarActionButton(
                         action: action,
+                        isCompact: usesCompactControls,
                         isEditing: composer.messageEdit != nil,
                         runsInTerminal: composer.shellCommand(for: item) != nil,
                         followUp: item?.task.status.isWorking == true ? sendMode : nil,

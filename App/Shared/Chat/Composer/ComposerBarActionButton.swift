@@ -5,6 +5,7 @@ struct ComposerBarActionButton: View {
     enum Action { case send, stop }
 
     let action: Action
+    let isCompact: Bool
     let isEditing: Bool
     /// Whether Send runs the draft's command in the project's terminal.
     let runsInTerminal: Bool
@@ -13,9 +14,11 @@ struct ComposerBarActionButton: View {
     let isBusy: Bool
     let perform: () -> Void
 
-    @ScaledMetric(relativeTo: .body) private var diameter = ComposerBarLayout.actionDiameter
+    @ScaledMetric(relativeTo: .body) private var regularDiameter = ComposerBarLayout.actionDiameter
+    @ScaledMetric(relativeTo: .body) private var compactDiameter: CGFloat = 22
 
     var body: some View {
+        let diameter = isCompact ? compactDiameter : regularDiameter
         Button(role: action == .stop ? .destructive : nil) {
             guard isEnabled && !isBusy else { return }
             perform()
@@ -36,7 +39,7 @@ struct ComposerBarActionButton: View {
                             Image(systemName: symbol)
                         }
                     }
-                    .font(ComposerBarLayout.actionFont)
+                    .font(isCompact ? .subheadline : ComposerBarLayout.actionFont)
                     .bold(action == .send)
                     .foregroundStyle(.white)
                     .opacity(isBusy ? 0 : isDimmed ? 0.45 : 1)
