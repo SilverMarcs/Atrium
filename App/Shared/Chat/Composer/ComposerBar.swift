@@ -3,14 +3,14 @@ import SwiftUI
 /// The task's composer, along the bottom edge above the keyboard, on iPhone
 /// and iPad alike, and along the bottom of the Mac's chat.
 ///
-/// At rest the attachment button sits beside a field showing the draft's
-/// first line, with dictation and Send inside it.
-/// On iOS, focusing it grows the glass into one panel across the width, with
+/// At rest it looks like the bottom bar it replaced: the attachment button
+/// beside a field showing the draft's first line, with dictation inside it.
+/// Focusing it grows the field's glass into one panel across the width, with
 /// the whole draft above a row of the attachment button, dictation and Send.
 /// Losing focus, by sending, going back or dragging the keyboard away,
 /// collapses it again with the draft kept.
 ///
-/// On Mac it stays inline when focused, with a compact model menu in
+/// On Mac it rests inline too, focused or not, with a compact model menu in
 /// the field, and only expands once the draft outgrows the field's one
 /// line. Expanded, its row also holds the chat's permission menu after the
 /// attachment button and its model menu before dictation.
@@ -86,12 +86,20 @@ struct ComposerBar<Accessory: View>: View {
         true
         #endif
     }
-    private var usesCompactControls: Bool {
+    private var isModelMenuCompact: Bool {
         #if os(macOS)
         !isExpanded
         #else
         // Keep the context ring laid out with the model picker while both are hidden.
         false
+        #endif
+    }
+    /// The Mac's smaller resting circle takes a smaller plus.
+    private var attachFont: Font {
+        #if os(macOS)
+        isExpanded ? .title2 : .title3
+        #else
+        .title2
         #endif
     }
     private var showsAttach: Bool { item?.task.actions.contains(.attachImages) != false }
@@ -161,7 +169,7 @@ struct ComposerBar<Accessory: View>: View {
                             ComposerAttachmentMenu(item: item) {
                                 Label { Text("Attach") } icon: { ComposerAttachGlyph(composer: composer) }
                                     .labelStyle(.iconOnly)
-                                    .font(usesCompactControls ? .title3 : .title2)
+                                    .font(attachFont)
                                     .hiddenWhileComposerCollapsed()
                                     .frame(maxWidth: .infinity, maxHeight: .infinity)
                                     .contentShape(.circle)
@@ -191,6 +199,17 @@ struct ComposerBar<Accessory: View>: View {
                             .composerBarPart(.cancelEdit)
                         }
 
+                        // The resting circle joins the panel's glass. Its
+                        // content is drawn above the container so the glass
+                        // transition cannot fade the action itself.
+                        ComposerBarActionGlass(
+                            action: action,
+                            isExpanded: isExpanded,
+                            isCollapsed: isCollapsed,
+                            isEnabled: action == .stop || (item != nil && composer.canSend),
+                            isBusy: composer.sendState(for: item) == .sending
+                        )
+                        .composerBarPart(.action)
                         #if os(iOS)
                         // Both overlaid layouts must reserve the same menu
                         // row, including when editing at a narrow iPad width.
@@ -256,7 +275,7 @@ struct ComposerBar<Accessory: View>: View {
                     .composerBarPart(.editor)
 
                     if let item, item.offersComposerMenus {
-                        ComposerModelMenu(item: item, isCompact: usesCompactControls)
+                        ComposerModelMenu(item: item, isCompact: isModelMenuCompact)
                             .opacity(isModelMenuVisible ? 1 : 0)
                             .allowsHitTesting(isModelMenuVisible)
                             .accessibilityHidden(!isModelMenuVisible)
@@ -275,7 +294,6 @@ struct ComposerBar<Accessory: View>: View {
                     if dictationSettings.isEnabled {
                         ComposerDictationButton(composer: composer, isInline: true, symbolScale: .large)
                             .buttonStyle(.plain)
-                            .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
                             .composerBarPart(.dictation)
                     }
 
@@ -291,7 +309,7 @@ struct ComposerBar<Accessory: View>: View {
                     // composer states, outside Liquid Glass's content animation.
                     ComposerBarActionButton(
                         action: action,
-                        isCompact: usesCompactControls,
+                        isExpanded: isExpanded,
                         isEditing: composer.messageEdit != nil,
                         followUp: item?.task.status.isWorking == true ? sendMode : nil,
                         isEnabled: action == .stop || (item != nil && composer.canSend),
@@ -299,7 +317,6 @@ struct ComposerBar<Accessory: View>: View {
                     ) {
                         if action == .send { send() } else if let item { composer.stop(item) }
                     }
-                    .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
                     .composerBarPart(.action)
 
                 }
