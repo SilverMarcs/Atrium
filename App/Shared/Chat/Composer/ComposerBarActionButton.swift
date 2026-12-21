@@ -21,6 +21,8 @@ struct ComposerBarActionButton: View {
     @ScaledMetric(relativeTo: .body) private var expandedDiameter = 34
     #endif
 
+    private var diameter: CGFloat { isExpanded ? expandedDiameter : ComposerBarLayout.restingButtonSize }
+
     var body: some View {
         Button(role: action == .stop ? .destructive : nil) {
             guard isEnabled && !isBusy else { return }
@@ -29,18 +31,23 @@ struct ComposerBarActionButton: View {
             Circle()
                 .fill(action == .stop ? .red : .accentColor)
                 .opacity(fillOpacity)
-                .frame(width: isExpanded ? expandedDiameter : ComposerBarLayout.restingButtonSize,
-                       height: isExpanded ? expandedDiameter : ComposerBarLayout.restingButtonSize)
+                .frame(width: diameter, height: diameter)
                 .frame(width: cell, height: cell)
                 .overlay {
-                    // The symbol stays centered in the same cell and keeps the
-                    // same font while only the circle changes size.
-                    Label(title, systemImage: symbol)
-                        .labelStyle(.iconOnly)
-                        .font(symbolFont)
-                        .bold(action == .send)
-                        .foregroundStyle(action == .stop && !isExpanded ? .red : .white)
-                        .opacity(isBusy ? 0 : isDimmed ? 0.45 : 1)
+                    Group {
+                        if action == .send, !isEditing, !runsInTerminal, let followUp {
+                            Image(systemName: followUp.symbol)
+                                .resizable()
+                                .scaledToFit()
+                                .frame(width: diameter / 2, height: diameter / 2)
+                        } else {
+                            Image(systemName: symbol)
+                        }
+                    }
+                    .font(symbolFont)
+                    .bold(action == .send)
+                    .foregroundStyle(action == .stop && !isExpanded ? .red : .white)
+                    .opacity(isBusy ? 0 : isDimmed ? 0.45 : 1)
                 }
                 .overlay {
                     if isBusy {
@@ -76,7 +83,7 @@ struct ComposerBarActionButton: View {
 
     private var symbol: String {
         switch action {
-        case .send: isEditing ? "checkmark" : runsInTerminal ? "terminal" : followUp?.symbol ?? "arrow.up"
+        case .send: isEditing ? "checkmark" : runsInTerminal ? "terminal" : "arrow.up"
         case .stop: "stop.fill"
         }
     }
