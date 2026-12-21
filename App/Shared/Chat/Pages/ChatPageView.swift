@@ -32,7 +32,7 @@ private struct ChatPageInline: View {
     /// The page's own height, or the height it had when last shown, capped so
     /// a page sized to the view's height can't keep growing it.
     private var height: CGFloat {
-        min(model?.contentHeight ?? ChatPageModel.lastHeight(of: page) ?? 40, 2000)
+        min(model?.contentHeight ?? ChatPageModel.lastHeight(of: page) ?? 40, 20_000)
     }
 
     var body: some View {

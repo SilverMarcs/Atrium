@@ -31,6 +31,18 @@ nonisolated struct ChatPageSymbols: URLSchemeHandler {
         }
     }
 
+    #if os(macOS)
+    /// Standalone exports and draft previews have no symbol scheme handler.
+    static func inlined(in page: String) -> [String: Data] {
+        var symbols: [String: Data] = [:]
+        for match in page.matches(of: /data-symbol\s*=\s*\\?["']?([\w.-]+)/) {
+            let name = String(match.1)
+            if symbols[name] == nil { symbols[name] = png(named: name) }
+        }
+        return symbols
+    }
+    #endif
+
     /// The symbol drawn opaque on clear; nil for a name SF Symbols doesn't have.
     static func png(named name: String) -> Data? {
         #if os(macOS)

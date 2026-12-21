@@ -22,19 +22,28 @@ enum ChatPageScripts {
         --muted:color-mix(in srgb,var(--foreground) 8%,transparent);
         --border:color-mix(in srgb,var(--foreground) 12%,transparent);
         --accent:color-mix(in srgb,var(--primary) 14%,transparent);
-        --popover-foreground:var(--foreground);--viz-series-1:var(--primary)}
+        --popover-foreground:var(--foreground);--viz-series-1:var(--primary);
+        --secondary:var(--muted);--secondary-foreground:var(--foreground);--ring:var(--primary);
+        --info:var(--viz-series-6);--info-foreground:var(--foreground);--success-foreground:var(--foreground);
+        --destructive-foreground:var(--foreground);--warning-foreground:var(--foreground);
+        --code-background:var(--muted);--code-foreground:var(--foreground);--accent-surface:var(--accent);
+        --destructive-surface:color-mix(in srgb,var(--destructive) 14%,transparent);
+        --warning-surface:color-mix(in srgb,var(--warning) 14%,transparent);
+        --chart-1:var(--viz-series-1);--chart-2:var(--viz-series-2);--chart-3:var(--viz-series-3);
+        --chart-4:var(--viz-series-4);--chart-5:var(--viz-series-5);--chart-6:var(--viz-series-6)}
         """
 
     /// Goes in first, so the page's own styles win over it, except its
     /// background: the page sits on the window's own, whatever it paints.
     private static let components = """
-        html{font:-apple-system-body;font-family:var(--font-sans);color:var(--foreground);
+        html{box-sizing:border-box;padding:8px;font-size:14px;line-height:1.5;-webkit-font-smoothing:antialiased;font-family:var(--font-sans);color:var(--foreground);
         -webkit-text-size-adjust:100%}
+        :where(:focus-visible){outline:2px solid var(--ring);outline-offset:-2px}
         html,body{background:transparent!important}body{margin:0}code,kbd,pre,samp{font-family:var(--font-mono)}
         h1,h2,h3{font-weight:500;line-height:1.3;margin:0 0 .5em}h1{font-size:1.4em}h2{font-size:1.2em}h3{font-size:1.05em}
         p{margin:0 0 .75em}a{color:var(--accent-foreground)}b,strong,th{font-weight:500}
         .card{background:var(--card);color:var(--card-foreground);border-radius:var(--radius);padding:16px}
-        .grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(160px,1fr));gap:12px}
+        .grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(160px,100%),1fr));gap:12px}
         .row{display:flex;flex-wrap:wrap;align-items:center;gap:8px}
         .stat-label,.muted{color:var(--muted-foreground)}.stat-label{font-size:.85em}
         .stat-value{font-size:1.6em;font-weight:500;line-height:1.2;margin-top:2px}
@@ -44,7 +53,7 @@ enum ChatPageScripts {
         th{color:var(--muted-foreground);font-size:.85em}tbody tr:last-child td{border-bottom:0}
         .btn{font:inherit;color:var(--foreground);background:var(--muted);border:0;border-radius:999px;padding:5px 14px}
         .btn-primary,.btn[aria-pressed=true]{background:var(--primary);color:var(--primary-foreground)}
-        .tabs{display:inline-flex;gap:2px;padding:2px;margin-bottom:12px;background:var(--muted);border-radius:999px}
+        .tabs{display:inline-flex;flex-wrap:wrap;gap:2px;padding:2px;margin-bottom:12px;background:var(--muted);border-radius:999px}
         .tabs [role=tab]{font:inherit;font-size:.9em;color:var(--muted-foreground);background:none;border:0;border-radius:999px;padding:4px 14px}
         .tabs [role=tab][aria-selected=true]{color:var(--foreground);background:var(--popover);box-shadow:0 1px 2px rgb(0 0 0/.12)}
         [role=tabpanel][hidden]{display:none}
@@ -116,8 +125,14 @@ enum ChatPageScripts {
         (function(){\
         var s=document.createElement("style");s.textContent="html,body{overflow:hidden!important}";\
         document.documentElement.append(s);\
-        function post(){var b=document.body;if(!b)return;var c=getComputedStyle(b);\
-        window.webkit.messageHandlers.\(heightMessage).postMessage(Math.ceil(b.scrollHeight+parseFloat(c.marginTop)+parseFloat(c.marginBottom)));}\
-        new ResizeObserver(post).observe(document.body);post();})();
+        function post(){window.webkit.messageHandlers.\(heightMessage).postMessage(\(contentHeight));}\
+        new ResizeObserver(post).observe(document.documentElement);post();})();
+        """
+
+    /// Measure the root box including its gutter, independent of the current viewport height.
+    static let contentHeight = """
+        Math.ceil(Math.max(document.documentElement.getBoundingClientRect().height,
+            document.body.getBoundingClientRect().top + document.body.scrollHeight +
+            parseFloat(getComputedStyle(document.documentElement).paddingBottom)))
         """
 }

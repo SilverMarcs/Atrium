@@ -188,33 +188,42 @@ struct HostTools {
                 run: requestSecret
             ),
             Tool(
+                name: "preview_page",
+                description: """
+                    Check a self-contained HTML diagram privately before show_page. Returns a screenshot, content height \
+                    and horizontal overflow. Check both desktop (728px) and phone (360px). Inline CSS, scripts and \
+                    images for preview. Local files and network resources are unavailable here. See show_page for layout.
+                    """,
+                properties: [
+                    "file": ToolSchema.string("Absolute path to the HTML document."),
+                    "width": ToolSchema.integer("CSS pixels, 240 to 1600. Default 728."),
+                    "appearance": ToolSchema.choice(["light", "dark"]),
+                ],
+                required: ["file"], audience: .localAgents, isEnabled: { $0.isVisualizationsEnabled },
+                alwaysLoads: true, reply: previewPage
+            ),
+            Tool(
                 name: ChatPages.toolName,
                 description: """
-                    Shows an HTML page file, such as a chart, diagram or mockup, inline in your reply. Use it only when a \
-                    visual says more than text or an image, or the user asks to see something; tables and lists stay in \
-                    Markdown. Use it instead of a hosted page or artifact unless the user asks for one, and never start a \
-                    server or open a browser for it. Show a page when it's final, at most one per reply, without \
-                    describing it in your text; to revise it, edit the file and show it again.
+                    Show a finished HTML chart, diagram or mockup inline above your final reply. Use a chart for trends \
+                    or comparisons and show requested visuals here. Check with preview_page first, fix clipping, overlaps \
+                    and unreadable labels at both widths, then show the final file once. Don't announce or repeat it. \
+                    Never start a server or open a browser for this. Inline styles and scripts. The published page can \
+                    also load images by absolute path or relative to the task folder.
 
-                    One point per page, under about 600px tall; put more behind tabs or toggles. Inline styles and \
-                    scripts. Images load by absolute path or relative to the task folder; for a folder of them outside the task folder, write its path \
-                    as a quoted string ending in `/`, as in `const base='/path/to/images/';`, and the page may load from it.
-                    Layout: the page is as wide as the reply, 320px on iPhone to about 900px on Mac, so let it reflow \
-                    (SVGs with a viewBox and width:100%) and fix no width over 320px. No outer card, border, banner \
-                    title, side padding or page background. Charts get fixed pixel heights.
-                    Classes, never restyled: .card (the only boxed surface, never nested), .grid (equal columns that \
-                    stack when narrow), .row (wrapping inline group), .stat-label and .stat-value in a .card, .btn, \
-                    .btn-primary, .muted, .small, .num (right-aligned). Tables are styled. Tabs: a .tabs role=tablist of \
-                    role=tab buttons whose aria-controls name role=tabpanel elements, one aria-selected=true and the \
-                    other panels hidden; Diffs switches them. data-tooltip on any element or SVG mark shows a tooltip. \
-                    <i data-symbol="chart.bar.fill"></i> draws any SF Symbol in the text's size and color.
-                    Style: font weights 400 and 500; no custom font sizes (.small for secondary text, 12px SVG labels); \
-                    at most one short heading. Series colors only on chart marks; text and axes in --foreground or \
-                    --muted-foreground. Thin neutral gridlines, values labeled directly, a legend only for 2+ series.
-                    Colors, for light and dark, never fixed ones: --foreground, --muted-foreground, --background (only \
-                    for marks cutting through others), --card, --muted, --border, --popover, --primary (Diffs’ green) \
-                    and --primary-foreground, --accent (soft green wash) and --accent-foreground, --success, --warning, \
-                    --destructive, --viz-series-1 to 6. Also --font-sans, --font-mono, --radius.
+                    The frame follows the reply width (about 728px on desktop, 320–390px on phones) and fits content up \
+                    to 20,000px tall. Use fluid widths. Reflow diagrams at narrow widths, stacking nodes and rerouting \
+                    connectors as needed so labels stay readable. Wrap wide tables in an overflow-x:auto container. Give \
+                    charts fixed pixel heights. Let content determine page height. Avoid vh and 100% html/body heights.
+                    Leave html, body and the outer element transparent with no outer card, border, banner title or side \
+                    padding. An overridable 8px gutter protects shadows and focus rings. Give individual boxes that \
+                    need backgrounds 16px padding and var(--radius) corners.
+
+                    The base sheet sets text and font. Use theme CSS variables for light and dark mode instead of fixed \
+                    colors: --background, --foreground, --muted, --card, --popover, --secondary, --border, --ring, \
+                    --primary, --accent, --destructive, --warning, --success, --info, --code-background (most have a \
+                    matching -foreground, accent, destructive and warning also have -surface), --chart-1 to --chart-6, \
+                    --radius, --font-sans, --font-mono.
                     """,
                 properties: [
                     "title": ToolSchema.string(),
@@ -531,17 +540,30 @@ struct HostTools {
 
     /// The page shows from the call in the chat's history, which Atrium reads
     /// as it does the rest of the reply; this checks the file is one it can show.
-    private func showPage(_ call: ToolCall) throws -> String {
-        let title = try call.required("title")
+    private func pageFile(_ call: ToolCall) throws -> URL {
         let path = try call.required("file")
         // The chat shows any file it can read, so the call fails only for one it can't.
         guard path.hasPrefix("/") else { throw Failure("Give the page's absolute path.") }
-        guard let size = (try? URL(filePath: path).resourceValues(forKeys: [.fileSizeKey]))?.fileSize else {
+        let url = URL(filePath: path).resolvingSymlinksInPath()
+        guard let values = try? url.resourceValues(forKeys: [.isRegularFileKey, .fileSizeKey]),
+              values.isRegularFile == true, let size = values.fileSize else {
             throw Failure("There's no file at \(path).")
         }
         guard size <= ChatPages.maximumFileSize else {
             throw Failure("The page is too large; keep it under \(ChatPages.maximumFileSize / 1024 / 1024) MB.")
         }
+        return url
+    }
+
+    private func previewPage(_ call: ToolCall) async throws -> ToolServer.Reply {
+        let width = call.int("width") ?? 728
+        guard (240...1600).contains(width) else { throw Failure("Use a width from 240 to 1600.") }
+        return try await ChatPagePreview.render(pageFile(call), width: width, appearance: call.string("appearance"))
+    }
+
+    private func showPage(_ call: ToolCall) throws -> String {
+        let title = try call.required("title")
+        _ = try pageFile(call)
         if let caller = call.caller { refreshTranscript(caller) }
         return "Shown in the chat as “\(title)”."
     }
