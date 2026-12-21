@@ -1,20 +1,17 @@
 import SwiftUI
 
-/// Every step behind a reply, in order: each run of tool calls as its count,
-/// progress notes, and each agent or background job that reported back.
+/// The selected run or the finished reply, in transcript order.
 struct AssistantStepsSheet: View {
     let steps: [TranscriptBlock]
+    var isActivity = false
     @Environment(\.dismiss) private var dismiss
 
     var body: some View {
         NavigationStack {
-            List(steps) { step in
-                AssistantStepRow(step: step)
-                    .lineLimit(step.toolCount > 0 ? 2 : nil)
-                    .listRowSeparator(.hidden, edges: .top)
-                    .listRowSeparator(.visible, edges: .bottom)
+            Group {
+                // A live chip already selects one run.
+                if isActivity { details(steps) } else { overview }
             }
-            .listStyle(.inset)
             .navigationTitle("Steps")
             #if os(iOS)
             .toolbarTitleDisplayMode(.inline)
@@ -30,5 +27,44 @@ struct AssistantStepsSheet: View {
         #else
         .presentationDetents([.medium, .large])
         #endif
+    }
+
+    private var overview: some View {
+        List(AssistantReply.rows(in: steps)) { row in
+            if let text = row.text {
+                MarkdownText(text: text)
+            } else {
+                NavigationLink {
+                    details(row.blocks)
+                        .navigationTitle("Details")
+                        #if os(iOS)
+                        .toolbarTitleDisplayMode(.inline)
+                        #endif
+                } label: {
+                    HStack(spacing: 12) {
+                        ActivityCountsLabel(steps: row.blocks)
+                            .monospacedDigit()
+                            .foregroundStyle(.secondary)
+                            .layoutPriority(1)
+                        if let latest = row.blocks.last {
+                            Text.toolLabel(latest, compact: true)
+                                .lineLimit(1)
+                                .truncationMode(.middle)
+                        }
+                    }
+                    .font(.subheadline)
+                }
+            }
+        }
+        .listStyle(.inset)
+    }
+
+    private func details(_ blocks: [TranscriptBlock]) -> some View {
+        List(blocks) { step in
+            AssistantStepRow(step: step)
+                .listRowSeparator(.hidden, edges: .top)
+                .listRowSeparator(.visible, edges: .bottom)
+        }
+        .listStyle(.inset)
     }
 }

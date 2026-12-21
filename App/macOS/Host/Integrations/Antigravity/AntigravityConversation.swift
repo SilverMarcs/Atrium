@@ -3,8 +3,7 @@ import Foundation
 /// A session's conversation, built from the `session/update`s Antigravity
 /// sends: `session/load` replays a saved one the way a turn streams, so both
 /// end up as the same messages with the same IDs. Thoughts are left out, and
-/// tool calls are counted, keeping only the latest call's name and one
-/// argument, so clients never receive output or diffs.
+/// each tool keeps only its name and a short argument, never output or diffs.
 nonisolated struct AntigravityConversation {
     private enum Entry {
         case prompt(text: String, thumbnails: [Data], isSteer: Bool)
@@ -13,7 +12,7 @@ nonisolated struct AntigravityConversation {
 
     private enum Part {
         case text(String)
-        case tools(Int, latest: TranscriptToolCall?)
+        case tool(TranscriptToolCall?)
         /// A page shown with Atrium's `show_page` tool.
         case page(TranscriptBlock)
         /// The turn was stopped, which a replay doesn't tell.
@@ -53,7 +52,7 @@ nonisolated struct AntigravityConversation {
                 for (index, part) in parts.enumerated() {
                     switch part {
                     case .text(let text): blocks.append(.text(text, id: "\(id).\(index)"))
-                    case .tools(let count, let latest): blocks.append(.tools(count: count, latest: latest, id: "\(id).\(index)"))
+                    case .tool(let call): blocks.appendToolCall(call, id: "\(id).\(index)")
                     case .page(let page): blocks.append(page)
                     case .stopped: blocks.append(.event(.stopped, id: "\(id).\(index)"))
                     }
@@ -138,13 +137,7 @@ nonisolated struct AntigravityConversation {
                 return true
             }
             let call = TranscriptToolCall(name: update["name"] as? String, arguments: update["rawInput"])
-            appendToReply { parts in
-                if case .tools(let count, let latest)? = parts.last, TranscriptToolCall.canGroup(latest, call) {
-                    parts[parts.count - 1] = .tools(count + 1, latest: call)
-                } else {
-                    parts.append(.tools(1, latest: call))
-                }
-            }
+            appendToReply { $0.append(.tool(call)) }
             return true
         default:
             return false

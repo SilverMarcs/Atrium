@@ -339,7 +339,7 @@ struct SessionChatView: View {
   private func composerPrompt(status: AgentThreadStatus, toolCall: TranscriptToolCall?) -> String {
     guard composerOnly, status.isWorking else { return "Message \(task.provider.name)…" }
     guard let activity = TranscriptToolCall.activity(for: toolCall, status: status) else { return "\(task.provider.name) is working…" }
-    return [activity.title, activity.command].compactMap { $0 }.joined(separator: " ") + "…"
+    return activity + "…"
   }
 
   /// Reads the task's state when a bubble's menu asks, rather than handing

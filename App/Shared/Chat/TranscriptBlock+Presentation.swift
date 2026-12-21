@@ -3,21 +3,26 @@ import Foundation
 extension TranscriptBlock {
     var symbolName: String {
         if text != nil { return "text.bubble" }
-        if let reporter { return reporter.event == nil ? "arrowshape.turn.up.backward" : "bell" }
         switch event {
         case .stopped: return "stop.circle"
         case .compacted: return "arrow.down.right.and.arrow.up.left"
-        case nil: break
+        case nil: return activityKind.symbol
+        }
+    }
+
+    fileprivate var activityKind: (symbol: String, label: String) {
+        if let reporter {
+            return reporter.event == nil ? ("arrowshape.turn.up.backward", "Reports") : ("bell", "Events")
         }
         switch latestToolCall?.kind(forCount: toolCount) {
-        case .command: return "terminal"
-        case .read: return "doc.text"
-        case .edit: return "pencil"
-        case .search: return "magnifyingglass"
-        case .web: return "globe"
-        case .image: return "photo"
-        case .agent: return "person"
-        case .other, nil: return "hammer"
+        case .command: return ("terminal", "Commands")
+        case .read: return ("doc.text", "Files read")
+        case .edit: return ("pencil", "Edits")
+        case .search: return ("magnifyingglass", "Searches")
+        case .web: return ("globe", "Web searches")
+        case .image: return ("photo", "Images")
+        case .agent: return ("person", "Agents")
+        case .other, nil: return ("hammer", "Other tools")
         }
     }
 
@@ -27,6 +32,14 @@ extension TranscriptBlock {
         case .compacted: "Context compacted"
         case nil: reporter?.title ?? latestToolCall?.summary(count: toolCount) ?? Self.toolCalls(toolCount)
         }
+    }
+
+    /// Keep the filename readable beside the counts. Details still show its path.
+    var previewTitle: String {
+        guard toolCount == 1, var call = latestToolCall, [.read, .edit, .image].contains(call.kind),
+              let filename = call.argument?.split(separator: "/").last else { return title }
+        call.argument = String(filename)
+        return call.summary(count: 1)
     }
 
     static func toolCalls(_ count: Int) -> String {
@@ -48,13 +61,9 @@ extension TranscriptToolCall {
         }
     }
 
-    /// Both the footer and the Mac composer show the same activity. A
-    /// command awaiting approval stays in the footer until the user responds.
-    static func activity(for call: Self?, status: AgentThreadStatus) -> (title: String, command: String?)? {
-        if status == .waiting { return (status.rawValue, nil) }
-        guard status == .processing, let call else { return nil }
-        if let command = call.commandLine { return ("Running", command) }
-        return (call.label(live: true), nil)
+    static func activity(for call: Self?, status: AgentThreadStatus) -> String? {
+        if status == .waiting { return status.rawValue }
+        return status == .processing ? call?.label(live: true) : nil
     }
 
     private func label(live: Bool) -> String {
@@ -64,14 +73,14 @@ extension TranscriptToolCall {
         }
         switch kind {
         case .command:
-            return live ? "Running a command" : action("Ran", commandLine ?? "a command")
+            guard let argument else { return "Command" }
+            return Self.unwrapped(argument)
         case .image:
-            let file = argument?.split(separator: "/").last.map(String.init) ?? "an image"
-            return action(live ? "Viewing" : "Viewed", file)
-        case .read, .edit:
-            let file = argument?.split(separator: "/").last.map(String.init) ?? "a file"
-            if kind == .read { return action(live ? "Reading" : "Read", file) }
-            return action(live ? "Editing" : "Edited", file)
+            return action(live ? "Viewing" : "Viewed", argument ?? "an image")
+        case .read:
+            return action(live ? "Reading" : "Read", argument ?? "a file")
+        case .edit:
+            return action(live ? "Editing" : "Edited", argument ?? "a file")
         case .search:
             return action(live ? "Searching" : "Searched", argument)
         case .web:
@@ -87,17 +96,14 @@ extension TranscriptToolCall {
         }
     }
 
-    /// Omit simple setup assignments so the executable fits on a phone.
-    /// Leave compound shell expressions alone.
-    var commandLine: String? {
-        guard kind == .command, let argument else { return nil }
-        let line = Self.unwrapped(argument)
-        let assignment = #/^(?:export\s+)?[a-zA-Z_]\w*=(?:[\w./:~-]+|'[\w./:~-]+'|"[\w./:~$-]+");\s*/#
+    /// Locate the first command for emphasis without rewriting its arguments.
+    static func executableRange(in line: String) -> Range<String.Index>? {
         var body = line[...]
+        let assignment = #/^(?:export\s+)?[a-zA-Z_]\w*=(?:[^\s;'"|&]+|'[^']*'|"[^"]*")(?:;\s*|\s+)/#
         while let match = body.prefixMatch(of: assignment) {
             body = body[match.range.upperBound...]
         }
-        return body.isEmpty || body == "…" ? nil : String(body)
+        return body.prefixMatch(of: #/"[^"]+"|'[^']+'|[^\s;|&<>'"=]+/#)?.range
     }
 
     /// Codex wraps shell commands in a quoted invocation. The host may have
@@ -117,5 +123,22 @@ extension TranscriptToolCall {
             line.removeLast()
         }
         return line
+    }
+}
+
+extension [TranscriptBlock] {
+    /// In order of first appearance, even when a later call returns to the same tool.
+    var activityCounts: [(symbol: String, label: String, count: Int)] {
+        var counts: [(symbol: String, label: String, count: Int)] = []
+        for block in self {
+            let (symbol, label) = block.activityKind
+            let count = Swift.max(1, block.toolCount)
+            if let index = counts.firstIndex(where: { $0.symbol == symbol }) {
+                counts[index].count += count
+            } else {
+                counts.append((symbol, label, count))
+            }
+        }
+        return counts
     }
 }

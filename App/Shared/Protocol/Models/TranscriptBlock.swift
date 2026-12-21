@@ -19,8 +19,7 @@ nonisolated enum TranscriptBlock: Codable, Sendable, Hashable, Identifiable {
 
     /// Markdown written by the user or the agent.
     case text(String, id: String, phase: Phase? = nil)
-    /// A run of consecutive tool calls. Only how many there were and the
-    /// latest one are kept, so long tasks stay small on the wire and in memory.
+    /// One call per block. Older hosts may provide just the count and last call of a run.
     case tools(count: Int, latest: TranscriptToolCall?, id: String)
     /// A page the agent showed with the `show_page` tool, or in older chats
     /// wrote in its reply as an `atrium-page` block.
@@ -93,11 +92,7 @@ nonisolated enum TranscriptBlock: Codable, Sendable, Hashable, Identifiable {
 }
 
 nonisolated extension [TranscriptBlock] {
-    mutating func appendToolCall(_ call: TranscriptToolCall?, count: Int = 1, id: String) {
-        if case .tools(let previous, let latest, let runID)? = last, TranscriptToolCall.canGroup(latest, call) {
-            self[endIndex - 1] = .tools(count: previous + count, latest: call, id: runID)
-        } else {
-            append(.tools(count: count, latest: call, id: id))
-        }
+    mutating func appendToolCall(_ call: TranscriptToolCall?, id: String) {
+        append(.tools(count: 1, latest: call, id: id))
     }
 }

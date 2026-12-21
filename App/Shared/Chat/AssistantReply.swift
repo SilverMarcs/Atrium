@@ -22,10 +22,34 @@ struct AssistantReply {
             }
         }
 
+        var rows: [Row] { AssistantReply.rows(in: content) }
+
         /// Where the agent was stopped.
         fileprivate(set) var stop: TranscriptBlock?
 
         fileprivate var isEmpty: Bool { content.isEmpty && stop == nil }
+    }
+
+    /// Text and pages stand alone. Each uninterrupted stretch of activity
+    /// has one button that keeps its identity as more steps arrive.
+    struct Row: Identifiable {
+        var blocks: [TranscriptBlock]
+        var id: String { blocks[0].id }
+        var text: String? { blocks[0].text }
+        var page: TranscriptPage? { blocks[0].page }
+        var isActivity: Bool { text == nil && page == nil }
+    }
+
+    static func rows(in blocks: [TranscriptBlock]) -> [Row] {
+        var rows: [Row] = []
+        for block in blocks {
+            if block.text == nil, block.page == nil, rows.last?.isActivity == true {
+                rows[rows.endIndex - 1].blocks.append(block)
+            } else {
+                rows.append(Row(blocks: [block]))
+            }
+        }
+        return rows
     }
 
     /// Completed tool calls, reports and progress notes, in order.
@@ -76,20 +100,26 @@ struct AssistantReply {
                 sections[section].append(block)
                 continue
             }
-            if index >= liveStart, block.text == nil {
-                // A wake pill and the running footer each take the place of their own steps.
-                let inPill = section > 0 && sections[section].opening.contains { $0.id == block.id }
-                let inFooter = outline.endsInFooter && index == blocks.count - 1
-                if !inPill && !inFooter { sections[section].append(block) }
-                continue
-            }
-            // A finished turn already lists its agents where they started.
-            // Keep unmatched reports and anything that woke a new turn.
+            // The agent already has a row where it started. Folding its report
+            // lets matching tool runs on either side stay together, even live.
             if let sender = block.reporter, sender.event == nil, !sender.asksQuestion,
                let id = sender.sessionID, agents.remove(id) != nil { continue }
-            if case .tools(let count, let latest, let id) = block {
-                if let session = latest?.agentSessionID { agents.insert(session) }
-                steps.appendToolCall(latest, count: count, id: id)
+            if let session = block.latestToolCall?.agentSessionID { agents.insert(session) }
+            if index >= liveStart, block.text == nil {
+                // A wake only gets a pill when there is an earlier visible section.
+                if section > 0, sections[section].opening.contains(where: { $0.id == block.id }) { continue }
+                if outline.endsInFooter, index == blocks.count - 1 {
+                    // Only the newest call is still active. Older hosts can send
+                    // several calls in one block without their individual labels.
+                    if case .tools(let count, let latest, let id) = block, count > 1 {
+                        let previous = latest.flatMap { call in
+                            call.kind(forCount: count) == .other ? nil : TranscriptToolCall(name: call.name)
+                        }
+                        sections[section].append(.tools(count: count - 1, latest: previous, id: id))
+                    }
+                } else {
+                    sections[section].append(block)
+                }
             } else {
                 steps.append(block)
             }

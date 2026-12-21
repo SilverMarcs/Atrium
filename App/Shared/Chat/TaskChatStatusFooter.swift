@@ -5,6 +5,7 @@ import SwiftUI
 struct TaskChatStatusFooter: View {
     let status: AgentThreadStatus
     var toolCall: TranscriptToolCall?
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     #if os(iOS)
     @Environment(\.horizontalSizeClass) private var sizeClass
@@ -19,8 +20,10 @@ struct TaskChatStatusFooter: View {
                     .controlSize(.small)
                     #endif
                 if let activity = TranscriptToolCall.activity(for: toolCall, status: status) {
-                    label(activity.title, command: activity.command)
+                    Text.toolLabel(clipped(activity), isCommand: status == .processing && toolCall?.kind == .command)
                         .lineLimit(1)
+                        .contentTransition(.numericText())
+                        .animation(reduceMotion ? nil : .snappy, value: activity)
                 }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
@@ -29,18 +32,10 @@ struct TaskChatStatusFooter: View {
         }
     }
 
-    private func label(_ title: String, command: String?) -> Text {
-        let verb = Text(verbatim: clipped(title)).foregroundStyle(.secondary)
-        guard let command else { return verb }
-        let detail = Text(verbatim: clipped(command, after: title + " ")).foregroundStyle(.tertiary)
-        return Text("\(verb) \(detail)")
-    }
-
-    private func clipped(_ text: String, after prefix: String = "") -> String {
+    private func clipped(_ text: String) -> String {
         #if os(iOS)
         if sizeClass == .compact { return text }
         #endif
-        let limit = 75 - prefix.count
-        return text.count > limit ? String(text.prefix(limit - 1)) + "…" : text
+        return text.count > 75 ? String(text.prefix(74)) + "…" : text
     }
 }

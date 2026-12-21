@@ -32,9 +32,4 @@ nonisolated struct TranscriptToolCall: Codable, Sendable, Hashable {
     func kind(forCount count: Int) -> Kind {
         count == 1 || groupedByKind == true ? kind : .other
     }
-
-    /// Keep each agent and its identity. Unrecognized tools can still form a run.
-    static func canGroup(_ first: Self?, _ next: Self?) -> Bool {
-        first?.kind != .agent && first?.kind == next?.kind && first?.groupedByKind == next?.groupedByKind
-    }
 }

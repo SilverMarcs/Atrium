@@ -1,9 +1,8 @@
 import Foundation
 
 /// Turns Codex thread turns (app-server `ThreadItem`s) into transcript messages.
-/// Reasoning, hook and bookkeeping items are left out; tool items are counted,
-/// keeping only the latest call's name and one argument, so clients never
-/// receive output or diffs.
+/// Reasoning, hook and bookkeeping items are left out. Each tool keeps only
+/// its name and a short argument, never output or diffs.
 nonisolated enum CodexTranscript {
     /// Each turn's messages are its own, so turns can be turned into messages apart.
     static func messages(fromTurns turns: some Sequence<[String: Any]>) -> [TranscriptMessage] {

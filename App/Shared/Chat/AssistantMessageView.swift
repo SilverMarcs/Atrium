@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// Live calls appear between notes. Finished work folds into one steps capsule.
+/// Live activity groups into chips between notes. Finished work folds into one steps capsule.
 struct AssistantMessageView: View {
     let blocks: [TranscriptBlock]
     let isStreaming: Bool
@@ -20,14 +20,13 @@ struct AssistantMessageView: View {
             }
             ForEach(reply.sections) { section in
                 ReplyPill(blocks: section.opening)
-                ForEach(section.content) { block in
-                    if let page = block.page {
+                ForEach(section.rows) { row in
+                    if let page = row.page {
                         ChatPageView(page: page)
-                    } else if let text = block.text {
+                    } else if let text = row.text {
                         MarkdownText(text: text)
                     } else {
-                        AssistantStepRow(step: block)
-                            .lineLimit(1)
+                        AssistantStepsButton(steps: row.blocks, isActivity: true)
                     }
                 }
                 if let stop = section.stop {
