@@ -19,10 +19,15 @@ nonisolated enum BrowserScripts {
     /// Milliseconds since the page last changed.
     static let quietFor = "return Date.now() - (globalThis.__atriumChanged || 0);"
 
+    private static let visibility = """
+        const visible = el => el.checkVisibility({ visibilityProperty: true, opacityProperty: true });
+        """
+
     /// Outlines the page as roles and names, one element per line, giving
     /// each element an agent can act on a reference such as `e12`. Takes
     /// `maxLength` and `viewportOnly`; returns `{outline, truncated, above, below}`.
     static let snapshot = """
+        \(visibility)
         const refs = new Map();
         globalThis.__atriumRefs = refs;
         const lines = [];
@@ -55,12 +60,34 @@ nonisolated enum BrowserScripts {
           if (!truncated) lastText = { depth, index: lines.length - 1, text: clean(text, 300) };
         };
 
-        // Where an element is against the visible part of the page: -1 above or left, 1 below or right, 0 on screen.
-        const place = (el) => {
-          const r = el.getBoundingClientRect();
-          const win = el.ownerDocument.defaultView;
+        // Where a node is against the visible part of the page: -1 above or left, 1 below or right, 0 on screen.
+        const parent = n => n.assignedSlot || n.parentElement || n.getRootNode().host;
+        const place = (node) => {
+          const win = node.ownerDocument.defaultView;
+          let r;
+          if (node.nodeType === Node.TEXT_NODE) {
+            const range = node.ownerDocument.createRange();
+            range.selectNodeContents(node);
+            r = range.getBoundingClientRect();
+          } else {
+            r = node.getBoundingClientRect();
+          }
           if (r.bottom <= 0 || r.right <= 0) return -1;
           if (r.top >= win.innerHeight || r.left >= win.innerWidth) return 1;
+          // A nested scroll pane can hide a control whose box still lies inside the window.
+          if (node.nodeType === Node.ELEMENT_NODE && win.getComputedStyle(node).position === 'fixed') return 0;
+          for (let el = parent(node); el; el = parent(el)) {
+            const style = win.getComputedStyle(el);
+            if (style.display === 'contents') continue;
+            if (style.overflowX !== 'visible' || style.overflowY !== 'visible') {
+              const clip = el.getBoundingClientRect();
+              if (style.overflowY !== 'visible' && r.bottom <= clip.top) return -1;
+              if (style.overflowY !== 'visible' && r.top >= clip.bottom) return 1;
+              if (style.overflowX !== 'visible' && r.right <= clip.left) return -1;
+              if (style.overflowX !== 'visible' && r.left >= clip.right) return 1;
+            }
+            if (style.position === 'fixed') break;
+          }
           return 0;
         };
 
@@ -167,11 +194,6 @@ nonisolated enum BrowserScripts {
           return out;
         };
 
-        const isHidden = (el) => {
-          if (el.getAttribute('aria-hidden') === 'true' || el.hidden) return true;
-          if (el.checkVisibility) return !el.checkVisibility({ visibilityProperty: true });
-          return getComputedStyle(el).display === 'none';
-        };
         const skipped = new Set(['script', 'style', 'noscript', 'template', 'head', 'meta', 'link', 'svg', 'audio', 'br', 'hr']);
 
         const children = (node) => {
@@ -185,15 +207,23 @@ nonisolated enum BrowserScripts {
           for (const child of children(node)) {
             if (truncated) return;
             if (child.nodeType === Node.TEXT_NODE) {
-              if (skipText) continue;
-              if (viewportOnly && child.parentElement && place(child.parentElement) !== 0) continue;
+              if (skipText || !child.textContent.trim()) continue;
+              if (viewportOnly && place(child) !== 0) continue;
               emitText(depth, clean(child.textContent, 300));
               continue;
             }
             if (child.nodeType !== Node.ELEMENT_NODE) continue;
             const el = child;
             if (skipped.has(el.localName) && !(el.localName === 'svg' && el.getAttribute('aria-label'))) continue;
-            if (isHidden(el)) continue;
+            if (el.getAttribute('aria-hidden') === 'true' || el.hidden) continue;
+            if (!visible(el)) {
+              // display:contents and slots have no box, but their children do.
+              const style = getComputedStyle(el);
+              if (style.display === 'contents' || style.visibility === 'hidden') {
+                walk(el, depth, skipText || style.visibility === 'hidden');
+              }
+              continue;
+            }
             let role = el.getAttribute('role')?.split(' ')[0] || implicitRole(el);
             if (role === 'presentation' || role === 'none') role = null;
             if (el.localName === 'svg') role = 'img';
@@ -211,7 +241,8 @@ nonisolated enum BrowserScripts {
               const where = place(el);
               if (where !== 0) {
                 if (isActionable) { if (where < 0) above++; else below++; }
-                if (leaf) continue;
+                if (!leaf && role !== 'iframe') walk(el, depth);
+                continue;
               }
             }
             let line = role + (label ? ' ' + quote(label) : '');
@@ -245,9 +276,21 @@ nonisolated enum BrowserScripts {
         return { outline: lines.join('\\n'), truncated, above, below };
         """
 
+    private static let hitTest = """
+        \(visibility)
+        const blockedAt = (el, x, y) => {
+          if (el.closest(':disabled, [aria-disabled=true], [inert]')) return 'is disabled';
+          if (!visible(el)) return 'is hidden';
+          const hit = el.getRootNode().elementFromPoint(x, y);
+          if (!hit) return 'is outside the visible page';
+          if (!el.contains(hit)) return 'is covered by <' + hit.localName + (hit.id ? '#' + hit.id : '') + '>';
+          return null;
+        };
+        """
+
     /// Finds the element by `ref` from the latest snapshot or a CSS
     /// `selector`, scrolls it into view, and returns where it is in the
-    /// visible page: `{x, y, width, height, covered, tag, type, editable}`.
+    /// visible page: `{x, y, width, height, blocked}`.
     static let locate = """
         let el;
         if (ref) {
@@ -259,21 +302,20 @@ nonisolated enum BrowserScripts {
           if (!el) throw new Error(`Nothing matches ${selector}.`);
         }
         el.scrollIntoView({ block: 'center', inline: 'center', behavior: 'instant' });
-        // Elements in a same-site frame are placed by their frame too.
-        let r = el.getBoundingClientRect(), x = r.left, y = r.top;
-        for (let win = el.ownerDocument.defaultView; win && win !== window && win.frameElement; win = win.parent) {
-          const f = win.frameElement.getBoundingClientRect();
-          x += f.left; y += f.top;
-        }
-        let covered = null;
-        if (r.width && r.height) {
-          const top = el.ownerDocument.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
-          if (top && top !== el && !el.contains(top) && !top.contains(el)) {
-            covered = '<' + top.localName + (top.id ? '#' + top.id : '') + (top.className && typeof top.className === 'string' ? '.' + top.className.trim().split(/\\s+/).slice(0, 2).join('.') : '') + '>';
+        \(hitTest)
+        const r = el.getBoundingClientRect();
+        let x = r.left, y = r.top, blocked = null;
+        // Check the hit in the element's own tree, and again at each
+        // enclosing frame. An overlay in the outer document counts too.
+        for (let node = el; node; ) {
+          blocked ||= blockedAt(node, x + r.width / 2, y + r.height / 2);
+          node = node.ownerDocument.defaultView.frameElement;
+          if (node) {
+            const f = node.getBoundingClientRect();
+            x += f.left + node.clientLeft; y += f.top + node.clientTop;
           }
         }
-        return { x, y, width: r.width, height: r.height, covered, tag: el.localName, type: el.type || '',
-                 editable: el.isContentEditable || (['input', 'textarea'].includes(el.localName) && !['checkbox', 'radio', 'file', 'submit', 'button', 'range'].includes(el.type)) };
+        return { x, y, width: r.width, height: r.height, blocked };
         """
 
     /// What clicks and keys can't do well: choosing `<select>` options,
@@ -284,7 +326,7 @@ nonisolated enum BrowserScripts {
     static let helper = """
         const find = (r, s) => {
           const el = r ? globalThis.__atriumRefs?.get(r) : (s ? document.querySelector(s) : null);
-          if (!el && (r || s)) throw new Error(`No element ${r || s}: take a new snapshot.`);
+          if (!el?.isConnected && (r || s)) throw new Error(`No element ${r || s}: take a new snapshot.`);
           return el;
         };
         const el = find(ref, selector);
@@ -298,23 +340,25 @@ nonisolated enum BrowserScripts {
         switch (action) {
         case 'select': {
           if (el.localName !== 'select') throw new Error('select works on a <select>; click a custom dropdown open, then click its option.');
-          const wanted = values.map(String);
+          if (!el.multiple && values.length !== 1) throw new Error('Choose one value for this select.');
           const options = [...el.options];
-          const missing = wanted.filter(w => !options.some(o => o.value === w || o.text.trim() === w));
-          if (missing.length) throw new Error('No option ' + missing.map(m => JSON.stringify(m)).join(', ') + '. Options: ' + options.map(o => JSON.stringify(o.text.trim())).join(', '));
+          const wanted = values.map(value => {
+            const option = options.find(o => o.value === value) || options.find(o => o.label.trim() === value);
+            if (!option) throw new Error('No option ' + JSON.stringify(value) + '. Options: ' + options.map(o => JSON.stringify(o.label)).join(', '));
+            if (option.matches(':disabled, [aria-disabled=true]')) throw new Error('Option ' + value + ' is disabled.');
+            return option;
+          });
           el.focus();
-          for (const o of options) o.selected = wanted.includes(o.value) || wanted.includes(o.text.trim());
+          if (el.matches(':disabled, [aria-disabled=true]') || !el.isConnected) throw new Error('The select is no longer available.');
+          for (const o of options) o.selected = wanted.includes(o);
           el.dispatchEvent(new Event('input', { bubbles: true }));
           el.dispatchEvent(new Event('change', { bubbles: true }));
-          return null;
-        }
-        case 'selectText': {
-          if (el.select) el.select(); else el.ownerDocument.getSelection().selectAllChildren(el);
           return null;
         }
         case 'openFileChooser': {
           const input = el.localName === 'input' && el.type === 'file' ? el : el.querySelector('input[type=file]');
           if (!input) return 'none';
+          if (input.matches(':disabled, [aria-disabled=true]')) throw new Error('The file input is disabled.');
           input.click();
           return 'opened';
         }
@@ -327,9 +371,37 @@ nonisolated enum BrowserScripts {
           fire(el, 'contextmenu', { ...at, button: 2 });
           return null;
         }
+        case 'checkFocus':
+        case 'selectText':
         case 'caretToEnd': {
-          if (el.setSelectionRange && typeof el.value === 'string') { try { el.setSelectionRange(el.value.length, el.value.length); } catch {} }
-          else if (el.isContentEditable) { const s = el.ownerDocument.getSelection(); s.selectAllChildren(el); s.collapseToEnd(); }
+          // A cancelled mousedown can leave the previous field focused. Check
+          // the hit in each focused document or shadow root before sending keys.
+          let root = document, field = root.activeElement;
+          while (field) {
+            if (point && !field.contains(root.elementFromPoint(point.x, point.y)))
+              throw new Error('The field at that point did not take focus.');
+            const child = field.shadowRoot || field.contentDocument;
+            if (!child?.activeElement) break;
+            if (point && child === field.contentDocument) {
+              const frame = field.getBoundingClientRect();
+              point.x -= frame.left + field.clientLeft;
+              point.y -= frame.top + field.clientTop;
+            }
+            root = child;
+            field = child.activeElement;
+          }
+          if (!field || (el && !el.contains(field) && !(field.isContentEditable && field.contains(el))))
+            throw new Error('The requested field did not take focus.');
+          if (field.readOnly || field.matches(':disabled, [aria-readonly=true]')) throw new Error('The field is read-only.');
+          if (action === 'checkFocus' && (field.isContentEditable || field.select)) return null;
+          if (field.isContentEditable) {
+            const selection = field.ownerDocument.getSelection();
+            selection.selectAllChildren(field);
+            if (action === 'caretToEnd') selection.collapseToEnd();
+          } else if (field.select) {
+            if (action === 'selectText') field.select();
+            else { try { field.setSelectionRange(field.value.length, field.value.length); } catch {} }
+          } else throw new Error('No editable field has focus.');
           return null;
         }
         case 'hover': {
@@ -338,8 +410,11 @@ nonisolated enum BrowserScripts {
           return null;
         }
         case 'drag': {
+          \(hitTest)
           const target = find(toRef, toSelector);
           const from = center(el), to = center(target);
+          const blocked = blockedAt(target, to.clientX, to.clientY);
+          if (blocked) throw new Error('The drop target ' + blocked + '.');
           const data = new DataTransfer();
           fire(el, 'pointerdown', { ...from, buttons: 1 });
           fire(el, 'mousedown', { ...from, buttons: 1 });
@@ -367,12 +442,17 @@ nonisolated enum BrowserScripts {
     /// Whether the page meets what an agent waits for. Takes `text`,
     /// `textGone`, `selector` and `selectorGone`; returns true once all hold.
     static let check = """
+        \(visibility)
         const body = document.body?.innerText || '';
-        const visible = (s) => [...document.querySelectorAll(s)].some(e => e.checkVisibility ? e.checkVisibility() : e.offsetParent !== null);
+        const matches = s => [...document.querySelectorAll(s)].some(el => {
+          if (!visible(el)) return false;
+          const r = el.getBoundingClientRect();
+          return r.width > 0 && r.height > 0;
+        });
         if (text && !body.includes(text)) return false;
         if (textGone && body.includes(textGone)) return false;
-        if (selector && !visible(selector)) return false;
-        if (selectorGone && visible(selectorGone)) return false;
+        if (selector && !matches(selector)) return false;
+        if (selectorGone && matches(selectorGone)) return false;
         return true;
         """
 
@@ -415,18 +495,37 @@ nonisolated enum BrowserScripts {
             if (body instanceof FormData) return [...body.entries()].map(([k, v]) => k + '=' + (typeof v === 'string' ? v : '[file ' + v.name + ']')).join('&').slice(0, 4000);
             return '[' + (body.constructor?.name || 'binary') + ']';
           };
+          // Set through callAsyncJavaScript arguments, never by evaluating a supplied string.
+          let fetchRule;
+          window.__atriumSetFetchRule = rule => { fetchRule = rule.action ? rule : null; };
+          addEventListener('pagehide', () => { fetchRule = null; });
           const originalFetch = window.fetch;
           window.fetch = async function (input, init) {
             const id = nextID('f');
             const request = input instanceof Request ? input : null;
             const method = (init?.method || request?.method || 'GET').toUpperCase();
-            const url = new URL(request ? request.url : String(input), location.href).href;
+            const url = new URL(request ? request.url : String(input), document.baseURI).href;
+            const rule = fetchRule && url.includes(fetchRule.match) && (!fetchRule.method || method === fetchRule.method) ? fetchRule : null;
+            const kind = rule ? 'fetch-simulated-' + rule.action : 'fetch';
             const started = performance.now();
-            post('\(networkHandler)', { phase: 'start', id, method, url, kind: 'fetch', requestBody: bodyText(init?.body) });
+            post('\(networkHandler)', { phase: 'start', id, method, url, kind, requestBody: bodyText(init?.body) });
             try {
-              const response = await originalFetch.apply(this, arguments);
+              const signal = init?.signal ?? request?.signal;
+              if (rule) signal?.throwIfAborted();
+              if (rule?.action === 'fail') throw new TypeError('Simulated network failure');
+              const response = rule?.action === 'respond'
+                ? new Response(method === 'HEAD' ? null : rule.body ?? null, {status: rule.status, headers: {'Content-Type': 'application/json'}})
+                : await originalFetch.apply(this, arguments);
+              if (rule?.action === 'delay') {
+                await new Promise((resolve, reject) => {
+                  const abort = () => { clearTimeout(timer); reject(signal.reason); };
+                  const timer = setTimeout(() => { signal?.removeEventListener('abort', abort); resolve(); }, rule.delay);
+                  signal?.addEventListener('abort', abort, {once: true});
+                  if (signal?.aborted) abort();
+                });
+              }
               const type = response.headers.get('content-type') || '';
-              const end = (responseBody) => post('\(networkHandler)', { phase: 'end', id, method, url, kind: 'fetch', status: response.status, type,
+              const end = (responseBody) => post('\(networkHandler)', { phase: 'end', id, method, url, kind, status: response.status, type,
                 duration: Math.round(performance.now() - started), responseBody });
               // The page gets the response as soon as it answers, so streamed bodies
               // reach it as they arrive. A copy of the start of a text body is read
@@ -448,7 +547,7 @@ nonisolated enum BrowserScripts {
               })();
               return response;
             } catch (error) {
-              post('\(networkHandler)', { phase: 'end', id, method, url, kind: 'fetch', status: 0, error: String(error), duration: Math.round(performance.now() - started) });
+              post('\(networkHandler)', { phase: 'end', id, method, url, kind, status: 0, error: String(error), duration: Math.round(performance.now() - started) });
               throw error;
             }
           };

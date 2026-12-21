@@ -14,21 +14,36 @@ final class BrowserTabs {
     /// The tab the agent's browser tools act on: the one it has been using,
     /// or once that's closed, the one shown last when it next uses the browser.
     private(set) var agentTab: AgentBrowser?
+    /// The normal tab to return to after a signed-out test.
+    @ObservationIgnored private weak var sharedTab: AgentBrowser?
     /// The last tab closed.
     @ObservationIgnored var onEmpty: (() -> Void)?
 
     /// Opens an empty tab.
     @discardableResult
-    func newTab() -> AgentBrowser {
-        let tab = AgentBrowser()
+    func newTab(isolated: Bool = false) -> AgentBrowser {
+        let tab = AgentBrowser(isolated: isolated)
         tabs.append(tab)
         return tab
     }
 
     /// The tab the agent acts on, taking the one shown last when it has none.
-    func agentTabOpening() -> AgentBrowser {
-        let tab = agentTab ?? lastShown ?? newTab()
-        agentTab = tab
+    func agentTabOpening(isolated: Bool? = nil) -> AgentBrowser {
+        // Only browser_open chooses a session. Subsequent tools follow that tab.
+        let tab: AgentBrowser
+        switch isolated {
+        case true:
+            tab = newTab(isolated: true)
+        case false:
+            tab = sharedTab ?? lastShown.flatMap { $0.isolated ? nil : $0 } ?? newTab()
+        case nil:
+            tab = agentTab ?? lastShown ?? newTab()
+        }
+        if !tab.isolated { sharedTab = tab }
+        if tab !== agentTab {
+            agentTab?.stopDriving()
+            agentTab = tab
+        }
         return tab
     }
 
@@ -37,6 +52,7 @@ final class BrowserTabs {
         tabs.removeAll { $0 === tab }
         tab.close()
         if agentTab === tab { agentTab = nil }
+        if sharedTab === tab { sharedTab = nil }
         if lastShown === tab { lastShown = nil }
         if tabs.isEmpty { onEmpty?() }
     }
@@ -86,8 +102,8 @@ final class AgentBrowsers {
     }
 
     /// The tab the chat's agent acts on, opening one when the chat has none.
-    func agentBrowserOpening(for taskID: String) -> AgentBrowser {
-        used(tabsOpening(for: taskID).agentTabOpening())
+    func agentBrowserOpening(for taskID: String, isolated: Bool) -> AgentBrowser {
+        used(tabsOpening(for: taskID).agentTabOpening(isolated: isolated))
     }
 
     /// A new tab in the chat, such as for a link the user opens from it.

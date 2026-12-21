@@ -1,6 +1,12 @@
 import AppKit
 import WebKit
 
+/// WebKit ignores mouse moves in inactive windows. Give the parked page
+/// an active tracking area without taking keyboard focus from the user.
+private final class BrowserParkingWindow: NSWindow {
+    override var isKeyWindow: Bool { true }
+}
+
 /// One of a chat's browser tabs, which its agent can drive through Atrium's
 /// browser tools while the user watches, and can use, in a tab of the chat
 /// area. Off screen it sits in a window that's never shown, so
@@ -113,6 +119,7 @@ final class AgentBrowser: Identifiable {
     }
 
     let webView: WKWebView
+    let isolated: Bool
     private(set) var url: URL?
     private(set) var title = ""
     private(set) var isLoading = false
@@ -162,6 +169,7 @@ final class AgentBrowser: Identifiable {
         agentWorking = isWorking
         guard !isWorking else { return }
         userTookControl = false
+        clearFetchRule()
         guard isAgentUsing else { return }
         turnEnd = Task { [weak self] in
             guard (try? await Task.sleep(for: grace)) != nil, let self else { return }
@@ -173,8 +181,14 @@ final class AgentBrowser: Identifiable {
     /// The user takes the page from the agent for the rest of its turn, if
     /// it's still under way.
     func takeControl() {
-        turnEnd?.cancel()
         userTookControl = agentWorking
+        stopDriving()
+    }
+
+    /// Switching sessions releases the old tab and removes its test rule.
+    func stopDriving() {
+        turnEnd?.cancel()
+        clearFetchRule()
         setAgentUsing(false)
         lastUsed = .now
     }
@@ -235,7 +249,30 @@ final class AgentBrowser: Identifiable {
     @ObservationIgnored private var sequence = 0
     /// The last entry the agent saw in a snapshot, and through browser_logs.
     @ObservationIgnored var seenInSnapshot = 0
-    @ObservationIgnored var seenInLogs = 0
+    @ObservationIgnored var seenConsole = 0
+    @ObservationIgnored var seenNetwork = 0
+    private(set) var fetchSimulation: String?
+
+    func setFetchRule(_ rule: [String: Any], summary: String?) async throws {
+        // A takeover can clear the rule while WebKit is installing it. Queue
+        // that cleanup behind the install and never republish it on return.
+        fetchSimulation = summary
+        do {
+            _ = try await webView.callAsyncJavaScript("window.__atriumSetFetchRule(rule)", arguments: ["rule": rule], in: nil, contentWorld: .page)
+        } catch {
+            if fetchSimulation == summary { clearFetchRule() }
+            throw error
+        }
+    }
+
+    private func clearFetchRule() {
+        guard fetchSimulation != nil else { return }
+        fetchSimulation = nil
+        webView.evaluateJavaScript("window.__atriumSetFetchRule?.({})", completionHandler: nil)
+    }
+
+    fileprivate func documentChanged() { fetchSimulation = nil }
+
     /// Requests the page is waiting on, which actions wait for.
     var inflightCount: Int { pending.count }
     /// The agent is acting, so a dialog the page opens is answered for it rather than shown.
@@ -260,10 +297,11 @@ final class AgentBrowser: Identifiable {
     /// Hiding the page keeps it, so the page doesn't change layout under the agent mid-task.
     @ObservationIgnored var seenSize: CGSize?
 
-    init() {
+    init(isolated: Bool = false) {
+        self.isolated = isolated
         let configuration = WKWebViewConfiguration()
         // Sign-ins last across chats and relaunches, as in a browser.
-        configuration.websiteDataStore = .default()
+        configuration.websiteDataStore = isolated ? .nonPersistent() : .default()
         configuration.applicationNameForUserAgent = "Version/26.0 Safari/605.1.15"
         let scripts = configuration.userContentController
         scripts.addUserScript(WKUserScript(source: BrowserScripts.page, injectionTime: .atDocumentStart, forMainFrameOnly: false))
@@ -281,8 +319,8 @@ final class AgentBrowser: Identifiable {
         // Ordered in, since a window that was never shown keeps its page hidden
         // too. Off screen and fully transparent, because macOS can still move it
         // onto a display (seen with Stage Manager on); the page stays visible to WebKit.
-        parking = NSWindow(contentRect: CGRect(x: -10_000, y: -10_000, width: Self.parkedSize.width, height: Self.parkedSize.height),
-                           styleMask: [.borderless], backing: .buffered, defer: false)
+        parking = BrowserParkingWindow(contentRect: CGRect(x: -10_000, y: -10_000, width: Self.parkedSize.width, height: Self.parkedSize.height),
+                                       styleMask: [.borderless], backing: .buffered, defer: false)
         parking.alphaValue = 0
         parking.isReleasedWhenClosed = false
         parking.ignoresMouseEvents = true
@@ -326,7 +364,7 @@ final class AgentBrowser: Identifiable {
     /// /favicon.ico. Web pages only.
     private func loadFavicon() {
         // One read a site: another page on it keeps its icon.
-        guard favicon == nil, let page = url, page.scheme == "https" || page.scheme == "http" else { return }
+        guard !isolated, favicon == nil, let page = url, page.scheme == "https" || page.scheme == "http" else { return }
         faviconLoad?.cancel()
         faviconLoad = Task { [weak self] in
             let linked = try? await self?.webView.evaluateJavaScript(
@@ -657,6 +695,10 @@ private final class BrowserDelegate: NSObject, WKNavigationDelegate, WKUIDelegat
 
     func webView(_ webView: WKWebView, didFail navigation: WKNavigation!, withError error: any Error) {
         record(error, in: webView)
+    }
+
+    func webView(_ webView: WKWebView, didCommit navigation: WKNavigation!) {
+        browser?.documentChanged()
     }
 
     func webView(_ webView: WKWebView, didStartProvisionalNavigation navigation: WKNavigation!) {

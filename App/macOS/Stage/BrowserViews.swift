@@ -18,6 +18,12 @@ struct BrowserAddressBar: View {
                   onEditingChange: { isEditing = $0 }, onSubmit: { browser.userActs { browser.open(typed: address) } }) {
             EmptyView()
         } trailing: {
+            if let simulation = browser.fetchSimulation {
+                Image(systemName: "network.slash").foregroundStyle(.orange).help(simulation)
+            }
+            if browser.isolated {
+                Image(systemName: "eyeglasses").help("Isolated session · Temporary website data")
+            }
             if browser.isAgentUsing {
                 AgentUsingBadge(help: "The agent is using this tab")
             }

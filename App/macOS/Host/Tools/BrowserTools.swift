@@ -26,6 +26,7 @@ struct BrowserTools {
                     """,
                 properties: [
                     "url": ToolSchema.string("Such as https://example.com, localhost:3000 or a file path."),
+                    "isolated": ToolSchema.boolean("Use the signed-in session by default. Set true only to start a fresh signed-out tab."),
                     "device": ToolSchema.choice(Self.devices, "Leave out to keep the current size, which fills the user's view unless set."),
                 ],
                 required: ["url"], audience: .localAgents, alwaysLoads: true, reply: open
@@ -50,7 +51,7 @@ struct BrowserTools {
                 description: """
                     Acts on the page with real mouse and keyboard events, waits for it to settle, and returns a snapshot. \
                     Target an element by ref or selector, or a point by x and y. scroll with no delta scrolls the element \
-                    into view. hover runs the page's events but may not show CSS :hover. `steps` runs several actions, \
+                    into view. In an inactive window hover may only fire page events. `steps` runs several actions, \
                     all using refs from the snapshot before, and stops at the first that fails.
                     """,
                 properties: [
@@ -106,6 +107,23 @@ struct BrowserTools {
                 audience: .localAgents, reply: logs
             ),
             Tool(
+                name: "browser_network",
+                description: """
+                    Test loading and error states for matching fetch calls in the current main document. \
+                    One rule until cleared, navigation or turn end. Delay sends the real request. Fail and respond skip it. \
+                    Does not intercept XHR, workers, frames or navigation.
+                    """,
+                properties: [
+                    "action": ToolSchema.choice(["delay", "fail", "respond", "clear"]),
+                    "url_contains": ToolSchema.string("Required except for clear."),
+                    "method": ToolSchema.string("Optional HTTP method."),
+                    "delay_ms": ToolSchema.integer("For delay, 1 to 30000."),
+                    "status": ToolSchema.integer("For respond, 200 to 599."),
+                    "body": ToolSchema.string("Optional JSON response text."),
+                ],
+                required: ["action"], audience: .localAgents, run: network
+            ),
+            Tool(
                 name: "browser_evaluate",
                 description: "Runs JavaScript in the page as an async function body; `return` a JSON value (up to 64 KB) to read it.",
                 properties: ["script": ToolSchema.string()],
@@ -144,8 +162,16 @@ struct BrowserTools {
     private func open(_ call: ToolCall) async throws -> Reply {
         let caller = try caller(of: call)
         guard let url = AgentBrowser.url(from: try call.required("url")) else { throw Failure("Give an http, https or file address.") }
-        let browser = try usable(browsers.agentBrowserOpening(for: caller), by: caller)
-        if let device = try device(call) { await browser.setViewport(device.viewport()) }
+        let device = try device(call)
+        let isolated = call.bool("isolated") ?? false
+        if let current = browsers.tabs(for: caller)?.agentTab {
+            if current.userTookControl { throw Failure(AgentBrowser.userTookControlReply) }
+            if (isolated || current.isolated), browsers.recordings[caller]?.isRecording == true {
+                throw Failure("Stop the browser recording before changing sessions.")
+            }
+        }
+        let browser = try usable(browsers.agentBrowserOpening(for: caller, isolated: isolated), by: caller)
+        if let device { await browser.setViewport(device.viewport()) }
         try await acting(browser, call) {
             try await browser.open(url)
             await browser.settle()
@@ -155,16 +181,19 @@ struct BrowserTools {
 
     private func snapshot(_ call: ToolCall) async throws -> Reply {
         let browser = try browser(for: call)
-        let text = try await browser.snapshot(viewportOnly: call.string("scope") == "viewport")
-        guard let area = call.string("screenshot") else { return Reply(text: text) }
-        let png: Data
-        switch area {
-        case "page": png = try await browser.screenshot(.page)
+        let viewportOnly = call.string("scope") == "viewport"
+        let area: AgentBrowser.ScreenshotArea
+        switch call.string("screenshot") {
+        case nil: return Reply(text: try await browser.snapshot(viewportOnly: viewportOnly))
+        case "page": area = .page
         case "element":
             guard let ref = call.string("ref") else { throw Failure("An element screenshot needs ref.") }
-            png = try await browser.screenshot(.element(ref))
-        default: png = try await browser.screenshot(.viewport)
+            area = .element(ref)
+        default: area = .viewport
         }
+        // Resolve refs before a fresh outline renumbers them, possibly in a different scope.
+        let png = try await browser.screenshot(area)
+        let text = try await browser.snapshot(viewportOnly: viewportOnly)
         let file = try save(png)
         return Reply(text: text + "\n\nScreenshot saved to \(file.path(percentEncoded: false))", png: png)
     }
@@ -177,6 +206,7 @@ struct BrowserTools {
             guard steps.count <= 30 else { throw Failure("A batch takes at most 30 steps.") }
             // Refs from the snapshot before the batch serve every step, as only a snapshot replaces them.
             for (index, step) in steps.enumerated() {
+                if browser.userTookControl { throw Failure(AgentBrowser.userTookControlReply) }
                 // A step answers dialogs as the batch does, unless it says otherwise.
                 let stepCall = ToolCall(arguments: step.merging(call.arguments.filter { ["dialog", "prompt_text"].contains($0.key) }) { own, _ in own },
                                         credential: call.credential, caller: call.caller)
@@ -198,7 +228,7 @@ struct BrowserTools {
         let after: String
         switch call.string("snapshot") {
         case "page": after = try await browser.snapshot(viewportOnly: false)
-        case "none": after = browser.status()
+        case "none": after = browser.status() + browser.news()
         default: after = try await browser.snapshot(viewportOnly: true)
         }
         return Reply(text: (notes + [after]).joined(separator: "\n\n"))
@@ -222,6 +252,40 @@ struct BrowserTools {
         }
         return Reply(text: browser.logs(network: call.string("kind") == "network", all: call.bool("all") ?? false,
                                         problemsOnly: call.bool("problems_only") ?? false))
+    }
+
+    private func network(_ call: ToolCall) async throws -> String {
+        let browser = try browser(for: call)
+        let action = try call.required("action")
+        var rule: [String: Any] = [:]
+        var summary: String?
+        if action != "clear" {
+            let match = try call.required("url_contains")
+            let method = call.string("method")?.uppercased() ?? ""
+            rule = ["action": action, "match": match, "method": method]
+            var detail = action
+            switch action {
+            case "delay":
+                guard let ms = call.int("delay_ms"), (1...30_000).contains(ms) else { throw Failure("Give delay_ms from 1 to 30000.") }
+                rule["delay"] = ms
+                detail = "delay \(ms) ms"
+            case "respond":
+                guard let status = call.int("status"), (200...599).contains(status) else { throw Failure("Give status from 200 to 599.") }
+                if let body = call.arguments["body"] as? String, !body.isEmpty {
+                    guard ![204, 205, 304].contains(status), body.utf8.count <= 64_000 else {
+                        throw Failure("Use at most 64 KB of response text and no body for 204, 205 or 304.")
+                    }
+                    rule["body"] = body
+                }
+                rule["status"] = status
+                detail = "respond \(status)"
+            case "fail": break
+            default: throw Failure("Use delay, fail, respond or clear.")
+            }
+            summary = "Fetch simulation active (\(detail)) for \(method.isEmpty ? "any method" : method) matching \(match)."
+        }
+        try await browser.setFetchRule(rule, summary: summary)
+        return summary ?? "Fetch simulation cleared."
     }
 
     private func evaluate(_ call: ToolCall) async throws -> Reply {
@@ -266,6 +330,7 @@ struct BrowserTools {
     private func perform(_ action: String, _ call: ToolCall, on browser: AgentBrowser) async throws -> String? {
         let ref = call.string("ref"), selector = call.string("selector")
         let hasElement = ref != nil || selector != nil
+        let hasPoint = call.double("x") != nil || call.double("y") != nil
         let modifiers = Self.modifiers(call.strings("modifiers"))
         var note: String?
 
@@ -276,10 +341,15 @@ struct BrowserTools {
                 guard box.width > 0, box.height > 0 else {
                     throw Failure("\(ref ?? selector ?? "That element") isn't drawn on the page (hidden or empty); pick another, or use browser_evaluate.")
                 }
-                if let covered = box.covered { note = "\(covered) covers \(ref ?? selector ?? "it"), so the click landed on that, as a person's would." }
+                if let blocked = box.blocked { throw Failure("\(ref ?? selector ?? "That element") \(blocked).") }
                 return box.center
             }
-            if let x = call.double("x"), let y = call.double("y") { return CGPoint(x: x, y: y) }
+            if let x = call.double("x"), let y = call.double("y") {
+                guard (0..<browser.cssSize.width).contains(x), (0..<browser.cssSize.height).contains(y) else {
+                    throw Failure("The point is outside the visible page.")
+                }
+                return CGPoint(x: x, y: y)
+            }
             throw Failure("\(action) needs ref, selector, or x and y.")
         }
 
@@ -289,29 +359,40 @@ struct BrowserTools {
             await browser.click(at: try await target(), count: count, modifiers: modifiers)
         case "right_click":
             guard hasElement else { throw Failure("right_click needs ref or selector.") }
-            _ = try await browser.locate(ref: ref, selector: selector)
+            _ = try await target()
             try await browser.help("contextmenu", ref: ref, selector: selector)
         case "hover":
-            await browser.move(to: try await target())
-            if hasElement { try await browser.help("hover", ref: ref, selector: selector) }
-        case "type":
-            let text = call.arguments["text"] as? String ?? ""
-            if hasElement {
-                let box = try await browser.locate(ref: ref, selector: selector)
-                if box.width > 0, box.height > 0 { await browser.click(at: box.center, count: 1, modifiers: []) }
-                try await browser.help(call.bool("clear") == true ? "selectText" : "caretToEnd", ref: ref, selector: selector)
-            } else if call.bool("clear") == true {
-                try await browser.press("a", modifiers: [.command])
+            if !(await browser.move(to: try await target())) {
+                guard hasElement else { throw Failure("The window is inactive. Hover by ref or selector to trigger page events.") }
+                try await browser.help("hover", ref: ref, selector: selector)
+                note = "Sent hover events only. CSS :hover may be inactive."
             }
-            await browser.type(text)
+        case "type":
+            let clear = call.bool("clear") == true
+            let text = call.arguments["text"] as? String ?? ""
+            guard clear || !text.isEmpty else { throw Failure("type needs text, or clear to empty the field.") }
+            if hasElement || hasPoint {
+                let point = try await target()
+                await browser.click(at: point, count: 1, modifiers: [])
+                let focus = hasElement ? "caretToEnd" : "checkFocus"
+                try await browser.help(clear ? "selectText" : focus, ref: ref, selector: selector,
+                                       arguments: hasElement ? [:] : ["point": ["x": point.x, "y": point.y]])
+            } else if clear {
+                try await browser.help("selectText", ref: nil, selector: nil)
+            }
+            if text.isEmpty {
+                try await browser.press("Backspace", modifiers: [])
+            } else {
+                await browser.type(text)
+            }
             if call.bool("submit") == true { try await browser.press("Enter", modifiers: []) }
         case "press":
             guard let key = call.arguments["key"] as? String, !key.isEmpty else { throw Failure("press needs a key.") }
-            if hasElement { await browser.click(at: try await target(), count: 1, modifiers: []) }
+            if hasElement || hasPoint { await browser.click(at: try await target(), count: 1, modifiers: []) }
             try await browser.press(key, modifiers: modifiers)
         case "select":
             guard hasElement else { throw Failure("select needs ref or selector.") }
-            _ = try await browser.locate(ref: ref, selector: selector)
+            _ = try await target()
             try await browser.help("select", ref: ref, selector: selector, arguments: ["values": call.strings("values")])
         case "scroll":
             let dx = call.double("delta_x") ?? 0, dy = call.double("delta_y") ?? 0
@@ -319,14 +400,14 @@ struct BrowserTools {
                 _ = try await browser.locate(ref: ref, selector: selector)
             } else {
                 let size = browser.cssSize
-                let point = hasElement || call.double("x") != nil ? try await target() : CGPoint(x: size.width / 2, y: size.height / 2)
-                await browser.scroll(at: point, deltaX: dx, deltaY: dy)
+                let point = hasElement || hasPoint ? try await target() : CGPoint(x: size.width / 2, y: size.height / 2)
+                try await browser.scroll(at: point, deltaX: dx, deltaY: dy)
             }
         case "drag":
             guard hasElement, call.string("to_ref") != nil || call.string("to_selector") != nil else {
                 throw Failure("drag needs the element (ref or selector) and where to drop it (to_ref or to_selector).")
             }
-            _ = try await browser.locate(ref: ref, selector: selector)
+            _ = try await target()
             try await browser.help("drag", ref: ref, selector: selector,
                                    arguments: ["toRef": call.string("to_ref") ?? NSNull(), "toSelector": call.string("to_selector") ?? NSNull()])
         case "upload":

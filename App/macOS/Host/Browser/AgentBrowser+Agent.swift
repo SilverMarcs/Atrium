@@ -56,13 +56,16 @@ extension AgentBrowser {
             }
             seenSize = size
         }
+        if let fetchSimulation { lines.append(fetchSimulation) }
+        if isolated { lines.append("Isolated session (temporary website data).") }
+        if viewport?.device?.userAgent != nil { lines.append("Mac WebKit layout preview. Touch input isn't emulated.") }
         if webView.isLoading { lines.append("Still loading.") }
         for popup in openPopups { lines.append("A popup window is open for the user: \(popup)") }
         return lines.joined(separator: "\n")
     }
 
     /// The errors, warnings, failed requests and downloads since the agent last looked.
-    private func news() -> String {
+    func news() -> String {
         let since = seenInSnapshot
         let problems = console.filter { $0.sequence > since && ["error", "warning", "dialog", "popup"].contains($0.level) }
         let failures = network.filter { $0.sequence > since && ($0.failed || $0.kind == "download") }
@@ -85,12 +88,14 @@ extension AgentBrowser {
 
     /// The console, or the requests, since the agent last read them here or all that are kept.
     func logs(network showNetwork: Bool, all: Bool, problemsOnly: Bool) -> String {
-        let since = all ? 0 : seenInLogs
-        seenInLogs = max(console.last?.sequence ?? 0, network.last?.sequence ?? 0, seenInLogs)
         if showNetwork {
+            let since = all ? 0 : seenNetwork
+            seenNetwork = network.last?.sequence ?? seenNetwork
             let entries = network.filter { $0.sequence > since && (!problemsOnly || $0.failed) }
             return entries.isEmpty ? "No requests\(all ? "" : " since you last looked")." : entries.map(Self.line).joined(separator: "\n")
         }
+        let since = all ? 0 : seenConsole
+        seenConsole = console.last?.sequence ?? seenConsole
         let entries = console.filter { $0.sequence > since && (!problemsOnly || ["error", "warning"].contains($0.level)) }
         return entries.isEmpty ? "Nothing logged\(all ? "" : " since you last looked")." : entries.map { "\($0.level): \($0.text)" }.joined(separator: "\n")
     }
@@ -119,40 +124,64 @@ extension AgentBrowser {
         if webView.window == nil { park() }
         unpinch()
         let zoom = webView.pageZoom
-        let configuration = WKSnapshotConfiguration()
-        var restoreScroll: (Double, Double)?
+        let failure = ToolServer.Failure("Couldn't take a screenshot.")
+        let rect: CGRect
         switch area {
         case .viewport:
-            break
+            rect = webView.bounds
         case .page:
-            let metrics = try await webView.callAsyncJavaScript(
-                "const s = [scrollX, scrollY]; scrollTo(0, 0); return [s[0], s[1], document.documentElement.scrollWidth, document.documentElement.scrollHeight];",
-                in: nil, contentWorld: Self.world) as? [NSNumber]
-            guard let metrics, metrics.count == 4 else { break }
-            restoreScroll = (metrics[0].doubleValue, metrics[1].doubleValue)
-            configuration.rect = CGRect(x: 0, y: 0, width: webView.bounds.width, height: min(metrics[3].doubleValue * zoom, 30_000))
+            let metrics = try await webView.callAsyncJavaScript("""
+                const root = document.scrollingElement || document.documentElement;
+                return [root.scrollWidth, root.scrollHeight];
+                """, in: nil, contentWorld: Self.world) as? [NSNumber]
+            guard let metrics, metrics.count == 2 else { throw failure }
+            rect = CGRect(x: 0, y: 0, width: max(metrics[0].doubleValue * zoom, webView.bounds.width),
+                          height: max(metrics[1].doubleValue * zoom, webView.bounds.height))
+            guard max(rect.width, rect.height) <= 30_000 else {
+                throw ToolServer.Failure("Page too large for one screenshot. Scroll and capture viewports instead.")
+            }
         case .element(let ref):
             let box = try await locate(ref: ref, selector: nil)
-            configuration.rect = CGRect(x: box.x * zoom, y: box.y * zoom, width: max(box.width * zoom, 1), height: max(box.height * zoom, 1))
+            rect = CGRect(x: box.x * zoom, y: box.y * zoom, width: box.width * zoom, height: box.height * zoom)
+            guard !rect.isEmpty, webView.bounds.insetBy(dx: -1, dy: -1).contains(rect) else {
+                throw ToolServer.Failure("The element doesn't fit in the viewport. Take a page screenshot instead.")
+            }
         }
-        configuration.afterScreenUpdates = true
-        let image = try await webView.takeSnapshot(configuration: configuration)
-        if let restoreScroll {
-            _ = try? await webView.callAsyncJavaScript("scrollTo(x, y)", arguments: ["x": restoreScroll.0, "y": restoreScroll.1], in: nil, contentWorld: Self.world)
+        guard !rect.isEmpty else { throw failure }
+        let scale = min(1 / zoom, 4000 / max(rect.width, rect.height))
+        let width = max(1, Int((rect.width * scale).rounded()))
+        let height = max(1, Int((rect.height * scale).rounded()))
+        guard let context = CGContext(data: nil, width: width, height: height, bitsPerComponent: 8, bytesPerRow: 0,
+                                      space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { throw failure }
+        if case .page = area {
+            // takeSnapshot only paints within the view. WebKit's PDF capture draws
+            // in document coordinates without scrolling or changing the layout.
+            let configuration = WKPDFConfiguration()
+            configuration.rect = rect
+            let data = try await webView.pdf(configuration: configuration)
+            guard let source = CGDataProvider(data: data as CFData), let document = CGPDFDocument(source),
+                  document.numberOfPages > 0 else { throw failure }
+            context.scaleBy(x: CGFloat(width) / rect.width, y: CGFloat(height) / rect.height)
+            // WebKit splits very tall documents across several PDF pages.
+            context.translateBy(x: 0, y: rect.height)
+            for index in 1...document.numberOfPages {
+                guard let page = document.page(at: index) else { throw failure }
+                context.translateBy(x: 0, y: -page.getBoxRect(.mediaBox).height)
+                context.drawPDFPage(page)
+            }
+        } else {
+            let configuration = WKSnapshotConfiguration()
+            configuration.rect = rect.intersection(webView.bounds)
+            configuration.snapshotWidth = NSNumber(value: CGFloat(width) / (webView.window?.backingScaleFactor ?? 1))
+            let image = try await webView.takeSnapshot(configuration: configuration)
+            guard let cg = image.cgImage(forProposedRect: nil, context: nil, hints: nil) else { throw failure }
+            context.draw(cg, in: CGRect(x: 0, y: 0, width: width, height: height))
         }
-        let pixels = max(image.size.width, image.size.height) / zoom
-        let options = [
-            kCGImageSourceCreateThumbnailFromImageAlways: true, kCGImageSourceCreateThumbnailWithTransform: true,
-            kCGImageSourceThumbnailMaxPixelSize: min(pixels, 4000),
-        ] as CFDictionary
-        guard let tiff = image.tiffRepresentation, let source = CGImageSourceCreateWithData(tiff as CFData, nil),
-              let picture = CGImageSourceCreateThumbnailAtIndex(source, 0, options) else { throw ToolServer.Failure("Couldn't take a screenshot.") }
+        guard let picture = context.makeImage() else { throw failure }
         let png = NSMutableData()
-        guard let destination = CGImageDestinationCreateWithData(png, UTType.png.identifier as CFString, 1, nil) else {
-            throw ToolServer.Failure("Couldn't take a screenshot.")
-        }
+        guard let destination = CGImageDestinationCreateWithData(png, UTType.png.identifier as CFString, 1, nil) else { throw failure }
         CGImageDestinationAddImage(destination, picture, nil)
-        guard CGImageDestinationFinalize(destination) else { throw ToolServer.Failure("Couldn't take a screenshot.") }
+        guard CGImageDestinationFinalize(destination) else { throw failure }
         return png as Data
     }
 
@@ -160,10 +189,7 @@ extension AgentBrowser {
 
     struct Box {
         let x, y, width, height: Double
-        let covered: String?
-        let tag: String
-        let type: String
-        let editable: Bool
+        let blocked: String?
 
         var center: CGPoint { CGPoint(x: x + width / 2, y: y + height / 2) }
     }
@@ -179,15 +205,14 @@ extension AgentBrowser {
         }
         guard let box = value as? [String: Any] else { throw ToolServer.Failure("Couldn't find that element.") }
         let number = { (key: String) in (box[key] as? NSNumber)?.doubleValue ?? 0 }
-        return Box(x: number("x"), y: number("y"), width: number("width"), height: number("height"), covered: box["covered"] as? String,
-                   tag: box["tag"] as? String ?? "", type: box["type"] as? String ?? "", editable: box["editable"] as? Bool ?? false)
+        return Box(x: number("x"), y: number("y"), width: number("width"), height: number("height"), blocked: box["blocked"] as? String)
     }
 
     /// Runs one of the page-event helpers in Atrium's world.
     @discardableResult
     func help(_ action: String, ref: String?, selector: String?, arguments: [String: Any] = [:]) async throws -> String? {
         var all: [String: Any] = ["action": action, "ref": ref ?? NSNull(), "selector": selector ?? NSNull(), "values": [String](),
-                                  "toRef": NSNull(), "toSelector": NSNull()]
+                                  "toRef": NSNull(), "toSelector": NSNull(), "point": NSNull()]
         all.merge(arguments) { $1 }
         do {
             return try await webView.callAsyncJavaScript(BrowserScripts.helper, arguments: all, in: nil, contentWorld: Self.world) as? String
@@ -304,21 +329,32 @@ extension AgentBrowser {
         }
     }
 
-    /// Moves the pointer there, with real events.
-    func move(to point: CGPoint) async {
+    /// WebKit handles mouse moves on its tracking area, not on WKWebView
+    /// itself. Like AppKit, send the event there while the window is key.
+    func move(to point: CGPoint) async -> Bool {
         await withRealInput {
-            if let move = mouse(.mouseMoved, at: point) { webView.mouseMoved(with: move) }
+            let action = #selector(NSResponder.mouseMoved(with:))
+            guard webView.window?.isKeyWindow == true, let move = mouse(.mouseMoved, at: point),
+                  let area = webView.trackingAreas.first(where: { $0.options.contains(.mouseMoved) }),
+                  let owner = area.owner as? NSObject, owner.responds(to: action) else { return false }
+            owner.perform(action, with: move)
+            return true
         }
     }
 
     /// Scrolls with a real wheel at a point in CSS pixels, positive deltas scrolling down and right.
-    func scroll(at point: CGPoint, deltaX: Double, deltaY: Double) async {
-        await withRealInput {
-            guard let window = webView.window,
+    func scroll(at point: CGPoint, deltaX: Double, deltaY: Double) async throws {
+        try await withRealInput {
+            let delta = viewPoint(CGPoint(x: deltaX, y: deltaY))
+            guard let x = Int32(exactly: -delta.x.rounded()), let y = Int32(exactly: -delta.y.rounded()),
                   let event = CGEvent(scrollWheelEvent2Source: nil, units: .pixel, wheelCount: 2,
-                                      wheel1: Int32(-deltaY.rounded()), wheel2: Int32(-deltaX.rounded()), wheel3: 0) else { return }
-            event.location = window.convertPoint(toScreen: webView.convert(viewPoint(point), to: nil))
-            if let wheel = NSEvent(cgEvent: event) { webView.scrollWheel(with: wheel) }
+                                      wheel1: y, wheel2: x, wheel3: 0) else { throw ToolServer.Failure("Invalid scroll delta.") }
+            // NSEvent(cgEvent:) has no window. It flips the Quartz y axis
+            // but WebKit still reads locationInWindow in window coordinates.
+            let location = webView.convert(viewPoint(point), to: nil)
+            event.location = CGPoint(x: location.x, y: CGDisplayBounds(CGMainDisplayID()).height - location.y)
+            guard let wheel = NSEvent(cgEvent: event) else { throw ToolServer.Failure("Couldn't scroll the page.") }
+            webView.scrollWheel(with: wheel)
         }
     }
 
@@ -334,7 +370,9 @@ extension AgentBrowser {
                 } else if let key = Keys.code(for: character) {
                     sendKey(String(character), code: key.code, modifiers: key.shift ? [.shift] : [])
                 } else {
-                    webView.insertText(String(character))
+                    // insertText would overtake keys still queued in WebKit.
+                    // Send Unicode on the same queue, with no physical key.
+                    sendKey(String(character), code: 0xff, modifiers: [])
                 }
             }
         }
