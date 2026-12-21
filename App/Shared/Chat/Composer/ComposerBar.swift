@@ -3,14 +3,14 @@ import SwiftUI
 /// The task's composer, along the bottom edge above the keyboard, on iPhone
 /// and iPad alike, and along the bottom of the Mac's chat.
 ///
-/// On iOS the attachment button sits beside a field showing the draft's
+/// At rest the attachment button sits beside a field showing the draft's
 /// first line, with dictation and Send inside it.
-/// Focusing it grows the field's glass into one panel across the width, with
+/// On iOS, focusing it grows the glass into one panel across the width, with
 /// the whole draft above a row of the attachment button, dictation and Send.
 /// Losing focus, by sending, going back or dragging the keyboard away,
 /// collapses it again with the draft kept.
 ///
-/// On Mac it rests inline too, focused or not, with a compact model menu in
+/// On Mac it stays inline when focused, with a compact model menu in
 /// the field, and only expands once the draft outgrows the field's one
 /// line. Expanded, its row also holds the chat's permission menu after the
 /// attachment button and its model menu before dictation.
@@ -104,13 +104,6 @@ struct ComposerBar<Accessory: View>: View {
     }
     private var showsAttach: Bool { item?.task.actions.contains(.attachImages) != false }
     private var showsCancelEdit: Bool { composer.messageEdit != nil }
-    private var isActionInset: Bool {
-        #if os(macOS)
-        isExpanded
-        #else
-        true
-        #endif
-    }
     private var action: ComposerBarActionButton.Action {
         composer.sendState(for: item) == .stop ? .stop : .send
     }
@@ -206,19 +199,7 @@ struct ComposerBar<Accessory: View>: View {
                             .composerBarPart(.cancelEdit)
                         }
 
-                        #if os(macOS)
-                        // The resting circle joins the panel's glass. Its
-                        // content is drawn above the container so the glass
-                        // transition cannot fade the action itself.
-                        ComposerBarActionGlass(
-                            action: action,
-                            isExpanded: isExpanded,
-                            isCollapsed: isCollapsed,
-                            isEnabled: action == .stop || (item != nil && composer.canSend),
-                            isBusy: composer.sendState(for: item) == .sending
-                        )
-                        .composerBarPart(.action)
-                        #else
+                        #if os(iOS)
                         // Both overlaid layouts must reserve the same menu
                         // row, including when editing at a narrow iPad width.
                         if let item, item.offersComposerMenus {
@@ -303,9 +284,7 @@ struct ComposerBar<Accessory: View>: View {
                     if dictationSettings.isEnabled {
                         ComposerDictationButton(composer: composer, isInline: true, symbolScale: .large)
                             .buttonStyle(.plain)
-                            #if os(iOS)
                             .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
-                            #endif
                             .composerBarPart(.dictation)
                     }
 
@@ -321,7 +300,6 @@ struct ComposerBar<Accessory: View>: View {
                     // composer states, outside Liquid Glass's content animation.
                     ComposerBarActionButton(
                         action: action,
-                        isInset: isActionInset,
                         isEditing: composer.messageEdit != nil,
                         runsInTerminal: composer.shellCommand(for: item) != nil,
                         followUp: item?.task.status.isWorking == true ? sendMode : nil,
@@ -330,9 +308,7 @@ struct ComposerBar<Accessory: View>: View {
                     ) {
                         if action == .send { send() } else if let item { composer.stop(item) }
                     }
-                    #if os(iOS)
                     .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
-                    #endif
                     .composerBarPart(.action)
 
                 }

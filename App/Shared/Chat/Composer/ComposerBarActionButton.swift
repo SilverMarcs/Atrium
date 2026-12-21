@@ -1,12 +1,10 @@
 import SwiftUI
 
-/// Send and Stop share a filled circle inside the panel, except at rest
-/// on Mac where the action has its own glass.
+/// Send and Stop share a filled circle inside the panel in both states.
 struct ComposerBarActionButton: View {
     enum Action { case send, stop }
 
     let action: Action
-    let isInset: Bool
     let isEditing: Bool
     /// Whether Send runs the draft's command in the project's terminal.
     let runsInTerminal: Bool
@@ -15,13 +13,7 @@ struct ComposerBarActionButton: View {
     let isBusy: Bool
     let perform: () -> Void
 
-    #if os(macOS)
-    @ScaledMetric(relativeTo: .body) private var insetDiameter = 26
-    #else
-    @ScaledMetric(relativeTo: .body) private var insetDiameter = 34
-    #endif
-
-    private var diameter: CGFloat { isInset ? insetDiameter : ComposerBarLayout.restingButtonSize }
+    @ScaledMetric(relativeTo: .body) private var diameter = ComposerBarLayout.actionDiameter
 
     var body: some View {
         Button(role: action == .stop ? .destructive : nil) {
@@ -30,9 +22,9 @@ struct ComposerBarActionButton: View {
         } label: {
             Circle()
                 .fill(action == .stop ? .red : .accentColor)
-                .opacity(fillOpacity)
+                .opacity(isDimmed ? 0.3 : 1)
                 .frame(width: diameter, height: diameter)
-                .frame(width: cell, height: cell)
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
                 .overlay {
                     Group {
                         if action == .send, !isEditing, !runsInTerminal, let followUp {
@@ -44,9 +36,9 @@ struct ComposerBarActionButton: View {
                             Image(systemName: symbol)
                         }
                     }
-                    .font(symbolFont)
+                    .font(ComposerBarLayout.actionFont)
                     .bold(action == .send)
-                    .foregroundStyle(action == .stop && !isInset ? .red : .white)
+                    .foregroundStyle(.white)
                     .opacity(isBusy ? 0 : isDimmed ? 0.45 : 1)
                 }
                 .overlay {
@@ -89,50 +81,4 @@ struct ComposerBarActionButton: View {
     }
 
     private var isDimmed: Bool { !isEnabled && !isBusy }
-    private var cell: CGFloat { isInset ? ComposerBarLayout.rowHeight : ComposerBarLayout.restingButtonSize }
-
-    private var symbolFont: Font {
-        #if os(macOS)
-        .body
-        #else
-        .title3
-        #endif
-    }
-
-    private var fillOpacity: Double {
-        if isInset { return isDimmed ? 0.3 : 1 }
-        return action == .stop ? 0.1 : isDimmed ? 0.12 : 0.18
-    }
-
 }
-
-#if os(macOS)
-/// Only the resting material participates in the container's glass morph.
-/// The button and its symbol are separate, overlaid above this material.
-struct ComposerBarActionGlass: View {
-    let action: ComposerBarActionButton.Action
-    let isExpanded: Bool
-    /// Folded into a plain circle with the rest of the composer.
-    let isCollapsed: Bool
-    let isEnabled: Bool
-    let isBusy: Bool
-
-    var body: some View {
-        Color.clear
-            .frame(width: isExpanded ? ComposerBarLayout.rowHeight : ComposerBarLayout.restingButtonSize,
-                   height: isExpanded ? ComposerBarLayout.rowHeight : ComposerBarLayout.restingButtonSize)
-            .glassEffect(glass, in: .circle)
-            .accessibilityHidden(true)
-    }
-
-    private var glass: Glass {
-        if isExpanded { return .identity }
-        if isCollapsed { return .regular }
-        if action == .send {
-            return .regular.tint(.accentColor.opacity(!isEnabled && !isBusy ? 0.3 : 1))
-                .interactive(isEnabled && !isBusy)
-        }
-        return .regular.interactive()
-    }
-}
-#endif

@@ -32,15 +32,10 @@ extension View {
 /// Lays out the composer bar in either of its states, so moving between
 /// them animates every part from one place to the other.
 ///
-/// At rest the attachment circle sits beside the field. On iOS the
-/// field holds dictation and Send. On Mac, Send sits beside it.
-/// Expanded, the editor sits above a row with
-/// the attachment button at its leading end and dictation and Send at its
-/// trailing end.
-///
-/// Expanded, its row also holds the permission-mode menu after the
-/// attachment button and the model menu before dictation. On Mac the field
-/// at rest also holds a compact model menu before dictation.
+/// At rest the attachment circle sits beside the field, with dictation
+/// and Send inside its trailing end. Expanded, the editor sits above a
+/// row with the attachment button, menus, dictation and Send. The Mac
+/// also shows a compact model menu before dictation at rest.
 struct ComposerBarLayout: Layout {
     var isExpanded: Bool
     /// The draft, which the expanded editor grows to fit.
@@ -55,51 +50,32 @@ struct ComposerBarLayout: Layout {
     /// while it isn't. The editor and menus stay where they are, out of sight.
     var collapsedEdge: HorizontalEdge?
 
-    /// The system bottom bar's metrics, which the composer at rest matches.
     static let rowHeight: CGFloat = 48
-    /// The field at rest, and the circles beside it. The Mac's inline bar
-    /// keeps the sizes of its earlier desktop composer: a 34pt field
-    /// between 30pt circles.
+    static let menuControlSize: CGFloat = 44
+    static let menuSpacing: CGFloat = 4
+
+    // The Mac keeps its compact field and controls. Both platforms center
+    // the action in a square as tall as the current row.
     #if os(macOS)
     static let restingRowHeight: CGFloat = 34
     static let restingButtonSize: CGFloat = 30
+    static let restingMargin: CGFloat = 10
+    static let restingSpacing: CGFloat = 8
+    static let expandedMargin: CGFloat = 12
+    static let cornerRadius: CGFloat = 18
+    static let inlineMenuSize: CGFloat = 28
+    static let actionDiameter: CGFloat = 26
+    static let actionFont: Font = .body
     #else
     static let restingRowHeight: CGFloat = rowHeight
     static let restingButtonSize: CGFloat = rowHeight
-    #endif
-    static let menuControlSize: CGFloat = 44
-    #if os(macOS)
-    /// The Mac's inline bar keeps its earlier desktop composer's spacing.
-    static let restingMargin: CGFloat = 10
-    static let restingSpacing: CGFloat = 8
-    #else
     static let restingMargin: CGFloat = 28
     static let restingSpacing: CGFloat = 12
-    #endif
-    /// Expanded, the panel nearly reaches the edges, as a focused search
-    /// field does. On iPhone and iPad its corners stay concentric with the
-    /// row's buttons.
-    #if os(macOS)
-    static let expandedMargin: CGFloat = 12
-    #else
     static let expandedMargin: CGFloat = 8
-    #endif
-    #if os(macOS)
-    /// The Mac's panel keeps the tighter corners of a grown Messages field.
-    static let cornerRadius: CGFloat = 18
-    #else
     static let cornerRadius: CGFloat = rowHeight / 2
+    static let actionDiameter: CGFloat = 34
+    static let actionFont: Font = .title3
     #endif
-    /// The Mac's inline model menu, inside the field before dictation.
-    static let inlineMenuSize: CGFloat = 28
-    /// On iOS the action cell already provides space after dictation.
-    #if os(macOS)
-    private static let dictationInset: CGFloat = 4
-    #else
-    private static let dictationInset: CGFloat = 0
-    #endif
-    /// Between the row's menus and the buttons beside them.
-    static let menuSpacing: CGFloat = 4
 
     func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
         let width = proposal.width ?? 402
@@ -172,28 +148,19 @@ struct ComposerBarLayout: Layout {
             frames[.cancelEdit] = CGRect(x: leading, y: buttonY, width: button, height: button)
             leading += button + Self.restingSpacing
         }
-        let actionX = trailing - button
-        frames[.action] = CGRect(x: actionX, y: buttonY, width: button, height: button)
-        #if os(macOS)
-        let panelEnd = actionX - Self.restingSpacing
-        var editorEnd = panelEnd
-        #else
-        let panelEnd = trailing
-        var editorEnd = actionX
-        #endif
-        frames[.panel] = CGRect(x: leading, y: y, width: max(panelEnd - leading, 0), height: row)
+        frames[.panel] = CGRect(x: leading, y: y, width: max(trailing - leading, 0), height: row)
 
+        let sendCell = trailing - row
+        frames[.action] = CGRect(x: sendCell, y: y, width: row, height: row)
         let dictation = size(of: .dictation, in: subviews)
-        if has(.dictation, in: subviews) {
-            let x = editorEnd - Self.dictationInset - dictation.width
-            frames[.dictation] = CGRect(x: x, y: y + (row - dictation.height) / 2, width: dictation.width, height: dictation.height)
-            editorEnd = x
-        }
+        var editorEnd = sendCell - dictation.width
+        frames[.dictation] = CGRect(x: editorEnd, y: y + (row - dictation.height) / 2,
+                                    width: dictation.width, height: dictation.height)
         #if os(macOS)
         // The Mac's inline field also holds the model menu, before dictation.
         if has(.model, in: subviews) {
             let size = Self.inlineMenuSize
-            let x = editorEnd - size - (has(.dictation, in: subviews) ? 0 : Self.dictationInset)
+            let x = editorEnd - size
             frames[.model] = CGRect(x: x, y: y + (row - size) / 2, width: size, height: size)
             editorEnd = x
         }
@@ -215,7 +182,8 @@ struct ComposerBarLayout: Layout {
         let circle = CGRect(x: x, y: bounds.maxY - row, width: row, height: row)
         let inset = (row - Self.restingButtonSize) / 2
         frames[.panel] = circle
-        for part in [ComposerBarPart.attach, .cancelEdit, .action] {
+        frames[.action] = circle
+        for part in [ComposerBarPart.attach, .cancelEdit] {
             frames[part] = circle.insetBy(dx: inset, dy: inset)
         }
     }
