@@ -105,15 +105,16 @@ final class SimulatorScreen {
 
     /// Waits until the simulator stops drawing for a moment, as it does
     /// once an animation, a keyboard or a load ends, or until `timeout`.
-    func waitUntilStill(quiet: Duration = .milliseconds(220), timeout: Duration = .seconds(4)) async {
+    func waitUntilStill(minimum: Duration = .milliseconds(350), quiet: Duration = .milliseconds(300), timeout: Duration = .seconds(4)) async {
         let wasRunning = isRunning
         start()
         // Frames only count once they're being watched, so the wait starts now.
         if !wasRunning { lastFrame = .now }
         let deadline = ContinuousClock.now + timeout
-        // iOS takes a moment to start what a touch sets off, such as a push.
-        try? await Task.sleep(for: max(quiet, .milliseconds(350)))
-        while ContinuousClock.now < deadline, ContinuousClock.now - lastFrame < quiet {
+        // A stationary screen before a launch transition or debounced search
+        // starts isn't the end of that transition.
+        try? await Task.sleep(for: max(quiet, minimum))
+        while !Task.isCancelled, ContinuousClock.now < deadline, ContinuousClock.now - lastFrame < quiet {
             try? await Task.sleep(for: .milliseconds(50))
         }
         if !wasRunning, viewers.isEmpty { stopWhenIdle() }

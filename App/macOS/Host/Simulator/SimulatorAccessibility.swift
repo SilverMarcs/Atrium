@@ -23,6 +23,10 @@ nonisolated final class SimulatorAccessibility: NSObject, @unchecked Sendable {
         /// In points, from the screen's top left.
         let frame: CGRect
 
+        var belowStatusBar: Bool {
+            frame.minY >= SimulatorAccessibility.statusBarHeight && frame.width > 0 && frame.height > 0
+        }
+
         fileprivate init(_ object: NSObject) {
             role = SimulatorAccessibility.role(of: object)
             label = SimulatorAccessibility.string(object, "accessibilityLabel")
@@ -36,6 +40,8 @@ nonisolated final class SimulatorAccessibility: NSObject, @unchecked Sendable {
     struct Snapshot: Sendable {
         /// The frontmost app's name.
         let app: String?
+        /// Accessibility follows the app's interface orientation, even when it ignores a device turn.
+        let bounds: CGRect
         let elements: [Element]
     }
 
@@ -67,8 +73,8 @@ nonisolated final class SimulatorAccessibility: NSObject, @unchecked Sendable {
     private var empty: Set<String> = []
 
     /// The frontmost app's elements, top to bottom.
-    func snapshot(of device: NSObject, probing: Bool = true) throws -> Snapshot {
-        readLock.lock()
+    func snapshot(of device: NSObject, probing: Bool = true, deadline: Date = .distantFuture) throws -> Snapshot {
+        guard readLock.lock(before: deadline) else { throw SimulatorError("Accessibility is still busy.") }
         defer { readLock.unlock() }
         let translator = try loadedTranslator()
         var tokens: [String] = []
@@ -89,7 +95,7 @@ nonisolated final class SimulatorAccessibility: NSObject, @unchecked Sendable {
         }
         /// Whether the app shows anything below the status bar.
         func hasContent(_ read: (root: NSObject, reader: Reader)?) -> Bool {
-            read?.reader.elements.contains { $0.frame.minY >= Self.statusBarHeight && $0.frame.width > 0 } == true
+            read?.reader.elements.contains(where: \.belowStatusBar) == true
         }
         var found = read()
         // An app launched since accessibility was last loaded reads as empty
@@ -98,31 +104,33 @@ nonisolated final class SimulatorAccessibility: NSObject, @unchecked Sendable {
         let udid = (device.value(forKey: "UDID") as? NSUUID)?.uuidString ?? ""
         let app = "\(udid)|\(found.flatMap { Self.string($0.root, "accessibilityLabel") } ?? "")"
         if !hasContent(found), !empty.contains(app) {
-            let deadline = Date().addingTimeInterval(8)
-            while !hasContent(found), Date() < deadline {
-                loadAccessibility(in: device)
-                for _ in 0..<4 {
+            let fullRetry = Date().addingTimeInterval(8)
+            let until = min(fullRetry, deadline)
+            while !hasContent(found), Date() < until {
+                loadAccessibility(in: device, until: until)
+                for _ in 0..<4 where Date() < until {
                     found = read()
                     if hasContent(found) { break }
-                    Thread.sleep(forTimeInterval: 0.25)
+                    Thread.sleep(until: min(until, Date().addingTimeInterval(0.25)))
                 }
             }
-            if !hasContent(found) { empty.insert(app) }
+            if !hasContent(found), deadline >= fullRetry { empty.insert(app) }
         }
+        guard Date() < deadline else { throw SimulatorError("Accessibility is still loading.") }
         if hasContent(found) { empty.remove(app) }
         guard let (root, walked) = found else { throw SimulatorError("The simulator has no app on screen yet.") }
         var reader = walked
         let screen = Self.frame(of: root)
         if probing, screen.width > 1, screen.height > 1 {
-            probeGrid(screen, reader: &reader, translator: translator)
+            probeGrid(screen, reader: &reader, translator: translator, deadline: deadline)
         }
         // The grid can reach an element the walk found, through a new object.
         var seen = Set<String>()
         let unique = reader.elements.filter { element in
-            seen.insert("\(element.role)|\(element.label ?? "")|\(element.value ?? "")|\(element.frame)").inserted
+            seen.insert("\(element.role)|\(element.identifier ?? "")|\(element.label ?? "")|\(element.value ?? "")|\(element.frame)").inserted
         }
         let name = Self.string(root, "accessibilityLabel")?.trimmingCharacters(in: .whitespaces)
-        return Snapshot(app: name?.isEmpty == false ? name : nil, elements: unique.sorted {
+        return Snapshot(app: name?.isEmpty == false ? name : nil, bounds: screen, elements: unique.sorted {
             abs($0.frame.minY - $1.frame.minY) > 4 ? $0.frame.minY < $1.frame.minY : $0.frame.minX < $1.frame.minX
         })
     }
@@ -198,13 +206,13 @@ nonisolated final class SimulatorAccessibility: NSObject, @unchecked Sendable {
 
     /// Asks what's at points across the screen, skipping points inside
     /// elements already found, which keeps the cost to the elements there are.
-    private func probeGrid(_ screen: CGRect, reader: inout Reader, translator: NSObject) {
+    private func probeGrid(_ screen: CGRect, reader: inout Reader, translator: NSObject, deadline: Date) {
         var probes = 0
         var probed = Set<String>()
 
         /// Asks what's at a point; returns whether it found an element not read before.
         func probe(_ point: CGPoint) -> Bool {
-            guard probes < Self.maximumProbes, reader.elements.count < Self.maximumElements,
+            guard Date() < deadline, probes < Self.maximumProbes, reader.elements.count < Self.maximumElements,
                   !reader.covers(point), probed.insert("\(Int(point.x)),\(Int(point.y))").inserted else { return false }
             probes += 1
             guard let element = object(at: point, token: reader.token, translator: translator) else { return false }
@@ -307,7 +315,8 @@ nonisolated final class SimulatorAccessibility: NSObject, @unchecked Sendable {
     /// automation: a short-lived XCUIAutomation session that asks the
     /// simulator to load it, as idb does before each read. Without it, an
     /// app launched since the last such session reads as empty.
-    private func loadAccessibility(in device: NSObject) {
+    private func loadAccessibility(in device: NSObject, until deadline: Date) {
+        var remaining: TimeInterval { min(5, max(0, deadline.timeIntervalSinceNow)) }
         let developer = SimulatorKit.developerDir
         for name in ["XCTDaemonControl", "XCUIAutomation"] {
             _ = dlopen("\(developer)/../SharedFrameworks/\(name).framework/\(name)", RTLD_NOW)
@@ -328,7 +337,7 @@ nonisolated final class SimulatorAccessibility: NSObject, @unchecked Sendable {
         let requestSelector = NSSelectorFromString("requestSessionWithDaemonConnectionProvider:completion:")
         guard sessionClass.responds(to: requestSelector) else { return }
         unsafeBitCast(sessionClass.method(for: requestSelector), to: Request.self)(sessionClass, requestSelector, provider, completion as AnyObject)
-        guard created.wait(timeout: .now() + 5) == .success, let session = box.session else { return }
+        guard created.wait(timeout: .now() + remaining) == .success, let session = box.session else { return }
         defer { session.perform(NSSelectorFromString("invalidate")) }
 
         let enableSelector = NSSelectorFromString("enableAutomationModeWithError:")
@@ -338,12 +347,12 @@ nonisolated final class SimulatorAccessibility: NSObject, @unchecked Sendable {
             _ = unsafeBitCast(session.method(for: enableSelector), to: Enable.self)(session, enableSelector, &error)
         }
         let loadSelector = NSSelectorFromString("loadAccessibilityWithTimeout:reply:")
-        guard session.responds(to: loadSelector) else { return }
+        guard session.responds(to: loadSelector), remaining > 0 else { return }
         let loaded = DispatchSemaphore(value: 0)
         let reply: @convention(block) (ObjCBool, NSError?) -> Void = { _, _ in loaded.signal() }
         typealias Load = @convention(c) (AnyObject, Selector, Double, AnyObject) -> Void
-        unsafeBitCast(session.method(for: loadSelector), to: Load.self)(session, loadSelector, 5, reply as AnyObject)
-        _ = loaded.wait(timeout: .now() + 5)
+        unsafeBitCast(session.method(for: loadSelector), to: Load.self)(session, loadSelector, remaining, reply as AnyObject)
+        _ = loaded.wait(timeout: .now() + remaining)
     }
 
     private func loadedTranslator() throws -> NSObject {

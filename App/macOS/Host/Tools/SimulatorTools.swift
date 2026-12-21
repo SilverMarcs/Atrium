@@ -52,6 +52,20 @@ struct SimulatorTools {
                 audience: .localAgents, readsOnly: true, reply: snapshot
             ),
             Tool(
+                name: "simulator_wait_for",
+                description: "Waits for all given conditions on the accessibility screen and returns its snapshot. Use for delayed transitions or results.",
+                properties: [
+                    "udid": Self.udidProperty,
+                    "app": ToolSchema.string("Frontmost app name as in the snapshot."),
+                    "text": ToolSchema.string("Part of a label or value."),
+                    "text_gone": ToolSchema.string("No longer in a label or value."),
+                    "identifier": ToolSchema.string("Exact accessibility identifier."),
+                    "identifier_gone": ToolSchema.string("Accessibility identifier no longer on screen."),
+                    "timeout_seconds": ToolSchema.number("Default 10, at most 60."),
+                ],
+                audience: .localAgents, readsOnly: true, reply: waitFor
+            ),
+            Tool(
                 name: "simulator_act",
                 description: """
                     Acts on the screen with real touches and keys, waits for it to settle, and returns a snapshot. Target \
@@ -145,9 +159,54 @@ struct SimulatorTools {
         return try await reply(for: session, outline: true, screenshot: call.bool("screenshot") == true)
     }
 
+    private func waitFor(_ call: ToolCall) async throws -> Reply {
+        let app = call.string("app"), text = call.string("text"), gone = call.string("text_gone")
+        let id = call.string("identifier"), idGone = call.string("identifier_gone")
+        guard app != nil || text != nil || gone != nil || id != nil || idGone != nil else {
+            throw Failure("Give app, text, text_gone, identifier or identifier_gone.")
+        }
+        let session = try bootedSession(call)
+        let seconds = min(max(call.double("timeout_seconds") ?? 10, 0.5), 60)
+        let deadline = Date().addingTimeInterval(seconds)
+        var last: SimulatorSession.Outline?
+        var problem = ""
+        repeat {
+            try Task.checkCancellation()
+            if let caller = call.caller { try simulators.noteAgentUse(of: session.udid, by: caller) }
+            guard session.isBooted else { throw Failure("The simulator shut down.") }
+            do {
+                let outline = try await session.readOutline(deadline: deadline)
+                guard Date() < deadline else { break }
+                last = outline
+                let elements = outline.refs.values
+                func hasText(_ value: String) -> Bool {
+                    elements.contains { $0.label?.contains(value) == true || $0.value?.contains(value) == true }
+                }
+                func hasID(_ value: String) -> Bool { elements.contains { $0.identifier == value } }
+                // iOS can expose just the status bar while the next app loads.
+                if (app == nil || app == outline.app),
+                   ((gone == nil && idGone == nil) || elements.contains(where: \.belowStatusBar)),
+                   text.map(hasText) != false, gone.map(hasText) != true,
+                   id.map(hasID) != false, idGone.map(hasID) != true {
+                    return Reply(text: session.publish(outline))
+                }
+            } catch { problem = error.localizedDescription }
+            let remaining = deadline.timeIntervalSinceNow
+            if remaining > 0 { try await Task.sleep(for: .seconds(min(remaining, 0.15))) }
+        } while Date() < deadline
+        throw Failure("Timed out after \(seconds) s waiting.\n\n" + (last.map(session.publish) ?? problem))
+    }
+
     private func act(_ call: ToolCall) async throws -> Reply {
         let session = try bootedSession(call)
         session.screen.watch()
+        func settle(after action: String?) async {
+            switch action {
+            case "open_url", "launch": break // Already settled while showing launch progress.
+            case "rotate", "type": await session.screen.waitUntilStill(minimum: .milliseconds(700))
+            default: await session.screen.waitUntilStill()
+            }
+        }
         var notes: [String] = []
         if let steps = call.arguments["steps"] as? [[String: Any]], !steps.isEmpty {
             guard steps.count <= 30 else { throw Failure("A batch takes at most 30 steps.") }
@@ -164,7 +223,7 @@ struct SimulatorTools {
                     let after = try? await session.outline()
                     throw Failure("\(done); step \(index + 1) stopped the batch: \(error.localizedDescription)" + (after.map { "\n\n" + $0 } ?? ""))
                 }
-                if index < steps.count - 1 { await session.screen.waitUntilStill(quiet: .milliseconds(300), timeout: .seconds(3)) }
+                if index < steps.count - 1 { await settle(after: step["action"] as? String) }
             }
         } else if let note = try await perform(call, on: session) {
             notes.append(note)
@@ -176,7 +235,8 @@ struct SimulatorTools {
         let screenshot = call.bool("screenshot") == true
         guard outline || screenshot else { return Reply(text: (notes + ["Done."]).joined(separator: "\n")) }
         // Lets the screen settle: animations, keyboards, loads.
-        await session.screen.waitUntilStill()
+        let lastStep = (call.arguments["steps"] as? [[String: Any]])?.last
+        await settle(after: lastStep?["action"] as? String ?? call.string("action"))
         var result = try await reply(for: session, outline: outline, screenshot: screenshot)
         if !notes.isEmpty { result.text = notes.joined(separator: "\n") + "\n\n" + result.text }
         return result
@@ -249,12 +309,13 @@ struct SimulatorTools {
             await session.input.flush()
         case "rotate":
             session.rotate(clockwise: call.string("direction") != "left")
+            await session.input.flush()
         case "open_url":
             do { try await session.open(url: try call.required("url")) } catch let failure as Failure { throw failure } catch {
                 throw Failure("The simulator couldn't open it: \(error.localizedDescription)")
             }
         case "launch":
-            do { try await SimulatorKit.simctl(["launch", session.udid, try call.required("bundle_id")]) } catch let failure as Failure {
+            do { try await session.launch(bundleID: try call.required("bundle_id")) } catch let failure as Failure {
                 throw failure
             } catch {
                 throw Failure("It didn't launch: \(error.localizedDescription)")
@@ -327,7 +388,7 @@ struct SimulatorTools {
         if let udid = call.string("udid")?.uppercased() {
             guard let found = simulators.session(udid: udid) else { throw Failure("No simulator has UDID \(udid); simulator_list lists them.") }
             if let caller = call.caller { try simulators.noteAgentUse(of: udid, by: caller) }
-            if found.lastAgentUse == .distantPast { found.prepareReading() }
+            if found.lastAgentUse == .distantPast { found.input.prepare() }
             found.lastAgentUse = .now
             session = found
         } else {

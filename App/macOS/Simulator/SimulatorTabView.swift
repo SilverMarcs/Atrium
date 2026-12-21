@@ -55,9 +55,9 @@ struct SimulatorTabView: View {
         SimulatorZoomView(tab: tab, session: session, showsBezel: showsBezel)
             .opacity(session.isBooted ? 1 : 0.35)
             .overlay(alignment: .bottom) {
-                if session.isBooted, session.isStarting {
+                if session.isBooted, session.isStarting || session.isOpening {
                     Label {
-                        Text("iOS is starting…")
+                        Text(session.isStarting ? "iOS is starting…" : "Opening app…")
                     } icon: {
                         ProgressView().controlSize(.mini)
                     }
@@ -70,7 +70,7 @@ struct SimulatorTabView: View {
                     .transition(.opacity)
                 }
             }
-            .animation(.easeOut(duration: 0.2), value: session.isStarting)
+            .animation(.easeOut(duration: 0.2), value: session.isStarting || session.isOpening)
             // Over the device, so it takes no more room than the device does.
             .overlay {
                 if !session.isBooted {

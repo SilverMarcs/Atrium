@@ -6,16 +6,38 @@ import AppKit
 extension SimulatorSession {
     // MARK: - Reading
 
-    /// One line per element, top to bottom, with refs the next action can
-    /// use, which replace the last snapshot's.
+    struct Outline {
+        let app: String?
+        let text: String
+        let refs: [String: SimulatorAccessibility.Element]
+        let upright: Bool
+    }
+
+    /// A wait may read many screens. Only the one returned to the agent replaces its refs.
+    func publish(_ outline: Outline) -> String {
+        refs = outline.refs
+        refsAreUpright = outline.upright
+        return outline.text
+    }
+
     func outline() async throws -> String {
+        publish(try await readOutline())
+    }
+
+    func readOutline(deadline: Date = .distantFuture) async throws -> Outline {
         let device = simDevice
-        let snapshot = try await Task.detached { try SimulatorAccessibility.shared.snapshot(of: device) }.value
+        let snapshot = try await Task.detached { try SimulatorAccessibility.shared.snapshot(of: device, deadline: deadline) }.value
         let size = turnedPointSize
-        let screen = CGRect(origin: .zero, size: size)
+        // Keep frames in the app's coordinate system for both clipping and AX hit testing.
+        // Only the final touch needs converting to the turned display.
+        let upright = screen.pointSize
+        let refsAreUpright = screenTurns % 2 == 1 && abs(snapshot.bounds.width - upright.width) < 1
+            && abs(snapshot.bounds.height - upright.height) < 1
+        let bounds = CGRect(origin: .zero, size: refsAreUpright ? upright : size)
         var lines = ["\(self.device.name) (\(self.device.runtime)), \(Int(size.width))×\(Int(size.height)) points"
             + (screenTurns % 2 == 1 ? ", landscape" : "")]
         if let app = snapshot.app { lines.append("App: \(app)") }
+        if refsAreUpright { lines.append("The app has not rotated with the screen. Its interface is \(Int(upright.width))×\(Int(upright.height)) points.") }
         lines.append("")
         var refs: [String: SimulatorAccessibility.Element] = [:]
         var offScreen = 0
@@ -23,9 +45,11 @@ extension SimulatorSession {
             let frame = element.frame
             guard frame.width > 0, frame.height > 0 else { continue }
             // Layout groups with nothing to say only add lines, and the status bar's icons only noise.
-            if element.label == nil, element.value == nil, SimulatorAccessibility.layoutRoles.contains(element.role) { continue }
-            if element.role == "GenericElement", frame.maxY <= SimulatorAccessibility.statusBarHeight { continue }
-            guard screen.intersects(frame) else {
+            if element.identifier == nil {
+                if element.label == nil, element.value == nil, SimulatorAccessibility.layoutRoles.contains(element.role) { continue }
+                if element.role == "GenericElement", frame.maxY <= SimulatorAccessibility.statusBarHeight { continue }
+            }
+            guard bounds.intersects(frame) else {
                 offScreen += 1
                 continue
             }
@@ -37,10 +61,9 @@ extension SimulatorSession {
             refs[ref] = element
             lines.append(line + " [ref=\(ref)]")
         }
-        self.refs = refs
         if refs.isEmpty { lines.append("(Nothing readable on screen; take a screenshot.)") }
         if offScreen > 0 { lines.append("(\(offScreen) more off screen; swipe to reach them.)") }
-        return lines.joined(separator: "\n")
+        return Outline(app: snapshot.app, text: lines.joined(separator: "\n"), refs: refs, upright: refsAreUpright)
     }
 
     /// Reads the screen once in the background, so the agent's first snapshot is quick.
@@ -62,14 +85,20 @@ extension SimulatorSession {
     func point(ref: String) async throws -> CGPoint {
         let element = try element(ref: ref)
         let point = CGPoint(x: element.frame.midX, y: element.frame.midY)
+        let touch: CGPoint
+        switch refsAreUpright ? screenTurns : 0 {
+        case 1: touch = CGPoint(x: screen.pointSize.height - point.y, y: point.x)
+        case 3: touch = CGPoint(x: point.y, y: screen.pointSize.width - point.x)
+        default: touch = point
+        }
         let device = simDevice
         guard let hit = await Task.detached(operation: { SimulatorAccessibility.shared.element(at: point, of: device) }).value,
-              hit.frame.width > 0 else { return point }
+              hit.frame.width > 0 else { return touch }
         let target = element.frame.insetBy(dx: -2, dy: -2), found = hit.frame.insetBy(dx: -2, dy: -2)
         // A touch on a label lands on its button, and one on a button on its label.
         let inside = target.contains(hit.frame) || (found.contains(element.frame)
             && hit.frame.width * hit.frame.height <= element.frame.width * element.frame.height * 8)
-        guard !inside else { return point }
+        guard !inside else { return touch }
         throw SimulatorError("\(ref) (\(Self.describe(element))) isn't what a touch there reaches now: \(Self.describe(hit)) is there"
             + (hit.role == "Key" || hit.role == "Keyboard" ? ", on the keyboard" : "")
             + ". Scroll it into view, close what covers it, or take a new snapshot.")

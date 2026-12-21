@@ -20,6 +20,7 @@ final class SimulatorSession {
     /// Booted, but iOS is still bringing up its home screen, which takes
     /// a while after CoreSimulator calls it booted and ignores touches meanwhile.
     private(set) var isStarting = false
+    private(set) var isOpening = false
     @ObservationIgnored private var starting: Task<Void, Never>?
     @ObservationIgnored let screen: SimulatorScreen
     @ObservationIgnored let input: SimulatorInput
@@ -31,6 +32,7 @@ final class SimulatorSession {
     @ObservationIgnored private var notificationID: UInt?
     /// The elements the agent's latest snapshot named, by ref, in points.
     @ObservationIgnored var refs: [String: SimulatorAccessibility.Element] = [:]
+    @ObservationIgnored var refsAreUpright = false
     /// When an agent last used it, which keeps it open for a while when no chat shows it.
     @ObservationIgnored var lastAgentUse = Date.distantPast
 
@@ -45,6 +47,7 @@ final class SimulatorSession {
         innerChrome = device.isFoldable ? SimulatorChrome.loadInner(for: simDevice) : nil
         screen.onInnerScreenChange = { [weak self] inner in
             guard let self else { return }
+            refs.removeAll()
             input.touchScreen = screen.touchScreenID
             showsInnerScreen = inner
         }
@@ -142,6 +145,7 @@ final class SimulatorSession {
 
     /// Turns the device a quarter turn, as Simulator's Rotate Left and Right do.
     func rotate(clockwise: Bool) {
+        refs.removeAll()
         quarterTurns = (quarterTurns + (clockwise ? 1 : 3)) % 4
         input.rotate(to: orientation)
     }
@@ -236,7 +240,17 @@ final class SimulatorSession {
     }
 
     func open(url: String) async throws {
+        isOpening = true
+        defer { isOpening = false }
         try await SimulatorKit.simctl(["openurl", udid, url])
+        await screen.waitUntilStill(minimum: .seconds(1))
+    }
+
+    func launch(bundleID: String) async throws {
+        isOpening = true
+        defer { isOpening = false }
+        try await SimulatorKit.simctl(["launch", udid, bundleID])
+        await screen.waitUntilStill(minimum: .seconds(1))
     }
 
     // MARK: - Recording
