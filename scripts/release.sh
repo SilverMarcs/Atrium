@@ -145,7 +145,11 @@ check_app_store_iphone() {
   read -r ios_version ios_build <<<"$ios"
   [[ -n "$ios_build" ]] || fatal "The live iPhone version $ios_version has no build. Pass --force to release anyway."
   ios_commit="$(git log origin/main --format=%H -n1 -F --grep="Release iOS $ios_version ($ios_build)")"
-  [[ -n "$ios_commit" ]] || fatal "No 'Release iOS $ios_version ($ios_build)' commit on main. Pass --force to release anyway."
+  if [[ -z "$ios_commit" ]]; then
+    ios_commit="$(git rev-parse --verify -q "refs/tags/ios/$ios_version-$ios_build^{commit}")" \
+      || fatal "No source commit for iOS $ios_version ($ios_build). Pass --force to release anyway."
+    git merge-base --is-ancestor "$ios_commit" origin/main || fatal "iOS source is not on main."
+  fi
   mac_protocol="$(protocol_version_at "$rev")"
   ios_protocol="$(protocol_version_at "$ios_commit")"
   [[ -n "$mac_protocol" && -n "$ios_protocol" ]] || fatal "Couldn't read HostProtocol.version."
@@ -313,7 +317,8 @@ if [[ "$CI_RELEASE" == true ]]; then
       BASE="$(git rev-parse HEAD)"
     fi
   fi
-  if git diff --quiet "refs/tags/$LATEST_TAG" "$BASE"; then
+  # An independent iOS bump can land between tagging the Mac release and pushing its feed.
+  if git diff --quiet "refs/tags/$LATEST_TAG" "$BASE" -- . ':(exclude)iOSVersion.xcconfig'; then
     log "Main is already published as $LATEST_TAG"
     remove_release_worktree
     exit 0

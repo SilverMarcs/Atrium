@@ -1,0 +1,9 @@
+{
+  "id" : "5c5b542c-eedf-4530-ae86-2f5497a9d5a4",
+  "targets" : [
+    {
+      "id" : "6e9b3f43-e65a-44ab-bc9b-b447cefd7f84",
+      "name" : "AtriumiOS"
+    }
+  ]
+}
