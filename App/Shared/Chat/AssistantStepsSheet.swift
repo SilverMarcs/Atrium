@@ -31,32 +31,43 @@ struct AssistantStepsSheet: View {
 
     private var overview: some View {
         List(AssistantReply.rows(in: steps)) { row in
-            if let text = row.text {
-                MarkdownText(text: text)
-            } else {
-                NavigationLink {
-                    details(row.blocks)
-                        .navigationTitle("Details")
-                        #if os(iOS)
-                        .toolbarTitleDisplayMode(.inline)
-                        #endif
-                } label: {
-                    HStack(spacing: 12) {
-                        ActivityCountsLabel(steps: row.blocks)
-                            .monospacedDigit()
-                            .foregroundStyle(.secondary)
-                            .layoutPriority(1)
-                        if let latest = row.blocks.last {
-                            Text.toolLabel(latest, compact: true)
-                                .lineLimit(1)
-                                .truncationMode(.middle)
-                        }
+            overviewRow(row)
+                #if os(iOS)
+                .listRowSeparator(.hidden, edges: .top)
+                .listRowSeparator(.visible, edges: .bottom)
+                #endif
+        }
+        .listStyle(.inset)
+    }
+
+    @ViewBuilder
+    private func overviewRow(_ row: AssistantReply.Row) -> some View {
+        if let text = row.text {
+            MarkdownText(text: text)
+        } else {
+            NavigationLink {
+                details(row.blocks)
+                    .navigationTitle("Details")
+                    #if os(iOS)
+                    .toolbarTitleDisplayMode(.inline)
+                    #endif
+            } label: {
+                HStack(spacing: 12) {
+                    ActivityCountsLabel(steps: row.blocks)
+                        .font(.subheadline.monospacedDigit())
+                        .foregroundStyle(.secondary)
+                        .layoutPriority(1)
+                    if let latest = row.blocks.last {
+                        Text.toolLabel(latest, compact: true)
+                            #if os(macOS)
+                            .font(.subheadline)
+                            #endif
+                            .lineLimit(1)
+                            .truncationMode(.middle)
                     }
-                    .font(.subheadline)
                 }
             }
         }
-        .listStyle(.inset)
     }
 
     private func details(_ blocks: [TranscriptBlock]) -> some View {
