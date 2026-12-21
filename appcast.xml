@@ -6,6 +6,33 @@
         <description>Diffs updates</description>
         <language>en</language>
         <item>
+            <title>Version 1.3.124</title>
+            <pubDate>Mon, 21 Dec 2026 11:18:47 +0000</pubDate>
+            <sparkle:version>189</sparkle:version>
+            <sparkle:shortVersionString>1.3.124</sparkle:shortVersionString>
+            <sparkle:minimumSystemVersion>26.0</sparkle:minimumSystemVersion>
+            <description><![CDATA[<ul>
+<li>Show reply events as plain text between divider lines</li>
+<li>Group chat activity into live chips and navigable Steps details</li>
+<li>Add opt-in Xcode Cloud submission alongside independent Sparkle releases</li>
+<li>Restore separate Send and Stop buttons beside the inline composer</li>
+<li>Group related chat tools and clarify live activity and completed steps</li>
+<li>Use a smaller running command spinner on iPhone and iPad</li>
+<li>Remove the ! command shortcut from the chat composer</li>
+<li>Separate iOS settings and host management and add native task multi-selection</li>
+<li>Restore the larger new chat picker labels and spacing</li>
+<li>Keep large pastes and editable quotes in composer cards</li>
+<li>Give inline Mac composer actions more padding without shrinking expanded controls</li>
+<li>Share the inset composer action across Mac, iPhone and iPad</li>
+<li>Inset Send and Stop in the inline iOS composer</li>
+</ul>]]></description>
+            <enclosure
+                url="https://github.com/SilverMarcs/Atrium/releases/download/v1.3.124/Diffs.dmg"
+                length="14262199"
+                type="application/x-apple-diskimage"
+                sparkle:edSignature="EKeFCKYxB2dF2uOx1Pxa1wa/l4gu+8qL/nAbYgAYsYeeAm9LO4KGknS5gxsxR1Fu8OPVydK+veaYeuq55iQZBA==" />
+        </item>
+        <item>
             <title>Version 1.3.123</title>
             <pubDate>Mon, 21 Dec 2026 08:23:59 +0000</pubDate>
             <sparkle:version>188</sparkle:version>
@@ -1741,6 +1768,6 @@
     </channel>
 </rss>
 <!-- sparkle-signatures:
-edSignature: F8WwJm3prq23VfRL5lKY4FLS/i3JSJDtjCRzU+ikN+I4d7YrdMqfTiJPKX5cpv6Yd84edu0j9p1EN37F2nsyAQ==
-length: 98491
+edSignature: UCkZPn690JdnRnMbJP5UagkkZK/hgqTkLOCgiYSy/tR24gLw++hH22b+1rX/Rpy+HUcqH50najoQS6vj83dzCw==
+length: 100165
 -->
