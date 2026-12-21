@@ -7,8 +7,6 @@ struct ComposerBarActionButton: View {
     let action: Action
     let isCompact: Bool
     let isEditing: Bool
-    /// Whether Send runs the draft's command in the project's terminal.
-    let runsInTerminal: Bool
     let followUp: SendMode?
     let isEnabled: Bool
     let isBusy: Bool
@@ -30,7 +28,7 @@ struct ComposerBarActionButton: View {
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
                 .overlay {
                     Group {
-                        if action == .send, !isEditing, !runsInTerminal, let followUp {
+                        if action == .send, !isEditing, let followUp {
                             Image(systemName: followUp.symbol)
                                 .resizable()
                                 .scaledToFit()
@@ -71,14 +69,14 @@ struct ComposerBarActionButton: View {
 
     private var title: String {
         switch action {
-        case .send: isEditing ? "Save and Continue" : runsInTerminal ? "Run in Terminal" : followUp?.title ?? "Send"
+        case .send: isEditing ? "Save and Continue" : followUp?.title ?? "Send"
         case .stop: "Stop"
         }
     }
 
     private var symbol: String {
         switch action {
-        case .send: isEditing ? "checkmark" : runsInTerminal ? "terminal" : "arrow.up"
+        case .send: isEditing ? "checkmark" : "arrow.up"
         case .stop: "stop.fill"
         }
     }

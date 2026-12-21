@@ -283,12 +283,6 @@ struct SessionChatView: View {
         // new-row check above to hold its prompt.
         hold("pending-" + id.uuidString, proxy)
       }
-      // A "! " draft's command shows running in the project's terminal.
-      .onChange(of: composer.terminalRun) { _, run in
-        guard let run, let project, project.workspaceID == run.workspaceID else { return }
-        project.selectedCommand = .command(run.commandID)
-        if app.selectedTask?.id == item.id { app.showCommandOutput(in: project) }
-      }
       .onChange(of: chatFontSize, initial: true) { flights.fontSize = chatFontSize }
       // Nor does a sent prompt fly anywhere with only the composer showing.
       .onChange(of: reduceMotion || composerOnly, initial: true) { _, still in flights.reduceMotion = still }

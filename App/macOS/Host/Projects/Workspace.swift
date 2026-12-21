@@ -186,10 +186,7 @@ final class Workspace: Identifiable, Hashable, Codable {
         return command
     }
 
-    /// A terminal that isn't running anything, for a one-off script from a
-    /// chat: a command named Terminal, or Terminal 2 and so on, with no script
-    /// of its own. One is added when each is busy, so a script never stops
-    /// another that's still running, such as a server.
+    /// Reuse an idle, scriptless Terminal or add a numbered one if all are busy.
     func idleTerminal() -> Command {
         let terminals = commands.filter { $0.script == nil && Self.terminalNumber($0.title) != nil }
         if let idle = terminals.first(where: { !$0.isRunning }) { return idle }

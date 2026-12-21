@@ -5,7 +5,6 @@ struct TaskDetailScreen: View {
     @Environment(\.scenePhase) private var scenePhase
     @Environment(HostDirectory.self) private var hosts
     @Environment(\.replaceSideChat) private var replaceSideChat
-    @Environment(\.openCommand) private var openCommand
     @Environment(\.openPullRequest) private var openPullRequest
     @Environment(\.openURL) private var openURL
     @Environment(\.isPresented) private var isPresented
@@ -131,12 +130,6 @@ struct TaskDetailScreen: View {
                     }
                 }
             }
-        }
-        // A "! " draft's command opens running in the project's terminal,
-        // unless the chat has gone from the screen meanwhile.
-        .onChange(of: composer.terminalRun) { _, run in
-            guard let run, isOnScreen, hosts.visibleTask == resolvedRef else { return }
-            openCommand(WorkspaceRef(hostID: ref.hostID, workspaceID: run.workspaceID), run.commandID)
         }
         .composerAttachmentPickers(composer)
         .replySelectionActions(composer, item: item)
