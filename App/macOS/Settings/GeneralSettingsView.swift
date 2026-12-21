@@ -22,8 +22,8 @@ struct GeneralSettingsView: View {
             }
 
             Section {
-                SendModePicker(showsSubtitle: false)
-                TaskRowHostLabelPicker(title: "Host indicator", showsSubtitle: false)
+                SendModePicker()
+                TaskRowHostLabelPicker(title: "Host indicator")
                 Picker("Swipe snooze duration", selection: $settings.defaultSnooze) {
                     ForEach(SnoozeDuration.allCases) { duration in
                         Text(duration.title).tag(duration)

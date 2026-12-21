@@ -30,18 +30,12 @@ enum TaskRowHostLabel: String, CaseIterable, Identifiable, LabelStyle {
 /// Settings' choice of how task list rows name their host.
 struct TaskRowHostLabelPicker: View {
     var title = "Host in task list"
-    var showsSubtitle = true
     @AppStorage(TaskRowHostLabel.key) private var label = TaskRowHostLabel.iconAndName
 
     var body: some View {
-        Picker(selection: $label) {
+        Picker(title, selection: $label) {
             ForEach(TaskRowHostLabel.allCases) { label in
                 Text(label.title).tag(label)
-            }
-        } label: {
-            Text(title)
-            if showsSubtitle {
-                Text("When tasks from several hosts are listed")
             }
         }
     }

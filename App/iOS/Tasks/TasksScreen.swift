@@ -9,12 +9,14 @@ struct TasksScreen: View {
     /// Whether a chat covers the list, as on iPhone from the moment one
     /// starts opening until going back starts.
     let isCoveredByChat: Bool
-    let onEditHosts: () -> Void
+    let onShowSettings: (SettingsSheet.Page) -> Void
     @State private var searchText = ""
     @State private var filter: TaskListFilter = .all
     @State private var isSnoozedExpanded = false
     @State private var isSettledExpanded = false
-    @State private var showingProjects = false
+    @State private var listID = UUID()
+    @State private var editMode: EditMode = .inactive
+    @State private var selectedTasks: Set<TaskRef> = []
     @State private var taskToRename: HostTask?
     @State private var tasksToDelete: [HostTask] = []
 
@@ -26,19 +28,53 @@ struct TasksScreen: View {
         let sections = TaskSections(tasks, section: \.task.menuState.section)
         let isSearching = !searchText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
 
-        // The same sections are always declared and only shown or hidden, so
-        // changing the filter animates rows instead of rebuilding the list.
-        List(selection: $selection) {
-            if filter == .all || filter == .active {
+        let showActive = filter == .all || filter == .active
+        let showSnoozed = filter == .all || filter == .snoozed
+        let showSettled = filter == .all || filter == .settled
+        let forceOpen = isSearching || filter != .all
+        let snoozed = forceOpen ? .constant(true) : $isSnoozedExpanded.animation()
+        let settled = forceOpen ? .constant(true) : $isSettledExpanded.animation()
+        let shownIDs = sections.ids { section in
+            switch section {
+            case .active: showActive
+            case .snoozed: showSnoozed && snoozed.wrappedValue
+            case .settled: showSettled && settled.wrappedValue
+            }
+        }
+
+        taskList {
+            if showActive {
                 Section {
                     rows(sections.active)
                 }
             }
-            if filter == .all || filter == .snoozed {
-                collapsibleSection("Snoozed", tasks: sections.snoozed, isExpanded: $isSnoozedExpanded, isSearching: isSearching)
+            if showSnoozed && !sections.snoozed.isEmpty {
+                Section("Snoozed", isExpanded: snoozed) {
+                    rows(sections.snoozed)
+                }
             }
-            if filter == .all || filter == .settled {
-                collapsibleSection("Settled", tasks: sections.settled, isExpanded: $isSettledExpanded, isSearching: isSearching)
+            if showSettled && !sections.settled.isEmpty {
+                Section("Settled", isExpanded: settled) {
+                    rows(sections.settled)
+                }
+            }
+        }
+        .id(listID)
+        .environment(\.editMode, $editMode)
+        .contextMenu(forSelectionType: TaskRef.self) { refs in
+            TaskSelectionMenu(items: tasks.filter { refs.contains($0.id) }, perform: perform)
+        }
+        // Hidden rows must never be included in a group action.
+        .onChange(of: shownIDs) { _, ids in selectedTasks.formIntersection(ids) }
+        .onChange(of: editMode) {
+            if !editMode.isEditing { selectedTasks.removeAll() }
+        }
+        // When a fork or notification opens a chat, discard the editing list
+        // so its automatic deselection cannot close the newly opened chat.
+        .onChange(of: selection) { _, ref in
+            if ref != nil && editMode.isEditing {
+                listID = UUID()
+                editMode = .inactive
             }
         }
         .contentMargins(.top, isPhone ? 10 : 0)
@@ -62,23 +98,44 @@ struct TasksScreen: View {
         .modifier(ConnectionStatusSubtitle(hosts: hosts.visibleHosts))
         .navigationBarTitleDisplayMode(.inline)
         .toolbarTitleMenu {
-            HostFilterPicker(hosts: hosts)
-            Divider()
-            Button("Edit Hosts…", systemImage: "pencil", action: onEditHosts)
+            hostChoice(nil, title: "All Hosts", icon: "square.stack.3d.up")
+            ForEach(hosts.hosts) { host in
+                hostChoice(host.id, title: host.name,
+                           icon: host.isConnected ? host.icon.symbolName : "exclamationmark.triangle")
+            }
+            Button("Edit Hosts…", systemImage: "pencil") { onShowSettings(.hosts) }
+            if !editMode.isEditing {
+                Divider()
+                Button("Select", systemImage: "checkmark.circle") {
+                    withAnimation { editMode = .active }
+                }
+            }
         }
         .toolbar {
             ToolbarItem(placement: .topBarLeading) {
-                Button("Projects", systemImage: "folder") { showingProjects = true }
-                    .disabled(!hosts.hosts.contains(where: \.isConnected))
+                if editMode.isEditing {
+                    Menu("Actions", systemImage: "ellipsis") {
+                        TaskSelectionMenu(items: tasks.filter { selectedTasks.contains($0.id) }, perform: perform)
+                    }
+                    .disabled(selectedTasks.isEmpty)
+                } else {
+                    Button("Settings", systemImage: "gear") { onShowSettings(.settings) }
+                }
             }
-            // iPad leaves out the filter; new chats start from the detail toolbar.
-            if isPhone {
+            if editMode.isEditing {
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button("Done", systemImage: "checkmark", role: .confirm) {
+                        withAnimation { editMode = .inactive }
+                    }
+                    .labelStyle(.iconOnly)
+                }
+            } else if isPhone {
                 ToolbarItem(placement: .topBarTrailing) {
                     TaskFilterMenu(filter: $filter)
                 }
             }
             DefaultToolbarItem(kind: .search, placement: .bottomBar)
-            if isPhone {
+            if isPhone && !editMode.isEditing {
                 ToolbarSpacer(.fixed, placement: .bottomBar)
                 ToolbarItem(placement: .bottomBar) {
                     Button("New Chat", systemImage: "square.and.pencil") {
@@ -99,24 +156,21 @@ struct TasksScreen: View {
                              isSearching: isSearching,
                              isEmpty: visibleTasksAreEmpty(sections))
         }
-        .sheet(isPresented: $showingProjects) {
-            ProjectsSheet(hosts: hosts)
-        }
         .taskConfirmations(rename: $taskToRename, delete: $tasksToDelete)
     }
 
-    /// Searching, or filtering to this section alone, keeps it expanded, as the
-    /// Mac's sidebar does while searching.
-    @ViewBuilder
-    private func collapsibleSection(_ title: String, tasks: [HostTask], isExpanded: Binding<Bool>, isSearching: Bool) -> some View {
-        if !tasks.isEmpty {
-            let isForcedOpen = isSearching || filter != .all
-            Section(title, isExpanded: Binding(
-                get: { isForcedOpen || isExpanded.wrappedValue },
-                set: { isExpanded.wrappedValue = $0 }
-            ).animation()) {
-                rows(tasks)
-            }
+    private func taskList<Content: View>(@ViewBuilder content: () -> Content) -> some View {
+        editMode.isEditing
+            ? List(selection: $selectedTasks, content: content)
+            : List(selection: $selection, content: content)
+    }
+
+    private func hostChoice(_ id: String?, title: String, icon: String) -> some View {
+        Toggle(isOn: Binding(
+            get: { hosts.filter == id },
+            set: { if $0 { hosts.filter = id } }
+        )) {
+            Label(title, systemImage: icon)
         }
     }
 
@@ -124,18 +178,16 @@ struct TasksScreen: View {
         ForEach(tasks) { item in
             TaskRow(item: item, showsHost: hosts.showsHostNames, isDictating: hosts.isDictating(in: item.id))
                 .tag(item.id)
-                .contextMenu {
-                    TaskContextMenu(state: item.menuState) { perform($0, on: item) }
-                }
-                .taskSwipeActions(item.task.menuState) { perform($0, on: item) }
+                .taskSwipeActions(item.task.menuState) { perform($0, on: [item]) }
         }
     }
 
-    private func perform(_ action: TaskMenuAction, on item: HostTask) {
+    private func perform(_ action: TaskMenuAction, on items: [HostTask]) {
         switch action {
-        case .rename: taskToRename = item
-        case .delete: tasksToDelete = [item]
-        default: hosts.perform(action, on: item)
+        case .rename: taskToRename = items.first
+        case .delete: tasksToDelete = items
+        default:
+            for item in items { hosts.perform(action, on: item) }
         }
     }
 

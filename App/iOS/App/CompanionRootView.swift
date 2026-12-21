@@ -9,7 +9,7 @@ struct CompanionRootView: View {
     /// cleared the selection. See `detailTask`.
     @State private var lastSelectedTask: TaskRef?
     @State private var detailPath: [Route] = []
-    @State private var showingHosts = false
+    @State private var settingsPage: SettingsSheet.Page?
 
     var body: some View {
         Group {
@@ -20,7 +20,7 @@ struct CompanionRootView: View {
                     TasksScreen(
                         selection: $selectedTask,
                         isCoveredByChat: horizontalSizeClass == .compact && hosts.visibleTask != nil
-                    ) { showingHosts = true }
+                    ) { settingsPage = $0 }
                         .navigationSplitViewColumnWidth(min: 300, ideal: 340)
                 } detail: {
                     NavigationStack(path: $detailPath) {
@@ -79,8 +79,8 @@ struct CompanionRootView: View {
             if let selected = selectedTask, !ids.contains(selected.hostID) { selectedTask = nil }
             if let last = lastSelectedTask, !ids.contains(last.hostID) { lastSelectedTask = nil }
         }
-        .sheet(isPresented: $showingHosts) {
-            HostsSheet()
+        .sheet(item: $settingsPage) { page in
+            SettingsSheet(page: page)
                 .environment(dictationSettings)
         }
         .alert(

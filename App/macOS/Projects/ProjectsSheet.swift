@@ -63,24 +63,7 @@ struct ProjectsSheet: View {
                 send(.setIcon(path: url.path(percentEncoded: false)), to: workspace)
             }
             .navigationTitle("Projects")
-            #if os(iOS)
-            // The title menu switches hosts, as it filters them in the task list.
-            .navigationSubtitle(host?.name ?? "")
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbarTitleMenu {
-                ProjectsHostPicker(hosts: connectedHosts, selection: $hostID)
-            }
-            #endif
             .toolbar {
-                #if os(iOS)
-                ToolbarItem(placement: .cancellationAction) {
-                    EditButton()
-                }
-                ToolbarItem(placement: .confirmationAction) {
-                    Button("Done", role: .confirm) { dismiss() }
-                }
-                #else
-                // Mac sheets keep their controls in the bottom bar.
                 if connectedHosts.count > 1 {
                     ToolbarItem {
                         ProjectsHostPicker(hosts: connectedHosts, selection: $hostID)
@@ -92,7 +75,6 @@ struct ProjectsSheet: View {
                     Button("Close", role: .close) { dismiss() }
                         .keyboardShortcut(.cancelAction)
                 }
-                #endif
                 if host?.isLocal == true {
                     ToolbarItem {
                         Button("Add Project…", systemImage: "folder.badge.plus") { showingFolderImporter = true }
@@ -100,9 +82,7 @@ struct ProjectsSheet: View {
                 }
             }
         }
-        #if os(macOS)
         .frame(width: 420, height: 460)
-        #endif
         // The folders picked make one project, which Folders… changes later.
         .fileImporter(isPresented: $showingFolderImporter, allowedContentTypes: [.folder], allowsMultipleSelection: true) { result in
             guard case .success(let urls) = result, !urls.isEmpty else { return }
@@ -141,31 +121,19 @@ struct ProjectsSheet: View {
     }
 }
 
-/// A project row that starts a new chat in the project, except while the
-/// list is being edited on iPhone and iPad.
+/// A project row that starts a new chat in the project.
 private struct ProjectNewChatButton: View {
     let workspace: WireWorkspace
     let host: HostClient
     let action: () -> Void
-    #if os(iOS)
-    @Environment(\.editMode) private var editMode
-    #endif
 
     var body: some View {
-        Button {
-            #if os(iOS)
-            // Rows are only reordered while editing.
-            guard editMode?.wrappedValue.isEditing != true else { return }
-            #endif
-            action()
-        } label: {
+        Button(action: action) {
             ProjectRow(workspace: workspace, host: host)
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .contentShape(.rect)
         }
-        #if os(macOS)
         .buttonStyle(.plain)
-        #endif
         // List buttons draw their label in the tint, so the row keeps the
         // regular text colors instead of the accent.
         .tint(.primary)
