@@ -8,7 +8,7 @@ nonisolated enum ComposerBarPart {
     case cancelEdit
     case editor
     case dictation
-    /// The circle after the field at rest: Send, or Stop while the agent works.
+    /// Send, or Stop while the agent works.
     case action
     /// The permission-mode menu, after the attachment button.
     case permissions
@@ -32,10 +32,9 @@ extension View {
 /// Lays out the composer bar in either of its states, so moving between
 /// them animates every part from one place to the other.
 ///
-/// At rest it's the bottom bar it replaced: the attachment button's circle,
-/// then the field's capsule with the dictation button inside its end, and
-/// a Send or Stop circle. Expanded, the field's
-/// glass is one panel across the width: the editor on top, over a row with
+/// At rest the attachment circle sits beside the field. On iOS the
+/// field holds dictation and Send. On Mac, Send sits beside it.
+/// Expanded, the editor sits above a row with
 /// the attachment button at its leading end and dictation and Send at its
 /// trailing end.
 ///
@@ -93,8 +92,12 @@ struct ComposerBarLayout: Layout {
     #endif
     /// The Mac's inline model menu, inside the field before dictation.
     static let inlineMenuSize: CGFloat = 28
-    /// Between the field's end and the dictation button inside it.
+    /// On iOS the action cell already provides space after dictation.
+    #if os(macOS)
     private static let dictationInset: CGFloat = 4
+    #else
+    private static let dictationInset: CGFloat = 0
+    #endif
     /// Between the row's menus and the buttons beside them.
     static let menuSpacing: CGFloat = 4
 
@@ -159,7 +162,7 @@ struct ComposerBarLayout: Layout {
         let y = bounds.maxY - row
         var frames: [ComposerBarPart: CGRect] = [:]
         var leading = bounds.minX + Self.restingMargin
-        var trailing = bounds.maxX - Self.restingMargin
+        let trailing = bounds.maxX - Self.restingMargin
 
         let button = Self.restingButtonSize
         let buttonY = y + (row - button) / 2
@@ -169,16 +172,20 @@ struct ComposerBarLayout: Layout {
             frames[.cancelEdit] = CGRect(x: leading, y: buttonY, width: button, height: button)
             leading += button + Self.restingSpacing
         }
-        if has(.action, in: subviews) {
-            frames[.action] = CGRect(x: trailing - button, y: buttonY, width: button, height: button)
-            trailing -= button + Self.restingSpacing
-        }
-        frames[.panel] = CGRect(x: leading, y: y, width: max(trailing - leading, 0), height: row)
+        let actionX = trailing - button
+        frames[.action] = CGRect(x: actionX, y: buttonY, width: button, height: button)
+        #if os(macOS)
+        let panelEnd = actionX - Self.restingSpacing
+        var editorEnd = panelEnd
+        #else
+        let panelEnd = trailing
+        var editorEnd = actionX
+        #endif
+        frames[.panel] = CGRect(x: leading, y: y, width: max(panelEnd - leading, 0), height: row)
 
-        var editorEnd = trailing
         let dictation = size(of: .dictation, in: subviews)
         if has(.dictation, in: subviews) {
-            let x = trailing - Self.dictationInset - dictation.width
+            let x = editorEnd - Self.dictationInset - dictation.width
             frames[.dictation] = CGRect(x: x, y: y + (row - dictation.height) / 2, width: dictation.width, height: dictation.height)
             editorEnd = x
         }

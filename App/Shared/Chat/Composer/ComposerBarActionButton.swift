@@ -1,12 +1,12 @@
 import SwiftUI
 
-/// One Send/Stop control travels above the composer's glass between its
-/// resting circle and the smaller filled circle inside the expanded panel.
+/// Send and Stop share a filled circle inside the panel, except at rest
+/// on Mac where the action has its own glass.
 struct ComposerBarActionButton: View {
     enum Action { case send, stop }
 
     let action: Action
-    let isExpanded: Bool
+    let isInset: Bool
     let isEditing: Bool
     /// Whether Send runs the draft's command in the project's terminal.
     let runsInTerminal: Bool
@@ -16,12 +16,12 @@ struct ComposerBarActionButton: View {
     let perform: () -> Void
 
     #if os(macOS)
-    @ScaledMetric(relativeTo: .body) private var expandedDiameter = 26
+    @ScaledMetric(relativeTo: .body) private var insetDiameter = 26
     #else
-    @ScaledMetric(relativeTo: .body) private var expandedDiameter = 34
+    @ScaledMetric(relativeTo: .body) private var insetDiameter = 34
     #endif
 
-    private var diameter: CGFloat { isExpanded ? expandedDiameter : ComposerBarLayout.restingButtonSize }
+    private var diameter: CGFloat { isInset ? insetDiameter : ComposerBarLayout.restingButtonSize }
 
     var body: some View {
         Button(role: action == .stop ? .destructive : nil) {
@@ -46,13 +46,13 @@ struct ComposerBarActionButton: View {
                     }
                     .font(symbolFont)
                     .bold(action == .send)
-                    .foregroundStyle(action == .stop && !isExpanded ? .red : .white)
+                    .foregroundStyle(action == .stop && !isInset ? .red : .white)
                     .opacity(isBusy ? 0 : isDimmed ? 0.45 : 1)
                 }
                 .overlay {
                     if isBusy {
                         ProgressView()
-                            .controlSize(spinnerSize)
+                            .controlSize(.small)
                             .tint(.white)
                             // AppKit's spinner follows its appearance, ignoring tint.
                             .environment(\.colorScheme, .dark)
@@ -89,7 +89,7 @@ struct ComposerBarActionButton: View {
     }
 
     private var isDimmed: Bool { !isEnabled && !isBusy }
-    private var cell: CGFloat { isExpanded ? ComposerBarLayout.rowHeight : ComposerBarLayout.restingButtonSize }
+    private var cell: CGFloat { isInset ? ComposerBarLayout.rowHeight : ComposerBarLayout.restingButtonSize }
 
     private var symbolFont: Font {
         #if os(macOS)
@@ -99,23 +99,14 @@ struct ComposerBarActionButton: View {
         #endif
     }
 
-    /// Close to the arrow's size. A regular Mac spinner is 32pt, wider than
-    /// the 30pt resting circle.
-    private var spinnerSize: ControlSize {
-        #if os(macOS)
-        .small
-        #else
-        isExpanded ? .small : .regular
-        #endif
-    }
-
     private var fillOpacity: Double {
-        if isExpanded { return isDimmed ? 0.3 : 1 }
+        if isInset { return isDimmed ? 0.3 : 1 }
         return action == .stop ? 0.1 : isDimmed ? 0.12 : 0.18
     }
 
 }
 
+#if os(macOS)
 /// Only the resting material participates in the container's glass morph.
 /// The button and its symbol are separate, overlaid above this material.
 struct ComposerBarActionGlass: View {
@@ -144,3 +135,4 @@ struct ComposerBarActionGlass: View {
         return .regular.interactive()
     }
 }
+#endif
