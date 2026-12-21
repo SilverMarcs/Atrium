@@ -35,13 +35,13 @@ struct NewChatPicker: View {
         .menuIndicator(.hidden)
         #if os(macOS)
         .padding(.horizontal)
-        .padding(.bottom, 8)
+        .padding(.bottom, 12.5)
         #else
         // Its icons line up with the timeline's text: the timeline's 15 pt
         // margin and 16 more.
         .padding(.leading, 31)
         .padding(.trailing, 16)
-        .padding(.bottom, 12)
+        .padding(.bottom, 26)
         #endif
         // The project folder's own checkout, which the checkout picker reads
         // whichever worktree the project's pages show.
