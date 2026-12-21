@@ -19,7 +19,7 @@ struct AssistantMessageView: View {
                 AssistantStepsButton(steps: reply.steps)
             }
             ForEach(reply.sections) { section in
-                ReplyPill(blocks: section.opening)
+                ReplyDivider(blocks: section.opening)
                 ForEach(section.rows) { row in
                     if let page = row.page {
                         ChatPageView(page: page)
@@ -30,7 +30,7 @@ struct AssistantMessageView: View {
                     }
                 }
                 if let stop = section.stop {
-                    ReplyPill(blocks: [stop])
+                    ReplyDivider(blocks: [stop])
                 }
             }
             if !isStreaming, reply.text != nil || fork != nil {

@@ -51,8 +51,8 @@ struct MessagePhaseTests {
             .sections
     }
 
-    /// What the pill above each section of the latest reply names. Nil where there's none.
-    static func pills(_ messages: [TranscriptMessage], status: AgentThreadStatus = .idle) -> [String?] {
+    /// What the divider above each section of the latest reply names. Nil where there's none.
+    static func dividers(_ messages: [TranscriptMessage], status: AgentThreadStatus = .idle) -> [String?] {
         sections(messages, status: status).map { $0.opening.first.map { $0.event?.rawValue ?? $0.reporter?.title ?? "" } }
     }
 
@@ -310,7 +310,7 @@ struct MessagePhaseTests {
         let wakeBlocks: [TranscriptBlock] = [.report(.init(name: "Reviewer"), id: "wake-report"), .text("Applying the review.", id: "w1"), tools("t3")]
         let waking = sections(plain + [agent("w", wakeBlocks, isWake: true)], status: .processing)
         check(waking.flatMap(\.content).map(\.id) == ["answer", "w1", "t3"],
-              "A wake keeps earlier tools folded and shows its report only in the pill")
+              "A wake keeps earlier tools folded and shows its report only in the divider")
         check(texts(plain + [agent("w", wakeBlocks, isWake: true)], status: .processing) == ["Build passes.\n\nApplying the review."],
               "A running wake leaves the turn before it folded")
         check(texts(plain + [agent("w", wakeBlocks + [.text("Applied.", id: "w2")], isWake: true)]) == ["Applied."],
@@ -366,17 +366,17 @@ struct MessagePhaseTests {
               "Other wakes still replace the answer before them, on both sides of an update")
 
         // What woke the agent separates its answers.
-        check(pills(opened + checked) == [nil, "#7 checks passed"], "A pull request update sits between the answers around it")
-        check(pills(opened + checked + updated("u2", .text("Merged.", id: "u2-text"))) == [nil, "#7 checks passed", "#7 checks passed"],
+        check(dividers(opened + checked) == [nil, "#7 checks passed"], "A pull request update sits between the answers around it")
+        check(dividers(opened + checked + updated("u2", .text("Merged.", id: "u2-text"))) == [nil, "#7 checks passed", "#7 checks passed"],
               "Each pull request update sits above its answer")
-        check(pills(plain + [woke("w1", .text("All done.", id: "w1-text"))]) == [nil], "A wake whose answer is the only one left splits nothing")
-        check(pills(plain + [agent("w", [.report(.init(name: "Reviewer"), id: "r1")], isWake: true)], status: .processing) == [nil, "Reviewer reported back"],
+        check(dividers(plain + [woke("w1", .text("All done.", id: "w1-text"))]) == [nil], "A wake whose answer is the only one left splits nothing")
+        check(dividers(plain + [agent("w", [.report(.init(name: "Reviewer"), id: "r1")], isWake: true)], status: .processing) == [nil, "Reviewer reported back"],
               "A wake shows before the agent writes anything")
         let toolOnlyWake = sections([userPrompt("p"), agent("a", [tools("t")]), woke("w1")], status: .processing)
         check(toolOnlyWake.flatMap(\.opening).isEmpty && toolOnlyWake.flatMap(\.content).map(\.id) == ["w1-report"],
               "A live report with no preceding visible answer stays in the first activity chip")
-        check(pills(opened + updated("u3", .text("Cleaning up.", id: "u3-text"), tools("u3-tools"))) == [nil], "A finished wake without an answer shows nothing")
-        check(pills([userPrompt("p"), agent("a", [note, .report(.init(name: "Reviewer"), id: "r"), answer])], status: .processing) == [nil],
+        check(dividers(opened + updated("u3", .text("Cleaning up.", id: "u3-text"), tools("u3-tools"))) == [nil], "A finished wake without an answer shows nothing")
+        check(dividers([userPrompt("p"), agent("a", [note, .report(.init(name: "Reviewer"), id: "r"), answer])], status: .processing) == [nil],
               "A report during a turn splits nothing")
         let reported = agent("a", [note, .report(.init(name: "Reviewer"), id: "r"), answer])
         check(reply(reported, streaming: true).sections.flatMap(\.content).map(\.id) == ["note", "r", "answer"],
@@ -395,15 +395,15 @@ struct MessagePhaseTests {
 
         // A compaction separates the texts around it, and a stop closes the turn it ended.
         let compacted = TranscriptBlock.event(.compacted, id: "c"), stopped = TranscriptBlock.event(.stopped, id: "s")
-        check(pills([userPrompt("p"), agent("a", [long, tools("t"), compacted, tools("t2"), answer])]) == [nil, "compacted"],
+        check(dividers([userPrompt("p"), agent("a", [long, tools("t"), compacted, tools("t2"), answer])]) == [nil, "compacted"],
               "A compaction sits between the texts around it")
         let folded = [userPrompt("p"), agent("a", [note, tools("t"), compacted, tools("t2"), .event(.compacted, id: "c2"), tools("t3"), answer])]
-        check(pills(folded) == ["compacted"] && texts(folded) == [answer.text], "Compactions with nothing shown between them show once")
+        check(dividers(folded) == ["compacted"] && texts(folded) == [answer.text], "Compactions with nothing shown between them show once")
         check(sections(folded).map(\.id) == sections(folded, status: .processing).suffix(1).map(\.id),
               "A section keeps its identity when the notes before a compaction fold")
-        check(pills([userPrompt("p"), agent("c", [compacted])]) == ["compacted"] && pills([agent("a", [answer, compacted])]) == [nil, "compacted"],
+        check(dividers([userPrompt("p"), agent("c", [compacted])]) == ["compacted"] && dividers([agent("a", [answer, compacted])]) == [nil, "compacted"],
               "A compaction with nothing after it shows")
-        check(pills(opened + updated("u5", compacted, .text("Checks pass.", id: "u5-text"))) == [nil, "#7 checks passed"],
+        check(dividers(opened + updated("u5", compacted, .text("Checks pass.", id: "u5-text"))) == [nil, "#7 checks passed"],
               "A compaction before a wake's answer leaves what woke the agent in view")
         check(texts([userPrompt("p"), agent("a", [note, tools("t"), answer, compacted])]) == [answer.text], "A compaction isn't work after the answer")
         let cut = sections([userPrompt("p"), agent("a", [note, tools("t"), stopped])])

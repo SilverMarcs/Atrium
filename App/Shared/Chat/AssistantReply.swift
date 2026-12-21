@@ -106,7 +106,7 @@ struct AssistantReply {
                let id = sender.sessionID, agents.remove(id) != nil { continue }
             if let session = block.latestToolCall?.agentSessionID { agents.insert(session) }
             if index >= liveStart, block.text == nil {
-                // A wake only gets a pill when there is an earlier visible section.
+                // A wake only gets a divider when there is an earlier visible section.
                 if section > 0, sections[section].opening.contains(where: { $0.id == block.id }) { continue }
                 if outline.endsInFooter, index == blocks.count - 1 {
                     // Only the newest call is still active. Older hosts can send
