@@ -32,30 +32,15 @@ struct ComposerBarActionButton: View {
                 .frame(width: diameter, height: diameter)
                 .frame(width: cell, height: cell)
                 .overlay {
-                    Group {
-                        if action == .send, !isEditing, let followUp {
-                            Image(systemName: followUp.symbol)
-                                .resizable()
-                                .scaledToFit()
-                                .frame(width: diameter / 2, height: diameter / 2)
-                        } else {
-                            Image(systemName: symbol)
-                        }
-                    }
-                    .font(symbolFont)
-                    .bold(action == .send)
-                    .foregroundStyle(action == .stop && !isExpanded ? .red : .white)
-                    .opacity(isBusy ? 0 : isDimmed ? 0.45 : 1)
-                }
-                .overlay {
-                    if isBusy {
-                        ProgressView()
-                            .controlSize(spinnerSize)
-                            .tint(.white)
-                            // AppKit's spinner follows its appearance, ignoring tint.
-                            .environment(\.colorScheme, .dark)
+                    if action == .stop {
+                        Image(systemName: "stop.fill")
+                            .foregroundStyle(isExpanded ? .white : .red)
+                    } else {
+                        ComposerSendGlyph(isEditing: isEditing, followUp: followUp, isBusy: isBusy, diameter: diameter)
+                            .opacity(isDimmed ? 0.45 : 1)
                     }
                 }
+                .font(symbolFont)
                 .contentShape(.circle)
         }
         .buttonStyle(.plain)
@@ -79,13 +64,6 @@ struct ComposerBarActionButton: View {
         }
     }
 
-    private var symbol: String {
-        switch action {
-        case .send: isEditing ? "checkmark" : "arrow.up"
-        case .stop: "stop.fill"
-        }
-    }
-
     private var isDimmed: Bool { !isEnabled && !isBusy }
     private var cell: CGFloat { isExpanded ? ComposerBarLayout.rowHeight : ComposerBarLayout.restingButtonSize }
 
@@ -97,21 +75,60 @@ struct ComposerBarActionButton: View {
         #endif
     }
 
-    /// Close to the arrow's size. A regular Mac spinner is 32pt, wider than
-    /// the 30pt resting circle.
-    private var spinnerSize: ControlSize {
-        #if os(macOS)
-        .small
-        #else
-        isExpanded ? .small : .regular
-        #endif
-    }
-
     private var fillOpacity: Double {
         if isExpanded { return isDimmed ? 0.3 : 1 }
         return action == .stop ? 0.1 : isDimmed ? 0.12 : 0.18
     }
+}
 
+/// Draw the spinner from the symbol's tip as the symbol folds into it.
+private struct ComposerSendGlyph: View {
+    let isEditing: Bool
+    let followUp: SendMode?
+    let isBusy: Bool
+    let diameter: CGFloat
+    private var pointsRight: Bool { !isEditing && followUp == .steer }
+
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var startedAt: Date?
+
+    @ViewBuilder private var symbol: some View {
+        if !isEditing, let followUp {
+            let size = min(diameter / 2, 20)
+            Image(systemName: followUp.symbol)
+                .resizable()
+                .scaledToFit()
+                .frame(width: size, height: size)
+        } else {
+            Image(systemName: isEditing ? "checkmark" : "arrow.up")
+        }
+    }
+
+    var body: some View {
+        let side = diameter * 0.48
+        let spinning = isBusy && !reduceMotion
+        TimelineView(.animation(paused: !spinning)) { context in
+            // Return by the shorter arc when the send finishes mid-turn.
+            let elapsed = startedAt.map { context.date.timeIntervalSince($0) } ?? 0
+            let turns = (elapsed / 0.85).remainder(dividingBy: 1)
+            symbol
+                .bold()
+                .foregroundStyle(.white)
+                .frame(width: side, height: side)
+                .scaleEffect(isBusy ? 0 : 1, anchor: pointsRight ? .trailing : .top)
+                .overlay {
+                    Circle()
+                        .trim(from: 0, to: isBusy ? 0.76 : 0)
+                        .stroke(.white, style: StrokeStyle(lineWidth: side * 0.14, lineCap: .round))
+                        .rotationEffect(.degrees(pointsRight ? 0 : -90))
+                        .scaleEffect(isBusy ? 1 : 0.8)
+                        .opacity(isBusy ? 1 : 0)
+                }
+                .rotationEffect(.degrees(spinning ? turns * 360 : 0))
+                .animation(reduceMotion ? nil : .easeInOut(duration: 0.32), value: isBusy)
+        }
+        .onChange(of: isBusy, initial: true) { startedAt = isBusy ? .now : nil }
+    }
 }
 
 /// Only the resting material participates in the container's glass morph.
