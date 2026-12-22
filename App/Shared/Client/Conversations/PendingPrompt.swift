@@ -30,8 +30,7 @@ nonisolated struct PendingPrompt: Identifiable, Equatable, Sendable {
     /// Sent while the agent was working, so it joins that turn.
     var isSteer = false
 
-    /// Distinct from transcript message IDs, so the timeline can tell an
-    /// optimistic row from a confirmed one.
+    /// The timeline keeps this row ID when the transcript confirms the prompt.
     var timelineID: String { Self.timelineID(id) }
 
     /// A queued prompt's row takes the ID its pending prompt will have once

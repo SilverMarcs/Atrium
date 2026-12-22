@@ -13,14 +13,8 @@ struct UserMessageView: View {
     var isFromAgent = false
     var edit: PromptAction?
     var fork: PromptAction?
-    #if os(macOS)
     /// The timeline row of a prompt sent from here, whose bubble can fly in.
     var flightRowID: String?
-    #else
-    /// Finds this bubble's flight, if it was just sent. A bubble that can't
-    /// have one (nil) skips the effect and never observes flights.
-    var sendFlight: ((PromptFlights) -> PromptFlight?)?
-    #endif
     @Environment(\.chatMedia) private var media
     @State private var viewedImages: ViewedImages?
     /// Names a sending prompt's images for the viewer, which zooms out of their thumbnails.
@@ -58,11 +52,7 @@ struct UserMessageView: View {
                 .contentShape(.contextMenuPreview, .rect(cornerRadius: 20))
                 #endif
                 .contextMenu { PromptContextMenu(text: text, edit: edit, fork: fork) }
-                #if os(macOS)
                 .modifier(PromptFlightTarget(rowID: flightRowID))
-                #else
-                .modifier(PromptFlightTarget(flight: sendFlight))
-                #endif
                 .frame(maxWidth: .infinity, alignment: .trailing)
                 #if os(macOS)
                 .padding(.leading, 160)

@@ -6,6 +6,6 @@ struct PendingPromptView: View {
     let prompt: PendingPrompt
 
     var body: some View {
-        UserMessageView(text: prompt.text, images: prompt.images, sendFlight: { [id = prompt.id] in $0.flight(forPending: id) })
+        UserMessageView(text: prompt.text, images: prompt.images, flightRowID: prompt.timelineID)
     }
 }

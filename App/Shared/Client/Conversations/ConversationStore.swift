@@ -156,21 +156,19 @@ final class ConversationStore {
 
   /// Recognizes prompts by their position after an anchor, including image-only
   /// prompts and providers that normalize the text stored in their transcripts.
-  @discardableResult
-  func reconcile(taskID: String) -> [PromptConfirmation] {
+  func reconcile(taskID: String) {
     followNewIDs(in: taskID)
     let messages = transcripts[taskID] ?? []
     let prompts = pendingPrompts[taskID] ?? []
-    var confirmations: [PromptConfirmation] = []
+    var confirmed = Set<UUID>()
     for prompt in prompts {
       guard let message = messages.prompt(prompt.expectedUserMessagesAfterAnchor, after: prompt.anchorUserMessageID)
       else { continue }
-      confirmations.append(PromptConfirmation(promptID: prompt.id, messageID: message.id))
+      confirmed.insert(prompt.id)
       confirmedRows[taskID, default: [:]][message.id] = prompt.timelineID
     }
     // Each write updates the chat showing this task, so only write what changed.
-    if !confirmations.isEmpty {
-      let confirmed = Set(confirmations.map(\.promptID))
+    if !confirmed.isEmpty {
       pendingPrompts[taskID]?.removeAll { confirmed.contains($0.id) }
     }
     if pendingPrompts[taskID]?.isEmpty == true { pendingPrompts[taskID] = nil }
@@ -179,7 +177,6 @@ final class ConversationStore {
       let kept = rows.filter { currentIDs.contains($0.key) }
       if kept != rows { confirmedRows[taskID] = kept }
     }
-    return confirmations
   }
 
   /// A host can give prompts it showed new IDs, as Claude does once it saves a

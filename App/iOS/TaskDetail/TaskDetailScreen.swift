@@ -83,13 +83,9 @@ struct TaskDetailScreen: View {
         }
         .onAppear {
             if isOnScreen { hosts.setVisibleTask(resolvedRef) }
-            host?.onPendingPromptShown = { [sendAnimator] promptID, messageID in
-                sendAnimator.confirm(promptID, as: messageID)
-            }
         }
         .onDisappear {
             if hosts.visibleTask == resolvedRef { hosts.setVisibleTask(nil) }
-            host?.onPendingPromptShown = nil
             sendAnimator.cancelAll()
             hosts.releaseComposer(for: resolvedRef)
         }

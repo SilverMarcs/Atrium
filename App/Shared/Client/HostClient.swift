@@ -87,10 +87,6 @@ final class HostClient: Identifiable {
     /// prompt until the task list shows the task the host created for it.
     var drafts: [String: TaskDraft] = [:]
 
-    /// Called as the transcript takes over showing a prompt sent from this
-    /// device, with the message that now shows it, so a send animation still
-    /// running carries on in that message's row.
-    @ObservationIgnored var onPendingPromptShown: ((PendingPrompt.ID, TranscriptMessage.ID) -> Void)?
     @ObservationIgnored weak var connections: HostConnections?
 
     /// Connects to the Mac's own host; nil for a paired host.
@@ -701,10 +697,10 @@ final class HostClient: Identifiable {
         case .transcript(let taskID, let messages):
             transcriptErrors[taskID] = nil
             conversations.transcripts[taskID] = messages
-            reconcilePendingPrompts(for: taskID)
+            conversations.reconcile(taskID: taskID)
         case .transcriptChanged(let taskID, let delta):
             conversations.transcripts[taskID, default: []].apply(delta)
-            reconcilePendingPrompts(for: taskID)
+            conversations.reconcile(taskID: taskID)
         case .transcriptUnavailable(let taskID, let message):
             transcriptErrors[taskID] = message
         case .git(let scope, let repositories):
@@ -762,12 +758,6 @@ final class HostClient: Identifiable {
             } else if let sent = wasSending[task.id], task.queuedPrompt?.id == sent.id {
                 conversations.dropAdopted(sent.id, in: task.id)
             }
-        }
-    }
-
-    private func reconcilePendingPrompts(for taskID: String) {
-        for confirmation in conversations.reconcile(taskID: taskID) {
-            onPendingPromptShown?(confirmation.promptID, confirmation.messageID)
         }
     }
 }

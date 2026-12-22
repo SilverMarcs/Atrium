@@ -21,7 +21,7 @@ struct TranscriptMessageRow: View {
                 isFromAgent: message.relay != nil,
                 edit: edit,
                 fork: fork,
-                sendFlight: { [id = message.id] in $0.flight(forConfirmed: id) }
+                flightRowID: message.id.hasPrefix("pending-") ? message.id : nil
             )
         case .assistant:
             AssistantMessageView(blocks: message.blocks, isStreaming: isStreaming, outline: outline, fork: forkReply)

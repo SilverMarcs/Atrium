@@ -6,7 +6,7 @@ mkdir -p "$scratch"
 trap 'rm -f "$scratch/prompt-rows-tests"' EXIT
 xcrun swiftc -swift-version 6 -parse-as-library \
   App/Shared/Protocol/Models/{TranscriptBlock,TranscriptMessage,TranscriptPage,TranscriptToolCall,TranscriptRelay,TranscriptQuestionAnswer,AgentQuestion,AgentInteraction,AgentProvider,AgentThreadStatus,MediaSource,QueuedPrompt}.swift \
-  App/Shared/Client/Conversations/{ConversationStore,KeyedState,PendingPrompt,PromptConfirmation,TranscriptMessage+Prompts}.swift \
+  App/Shared/Client/Conversations/{ConversationStore,KeyedState,PendingPrompt,TranscriptMessage+Prompts}.swift \
   App/Shared/Utils/BackgroundHold.swift \
   scripts/fixtures/prompt-rows.swift \
   -o "$scratch/prompt-rows-tests"

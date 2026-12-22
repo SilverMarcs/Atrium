@@ -19,7 +19,7 @@ import UIKit
 @Observable
 final class PromptFlights: PromptSendAnimating {
     /// The prompts flying in. Rows look theirs up here.
-    private(set) var flights: [PromptFlight] = []
+    private var flights: [PromptFlight] = []
 
     @ObservationIgnored var sourceFrame: (() -> CGRect?)?
     @ObservationIgnored var reduceMotion = false
@@ -70,7 +70,7 @@ final class PromptFlights: PromptSendAnimating {
         // run the update that lays out the row. Not in `withTransaction`,
         // which runs that update first, where the row misses the flight and
         // never hears of it.
-        let flight = PromptFlight(id: promptID, text: text)
+        let flight = PromptFlight(rowID: PendingPrompt.timelineID(promptID), text: text)
         flights.append(flight)
         guard let image = render(text, width: rowWidth - Self.bubbleInset) else { return land(flight) }
         let layer = flight.layer
@@ -99,16 +99,8 @@ final class PromptFlights: PromptSendAnimating {
         }
     }
 
-    func confirm(_ promptID: PendingPrompt.ID, as messageID: TranscriptMessage.ID) {
-        flights.first { $0.id == promptID }?.confirmedMessageID = messageID
-    }
-
-    func flight(forPending id: PendingPrompt.ID) -> PromptFlight? {
-        flights.first { $0.id == id }
-    }
-
-    func flight(forConfirmed id: TranscriptMessage.ID) -> PromptFlight? {
-        flights.first { $0.confirmedMessageID == id }
+    func flight(for rowID: String) -> PromptFlight? {
+        flights.first { $0.rowID == rowID }
     }
 
     /// Where the row's bubble is, in window coordinates, each time it moves.
@@ -430,9 +422,9 @@ private extension Optional {
 /// transcript's message, which then waits under the copy instead.
 @MainActor
 final class PromptFlight {
-    let id: PendingPrompt.ID
+    /// The transcript keeps this row ID even if the host changes the message ID.
+    let rowID: String
     let text: String
-    var confirmedMessageID: TranscriptMessage.ID?
     let layer = CALayer()
     var destination: CGRect?
     /// Flying to where the row will be held, until the scroll for it lands.
@@ -443,8 +435,8 @@ final class PromptFlight {
     var isFlying = false
     var expiry: Task<Void, Never>?
 
-    init(id: PendingPrompt.ID, text: String) {
-        self.id = id
+    init(rowID: String, text: String) {
+        self.rowID = rowID
         self.text = text
     }
 }
@@ -466,12 +458,10 @@ final class FlightOverlayView: UIView {
 /// landing never rebuilds it.
 struct PromptFlightTarget: ViewModifier {
     @Environment(PromptFlights.self) private var flights: PromptFlights?
-    /// Finds this bubble's flight, if it was just sent. Nil for a bubble that
-    /// can't have one, which then never observes flights.
-    let flight: ((PromptFlights) -> PromptFlight?)?
+    let rowID: String?
 
     func body(content: Content) -> some View {
-        let flight = flights.flatMap { flights in self.flight?(flights) }
+        let flight = rowID.flatMap { flights?.flight(for: $0) }
         content
             .opacity(flight == nil ? 1 : 0)
             // Its copy covers it, so it shows and hides at once.
