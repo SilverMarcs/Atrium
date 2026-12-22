@@ -492,6 +492,9 @@ final class ClaudeAgentAdapter: AgentProviderAdapter {
         guard let id = backgroundIDs[thread.sessionID] else { return }
         try await daemon.interrupt(jobID: id)
         // No hook tells of an interruption.
+        if liveStatuses[thread.sessionID]?.isWorking == true {
+            liveStatuses[thread.sessionID] = .stopped
+        }
         if runningTurns.contains(thread.sessionID), let transcript = live[thread.sessionID] {
             transcript.add(.stopped)
             onEvent?(.transcriptChanged(sessionID: thread.sessionID))
@@ -1293,9 +1296,17 @@ final class ClaudeAgentAdapter: AgentProviderAdapter {
     private func settingsForBridge() async throws -> LaunchFiles {
         let endpoint = try await bridge.start()
         if let launchSettings, launchSettings.endpoint == endpoint { return launchSettings.files }
-        let events = ["UserPromptSubmit", "MessageDisplay", "PreToolUse", "PermissionRequest", "Stop", "StopFailure", "SubagentStart", "SubagentStop", "PreCompact", "PostCompact"]
+        let events = ["UserPromptSubmit", "MessageDisplay", "Stop", "StopFailure", "SubagentStart", "SubagentStop", "PreCompact", "PostCompact"]
         let hook: [String: Any] = ["type": "http", "url": endpoint.url("claude"), "headers": ["Authorization": endpoint.authorization], "timeout": 600]
-        let hooks = Dictionary(uniqueKeysWithValues: events.map { ($0, [["hooks": [hook]]]) })
+        // Only questions and approvals hold the HTTP request open for a person.
+        var decisionHook = hook
+        decisionHook["timeout"] = 7 * 24 * 60 * 60
+        var hooks: [String: [[String: Any]]] = Dictionary(uniqueKeysWithValues: events.map { ($0, [["hooks": [hook]]]) })
+        hooks["PermissionRequest"] = [["hooks": [decisionHook]]]
+        hooks["PreToolUse"] = [
+            ["matcher": "AskUserQuestion", "hooks": [decisionHook]],
+            ["matcher": "^(?!AskUserQuestion$).*", "hooks": [hook]]
+        ]
         let settings = try bridge.writePrivateFile([
             "hooks": hooks,
             "permissions": ["allow": [Self.toolRule]],

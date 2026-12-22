@@ -29,6 +29,7 @@ struct TaskDetailView: View {
         // A subagent has no composer to show on its own.
         let showsChat = app.chatCardShowsChat || task.isSubagent
         let composerOnly = inCard && !showsChat
+        let chatVisible = !chatHidden && !composerOnly
         ZStack(alignment: app.chatCorner.bottomCorner) {
             if let shown {
                 StageTabView(tab: shown, item: item, project: project)
@@ -43,7 +44,7 @@ struct TaskDetailView: View {
                     .padding([.top, .horizontal], ChatOverStageCard.margin)
                     .padding(.bottom, ChatOverStageCard.bottomMargin(over: shown))
             }
-            chat(inCard: inCard, showsChat: showsChat)
+            chat(inCard: inCard, showsChat: showsChat, isVisible: chatVisible)
                 // Kept out of sight while a tab shows in its place.
                 .outOfWindow(chatHidden)
         }
@@ -73,11 +74,11 @@ struct TaskDetailView: View {
         .task(id: project?.workspace?.folders) {
             if let project { await app.detectSimulatorApp(in: project) }
         }
-        .task(id: ChatReadTrigger(trigger: TaskReadTrigger(item), isHidden: chatHidden || composerOnly)) {
+        .task(id: chatVisible ? TaskReadTrigger(item) : nil) {
             // Viewing a finished task reads it, on whichever host it's on;
             // out of sight behind a tab, or with only its composer showing,
             // it stays unread until shown.
-            guard !chatHidden, !composerOnly else { return }
+            guard chatVisible else { return }
             app.hosts.read(item, opening: readRef != item.id)
             readRef = item.id
         }
@@ -104,12 +105,12 @@ struct TaskDetailView: View {
     /// The chat, in its place or, while a tab takes that, in a card over it
     /// or kept out of sight. One view throughout, so its timeline, composer
     /// and draft stay as they were.
-    private func chat(inCard: Bool, showsChat: Bool) -> some View {
+    private func chat(inCard: Bool, showsChat: Bool, isVisible: Bool) -> some View {
         // In a stack of its own, so the chat's identity stays inside it: the
         // toolbar would otherwise take it, and rebuild every item on each
         // chat opened.
         ZStack {
-            SessionChatView(item: item, project: project)
+            SessionChatView(item: item, project: project, isChatVisible: isVisible)
                 // A new chat's task keeps its draft's timeline once the host creates it.
                 .id(app.hosts.screenID(for: item.id))
         }
@@ -155,13 +156,6 @@ struct TaskDetailView: View {
             if !isCardExpanded { app.showsChatOverStage = false }
         }
     }
-}
-
-/// When to read the open chat again: as its task changes, and as it comes
-/// out from behind a tab.
-private struct ChatReadTrigger: Equatable {
-    let trigger: TaskReadTrigger
-    let isHidden: Bool
 }
 
 /// The chat's browser tabs as they open and close, and whether Settings

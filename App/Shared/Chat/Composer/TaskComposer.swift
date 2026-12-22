@@ -169,10 +169,10 @@ final class TaskComposer {
         !draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || hasAttachments || messageEdit?.images.isEmpty == false
     }
 
-    /// Whether Send stands in for Stop: the agent is working and there's
-    /// nothing to send.
+    /// Keep Stop available while waiting for an answer, even with a draft.
     func offersStop(for actions: TaskActions) -> Bool {
-        actions.contains(.interrupt) && !hasContent && !dictation.isActive && !isSubmittingDictation
+        actions.contains(.interrupt) && (!actions.contains(.prompt) || !hasContent)
+            && !dictation.isActive && !isSubmittingDictation
     }
 
     /// Busy only while the draft itself isn't ready: a recording being

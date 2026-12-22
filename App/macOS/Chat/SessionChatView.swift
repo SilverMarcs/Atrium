@@ -5,7 +5,9 @@ import SwiftUI
 struct SessionChatView: View {
   let item: HostTask
   let project: Project?
+  var isChatVisible = true
   @Environment(AppModel.self) private var app
+  @Environment(\.scenePhase) private var scenePhase
   @AppStorage(ChatFontSize.key) private var chatFontSize = ChatFontSize.default
   @AppStorage(SendMode.key) private var sendMode = SendMode.steer
   @State private var pin = TimelinePin()
@@ -305,7 +307,9 @@ struct SessionChatView: View {
       },
       // Requests from subagents are answered in their session's own terminal too.
       openTerminal: host.isLocal && task.actions.contains(.openTerminal)
-        ? { host.send(.task(id: task.id, action: .openTerminal)) } : nil
+        ? { host.send(.task(id: task.id, action: .openTerminal)) } : nil,
+      canPresent: isChatVisible && scenePhase == .active && !composer.isShowingScratchpad
+        && !composer.isPickingPhotos && !composer.isImportingFiles && composer.dictation.error == nil
     ))
     .focusedSceneValue(\.latestPromptEdit, latestPromptEdit(rows: rows, actions: actions))
     .composerAttachmentPickers(composer)

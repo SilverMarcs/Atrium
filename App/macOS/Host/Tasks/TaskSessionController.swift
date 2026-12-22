@@ -132,7 +132,7 @@ final class TaskSessionController {
             if integrations.availableProviders.contains(thread.provider) {
                 if thread.status != .waiting { allowed.insert(.prompt) }
                 if capabilities.contains(.sideChatImages) { allowed.insert(.attachImages) }
-                if thread.status == .processing { allowed.insert(.interrupt) }
+                if thread.status.isWorking { allowed.insert(.interrupt) }
             }
             return (allowed, false)
         }
@@ -145,7 +145,7 @@ final class TaskSessionController {
         if integrations.availableProviders.contains(thread.provider) {
             if thread.status != .waiting { allowed.insert(.prompt) }
             allowed.insert(.attachImages)
-            if thread.status == .processing { allowed.insert(.interrupt) }
+            if thread.status.isWorking { allowed.insert(.interrupt) }
             if thread.status != .waiting, integrations.models[thread.provider]?.isEmpty == false {
                 allowed.insert(.selectModel)
             }

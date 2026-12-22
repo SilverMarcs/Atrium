@@ -147,7 +147,7 @@ struct TaskDetailScreen: View {
             respond: { interaction, decision in
                 _ = try await host?.request(.task(id: interaction.taskID, action: .respond(interactionID: interaction.id, decision: decision)))
             },
-            canPresent: scenePhase == .active && !composer.isShowingScratchpad
+            canPresent: isOnScreen && scenePhase == .active && !composer.isShowingScratchpad
                 && !composer.isPickingPhotos && !composer.isTakingPhoto
                 && composer.dictation.error == nil,
             prepareToPresent: { composer.isFocused = false }
