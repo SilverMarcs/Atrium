@@ -22,6 +22,7 @@ struct CommitLogScreen: View {
                 Button("Copy Subject", systemImage: "doc.on.doc") { Pasteboard.copy(entry.subject) }
             }
         }
+        .contentMargins(.top, 10)
         .overlay {
             if let loadError {
                 ContentUnavailableView("No History", systemImage: "clock.arrow.circlepath", description: Text(loadError))

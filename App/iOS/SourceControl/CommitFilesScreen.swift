@@ -35,6 +35,7 @@ struct CommitFilesScreen: View {
                 }
             }
         }
+        .contentMargins(.top, 10)
         .overlay {
             if let loadError {
                 ContentUnavailableView("No Files", systemImage: "doc", description: Text(loadError))

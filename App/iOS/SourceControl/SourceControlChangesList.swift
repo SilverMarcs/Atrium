@@ -97,6 +97,7 @@ struct SourceControlChangesList: View {
                 }
             }
         }
+        .contentMargins(.top, 10)
         .overlay {
             if source.repositories != nil {
                 if status == nil {
