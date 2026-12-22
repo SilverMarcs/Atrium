@@ -24,7 +24,7 @@ nonisolated struct TranscriptToolCall: Codable, Sendable, Hashable {
         case "Grep", "Glob", "grep_search", "find_by_name": .search
         case "webSearch", "WebSearch", "search_web": .web
         case "imageView", "view_image": .image
-        case "subAgentActivity", "spawnAgent", "Agent", "Task": .agent
+        case "subAgentActivity", "collabAgentToolCall", "spawnAgent", "Agent", "Task": .agent
         default: .other
         }
     }

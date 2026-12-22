@@ -1,12 +1,6 @@
 import SwiftUI
 
-/// Subagents' symbol, wherever they show.
-enum Subagents {
-    static let systemImage = "rectangle.stack"
-}
-
-/// Subagents a task's agent ran as menu items, each icon showing its
-/// status: by default every one, finished or not, in `HostTask.subagents`
+/// Subagents a task's agent ran as menu items, by default every one, finished or not, in `HostTask.subagents`
 /// order, working first. They aren't listed, so this is where they're opened.
 struct SubagentButtons: View {
     let item: HostTask
@@ -29,11 +23,11 @@ struct SubagentButtons: View {
         Button {
             open(TaskRef(hostID: item.host.id, taskID: subagent.id))
         } label: {
-            // The icon shows its status, so the line under it names who ran it.
+            let agent = HostTask(host: item.host, task: subagent)
             MenuItemLabel(
                 text: subagent.title,
-                detail: HostTask(host: item.host, task: subagent).subagentDetail,
-                icon: Image(systemName: subagent.status.systemImage)
+                detail: "\(subagent.status.rawValue) · \(agent.subagentDetail)",
+                icon: Image(systemName: Subagents.systemImage)
             )
         }
     }

@@ -23,7 +23,7 @@ extension TranscriptBlock {
         case .search: return ("magnifyingglass", "Searches", "searched files")
         case .web: return ("globe", "Web searches", "searched the web")
         case .image: return ("photo", "Images", "viewed images")
-        case .agent: return ("person", "Agents", "delegated work")
+        case .agent: return (Subagents.systemImage, "Agents", "delegated work")
         case .other, nil: return ("hammer", "Other tools", "used tools")
         }
     }
@@ -80,6 +80,15 @@ extension TranscriptToolCall {
         case .web:
             return action(live ? "Searching the web" : "Searched the web", argument)
         case .agent:
+            if name == "collabAgentToolCall" {
+                switch argument {
+                case "wait", "waitAgent", "wait_agent": return "Wait for agents"
+                case "sendInput", "send_input": return "Send input to agent"
+                case "resumeAgent", "resume_agent": return "Resume agent"
+                case "closeAgent", "close_agent": return "Close agent"
+                default: return argument ?? "Subagent"
+                }
+            }
             let role = name == "subAgentActivity" ? argument?.replacingOccurrences(of: "_", with: " ").capitalized : argument
             return role ?? "Subagent"
         case .other:

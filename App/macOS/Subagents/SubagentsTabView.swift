@@ -49,14 +49,16 @@ private struct SubagentList: View {
     }
 }
 
-/// A subagent in the list: a spinner while it works, or its status's symbol
-/// in its color, then its title and who ran it.
+/// Keep the agent's identity on the left and its changing status on the right.
 private struct SubagentRow: View {
     let item: HostTask
 
     var body: some View {
         let status = item.task.status
-        Label {
+        HStack {
+            Image(systemName: Subagents.systemImage)
+                .foregroundStyle(.secondary)
+                .accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 2) {
                 Text(item.task.title)
                     .lineLimit(2)
@@ -65,13 +67,14 @@ private struct SubagentRow: View {
                     .foregroundStyle(.secondary)
                     .lineLimit(1)
             }
-        } icon: {
+            Spacer(minLength: 4)
             if status == .processing {
                 ProgressView()
                     .controlSize(.small)
             } else {
                 Image(systemName: status.systemImage)
                     .foregroundStyle(status.color)
+                    .accessibilityLabel(status.rawValue)
             }
         }
         .padding(.vertical, 2)

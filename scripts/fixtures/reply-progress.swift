@@ -84,6 +84,26 @@ struct MessagePhaseTests {
         let steps = reply(message).steps
         check(steps.map(\.id) == ["architecturestarted", "code_reviewstarted", "one", "two", "note", "three", "four", "five", "six", "seven"],
               "Keep every call in order and fold matching reports into agent launches")
+        check(steps[0].symbolName == Subagents.systemImage && steps.activityCounts.first?.symbol == Subagents.systemImage,
+              "Agent steps and counts use the navigation symbol")
+        let collaboration = ["spawnAgent", "wait", "sendInput", "resumeAgent", "closeAgent", "newAction"].map {
+            ["id": $0, "type": "collabAgentToolCall", "tool": $0]
+        }
+        let calls = CodexTranscript.messages(fromTurns: [turn(collaboration)]).flatMap(\.blocks)
+        check(calls.count == collaboration.count && calls.allSatisfy { $0.symbolName == Subagents.systemImage },
+              "Collaboration tools share the subagent icon")
+        check(calls.map(\.title) == ["Subagent", "Wait for agents", "Send input to agent", "Resume agent", "Close agent", "newAction"],
+              "Collaboration actions keep distinct labels")
+        let spawn: [String: Any] = ["id": "spawn", "type": "collabAgentToolCall", "tool": "spawnAgent",
+                                    "arguments": ["name": "Reviewer"]]
+        check(CodexTranscript.messages(fromTurns: [turn([spawn])]).first?.blocks.first?.title == "Reviewer",
+              "A named agent keeps its launch label")
+        let dynamic: [[String: Any]] = ["wait", "send_input"].map {
+            ["id": $0, "type": "dynamicToolCall", "tool": $0, "arguments": ["name": "sample"]]
+        }
+        let generic = CodexTranscript.messages(fromTurns: [turn(dynamic)]).flatMap(\.blocks)
+        check(generic.map(\.title) == ["Wait sample", "Send input sample"] && generic.allSatisfy { $0.symbolName == "hammer" },
+              "Unrelated tools keep their arguments and generic icon")
         let rows = reply(message, streaming: true).sections.flatMap(\.rows)
         check(rows.map(\.id) == ["architecturestarted", "note", "three", "answer"],
               "Each live run has one stable chip between notes")

@@ -105,6 +105,13 @@ nonisolated enum CodexTranscript {
             let role = path?.split(separator: "/").last.map(String.init)
             return TranscriptToolCall(name: "subAgentActivity", argument: role, agentSessionID: item["agentThreadId"] as? String)
         }
+        // Keep the event type so a collaboration wait is distinct from an unrelated tool named wait.
+        if item["type"] as? String == "collabAgentToolCall" {
+            if tool == "spawnAgent" || tool == "spawn_agent" {
+                return TranscriptToolCall(name: "spawnAgent", arguments: item["arguments"] ?? item)
+            }
+            return TranscriptToolCall(name: "collabAgentToolCall", argument: tool)
+        }
         let name = [item["server"] as? String, tool].compactMap(\.self).joined(separator: "/")
         let arguments = item["arguments"] ?? (item["changes"] as? [[String: Any]])?.first ?? item
         return TranscriptToolCall(name: name.isEmpty ? item["type"] as? String : name, arguments: arguments)
