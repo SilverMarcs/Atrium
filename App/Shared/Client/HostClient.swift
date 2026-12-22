@@ -525,6 +525,13 @@ final class HostClient: Identifiable {
         }
     }
 
+    func usage(of provider: AgentProvider) async throws -> AgentUsageSnapshot {
+        guard case .agentUsage(let snapshot) = try await request(.agentUsage(provider)) else {
+            throw HostClientError.unexpectedReply
+        }
+        return snapshot
+    }
+
     func git(_ operation: GitOperation, in repository: URL, workspace workspaceID: UUID) async throws -> GitReply {
         guard case .git(let reply) = try await request(.git(workspaceID: workspaceID, repository: repository, operation: operation)) else {
             throw HostClientError.unexpectedReply

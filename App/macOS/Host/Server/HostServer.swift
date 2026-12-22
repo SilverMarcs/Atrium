@@ -455,6 +455,15 @@ final class HostServer {
             connection.unsubscribe(topic)
             pruneFeeds()
             return .done
+        case .agentUsage(let provider):
+            guard integrations.availableProviders.contains(provider) else {
+                return .failed(message: "This agent is no longer available on this host.")
+            }
+            do {
+                return .agentUsage(try await usage(of: provider))
+            } catch {
+                return .failed(message: "Couldn’t load usage for \(provider.name).")
+            }
         case .icon(let key):
             guard let url = workspaces.workspaces.first(where: { $0.customIconFilename == key })?.customIconURL,
                   let data = try? Data(contentsOf: url) else {

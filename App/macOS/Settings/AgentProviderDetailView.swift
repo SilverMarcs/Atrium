@@ -45,7 +45,7 @@ struct AgentProviderDetailView: View {
                     ForEach(usage.snapshot.windows) { window in
                         LabeledContent(window.title) {
                             VStack(alignment: .trailing) {
-                                Text("\((window.usedPercent / 100).formatted(.percent.precision(.fractionLength(0)))) used")
+                                Text("\(window.percent) used")
                                 if let reset = window.resetsAt {
                                     Text("Resets \(reset.formatted(.dateTime.month(.abbreviated).day().hour().minute()))")
                                         .font(.caption)

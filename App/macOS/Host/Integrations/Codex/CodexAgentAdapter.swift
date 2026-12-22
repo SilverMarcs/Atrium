@@ -412,13 +412,13 @@ final class CodexAgentAdapter: AgentProviderAdapter {
             guard let window = limits[key] as? [String: Any],
                   let percent = window["usedPercent"] as? Double else { return nil }
             let minutes = window["windowDurationMins"] as? Int
-            let title = switch minutes {
-            case 300: "5-hour usage"
-            case 10_080: "Weekly usage"
-            case .some(let value): "\(value)-minute usage"
-            case nil: key == "primary" ? "Usage" : "Secondary usage"
+            let limit: AgentUsageWindow.Limit = switch minutes {
+            case 300: .fiveHour
+            case 10_080: .weekly
+            case .some(let value): .other("\(value)-minute usage")
+            case nil: .other(key == "primary" ? "Usage" : "Secondary usage")
             }
-            return AgentUsageWindow(id: key, title: title, usedPercent: percent,
+            return AgentUsageWindow(id: key, limit: limit, usedPercent: percent,
                                     resetsAt: (window["resetsAt"] as? Double).map(Date.init(timeIntervalSince1970:)))
         }
         return snapshot

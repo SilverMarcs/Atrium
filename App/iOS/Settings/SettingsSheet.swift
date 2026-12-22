@@ -37,6 +37,7 @@ struct SettingsSheet: View {
                     Label("Hosts", systemImage: "server.rack")
                 }
             }
+            AgentUsageSections()
             Section {
                 SendModePicker()
                 TaskRowHostLabelPicker()

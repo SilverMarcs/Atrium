@@ -9,6 +9,7 @@ nonisolated enum HostReply: Codable, Sendable {
     /// The task a compose or side chat created.
     case task(id: String)
     case skills([AgentSkill])
+    case agentUsage(AgentUsageSnapshot)
     /// The task a fork created, with the original images of the prompt it
     /// was forked before, so a client can put that prompt in its composer.
     case forked(taskID: String, images: [Data])

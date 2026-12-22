@@ -1,6 +1,6 @@
 import Foundation
 
-struct AgentUsageSnapshot {
+nonisolated struct AgentUsageSnapshot: Codable, Sendable {
     var status: String
     var plan: String?
     var windows: [AgentUsageWindow] = []

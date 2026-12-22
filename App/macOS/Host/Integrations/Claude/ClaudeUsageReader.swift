@@ -34,14 +34,17 @@ enum ClaudeUsageReader {
             }
             guard response.statusCode == 200,
                   let usage = try JSONSerialization.jsonObject(with: data) as? [String: Any] else { return snapshot }
-            snapshot.windows = [("five_hour", "5-hour usage"), ("seven_day", "Weekly usage"),
-                                ("seven_day_opus", "Weekly Opus usage"), ("seven_day_sonnet", "Weekly Sonnet usage")].compactMap { key, title in
+            let limits: [(String, AgentUsageWindow.Limit)] = [
+                ("five_hour", .fiveHour), ("seven_day", .weekly),
+                ("seven_day_opus", .weeklyModel("Opus")), ("seven_day_sonnet", .weeklyModel("Sonnet"))
+            ]
+            snapshot.windows = limits.compactMap { key, limit in
                 guard let window = usage[key] as? [String: Any],
                       let percent = window["utilization"] as? Double else { return nil }
                 let reset = (window["resets_at"] as? String).flatMap {
                     try? Date($0, strategy: .iso8601)
                 }
-                return AgentUsageWindow(id: key, title: title, usedPercent: percent, resetsAt: reset)
+                return AgentUsageWindow(id: key, limit: limit, usedPercent: percent, resetsAt: reset)
             }
         } catch is CancellationError {
             throw CancellationError()

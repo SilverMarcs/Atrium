@@ -181,7 +181,7 @@ private struct AgentProviderSummaryRow: View {
             parts.append(usage.snapshot.status)
         }
         if let primary = usage.snapshot.windows.first {
-            let pct = (primary.usedPercent / 100).formatted(.percent.precision(.fractionLength(0)))
+            let pct = primary.percent
             parts.append("\(pct) used")
         }
         if updates.updateAvailable {
