@@ -2,15 +2,15 @@ import AppKit
 import Foundation
 import OSLog
 
-/// `agy acp`, Antigravity's Agent Client Protocol server, run as Atrium's
+/// `agy acp`, Antigravity's Agent Client Protocol server, run as Diffs’
 /// child: JSON-RPC, one message per line, over its standard input and output.
-/// One process serves every session, and it goes when Atrium does, as its
+/// One process serves every session, and it goes when Diffs does, as its
 /// input closes.
 @MainActor
 final class AntigravityConnection {
     /// The agent's notifications, such as `session/update`.
     var onNotification: ((_ method: String, _ params: [String: Any]) -> Void)?
-    /// The agent's requests of Atrium, each answered once with `respond`.
+    /// The agent's requests of Diffs, each answered once with `respond`.
     var onRequest: ((_ request: AntigravityRequest) -> Void)?
     /// The process ended, with every request it hadn't answered.
     var onClose: (() -> Void)?
@@ -38,7 +38,7 @@ final class AntigravityConnection {
         }
     }
 
-    /// Starts the server and introduces Atrium, unless it's running.
+    /// Starts the server and introduces Diffs, unless it's running.
     func start() async throws {
         try Task.checkCancellation()
         if let starting { return try await starting.value }
@@ -50,7 +50,7 @@ final class AntigravityConnection {
     }
 
     /// Where the server runs. It reports this folder for sessions that never
-    /// said where theirs run, so it's one of Atrium's own, which no chat uses.
+    /// said where theirs run, so it's one of Diffs’ own, which no chat uses.
     static let folder = HostStorage.directory.appending(path: "Antigravity", directoryHint: .isDirectory)
 
     private func launch() async throws {
@@ -140,7 +140,7 @@ final class AntigravityConnection {
         reply(to: request, ["result": result])
     }
 
-    /// Answers a request Atrium doesn't take, such as reading a file for the agent.
+    /// Answers a request Diffs doesn't take, such as reading a file for the agent.
     func refuse(_ request: AntigravityRequest) {
         reply(to: request, ["error": ["code": -32601, "message": "Diffs doesn’t handle \(request.method)."]])
     }
@@ -195,7 +195,7 @@ final class AntigravityConnection {
         } else if let id = message["id"] as? Int {
             if let error = message["error"] as? [String: Any] {
                 let text = error["message"] as? String ?? "Antigravity refused the request."
-                Logger(subsystem: "Atrium", category: "Antigravity").error("Request \(id) failed: \(text, privacy: .public)")
+                Logger(subsystem: "Diffs", category: "Antigravity").error("Request \(id) failed: \(text, privacy: .public)")
                 finish(id, with: .failure(AntigravityError(code: error["code"] as? Int, message: text)))
             } else {
                 finish(id, with: .success(message["result"] as? [String: Any] ?? [:]))
@@ -294,7 +294,7 @@ extension AntigravityConnection {
     }
 }
 
-/// A request the agent made of Atrium, kept until it's answered.
+/// A request the agent made of Diffs, kept until it's answered.
 struct AntigravityRequest {
     /// The JSON-RPC ID, as the agent sent it: a string or a number.
     let id: Data

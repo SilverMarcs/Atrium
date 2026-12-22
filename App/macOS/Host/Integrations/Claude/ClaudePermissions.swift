@@ -1,6 +1,6 @@
 import Foundation
 
-/// How Atrium's permission modes map to Claude's `--permission-mode`, and
+/// How Diffs’ permission modes map to Claude's `--permission-mode`, and
 /// what a background job's saved launch options say about its mode.
 nonisolated enum ClaudePermissions {
     /// Lets a session switch to bypassing permissions later, which Claude
@@ -19,7 +19,7 @@ nonisolated enum ClaudePermissions {
         }
     }
 
-    /// Nil for Claude's modes Atrium doesn't offer, such as plan mode.
+    /// Nil for Claude's modes Diffs doesn't offer, such as plan mode.
     static func mode(_ value: String?) -> PermissionMode? {
         switch value {
         case "default", "manual": .supervised

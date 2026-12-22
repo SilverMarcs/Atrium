@@ -11,11 +11,11 @@ protocol MediaHosting: Sendable {
     func publish(_ file: URL) async throws -> String
 }
 
-/// Keeps the copies on this Mac, in Atrium's own folder, and deletes each a
+/// Keeps the copies on this Mac, in Diffs’ own folder, and deletes each a
 /// day after it was made.
 nonisolated struct MacMediaHosting: MediaHosting {
     static let lifetime: TimeInterval = 24 * 60 * 60
-    private static let logger = Logger(subsystem: "com.SilverMarcs.Atrium", category: "MediaHosting")
+    private static let logger = Logger(subsystem: "Diffs", category: "MediaHosting")
 
     var directory = HostStorage.directory.appending(path: "Media", directoryHint: .isDirectory)
 
@@ -47,7 +47,7 @@ nonisolated struct MacMediaHosting: MediaHosting {
         }
     }
 
-    /// Deletes expired copies now and every hour while Atrium runs.
+    /// Deletes expired copies now and every hour while Diffs runs.
     func removeExpiredHourly() {
         Task.detached(priority: .utility) {
             while !Task.isCancelled {

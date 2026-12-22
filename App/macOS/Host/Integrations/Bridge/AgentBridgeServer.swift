@@ -1,7 +1,7 @@
 import Foundation
 import Network
 
-/// Agents call directly into Atrium on the loopback interface, with the
+/// Agents call directly into Diffs on the loopback interface, with the
 /// bridge's own token: Claude's hooks at `/claude`, and every agent's MCP
 /// tool calls at `/mcp`. A persistent endpoint lets running agents reconnect after relaunch.
 @MainActor
@@ -26,7 +26,7 @@ final class AgentBridgeServer {
     private var endpoint: Endpoint?
 
     init() {
-        // Claude identifies jobs started with Atrium's hooks by their settings
+        // Claude identifies jobs started with Diffs’ hooks by their settings
         // file, which lives here, so the folder keeps its original name.
         #if DEBUG
         let folder = "ClaudeBridge-Development"
@@ -132,7 +132,7 @@ final class AgentBridgeServer {
         return endpoint
     }
 
-    /// Writes a launch file only Atrium's user can read, since it holds the endpoint's token.
+    /// Writes a launch file only Diffs’ user can read, since it holds the endpoint's token.
     func writePrivateFile(_ object: [String: Any], named name: String) throws -> URL {
         let file = storage.appending(path: name)
         try JSONSerialization.data(withJSONObject: object, options: [.sortedKeys]).write(to: file, options: .atomic)

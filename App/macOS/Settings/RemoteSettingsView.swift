@@ -180,7 +180,7 @@ private struct HostsSection: View {
     }
 }
 
-/// Modal sheet to paste a pairing link from another Mac's Atrium Settings.
+/// Modal sheet to paste a pairing link from another Mac's Diffs Settings.
 private struct PairHostSheet: View {
     let hosts: HostDirectory
     @Environment(\.dismiss) private var dismiss
@@ -196,7 +196,7 @@ private struct PairHostSheet: View {
                 .foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
 
-            TextField("Pairing link", text: $link, prompt: Text("atrium://pair?…"))
+            TextField("Pairing link", text: $link, prompt: Text("diffs://pair?…"))
                 .textFieldStyle(.roundedBorder)
                 .onSubmit(pair)
 

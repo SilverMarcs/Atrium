@@ -1,7 +1,7 @@
 import Foundation
 
 /// Connecting ChatGPT through the MCP gateway. ChatGPT's OAuth page opens
-/// `atrium://agent?request=…` on the Mac; once the user approves, the host
+/// `diffs://agent?request=…` on the Mac; once the user approves, the host
 /// pairs a device for it that can only use the host's tools, and hands that
 /// device's token to the gateway, which returns where to send the browser so
 /// ChatGPT finishes signing in. Removing the device in Settings → Remote
@@ -15,7 +15,7 @@ enum AgentGateway {
         let sealed: String
 
         init?(url: URL) {
-            guard url.scheme == PairingLink.scheme, url.host == "agent",
+            guard PairingLink.accepts(url), url.host == "agent",
                   let sealed = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems?.first(where: { $0.name == "request" })?.value,
                   !sealed.isEmpty else { return nil }
             self.sealed = sealed

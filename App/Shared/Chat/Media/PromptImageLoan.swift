@@ -3,11 +3,11 @@ import Synchronization
 import SwiftMediaViewer
 
 /// The images a prompt on its way sends, lent to SwiftMediaViewer as URLs in
-/// Atrium's own scheme until its host has them. They already sit in memory with
+/// Diffs’ own scheme until its host has them. They already sit in memory with
 /// the prompt, so nothing is written anywhere: the viewer can load them for as
 /// long as the loan lives.
 nonisolated final class PromptImageLoan: Sendable {
-    static let scheme = "atrium-prompt-image"
+    static let scheme = "diffs-prompt-image"
 
     let urls: [URL]
 

@@ -1,6 +1,6 @@
 import Foundation
 
-/// What each task's transcript has shown since Atrium started: the pages its
+/// What each task's transcript has shown since Diffs started: the pages its
 /// agent made, their image scopes, and the images on this Mac it points to in
 /// Markdown or HTML. Pages may assemble filenames within their image folders;
 /// other requests may fetch only the individual images the transcript shows.

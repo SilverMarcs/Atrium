@@ -6,7 +6,7 @@ import Foundation
 /// is needed and are reached through the Objective-C runtime.
 ///
 /// Loading and lookup follow serve-sim (https://github.com/EvanBacon/serve-sim,
-/// Apache-2.0), adapted for Atrium.
+/// Apache-2.0), adapted for Diffs.
 nonisolated enum SimulatorKit {
     /// Whether the frameworks loaded, which needs Xcode.
     static var isAvailable: Bool { serviceContext != nil }

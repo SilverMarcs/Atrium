@@ -10,7 +10,7 @@ extension AgentProvider {
     }
 }
 
-/// Resolves the CLI Atrium actually launches and keeps updates with its existing installer.
+/// Resolves the CLI Diffs actually launches and keeps updates with its existing installer.
 @MainActor
 struct AgentCLIInstallation {
     let version: String

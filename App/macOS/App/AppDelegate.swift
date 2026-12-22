@@ -105,7 +105,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
             } else {
                 notification = content
             }
-            // Atrium may have come to the front while the avatar was made.
+            // Diffs may have come to the front while the avatar was made.
             guard NotificationRouting.shared.shouldNotifyMac(taskID: taskID) else { return }
             let request = UNNotificationRequest(identifier: "thread:\(taskID)", content: notification, trigger: nil)
             try? await UNUserNotificationCenter.current().add(request)

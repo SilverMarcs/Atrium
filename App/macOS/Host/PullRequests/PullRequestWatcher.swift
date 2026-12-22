@@ -55,7 +55,7 @@ final class PullRequestWatcher {
     /// Checks in a row that found nothing changing.
     @ObservationIgnored private var quietChecks = 0
     @ObservationIgnored private var isSaveScheduled = false
-    @ObservationIgnored private let log = Logger(subsystem: "com.SilverMarcs.Atrium", category: "PullRequests")
+    @ObservationIgnored private let log = Logger(subsystem: "Diffs", category: "PullRequests")
 
     init(orchestrator: Orchestrator, tracker: PullRequestTracker, file: URL) {
         self.orchestrator = orchestrator
@@ -88,7 +88,7 @@ final class PullRequestWatcher {
     /// Starts watching a pull request for a session, from how it is now.
     /// - Returns: The pull request as read.
     func watch(_ url: URL, for taskID: String, isWorking: Bool) async throws -> WatchedPullRequest {
-        // The session's turn may have begun before Atrium saw it.
+        // The session's turn may have begun before Diffs saw it.
         if isWorking, workingSince[taskID] == nil { workingSince[taskID] = .now }
         guard let pullRequest = try await readInFull([url])[url] else {
             throw IntegrationError(message: "GitHub has no pull request at \(url.absoluteString) that gh can read.")

@@ -10,7 +10,7 @@ struct AppCommands: Commands {
     @AppStorage("showHiddenFiles") var showHiddenFiles = false
     @AppStorage(ChatFontSize.key) private var chatFontSize = ChatFontSize.default
 
-    /// Whether the focused window is the main Atrium window.
+    /// Whether the focused window is the main Diffs window.
     private var mainWindowActive: Bool { isMainWindow == true }
 
     private var canOpenTerminal: Bool {
@@ -19,7 +19,7 @@ struct AppCommands: Commands {
     }
 
     var body: some Commands {
-        // Replace the default "About Atrium" item with one that opens our
+        // Replace the default "About Diffs" item with one that opens our
         // custom About window scene.
         CommandGroup(replacing: .appInfo) {
             Button("About Diffs") {

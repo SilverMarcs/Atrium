@@ -3,7 +3,7 @@ import OSLog
 
 /// Antigravity through `agy acp`, its Agent Client Protocol server. Antigravity
 /// is the agent: it owns the conversations, tools, models and sign-in, saved
-/// where its terminal app reads them too. Atrium opens a session in the server
+/// where its terminal app reads them too. Diffs opens a session in the server
 /// to show or prompt a chat, which replays its saved conversation, and closes
 /// it when the chat settles. What ACP lacks, forks, rewinds, names and
 /// deletion, goes through the server's language server, as Antigravity's
@@ -43,7 +43,7 @@ final class AntigravityAgentAdapter: AgentProviderAdapter {
     private var backgroundExpiryTask: Task<Void, Never>?
     private var isEnabled = true
 
-    private let log = Logger(subsystem: "Atrium", category: "Antigravity")
+    private let log = Logger(subsystem: "Diffs", category: "Antigravity")
 
     private final class Session {
         let directory: String
@@ -354,7 +354,7 @@ final class AntigravityAgentAdapter: AgentProviderAdapter {
         return session
     }
 
-    /// Atrium's tools, as a session's MCP servers.
+    /// Diffs’ tools, as a session's MCP servers.
     private func toolServers() async throws -> [[String: Any]] {
         let tools = try await bridge.toolServer()
         return [["type": "http", "name": ToolServer.name, "url": tools.url, "headers": [["name": "Authorization", "value": tools.authorization]]]]
@@ -576,7 +576,7 @@ final class AntigravityAgentAdapter: AgentProviderAdapter {
         }
         // The side chat's boundary rides as a resource, which the agent reads and the transcript leaves out.
         if unmarkedSideChats.remove(id) != nil {
-            content.insert(["type": "resource", "resource": ["uri": "atrium://side-chat", "mimeType": "text/plain", "text": Self.sideChatBoundary]], at: 0)
+            content.insert(["type": "resource", "resource": ["uri": "diffs://side-chat", "mimeType": "text/plain", "text": Self.sideChatBoundary]], at: 0)
         }
         let isSteer = session.isWorking
         if !session.conversation.hasPrompts, session.pendingTitle == nil { session.pendingTitle = Self.title(ofRelayed: text) }
@@ -622,11 +622,11 @@ final class AntigravityAgentAdapter: AgentProviderAdapter {
         }
     }
 
-    /// Antigravity's app data, where Atrium makes its chats' worktrees.
+    /// Antigravity's app data, where Diffs makes its chats' worktrees.
     private static var home: URL { AntigravityHistory.defaultBrainDirectory.deletingLastPathComponent() }
 
     /// Antigravity names a chat by its first prompt, which for a relayed task
-    /// or a fork is Atrium's framing, so such a chat is named by what it asks.
+    /// or a fork is Diffs’ framing, so such a chat is named by what it asks.
     private static func title(ofRelayed text: String) -> String? {
         let typed = ForkHandoff.request(in: text) ?? text
         guard typed != text || RelayedMessage.relay(in: typed) != nil else { return nil }

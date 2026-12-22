@@ -538,7 +538,7 @@ struct HostTools {
         return fields
     }
 
-    /// The page shows from the call in the chat's history, which Atrium reads
+    /// The page shows from the call in the chat's history, which Diffs reads
     /// as it does the rest of the reply; this checks the file is one it can show.
     private func pageFile(_ call: ToolCall) throws -> URL {
         let path = try call.required("file")

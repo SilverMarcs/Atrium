@@ -69,7 +69,7 @@ extension HostClient {
     /// so their badges are read again on the way back. With the system
     /// rather than the view's `openURL`, which a chat sends to its own tab.
     func openOnGitHub(_ pullRequests: [PullRequest], of taskID: String) {
-        // Best effort, since opening GitHub can put Atrium in the background.
+        // Best effort, since opening GitHub can put Diffs in the background.
         Task { _ = try? await request(.openedPullRequest(taskID: taskID)) }
         for pullRequest in pullRequests {
             #if os(macOS)

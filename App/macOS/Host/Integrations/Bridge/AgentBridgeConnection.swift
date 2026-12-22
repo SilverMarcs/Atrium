@@ -126,7 +126,7 @@ final class AgentBridgeConnection {
         headers["Content-Length"] = String(reply.body.count)
         headers["Connection"] = "close"
         for (name, value) in headers.sorted(by: { $0.key < $1.key }) {
-            // Header values come from Atrium itself, but never let one end the header block.
+            // Header values come from Diffs itself, but never let one end the header block.
             head += "\(name): \(value.filter { $0 != "\r" && $0 != "\n" })\r\n"
         }
         var response = Data((head + "\r\n").utf8)

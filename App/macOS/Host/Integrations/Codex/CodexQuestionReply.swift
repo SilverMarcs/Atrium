@@ -1,7 +1,7 @@
 import Foundation
 
 /// Codex may record a question-sheet reply as tagged JSON, or as the prompt
-/// Atrium sent when the user answered its asynchronous question.
+/// Diffs sent when the user answered its asynchronous question.
 nonisolated enum CodexQuestionReply {
     private struct TaggedAnswer: Decodable {
         let question: String

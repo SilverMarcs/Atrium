@@ -216,7 +216,7 @@ final class TasksFeed: TopicFeed {
         return edits
     }
 
-    /// The provider's own defaults, with the permission mode Atrium starts new chats in.
+    /// The provider's own defaults, with the permission mode Diffs starts new chats in.
     private func defaultSettings(for provider: AgentProvider) -> TaskStartSettings {
         var settings = integrations.defaultSettings[provider] ?? TaskStartSettings()
         settings.permissionMode = integrations.defaultPermissionMode

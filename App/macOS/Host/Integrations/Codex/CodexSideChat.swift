@@ -1,6 +1,6 @@
 import Foundation
 
-/// What Codex's own `/side` gives a side chat, word for word, so Atrium's
+/// What Codex's own `/side` gives a side chat, word for word, so Diffs’
 /// side chats behave as the TUI's do.
 nonisolated enum CodexSideChat {
     static let developerInstructions = """

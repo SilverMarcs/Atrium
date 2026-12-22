@@ -4,12 +4,12 @@ import Observation
 /// What Settings → Integrations turns on for the agents this Mac runs, the
 /// permission mode Settings → Agents starts new chats in, and how long
 /// Settings → General snoozes a swiped task. Each integration decides which
-/// of Atrium's tools the agents this Mac runs get, at once.
+/// of Diffs’ tools the agents this Mac runs get, at once.
 @MainActor
 @Observable
 final class IntegrationSettings {
     /// The agents this Mac runs can hand work to other sessions with
-    /// Atrium's session tools. Off by default: it lets agents start other agents.
+    /// Diffs’ session tools. Off by default: it lets agents start other agents.
     var isOrchestratorEnabled: Bool {
         didSet { defaults.set(isOrchestratorEnabled, forKey: Self.orchestratorKey) }
     }

@@ -2,7 +2,7 @@ import SwiftUI
 import UserNotifications
 
 @main
-struct AtriumiOSApp: App {
+struct DiffsiOSApp: App {
     @UIApplicationDelegateAdaptor private var appDelegate: AppDelegate
     @Environment(\.scenePhase) private var scenePhase
 
@@ -24,7 +24,7 @@ struct AtriumiOSApp: App {
                     // answers through the app delegate on every launch. A local
                     // development relay can't deliver pushes.
                     #if DEBUG
-                    guard ProcessInfo.processInfo.environment["ATRIUM_RELAY_URL"] == nil else { return }
+                    guard ProcessInfo.processInfo.environment["DIFFS_RELAY_URL"] == nil else { return }
                     #endif
                     guard !hosts.hosts.isEmpty,
                           (try? await UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound, .badge])) == true else { return }

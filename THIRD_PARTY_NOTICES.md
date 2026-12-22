@@ -9,7 +9,7 @@ The simulator screen, input, bezel and accessibility code in
 (https://github.com/EvanBacon/serve-sim): how it loads Xcode's simulator
 frameworks, reads a simulator's framebuffer, sends Indigo HID messages and
 orientation events, places DeviceKit bezels and buttons, and reads the
-accessibility tree. Atrium's versions are rewritten for an in-process AppKit
+accessibility tree. Diffs’ versions are rewritten for an in-process AppKit
 view, without serve-sim's encoders, server or Node bindings.
 
 Copyright 2026 Evan Bacon. Licensed under the Apache License, Version 2.0:

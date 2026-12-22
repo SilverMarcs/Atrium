@@ -1,23 +1,23 @@
 import Foundation
 
 /// The JavaScript an agent's browser runs. Reading the page and finding
-/// elements run in Atrium's own content world, so the page can't see or
+/// elements run in Diffs’ own content world, so the page can't see or
 /// change the element references they keep; the console and network hooks
 /// run in the page's world, where its errors and requests happen.
 nonisolated enum BrowserScripts {
-    static let consoleHandler = "atriumConsole"
-    static let networkHandler = "atriumNetwork"
+    static let consoleHandler = "diffsConsole"
+    static let networkHandler = "diffsNetwork"
 
     /// Notes when the page last changed, so actions can wait for it to settle.
-    /// Runs in Atrium's world at document start.
+    /// Runs in Diffs’ world at document start.
     static let changes = """
-        globalThis.__atriumChanged = Date.now();
-        new MutationObserver(() => { globalThis.__atriumChanged = Date.now(); })
+        globalThis.__diffsChanged = Date.now();
+        new MutationObserver(() => { globalThis.__diffsChanged = Date.now(); })
           .observe(document, { subtree: true, childList: true, attributes: true, characterData: true });
         """
 
     /// Milliseconds since the page last changed.
-    static let quietFor = "return Date.now() - (globalThis.__atriumChanged || 0);"
+    static let quietFor = "return Date.now() - (globalThis.__diffsChanged || 0);"
 
     private static let visibility = """
         const visible = el => el.checkVisibility({ visibilityProperty: true, opacityProperty: true });
@@ -29,7 +29,7 @@ nonisolated enum BrowserScripts {
     static let snapshot = """
         \(visibility)
         const refs = new Map();
-        globalThis.__atriumRefs = refs;
+        globalThis.__diffsRefs = refs;
         const lines = [];
         let length = 0, truncated = false, nextRef = 1, above = 0, below = 0;
 
@@ -294,7 +294,7 @@ nonisolated enum BrowserScripts {
     static let locate = """
         let el;
         if (ref) {
-          el = globalThis.__atriumRefs?.get(ref);
+          el = globalThis.__diffsRefs?.get(ref);
           if (!el) throw new Error(`No element ${ref} on this page: take a new snapshot.`);
           if (!el.isConnected) throw new Error(`${ref} is no longer on the page: take a new snapshot.`);
         } else {
@@ -325,7 +325,7 @@ nonisolated enum BrowserScripts {
     /// `toRef` or `toSelector`. Returns a note or null.
     static let helper = """
         const find = (r, s) => {
-          const el = r ? globalThis.__atriumRefs?.get(r) : (s ? document.querySelector(s) : null);
+          const el = r ? globalThis.__diffsRefs?.get(r) : (s ? document.querySelector(s) : null);
           if (!el?.isConnected && (r || s)) throw new Error(`No element ${r || s}: take a new snapshot.`);
           return el;
         };
@@ -456,7 +456,7 @@ nonisolated enum BrowserScripts {
         return true;
         """
 
-    /// Tells Atrium about everything the page logs, its uncaught errors,
+    /// Tells Diffs about everything the page logs, its uncaught errors,
     /// what it fetches and what fails to load. Runs in the page's world.
     static let page = """
         (() => {
@@ -497,7 +497,7 @@ nonisolated enum BrowserScripts {
           };
           // Set through callAsyncJavaScript arguments, never by evaluating a supplied string.
           let fetchRule;
-          window.__atriumSetFetchRule = rule => { fetchRule = rule.action ? rule : null; };
+          window.__diffsSetFetchRule = rule => { fetchRule = rule.action ? rule : null; };
           addEventListener('pagehide', () => { fetchRule = null; });
           const originalFetch = window.fetch;
           window.fetch = async function (input, init) {
@@ -553,11 +553,11 @@ nonisolated enum BrowserScripts {
           };
           const open = XMLHttpRequest.prototype.open, send = XMLHttpRequest.prototype.send;
           XMLHttpRequest.prototype.open = function (method, url) {
-            this.__atrium = { id: nextID('x'), method: String(method).toUpperCase(), url: new URL(url, location.href).href };
+            this.__diffs = { id: nextID('x'), method: String(method).toUpperCase(), url: new URL(url, location.href).href };
             return open.apply(this, arguments);
           };
           XMLHttpRequest.prototype.send = function (body) {
-            const info = this.__atrium;
+            const info = this.__diffs;
             if (info) {
               const started = performance.now();
               post('\(networkHandler)', { phase: 'start', ...info, kind: 'xhr', requestBody: bodyText(body) });

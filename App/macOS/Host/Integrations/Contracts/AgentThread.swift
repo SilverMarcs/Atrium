@@ -25,10 +25,10 @@ struct AgentThread: Identifiable, Codable, Sendable, Equatable {
     /// Modes the thread can switch to only by restarting its session.
     var permissionModesNeedingRestart: [PermissionMode]?
     /// For a subagent the provider runs itself, the session whose agent started
-    /// it. Atrium shows it under that session, to read but not to prompt:
+    /// it. Diffs shows it under that session, to read but not to prompt:
     /// neither provider takes input for a subagent from anyone but its agent.
     var parentSessionID: String?
-    /// For a side chat, the session whose conversation it asks about. Atrium
+    /// For a side chat, the session whose conversation it asks about. Diffs
     /// shows it under that session until a new one replaces it.
     var sideChatParentSessionID: String?
     /// How full the conversation keeps the model's context, as the provider last counted it.

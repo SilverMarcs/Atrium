@@ -44,7 +44,7 @@ nonisolated final class SimulatorInput: @unchecked Sendable {
     enum Orientation: UInt32 { case portrait = 1, upsideDown = 2, landscapeRight = 3, landscapeLeft = 4 }
 
     private let device: NSObject
-    private let queue = DispatchQueue(label: "Atrium.SimulatorInput", qos: .userInteractive)
+    private let queue = DispatchQueue(label: "Diffs.SimulatorInput", qos: .userInteractive)
     private var transport: Transport?
     /// A new `dtuhidd` session adds its keyboard to the simulator, which
     /// takes keys only once iOS has picked it up.

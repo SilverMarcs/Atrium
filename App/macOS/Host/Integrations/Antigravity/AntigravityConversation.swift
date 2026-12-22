@@ -13,7 +13,7 @@ nonisolated struct AntigravityConversation {
     private enum Part {
         case text(String)
         case tool(TranscriptToolCall?)
-        /// A page shown with Atrium's `show_page` tool.
+        /// A page shown with Diffs’ `show_page` tool.
         case page(TranscriptBlock)
         /// The turn was stopped, which a replay doesn't tell.
         case stopped
@@ -21,7 +21,7 @@ nonisolated struct AntigravityConversation {
 
     private var entries: [Entry] = []
     private var toolCallIDs: Set<String> = []
-    /// The images of prompts sent from Atrium, by message ID. A replay has none.
+    /// The images of prompts sent from Diffs, by message ID. A replay has none.
     private var originals: [String: [Data]] = [:]
     /// Message IDs start with the session's, so a fork's own messages never
     /// share an ID with those it shows from the chat it came from.
@@ -63,14 +63,14 @@ nonisolated struct AntigravityConversation {
         return messages
     }
 
-    /// Adds a prompt sent from Atrium. A steer joins the turn in progress.
+    /// Adds a prompt sent from Diffs. A steer joins the turn in progress.
     mutating func send(_ text: String, images: [Data], thumbnails: [Data], isSteer: Bool) {
         entries.append(.prompt(text: text, thumbnails: thumbnails, isSteer: isSteer))
         let ordinal = entries.reduce(0) { if case .prompt = $1 { $0 + 1 } else { $0 } }
         if !images.isEmpty { originals[promptID(ordinal)] = images }
     }
 
-    /// The original images of a prompt Atrium sent, by its message ID.
+    /// The original images of a prompt Diffs sent, by its message ID.
     func images(ofPrompt messageID: String) -> [Data] {
         originals[messageID] ?? []
     }
@@ -105,8 +105,8 @@ nonisolated struct AntigravityConversation {
                 originals[promptID(ordinal), default: []].append(image)
                 return true
             }
-            // A resource Atrium sent with a prompt, such as a side chat's boundary, replays as its own piece.
-            guard let text = Self.text(in: update), !text.hasPrefix("Content of atrium://") else { return false }
+            // A resource Diffs sent with a prompt, such as a side chat's boundary, replays as its own piece.
+            guard let text = Self.text(in: update), !text.hasPrefix("Content of diffs://"), !text.hasPrefix("Content of atrium://") else { return false }
             // A replayed prompt can arrive in pieces.
             if case .prompt(let previous, let thumbnails, let isSteer)? = entries.last {
                 entries[entries.count - 1] = .prompt(text: previous + text, thumbnails: thumbnails, isSteer: isSteer)

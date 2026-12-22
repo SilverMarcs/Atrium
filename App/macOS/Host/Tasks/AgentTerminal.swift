@@ -3,7 +3,7 @@ import AppKit
 /// Opens an agent's conversation in the user's terminal app: whichever app
 /// opens shell scripts, which is Terminal unless they chose another.
 ///
-/// The terminal runs the agent's own interface attached to the session Atrium
+/// The terminal runs the agent's own interface attached to the session Diffs
 /// already runs, so it shows the same conversation and closing it leaves the
 /// session running. Once the agent's interface quits, a shell stays open in
 /// the task's folder.
@@ -12,7 +12,7 @@ enum AgentTerminal {
     static func open(_ launch: AgentLaunch, in directory: String) async throws {
         let script = FileManager.default.temporaryDirectory.appending(path: "Diffs-\(UUID().uuidString).command")
         let command = ([launch.executable] + launch.arguments).map(quoted).joined(separator: " ")
-        // The script removes itself as it starts, and finds the agent where Atrium does.
+        // The script removes itself as it starts, and finds the agent where Diffs does.
         let contents = """
             #!/bin/zsh
             rm -f -- "$0"

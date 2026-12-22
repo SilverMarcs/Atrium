@@ -194,7 +194,7 @@ final class PromptFlights: PromptSendAnimating {
     /// just before the send covers them, sliding with the content.
     private func slide(by delta: CGFloat) {
         guard let scrollView else { return }
-        let key = "atrium.sendSlide-\(CACurrentMediaTime())"
+        let key = "diffs.sendSlide-\(CACurrentMediaTime())"
         CATransaction.begin()
         if let cover = cover(leaving: delta, in: scrollView) {
             CATransaction.setCompletionBlock { cover.removeFromSuperview() }
@@ -394,8 +394,8 @@ final class PromptFlights: PromptSendAnimating {
     }
 
     #if DEBUG
-    /// `ATRIUM_DEBUG_SLOWMO=10` plays the send ten times slower, to check it by eye.
-    private static let speed = 1 / (Float(ProcessInfo.processInfo.environment["ATRIUM_DEBUG_SLOWMO"] ?? "") ?? 1)
+    /// `DIFFS_DEBUG_SLOWMO=10` plays the send ten times slower, to check it by eye.
+    private static let speed = 1 / (Float(ProcessInfo.processInfo.environment["DIFFS_DEBUG_SLOWMO"] ?? "") ?? 1)
     #else
     private static let speed: Float = 1
     #endif

@@ -4,7 +4,7 @@ import Foundation
 nonisolated struct WireBackgroundSession: Codable, Sendable, Hashable, Identifiable {
     var id: String
     var provider: AgentProvider
-    /// The Atrium task ID (`"<provider>:<sessionID>"`) that started it.
+    /// The Diffs task ID (`"<provider>:<sessionID>"`) that started it.
     var taskID: String
     /// Agent-provided name or description, or a concise summary of the command.
     var title: String

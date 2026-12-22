@@ -22,7 +22,7 @@ nonisolated final class PseudoTerminal: @unchecked Sendable {
 
     /// The terminal and sources are only touched on `queue`.
     private let master: Int32
-    private let queue = DispatchQueue(label: "Atrium.PseudoTerminal")
+    private let queue = DispatchQueue(label: "Diffs.PseudoTerminal")
     private let continuation: AsyncStream<Event>.Continuation
     private var readSource: (any DispatchSourceRead)?
     private var exitSource: (any DispatchSourceProcess)?
@@ -52,7 +52,7 @@ nonisolated final class PseudoTerminal: @unchecked Sendable {
 
         let pid = forkpty(&master, nil, nil, &window)
         if pid == 0 {
-            // Signals Atrium ignores or blocks would otherwise stay that way in the program.
+            // Signals Diffs ignores or blocks would otherwise stay that way in the program.
             for signal in 1..<NSIG where signal != SIGKILL && signal != SIGSTOP {
                 sigaction(signal, &defaultAction, nil)
             }

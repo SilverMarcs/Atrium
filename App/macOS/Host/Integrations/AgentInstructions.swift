@@ -1,6 +1,6 @@
 import Foundation
 
-/// What Atrium tells the agents it runs: Claude appends it to its system
+/// What Diffs tells the agents it runs: Claude appends it to its system
 /// prompt, Codex takes it as developer instructions and Antigravity appends it
 /// to its own. It holds only what no tool says, as each tool's description
 /// says how to use it.

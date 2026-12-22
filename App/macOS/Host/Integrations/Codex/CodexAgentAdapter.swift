@@ -25,7 +25,7 @@ final class CodexAgentAdapter: AgentProviderAdapter {
     private var activeTurnIDs: [String: String] = [:]
     /// The subagents each thread's agent spawned, by thread and then subagent
     /// thread ID, with what last happened to each. Codex records them only in
-    /// the spawning thread's turns, so they're known once Atrium has read it.
+    /// the spawning thread's turns, so they're known once Diffs has read it.
     private var subagents: [String: [String: String]] = [:]
     /// Side chats by thread ID, with the thread each asks about. Codex keeps
     /// them only in memory, for as long as this connection lasts.
@@ -35,7 +35,7 @@ final class CodexAgentAdapter: AgentProviderAdapter {
     private var defaultModel: String?
     private var defaultReasoningEffort: String?
     private var defaultServiceTier: String?
-    /// The user's own developer instructions, which Atrium's go after.
+    /// The user's own developer instructions, which Diffs’ go after.
     private var userDeveloperInstructions: String?
     var defaultSettings: TaskStartSettings? {
         TaskStartSettings(
@@ -45,19 +45,19 @@ final class CodexAgentAdapter: AgentProviderAdapter {
     }
     /// The service tier that makes each model fast, for models that have one.
     private var fastServiceTiers: [String: String] = [:]
-    /// Model settings chosen in Atrium for each thread, sent with the next turn
-    /// Atrium starts. Codex has no way to change them between turns.
+    /// Model settings chosen in Diffs for each thread, sent with the next turn
+    /// Diffs starts. Codex has no way to change them between turns.
     private var pendingSettings: [String: [String: String]] = [:]
     /// Each thread's permission mode as Codex last reported it, and the one
-    /// chosen in Atrium for its next turn.
+    /// chosen in Diffs for its next turn.
     private var permissionModes: [String: PermissionMode] = [:]
     private var pendingPermissionModes: [String: PermissionMode] = [:]
     /// The modes Codex's requirements on this Mac allow.
     private var allowedPermissionModes = PermissionMode.allCases
-    /// The service tier chosen in Atrium for each thread. Codex doesn't report
+    /// The service tier chosen in Diffs for each thread. Codex doesn't report
     /// a thread's tier, so threads without one run at the configured default.
     private var serviceTiers: [String: String] = [:]
-    /// Turns Atrium started, to tell them apart from turns started on the Mac:
+    /// Turns Diffs started, to tell them apart from turns started on the Mac:
     /// by thread until Codex returns the turn's ID, which it may announce first.
     private var startingTurnThreadIDs: Set<String> = []
     private var startedTurnIDs: Set<String> = []
@@ -106,7 +106,7 @@ final class CodexAgentAdapter: AgentProviderAdapter {
         try await socket.connect(path: path)
         socketPath = path
         do {
-            _ = try await request("initialize", params: ["clientInfo": ["name": "atrium", "title": "Diffs", "version": "1.0"], "capabilities": ["experimentalApi": true]])
+            _ = try await request("initialize", params: ["clientInfo": ["name": "diffs", "title": "Diffs", "version": "1.0"], "capabilities": ["experimentalApi": true]])
             socket.send(try JSONSerialization.data(withJSONObject: ["method": "initialized"]))
             connected = true
             await readDefaults()
@@ -489,13 +489,13 @@ final class CodexAgentAdapter: AgentProviderAdapter {
     }
 
     /// What Codex tells a thread's agent as developer instructions: the
-    /// user's own, then Atrium's. Codex takes them
+    /// user's own, then Diffs’. Codex takes them
     /// when it starts or resumes a thread, so threads it already has loaded keep theirs.
     private func developerInstructions(directory: String) -> String {
         [userDeveloperInstructions, instructions.text(directory: directory)].compactMap(\.self).joined(separator: "\n\n")
     }
 
-    /// Config every thread Atrium runs gets: Atrium's tools, which it calls
+    /// Config every thread Diffs runs gets: Diffs’ tools, which it calls
     /// without asking and which can wait as long as the longest secret request, and
     /// its project's other folders writable in the workspace-write sandbox.
     private func threadConfig(directory: String) async throws -> [String: Any] {
@@ -515,7 +515,7 @@ final class CodexAgentAdapter: AgentProviderAdapter {
         return turn["thread_id"] as? String
     }
 
-    /// Starts or forks a thread with Atrium's instructions, which it keeps from then on.
+    /// Starts or forks a thread with Diffs’ instructions, which it keeps from then on.
     private func startThread(_ method: String, params: [String: Any], directory: String) async throws -> [String: Any] {
         var params = params
         params["developerInstructions"] = developerInstructions(directory: directory)
@@ -719,7 +719,7 @@ final class CodexAgentAdapter: AgentProviderAdapter {
         }
         conversations[thread.sessionID]?.resolveQuestions(questionIDs)
         refreshAsyncQuestions(sessionID: thread.sessionID)
-        // A relayed task or a fork is titled by what it asks, not by Atrium's framing.
+        // A relayed task or a fork is titled by what it asks, not by Diffs’ framing.
         let typed = ForkHandoff.request(in: text) ?? text
         let request = RelayedMessage.relay(in: typed)?.body ?? typed
         generateTitleIfNeeded(for: thread, prompt: request.isEmpty ? "Discuss an attached image" : request)
@@ -807,7 +807,7 @@ final class CodexAgentAdapter: AgentProviderAdapter {
             defer { self.titleTasks[thread.sessionID] = nil }
             do { try await self.generateTitle(for: thread, prompt: prompt) }
             catch is CancellationError {}
-            catch { Logger(subsystem: "Atrium", category: "Codex").debug("Chat title unavailable: \(error.localizedDescription)") }
+            catch { Logger(subsystem: "Diffs", category: "Codex").debug("Chat title unavailable: \(error.localizedDescription)") }
         }
     }
 
@@ -1450,7 +1450,7 @@ final class CodexAgentAdapter: AgentProviderAdapter {
     }
 
     /// Fills in the configured settings a thread didn't override, and shows the
-    /// settings chosen in Atrium until its next turn.
+    /// settings chosen in Diffs until its next turn.
     private func withDefaults(_ thread: AgentThread?) -> AgentThread? {
         guard var thread else { return nil }
         thread.status = status(thread.status, sessionID: thread.sessionID)
@@ -1478,7 +1478,7 @@ final class CodexAgentAdapter: AgentProviderAdapter {
         guard let id = row["id"] as? String, let directory = row["cwd"] as? String else { return nil }
         let name = (row["name"] as? String ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
         let rawPreview = row["preview"] as? String ?? ""
-        // A relayed task's preview is its request, not Atrium's framing.
+        // A relayed task's preview is its request, not Diffs’ framing.
         let preview = RelayedMessage.relay(in: rawPreview).map(\.body).flatMap { $0.isEmpty ? nil : $0 } ?? rawPreview
         let hasProviderTitle = !name.isEmpty && name != "New Codex thread"
         // Match thread/list's main-task sources. Subagents have an object-valued

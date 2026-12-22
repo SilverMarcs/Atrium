@@ -7,10 +7,10 @@ import UIKit
 #endif
 
 /// SF Symbols for pages: `<i data-symbol="chart.bar.fill"></i>` asks for one
-/// at `atrium-symbol:chart.bar.fill`, answered with the symbol drawn opaque on
+/// at `diffs-symbol:chart.bar.fill`, answered with the symbol drawn opaque on
 /// clear, which the page's styles use as a mask in the text's own color.
 nonisolated struct ChatPageSymbols: URLSchemeHandler {
-    static let scheme = "atrium-symbol"
+    static let scheme = "diffs-symbol"
     /// Drawn this large, the symbol stays sharp up to about a 64-point icon.
     private static let pointSize: CGFloat = 64
 

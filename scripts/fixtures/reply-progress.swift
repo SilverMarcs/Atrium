@@ -10,9 +10,9 @@ nonisolated enum AntigravityHistory {
     static func decodeArg(_ value: Any?) -> String? { value as? String }
 }
 nonisolated enum HostStorage {
-    static var directory: URL { FileManager.default.temporaryDirectory.appending(path: "atrium-message-phases") }
+    static var directory: URL { FileManager.default.temporaryDirectory.appending(path: "diffs-message-phases") }
 }
-nonisolated enum ToolServer { static let name = "atrium" }
+nonisolated enum ToolServer { static let name = "diffs" }
 
 @main
 struct MessagePhaseTests {
@@ -270,6 +270,16 @@ struct MessagePhaseTests {
         ])]).last!
         check(reply(image).text?.contains("figure.png") == true, "Generated images must not disappear with progress")
 
+        for name in ["mcp__diffs__show_page", "diffs/show_page", "mcp_diffs_show_page"] {
+            let page = ChatPages.page(forTool: name, arguments: ["file": "/missing.html"], id: name)
+            check(page != nil, "Expected a page for \(name)")
+        }
+        for prefix in ["diffs", "atrium"] {
+            let task = RelayedMessage.task("Review", from: "Agent").replacing("diffs-", with: "\(prefix)-")
+            check(RelayedMessage.relay(in: task)?.body == "Review", "Keep relayed requests readable")
+            let fork = "<\(prefix)-handoff from=\"Agent\">\nHistory\n</\(prefix)-handoff>\n\nContinue"
+            check(ForkHandoff.request(in: fork) == "Continue", "Keep fork history out of the prompt")
+        }
         let pageBlocks = ChatPages.blocks(inReply: "Checking\n```atrium-page title=\"Chart\"\n<p>Chart</p>\n```", id: "page-note", phase: .commentary)
         check(pageBlocks.first?.page?.title == "Chart" && pageBlocks.last?.phase == .commentary, "Page extraction must preserve the remaining text's phase")
         let pageReply = reply(TranscriptMessage(id: "page", role: .assistant, blocks: pageBlocks + [.text("Done", id: "done", phase: .finalAnswer)]))

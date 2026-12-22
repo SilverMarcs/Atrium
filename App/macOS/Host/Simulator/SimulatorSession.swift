@@ -3,7 +3,7 @@ import AVFoundation
 import CoreImage
 import UniformTypeIdentifiers
 
-/// One simulator as Atrium shows and drives it: its screen, its input, its
+/// One simulator as Diffs shows and drives it: its screen, its input, its
 /// bezel and which way it's turned. Every chat showing the same simulator
 /// shares one session.
 @MainActor
@@ -15,7 +15,7 @@ final class SimulatorSession {
     private(set) var quarterTurns = 0
     /// A foldable shows its inner screen, lit while it's open, rather than its cover.
     private(set) var showsInnerScreen = false
-    /// Whether Atrium is booting or shutting it down.
+    /// Whether Diffs is booting or shutting it down.
     private(set) var isChangingPower = false
     /// Booted, but iOS is still bringing up its home screen, which takes
     /// a while after CoreSimulator calls it booted and ignores touches meanwhile.

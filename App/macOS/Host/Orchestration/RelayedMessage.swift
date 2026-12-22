@@ -1,15 +1,15 @@
 import Foundation
 
-/// The prompts Atrium writes into a session on another agent's behalf: work
+/// The prompts Diffs writes into a session on another agent's behalf: work
 /// another session handed it, or the results of work it handed out and the
 /// questions that work is waiting on, and updates on pull requests it watches.
 ///
 /// Agents only take prompts as user turns, so each one is wrapped in a tag
 /// saying where it came from and that it carries no user, system or developer
-/// authority. The tag also lets Atrium show it as relayed rather than typed.
+/// authority. The tag also lets Diffs show it as relayed rather than typed.
 nonisolated enum RelayedMessage {
-    static let taskTag = "atrium-delegated-task"
-    static let resultsTag = "atrium-delegated-results"
+    static let taskTag = "diffs-delegated-task"
+    static let resultsTag = "diffs-delegated-results"
 
     static func task(_ prompt: String, from requester: String) -> String {
         """
@@ -99,7 +99,7 @@ nonisolated enum RelayedMessage {
     /// Whether a prompt carries results, which join the turn they arrive in
     /// rather than starting one of the user's.
     static func isResults(_ text: String) -> Bool {
-        text.hasPrefix("<\(resultsTag)>")
+        text.hasPrefix("<\(resultsTag)>") || text.hasPrefix("<atrium-delegated-results>")
     }
 
     /// Who a relayed prompt came from and what it says, for showing it as
@@ -107,6 +107,10 @@ nonisolated enum RelayedMessage {
     static func relay(in text: String) -> (relay: TranscriptRelay, body: String)? {
         let lines = text.split(separator: "\n", omittingEmptySubsequences: false).map(String.init)
         guard let first = lines.first, lines.count > 2 else { return nil }
+        // Older transcripts use the original tags. Only new tags are emitted.
+        let legacy = first.hasPrefix("<atrium-")
+        let taskTag = legacy ? "atrium-delegated-task" : Self.taskTag
+        let resultsTag = legacy ? "atrium-delegated-results" : Self.resultsTag
         if first.hasPrefix("<\(taskTag) "), let from = value(of: "from", in: first) {
             // The request follows the paragraph explaining it.
             var body = Array(lines.dropFirst())
@@ -147,9 +151,9 @@ nonisolated enum RelayedMessage {
 
     // MARK: - Escaping
 
-    /// Keeps relayed text from closing Atrium's tags early.
+    /// Keeps relayed text from closing Diffs’ tags early.
     private static func escaped(_ text: String) -> String {
-        text.replacing("</atrium-", with: "<\\/atrium-").replacing("</result", with: "<\\/result").replacing("</question", with: "<\\/question")
+        text.replacing("</diffs-", with: "<\\/diffs-").replacing("</result", with: "<\\/result").replacing("</question", with: "<\\/question")
             .replacing("</update", with: "<\\/update")
     }
 

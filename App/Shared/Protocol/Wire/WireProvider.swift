@@ -7,7 +7,7 @@ nonisolated struct WireProvider: Codable, Sendable, Hashable, Identifiable {
     /// Set while the provider couldn't load its tasks.
     var error: String?
     /// The models tasks can switch to, once the host has listed them. Absent
-    /// for providers whose model can't be changed from Atrium.
+    /// for providers whose model can't be changed from Diffs.
     var models: [AgentModel]?
     /// The provider's own defaults, used to label a new chat before it exists.
     var defaultSettings: TaskStartSettings?

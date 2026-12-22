@@ -1,6 +1,6 @@
 import Foundation
 
-/// What the agent asks Atrium to decide: a tool's permission
+/// What the agent asks Diffs to decide: a tool's permission
 /// (`session/request_permission`) or the answers to its questions
 /// (`elicitation/create`), and how each answer goes back.
 nonisolated enum AntigravityDecision {
@@ -16,7 +16,7 @@ nonisolated enum AntigravityDecision {
         let otherProperty: String?
     }
 
-    /// The decision a request asks for, with how Atrium shows it, or nil for a request Atrium doesn't take.
+    /// The decision a request asks for, with how Diffs shows it, or nil for a request Diffs doesn't take.
     static func decision(for method: String, params: [String: Any], id: String, taskID: String)
         -> (decision: AntigravityDecision, interaction: AgentInteraction)? {
         switch method {

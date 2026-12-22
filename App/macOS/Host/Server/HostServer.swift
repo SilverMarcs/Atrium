@@ -2,7 +2,7 @@ import Foundation
 import Observation
 import SystemConfiguration
 
-/// The host: the only part of Atrium that touches projects, Git, the file
+/// The host: the only part of Diffs that touches projects, Git, the file
 /// system and agent integrations.
 ///
 /// Every client, the Mac's own UI included, sees it through a connection:
@@ -120,7 +120,7 @@ final class HostServer {
     @ObservationIgnored private var feeds: [HostTopic: any TopicFeed] = [:]
     @ObservationIgnored private var connections: [UUID: ServerConnection] = [:]
     @ObservationIgnored private var listener: RelayListener?
-    /// Phones pushed an alert since Atrium last came to the front anywhere.
+    /// Phones pushed an alert since Diffs last came to the front anywhere.
     @ObservationIgnored private var alertedDevices: Set<UUID> = []
     @ObservationIgnored private let localListener = LocalListener()
     @ObservationIgnored private var awakeActivity: (any NSObjectProtocol)?
@@ -642,7 +642,7 @@ final class HostServer {
         // Development builds must not compete with the installed app's remote
         // access, unless they're pointed at their own relay.
         #if DEBUG
-        guard ProcessInfo.processInfo.environment["ATRIUM_RELAY_URL"] != nil else { return }
+        guard ProcessInfo.processInfo.environment["DIFFS_RELAY_URL"] != nil else { return }
         #endif
         guard listener == nil else { return }
         let listener = RelayListener()
@@ -684,7 +684,7 @@ final class HostServer {
         status = .stopped
     }
 
-    /// Alerts this Mac unless Atrium is showing the task already, and the
+    /// Alerts this Mac unless Diffs is showing the task already, and the
     /// active device, or every phone when none is active.
     private func alert(about thread: AgentThread) {
         // Alerts name a task's project, which a task relocated into a
@@ -714,7 +714,7 @@ final class HostServer {
         }
     }
 
-    /// Atrium in front on one device means everything's been seen, so this
+    /// Diffs in front on one device means everything's been seen, so this
     /// Mac drops its alerts and badge, and each phone alerted since the last
     /// time is pushed to do the same. The device in front clears its own.
     private func clearAlerts(except device: UUID?) {

@@ -142,7 +142,7 @@ async function authorize(url: URL, env: GatewayEnv): Promise<Response> {
     kind: "request", redirect, state: params.get("state"), challenge, name: registered.name,
     expires: now() + requestLifetime,
   });
-  const link = `atrium://agent?request=${encodeURIComponent(sealed)}`;
+  const link = `diffs://agent?request=${encodeURIComponent(sealed)}`;
   const html = `<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Connect ${escapeHTML(registered.name)} to Diffs</title>
 <style>body{font:16px -apple-system,system-ui,sans-serif;max-width:32rem;margin:15vh auto;padding:0 1rem;color:#222}

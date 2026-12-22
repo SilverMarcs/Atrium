@@ -5,7 +5,7 @@ import Sparkle
 /// Observable wrapper around Sparkle's `SPUStandardUpdaterController` so that SwiftUI views
 /// can drive Sparkle's updater and react to its state.
 ///
-/// Starts update checks only when this build has an Atrium feed and signing key configured.
+/// Starts update checks only when this build has an Diffs feed and signing key configured.
 @MainActor
 @Observable
 final class UpdaterManager {

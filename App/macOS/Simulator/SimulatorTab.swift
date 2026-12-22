@@ -56,7 +56,7 @@ final class SimulatorTab {
         simulators?.show(udid, in: taskID)
     }
 
-    /// The simulator, as Atrium shows and drives it.
+    /// The simulator, as Diffs shows and drives it.
     var session: SimulatorSession? { udid.flatMap { simulators?.session(udid: $0) } }
 
     /// The simulator as last listed.

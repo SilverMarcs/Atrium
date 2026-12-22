@@ -47,7 +47,7 @@ final class InheritedConversations {
                     try FileManager.default.removeItem(at: file(for: id))
                 }
             } catch {
-                Logger(subsystem: "Atrium", category: "Forks").error("Couldn’t save a fork’s inherited conversation: \(error.localizedDescription)")
+                Logger(subsystem: "Diffs", category: "Forks").error("Couldn’t save a fork’s inherited conversation: \(error.localizedDescription)")
             }
         }
     }

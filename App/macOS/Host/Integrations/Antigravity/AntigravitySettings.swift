@@ -21,8 +21,8 @@ nonisolated struct AntigravitySettings: Equatable {
         self.init(model: value("model"), thinkingLevel: value("thought_level"), mode: value("mode"))
     }
 
-    /// Atrium's permission mode for the agent's own. Full Access runs in
-    /// Default with Atrium allowing what it asks. Antigravity's Plan mode has none.
+    /// Diffs’ permission mode for the agent's own. Full Access runs in
+    /// Default with Diffs allowing what it asks. Antigravity's Plan mode has none.
     func permissionMode(fullAccess: Bool) -> PermissionMode? {
         mode.flatMap(Self.permissionMode).map { $0 == .supervised && fullAccess ? .fullAccess : $0 }
     }
@@ -36,8 +36,8 @@ nonisolated struct AntigravitySettings: Equatable {
         }
     }
 
-    /// The agent's mode for Atrium's. Antigravity has no mode that never asks,
-    /// so Full Access runs in Default and Atrium allows whatever it asks.
+    /// The agent's mode for Diffs’. Antigravity has no mode that never asks,
+    /// so Full Access runs in Default and Diffs allows whatever it asks.
     static func mode(for permissionMode: PermissionMode) -> String {
         switch permissionMode {
         case .supervised, .fullAccess: "default"
@@ -46,8 +46,8 @@ nonisolated struct AntigravitySettings: Equatable {
         }
     }
 
-    /// The permission modes chats can use: Antigravity's own that Atrium has
-    /// one for, and Full Access, which Atrium gives on top of its Default.
+    /// The permission modes chats can use: Antigravity's own that Diffs has
+    /// one for, and Full Access, which Diffs gives on top of its Default.
     static func permissionModes(availableModes: [[String: Any]]) -> [PermissionMode] {
         var offered = Set(availableModes.compactMap { ($0["id"] as? String).flatMap(permissionMode) })
         if offered.contains(.supervised) { offered.insert(.fullAccess) }

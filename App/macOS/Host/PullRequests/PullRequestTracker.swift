@@ -34,7 +34,7 @@ final class PullRequestTracker {
     @ObservationIgnored private var reading: Set<URL> = []
     @ObservationIgnored private var readTask: Task<Void, Never>?
     @ObservationIgnored private var isSaveScheduled = false
-    @ObservationIgnored private let log = Logger(subsystem: "com.SilverMarcs.Atrium", category: "PullRequests")
+    @ObservationIgnored private let log = Logger(subsystem: "Diffs", category: "PullRequests")
 
     private struct Saved: Codable {
         var linked: [String: [PullRequest]]

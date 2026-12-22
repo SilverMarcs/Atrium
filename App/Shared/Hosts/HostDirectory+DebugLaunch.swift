@@ -3,16 +3,16 @@ import Foundation
 
 extension HostDirectory {
     /// Lets development builds pair and open a task at launch, for testing
-    /// without a camera or clicks. `ATRIUM_DEBUG_PAIR` holds pairing links
-    /// separated by spaces; `ATRIUM_DEBUG_OPEN` names a task as `hostID/taskID`,
+    /// without a camera or clicks. `DIFFS_DEBUG_PAIR` holds pairing links
+    /// separated by spaces; `DIFFS_DEBUG_OPEN` names a task as `hostID/taskID`,
     /// `hostID/first` for the host's newest task, or `hostID/draft` for a new
     /// task in the host's first project.
     func applyDebugLaunch() async {
         let environment = ProcessInfo.processInfo.environment
-        for link in (environment["ATRIUM_DEBUG_PAIR"] ?? "").split(separator: " ").compactMap({ URL(string: String($0)).flatMap(PairingLink.init(url:)) }) {
+        for link in (environment["DIFFS_DEBUG_PAIR"] ?? "").split(separator: " ").compactMap({ URL(string: String($0)).flatMap(PairingLink.init(url:)) }) {
             _ = try? await connections.pair(with: link)
         }
-        guard let target = environment["ATRIUM_DEBUG_OPEN"]?.split(separator: "/", maxSplits: 1), target.count == 2,
+        guard let target = environment["DIFFS_DEBUG_OPEN"]?.split(separator: "/", maxSplits: 1), target.count == 2,
               let host = host(String(target[0])) else { return }
         if target[1] == "draft" {
             while !host.canStartTask { try? await Task.sleep(for: .milliseconds(100)) }

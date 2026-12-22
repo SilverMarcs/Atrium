@@ -18,7 +18,7 @@
 		0A7C00000000000000000221 /* NotificationDelivery.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0A7C00000000000000000211 /* NotificationDelivery.swift */; };
 		0A7C00000000000000000222 /* RelayIconDownloader.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0A7C00000000000000000212 /* RelayIconDownloader.swift */; };
 		0A7C00000000000000000223 /* ProjectNotificationContent.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0A7C00000000000000000215 /* ProjectNotificationContent.swift */; };
-		0A7C00000000000000000224 /* AtriumNotificationService.appex in Embed App Extensions */ = {isa = PBXBuildFile; fileRef = 0A7C00000000000000000201 /* AtriumNotificationService.appex */; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
+		0A7C00000000000000000224 /* DiffsNotificationService.appex in Embed App Extensions */ = {isa = PBXBuildFile; fileRef = 0A7C00000000000000000201 /* DiffsNotificationService.appex */; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
@@ -27,7 +27,7 @@
 			containerPortal = 08D10C422F64897100754649 /* Project object */;
 			proxyType = 1;
 			remoteGlobalIDString = 0A7C00000000000000000200;
-			remoteInfo = AtriumNotificationService;
+			remoteInfo = DiffsNotificationService;
 		};
 /* End PBXContainerItemProxy section */
 
@@ -38,7 +38,7 @@
 			dstPath = "";
 			dstSubfolderSpec = 13;
 			files = (
-				0A7C00000000000000000224 /* AtriumNotificationService.appex in Embed App Extensions */,
+				0A7C00000000000000000224 /* DiffsNotificationService.appex in Embed App Extensions */,
 			);
 			name = "Embed App Extensions";
 			runOnlyForDeploymentPostprocessing = 0;
@@ -48,32 +48,32 @@
 /* Begin PBXFileReference section */
 		08D10C4A2F64897100754649 /* Diffs.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = Diffs.app; sourceTree = BUILT_PRODUCTS_DIR; };
 		0A7C00000000000000000001 /* Diffs.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = Diffs.app; sourceTree = BUILT_PRODUCTS_DIR; };
-		0A7C00000000000000000201 /* AtriumNotificationService.appex */ = {isa = PBXFileReference; explicitFileType = "wrapper.app-extension"; includeInIndex = 0; path = AtriumNotificationService.appex; sourceTree = BUILT_PRODUCTS_DIR; };
+		0A7C00000000000000000201 /* DiffsNotificationService.appex */ = {isa = PBXFileReference; explicitFileType = "wrapper.app-extension"; includeInIndex = 0; path = DiffsNotificationService.appex; sourceTree = BUILT_PRODUCTS_DIR; };
 		0A7C00000000000000000210 /* NotificationService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NotificationService.swift; sourceTree = "<group>"; };
 		0A7C00000000000000000211 /* NotificationDelivery.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NotificationDelivery.swift; sourceTree = "<group>"; };
 		0A7C00000000000000000212 /* RelayIconDownloader.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RelayIconDownloader.swift; sourceTree = "<group>"; };
 		0A7C00000000000000000213 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>"; };
-		0A7C00000000000000000214 /* AtriumNotificationService.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = AtriumNotificationService.entitlements; sourceTree = "<group>"; };
+		0A7C00000000000000000214 /* DiffsNotificationService.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = DiffsNotificationService.entitlements; sourceTree = "<group>"; };
 		0A7C00000000000000000215 /* ProjectNotificationContent.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = App/Shared/Notifications/ProjectNotificationContent.swift; sourceTree = SOURCE_ROOT; };
 		0A7C00000000000000000801 /* iOSVersion.xcconfig */ = {isa = PBXFileReference; lastKnownFileType = text.xcconfig; path = iOSVersion.xcconfig; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFileSystemSynchronizedBuildFileExceptionSet section */
-		0A7C00000000000000000004 /* Exceptions for "iOS" folder in "AtriumiOS" target */ = {
+		0A7C00000000000000000004 /* Exceptions for "iOS" folder in "DiffsiOS" target */ = {
 			isa = PBXFileSystemSynchronizedBuildFileExceptionSet;
 			membershipExceptions = (
-				AtriumiOS.entitlements,
+				DiffsiOS.entitlements,
 				Info.plist,
 			);
-			target = 0A7C00000000000000000005 /* AtriumiOS */;
+			target = 0A7C00000000000000000005 /* DiffsiOS */;
 		};
-		0A7C00000000000000000703 /* Exceptions for "macOS" folder in "Atrium" target */ = {
+		0A7C00000000000000000703 /* Exceptions for "macOS" folder in "Diffs" target */ = {
 			isa = PBXFileSystemSynchronizedBuildFileExceptionSet;
 			membershipExceptions = (
-				Atrium.entitlements,
+				Diffs.entitlements,
 				Info.plist,
 			);
-			target = 08D10C492F64897100754649 /* Atrium */;
+			target = 08D10C492F64897100754649 /* Diffs */;
 		};
 /* End PBXFileSystemSynchronizedBuildFileExceptionSet section */
 
@@ -86,7 +86,7 @@
 		0A7C00000000000000000003 /* iOS */ = {
 			isa = PBXFileSystemSynchronizedRootGroup;
 			exceptions = (
-				0A7C00000000000000000004 /* Exceptions for "iOS" folder in "AtriumiOS" target */,
+				0A7C00000000000000000004 /* Exceptions for "iOS" folder in "DiffsiOS" target */,
 			);
 			path = iOS;
 			sourceTree = "<group>";
@@ -94,7 +94,7 @@
 		08D10C4C2F64897100754649 /* macOS */ = {
 			isa = PBXFileSystemSynchronizedRootGroup;
 			exceptions = (
-				0A7C00000000000000000703 /* Exceptions for "macOS" folder in "Atrium" target */,
+				0A7C00000000000000000703 /* Exceptions for "macOS" folder in "Diffs" target */,
 			);
 			path = macOS;
 			sourceTree = "<group>";
@@ -157,7 +157,7 @@
 			children = (
 				08D10C4A2F64897100754649 /* Diffs.app */,
 				0A7C00000000000000000001 /* Diffs.app */,
-				0A7C00000000000000000201 /* AtriumNotificationService.appex */,
+				0A7C00000000000000000201 /* DiffsNotificationService.appex */,
 			);
 			name = Products;
 			sourceTree = "<group>";
@@ -169,7 +169,7 @@
 				0A7C00000000000000000211 /* NotificationDelivery.swift */,
 				0A7C00000000000000000212 /* RelayIconDownloader.swift */,
 				0A7C00000000000000000213 /* Info.plist */,
-				0A7C00000000000000000214 /* AtriumNotificationService.entitlements */,
+				0A7C00000000000000000214 /* DiffsNotificationService.entitlements */,
 				0A7C00000000000000000215 /* ProjectNotificationContent.swift */,
 			);
 			path = NotificationService;
@@ -178,9 +178,9 @@
 /* End PBXGroup section */
 
 /* Begin PBXNativeTarget section */
-		08D10C492F64897100754649 /* Atrium */ = {
+		08D10C492F64897100754649 /* Diffs */ = {
 			isa = PBXNativeTarget;
-			buildConfigurationList = 08D10C552F64897300754649 /* Build configuration list for PBXNativeTarget "Atrium" */;
+			buildConfigurationList = 08D10C552F64897300754649 /* Build configuration list for PBXNativeTarget "Diffs" */;
 			buildPhases = (
 				08D10C462F64897100754649 /* Sources */,
 				08D10C472F64897100754649 /* Frameworks */,
@@ -194,20 +194,20 @@
 				08D10C4C2F64897100754649 /* macOS */,
 				0A7C00000000000000000002 /* Shared */,
 			);
-			name = Atrium;
+			name = Diffs;
 			packageProductDependencies = (
                 0A7C00000000000000000103 /* SwiftMarkdownView */,
 				0A7C00000000000000000504 /* SwiftMediaViewer */,
 				08BEFC292F74722D009C370E /* Sparkle */,
 				08BEFC312F74722D009C3710 /* Highlightr */,
 			);
-			productName = Atrium;
+			productName = Diffs;
 			productReference = 08D10C4A2F64897100754649 /* Diffs.app */;
 			productType = "com.apple.product-type.application";
 		};
-		0A7C00000000000000000005 /* AtriumiOS */ = {
+		0A7C00000000000000000005 /* DiffsiOS */ = {
 			isa = PBXNativeTarget;
-			buildConfigurationList = 0A7C00000000000000000009 /* Build configuration list for PBXNativeTarget "AtriumiOS" */;
+			buildConfigurationList = 0A7C00000000000000000009 /* Build configuration list for PBXNativeTarget "DiffsiOS" */;
 			buildPhases = (
 				0A7C00000000000000000006 /* Sources */,
 				0A7C00000000000000000007 /* Frameworks */,
@@ -223,19 +223,19 @@
 				0A7C00000000000000000002 /* Shared */,
 				0A7C00000000000000000003 /* iOS */,
 			);
-			name = AtriumiOS;
+			name = DiffsiOS;
 			packageProductDependencies = (
 				0A7C00000000000000000103 /* SwiftMarkdownView */,
 				08BEFC312F74722D009C3710 /* Highlightr */,
 				0A7C00000000000000000504 /* SwiftMediaViewer */,
 			);
-			productName = AtriumiOS;
+			productName = DiffsiOS;
 			productReference = 0A7C00000000000000000001 /* Diffs.app */;
 			productType = "com.apple.product-type.application";
 		};
-		0A7C00000000000000000200 /* AtriumNotificationService */ = {
+		0A7C00000000000000000200 /* DiffsNotificationService */ = {
 			isa = PBXNativeTarget;
-			buildConfigurationList = 0A7C00000000000000000203 /* Build configuration list for PBXNativeTarget "AtriumNotificationService" */;
+			buildConfigurationList = 0A7C00000000000000000203 /* Build configuration list for PBXNativeTarget "DiffsNotificationService" */;
 			buildPhases = (
 				0A7C00000000000000000206 /* Sources */,
 				0A7C00000000000000000207 /* Frameworks */,
@@ -243,9 +243,9 @@
 			);
 			buildRules = ();
 			dependencies = ();
-			name = AtriumNotificationService;
-			productName = AtriumNotificationService;
-			productReference = 0A7C00000000000000000201 /* AtriumNotificationService.appex */;
+			name = DiffsNotificationService;
+			productName = DiffsNotificationService;
+			productReference = 0A7C00000000000000000201 /* DiffsNotificationService.appex */;
 			productType = "com.apple.product-type.app-extension";
 		};
 /* End PBXNativeTarget section */
@@ -278,7 +278,7 @@
 					};
 				};
 			};
-			buildConfigurationList = 08D10C452F64897100754649 /* Build configuration list for PBXProject "Atrium" */;
+			buildConfigurationList = 08D10C452F64897100754649 /* Build configuration list for PBXProject "Diffs" */;
 			developmentRegion = en;
 			hasScannedForEncodings = 0;
 			knownRegions = (
@@ -298,9 +298,9 @@
 			projectDirPath = "";
 			projectRoot = "";
 			targets = (
-				08D10C492F64897100754649 /* Atrium */,
-				0A7C00000000000000000005 /* AtriumiOS */,
-				0A7C00000000000000000200 /* AtriumNotificationService */,
+				08D10C492F64897100754649 /* Diffs */,
+				0A7C00000000000000000005 /* DiffsiOS */,
+				0A7C00000000000000000200 /* DiffsNotificationService */,
 			);
 		};
 /* End PBXProject section */
@@ -359,7 +359,7 @@
 /* Begin PBXTargetDependency section */
 		0A7C0000000000000000020B /* PBXTargetDependency */ = {
 			isa = PBXTargetDependency;
-			target = 0A7C00000000000000000200 /* AtriumNotificationService */;
+			target = 0A7C00000000000000000200 /* DiffsNotificationService */;
 			targetProxy = 0A7C0000000000000000020A /* PBXContainerItemProxy */;
 		};
 /* End PBXTargetDependency section */
@@ -486,7 +486,7 @@
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
 				AUTOMATION_APPLE_EVENTS = NO;
-				CODE_SIGN_ENTITLEMENTS = App/macOS/Atrium.entitlements;
+				CODE_SIGN_ENTITLEMENTS = App/macOS/Diffs.entitlements;
 				CODE_SIGN_IDENTITY = "Apple Development";
 				CODE_SIGN_STYLE = Automatic;
 				CURRENT_PROJECT_VERSION = 190;
@@ -549,7 +549,7 @@
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
 				AUTOMATION_APPLE_EVENTS = NO;
-				CODE_SIGN_ENTITLEMENTS = App/macOS/Atrium.entitlements;
+				CODE_SIGN_ENTITLEMENTS = App/macOS/Diffs.entitlements;
 				CODE_SIGN_IDENTITY = "Apple Development";
 				CODE_SIGN_STYLE = Automatic;
 				CURRENT_PROJECT_VERSION = 190;
@@ -612,7 +612,7 @@
 			buildSettings = {
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
-				CODE_SIGN_ENTITLEMENTS = App/iOS/AtriumiOS.entitlements;
+				CODE_SIGN_ENTITLEMENTS = App/iOS/DiffsiOS.entitlements;
 				CODE_SIGN_STYLE = Automatic;
 				CURRENT_PROJECT_VERSION = 52;
 				DEVELOPMENT_TEAM = J52QUTREBS;
@@ -645,7 +645,7 @@
 			buildSettings = {
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
-				CODE_SIGN_ENTITLEMENTS = App/iOS/AtriumiOS.entitlements;
+				CODE_SIGN_ENTITLEMENTS = App/iOS/DiffsiOS.entitlements;
 				CODE_SIGN_STYLE = Automatic;
 				CURRENT_PROJECT_VERSION = 52;
 				DEVELOPMENT_TEAM = J52QUTREBS;
@@ -677,7 +677,7 @@
 			baseConfigurationReference = 0A7C00000000000000000801 /* iOSVersion.xcconfig */;
 			buildSettings = {
 				APPLICATION_EXTENSION_API_ONLY = YES;
-				CODE_SIGN_ENTITLEMENTS = App/NotificationService/AtriumNotificationService.entitlements;
+				CODE_SIGN_ENTITLEMENTS = App/NotificationService/DiffsNotificationService.entitlements;
 				CODE_SIGN_STYLE = Automatic;
 				CURRENT_PROJECT_VERSION = 52;
 				DEVELOPMENT_TEAM = J52QUTREBS;
@@ -708,7 +708,7 @@
 			baseConfigurationReference = 0A7C00000000000000000801 /* iOSVersion.xcconfig */;
 			buildSettings = {
 				APPLICATION_EXTENSION_API_ONLY = YES;
-				CODE_SIGN_ENTITLEMENTS = App/NotificationService/AtriumNotificationService.entitlements;
+				CODE_SIGN_ENTITLEMENTS = App/NotificationService/DiffsNotificationService.entitlements;
 				CODE_SIGN_STYLE = Automatic;
 				CURRENT_PROJECT_VERSION = 52;
 				DEVELOPMENT_TEAM = J52QUTREBS;
@@ -737,7 +737,7 @@
 /* End XCBuildConfiguration section */
 
 /* Begin XCConfigurationList section */
-		08D10C452F64897100754649 /* Build configuration list for PBXProject "Atrium" */ = {
+		08D10C452F64897100754649 /* Build configuration list for PBXProject "Diffs" */ = {
 			isa = XCConfigurationList;
 			buildConfigurations = (
 				08D10C532F64897300754649 /* Debug */,
@@ -746,7 +746,7 @@
 			defaultConfigurationIsVisible = 0;
 			defaultConfigurationName = Release;
 		};
-		08D10C552F64897300754649 /* Build configuration list for PBXNativeTarget "Atrium" */ = {
+		08D10C552F64897300754649 /* Build configuration list for PBXNativeTarget "Diffs" */ = {
 			isa = XCConfigurationList;
 			buildConfigurations = (
 				08D10C562F64897300754649 /* Debug */,
@@ -755,7 +755,7 @@
 			defaultConfigurationIsVisible = 0;
 			defaultConfigurationName = Release;
 		};
-		0A7C00000000000000000009 /* Build configuration list for PBXNativeTarget "AtriumiOS" */ = {
+		0A7C00000000000000000009 /* Build configuration list for PBXNativeTarget "DiffsiOS" */ = {
 			isa = XCConfigurationList;
 			buildConfigurations = (
 				0A7C0000000000000000000A /* Debug */,
@@ -764,7 +764,7 @@
 			defaultConfigurationIsVisible = 0;
 			defaultConfigurationName = Release;
 		};
-		0A7C00000000000000000203 /* Build configuration list for PBXNativeTarget "AtriumNotificationService" */ = {
+		0A7C00000000000000000203 /* Build configuration list for PBXNativeTarget "DiffsNotificationService" */ = {
 			isa = XCConfigurationList;
 			buildConfigurations = (
 				0A7C00000000000000000204 /* Debug */,

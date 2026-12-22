@@ -47,7 +47,7 @@ final class SecretRequests {
     /// Requests by the agent's retry key, so a repeated call shows no second
     /// question and gets the first one's answer.
     private var retries: [String: Task<SecretAnswer, any Error>] = [:]
-    private let logger = Logger(subsystem: "com.SilverMarcs.Atrium", category: "SecretRequests")
+    private let logger = Logger(subsystem: "Diffs", category: "SecretRequests")
 
     nonisolated static func isRequest(_ interactionID: String) -> Bool {
         interactionID.hasPrefix(idPrefix)

@@ -20,7 +20,7 @@ final class ClaudeAgentAdapter: AgentProviderAdapter {
     private let instructions: AgentInstructions
     /// The settings and tool files written for the bridge endpoint they point at.
     private var launchSettings: (endpoint: AgentBridgeServer.Endpoint, files: LaunchFiles)?
-    /// The session each of Atrium's tool calls comes from, by tool use ID,
+    /// The session each of Diffs’ tool calls comes from, by tool use ID,
     /// as its PreToolUse hook reports just before Claude makes the call.
     private var toolCallSessions: [String: String] = [:]
     private var live: [String: ClaudeLiveTranscript] = [:]
@@ -63,7 +63,7 @@ final class ClaudeAgentAdapter: AgentProviderAdapter {
     private var hookConnections: [String: Task<Bool, Never>] = [:]
     /// Running background Bash/Monitor tasks across active Claude sessions.
     private var activeBackgroundShells: [AgentBackgroundSession] = []
-    /// Shells stopped from Atrium, hidden until Claude records that they ended.
+    /// Shells stopped from Diffs, hidden until Claude records that they ended.
     private var stoppedShells: Set<String> = []
     private var backgroundShellLivenessTask: Task<Void, Never>?
     /// Counts refreshes, so only the latest one's findings are kept.
@@ -164,7 +164,7 @@ final class ClaudeAgentAdapter: AgentProviderAdapter {
         let writers = String(decoding: data, as: UTF8.self).split(whereSeparator: \.isNewline).compactMap { pid_t($0) }
         let stopped = Set(writers).filter { getpgid($0) == $0 && kill(-$0, SIGTERM) == 0 }
         guard !stopped.isEmpty else {
-            throw IntegrationError(message: "This shell has already ended, or Atrium couldn’t find it.")
+            throw IntegrationError(message: "This shell has already ended, or Diffs couldn’t find it.")
         }
         stoppedShells.insert(session.id)
         await refreshBackgroundShells()
@@ -365,7 +365,7 @@ final class ClaudeAgentAdapter: AgentProviderAdapter {
         try await openConversation(thread)
         guard let id = backgroundIDs[thread.sessionID] else { throw IntegrationError(message: "Claude is not connected.") }
         // A chat without hooks still takes the prompt; its turn shows from history once saved.
-        // One without Atrium's tools gets them too, once it isn't busy.
+        // One without Diffs’ tools gets them too, once it isn't busy.
         let missing = try await missingLaunchOptions(jobID: id)
         var hasHooks = !missing.contains("--settings")
         if !missing.isEmpty, await connectHooks(to: thread, jobID: id) { hasHooks = true }
@@ -527,7 +527,7 @@ final class ClaudeAgentAdapter: AgentProviderAdapter {
     /// when its settings turn them off, tells which modes chats can use.
     func models() async throws -> [AgentModel] {
         let requests = [
-            #"{"type":"control_request","request_id":"atrium","request":{"subtype":"initialize"}}"#,
+            #"{"type":"control_request","request_id":"diffs","request":{"subtype":"initialize"}}"#,
             #"{"type":"control_request","request_id":"fullAccess","request":{"subtype":"set_permission_mode","mode":"bypassPermissions"}}"#,
             #"{"type":"control_request","request_id":"auto","request":{"subtype":"set_permission_mode","mode":"auto"}}"#
         ]
@@ -538,7 +538,7 @@ final class ClaudeAgentAdapter: AgentProviderAdapter {
         let lines = output.split(separator: UInt8(ascii: "\n"))
         let response = lines.lazy
             .compactMap { try? JSONDecoder().decode(ClaudeInitializeResponse.self, from: Data($0)) }
-            .first { $0.type == "control_response" && $0.requestID == "atrium" }
+            .first { $0.type == "control_response" && $0.requestID == "diffs" }
         let refused = Set(lines.compactMap { line -> String? in
             guard let event = (try? JSONSerialization.jsonObject(with: Data(line))) as? [String: Any],
                   let reply = event["response"] as? [String: Any], reply["subtype"] as? String == "error" else { return nil }
@@ -962,7 +962,7 @@ final class ClaudeAgentAdapter: AgentProviderAdapter {
         runningTurns.contains(sessionID) && !decisions.values.contains { $0.sessionID == sessionID }
     }
 
-    /// Shows what the session waits for in its terminal as a request Atrium can't answer.
+    /// Shows what the session waits for in its terminal as a request Diffs can't answer.
     /// It waits a moment first, while the hook for an approval Claude asks for at the same
     /// time, or the end of the turn, can still come in.
     private func setTerminalPrompt(_ prompt: String?, sessionID: String) {
@@ -1010,7 +1010,7 @@ final class ClaudeAgentAdapter: AgentProviderAdapter {
               let sessionID = event["session_id"] as? String, UUID(uuidString: sessionID) != nil,
               let name = event["hook_event_name"] as? String else { return Data("{}".utf8) }
         let agentID = event["agent_id"] as? String
-        // A call to Atrium's tools comes right after this hook. A subagent's call
+        // A call to Diffs’ tools comes right after this hook. A subagent's call
         // is the subagent's own: it can run on while its session is idle.
         if name == "PreToolUse", let toolUseID = event["tool_use_id"] as? String,
            (event["tool_name"] as? String)?.hasPrefix(Self.toolPrefix) == true {
@@ -1146,14 +1146,14 @@ final class ClaudeAgentAdapter: AgentProviderAdapter {
         }
     }
 
-    /// Whether a job was launched with Atrium's hooks, which carry its chat and
+    /// Whether a job was launched with Diffs’ hooks, which carry its chat and
     /// questions here. Claude keeps a job's launch options to restart it with.
     private func hasHooks(jobID: String) async throws -> Bool {
         try await missingLaunchOptions(jobID: jobID).contains("--settings") == false
     }
 
-    /// Atrium's launch options a job lacks: its hooks' settings, and its tools,
-    /// which a job from before Atrium had tools lacks.
+    /// Diffs’ launch options a job lacks: its hooks' settings, and its tools,
+    /// which a job from before Diffs had tools lacks.
     private func missingLaunchOptions(jobID: String) async throws -> [String] {
         let options = try daemon.launchOptions(jobID: jobID)
         let launched = Set(zip(options, options.dropFirst()).map { [$0, $1] })
@@ -1165,16 +1165,16 @@ final class ClaudeAgentAdapter: AgentProviderAdapter {
         return missing
     }
 
-    /// A job started outside Atrium has none of its hooks. Claude restarts a job
+    /// A job started outside Diffs has none of its hooks. Claude restarts a job
     /// with the options it saved for it, in the same conversation, so adding
-    /// Atrium's to them and restarting the job connects it. Restarting ends a
+    /// Diffs’ to them and restarting the job connects it. Restarting ends a
     /// running turn, so a busy job isn't connected until its turn ends.
     private func connectHooks(to thread: AgentThread, jobID: String) async -> Bool {
         if let connecting = hookConnections[thread.sessionID] { return await connecting.value }
         let connecting = Task {
             do { return try await restartWithHooks(thread, jobID: jobID) }
             catch {
-                Logger(subsystem: "Atrium", category: "Claude").error("Connecting hooks failed: \(error.localizedDescription)")
+                Logger(subsystem: "Diffs", category: "Claude").error("Connecting hooks failed: \(error.localizedDescription)")
                 return false
             }
         }
@@ -1187,7 +1187,7 @@ final class ClaudeAgentAdapter: AgentProviderAdapter {
         guard let session = backgroundSessions[thread.sessionID],
               session.threadStatus != .processing, session.threadStatus != .waiting else { return false }
         var options = try daemon.launchOptions(jobID: jobID) + (try await missingLaunchOptions(jobID: jobID))
-        // The chat's instructions as they are now: a job from before Atrium's
+        // The chat's instructions as they are now: a job from before Diffs’
         // tools was told about the command-line client they replace.
         let text = instructions.text(directory: thread.directory)
         if let index = options.firstIndex(of: "--append-system-prompt"), options.indices.contains(index + 1) {
@@ -1256,7 +1256,7 @@ final class ClaudeAgentAdapter: AgentProviderAdapter {
             // The turn's Stop hooks finish first.
             try? await Task.sleep(for: .seconds(1))
             do { try await switchPermissionMode(of: sessionID) }
-            catch { Logger(subsystem: "Atrium", category: "Claude").error("Switching permission mode failed: \(error.localizedDescription)") }
+            catch { Logger(subsystem: "Diffs", category: "Claude").error("Switching permission mode failed: \(error.localizedDescription)") }
         }
     }
 
@@ -1276,8 +1276,8 @@ final class ClaudeAgentAdapter: AgentProviderAdapter {
         }
     }
 
-    /// The files a job launches with to reach Atrium: the settings that send
-    /// its hooks, and Atrium's tools, which it may call without asking.
+    /// The files a job launches with to reach Diffs: the settings that send
+    /// its hooks, and Diffs’ tools, which it may call without asking.
     struct LaunchFiles {
         let settings: URL
         let tools: URL
@@ -1285,7 +1285,7 @@ final class ClaudeAgentAdapter: AgentProviderAdapter {
         var arguments: [String] { ["--settings", settings.path, "--mcp-config", tools.path] }
     }
 
-    /// What Claude names Atrium's tools, and the permission rule that allows them all.
+    /// What Claude names Diffs’ tools, and the permission rule that allows them all.
     private static let toolRule = "mcp__\(ToolServer.name)"
     private static let toolPrefix = toolRule + "__"
 
@@ -1318,7 +1318,7 @@ final class ClaudeAgentAdapter: AgentProviderAdapter {
     }
 
     /// Starting a worker is not starting a conversation turn, and a question or
-    /// approval Atrium is holding outranks the worker's own activity.
+    /// approval Diffs is holding outranks the worker's own activity.
     private func conversationStatus(_ status: AgentThreadStatus, sessionID: String) -> AgentThreadStatus {
         if status == .processing, decisions.values.contains(where: { $0.sessionID == sessionID }) { return .waiting }
         if status == .processing, live[sessionID]?.messages.isEmpty == true,

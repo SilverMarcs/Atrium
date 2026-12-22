@@ -7,7 +7,7 @@ private final class BrowserParkingWindow: NSWindow {
     override var isKeyWindow: Bool { true }
 }
 
-/// One of a chat's browser tabs, which its agent can drive through Atrium's
+/// One of a chat's browser tabs, which its agent can drive through Diffs’
 /// browser tools while the user watches, and can use, in a tab of the chat
 /// area. Off screen it sits in a window that's never shown, so
 /// real clicks and keys still reach it. A page that opens a sized popup,
@@ -258,7 +258,7 @@ final class AgentBrowser: Identifiable {
         // that cleanup behind the install and never republish it on return.
         fetchSimulation = summary
         do {
-            _ = try await webView.callAsyncJavaScript("window.__atriumSetFetchRule(rule)", arguments: ["rule": rule], in: nil, contentWorld: .page)
+            _ = try await webView.callAsyncJavaScript("window.__diffsSetFetchRule(rule)", arguments: ["rule": rule], in: nil, contentWorld: .page)
         } catch {
             if fetchSimulation == summary { clearFetchRule() }
             throw error
@@ -268,7 +268,7 @@ final class AgentBrowser: Identifiable {
     private func clearFetchRule() {
         guard fetchSimulation != nil else { return }
         fetchSimulation = nil
-        webView.evaluateJavaScript("window.__atriumSetFetchRule?.({})", completionHandler: nil)
+        webView.evaluateJavaScript("window.__diffsSetFetchRule?.({})", completionHandler: nil)
     }
 
     fileprivate func documentChanged() { fetchSimulation = nil }
@@ -286,8 +286,8 @@ final class AgentBrowser: Identifiable {
     @ObservationIgnored fileprivate var popups: [BrowserPopup] = []
     /// Where the page sits while no view shows it, so it still takes real events.
     @ObservationIgnored let parking: NSWindow
-    /// Atrium's own script world, where the page can't reach the snapshot's element references.
-    static let world = WKContentWorld.world(name: "Atrium")
+    /// Diffs’ own script world, where the page can't reach the snapshot's element references.
+    static let world = WKContentWorld.world(name: "Diffs")
 
     static let loadTimeout: Duration = .seconds(20)
     private static let maximumEntries = 300

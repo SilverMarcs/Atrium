@@ -69,7 +69,7 @@ final class ChatPageModel {
     }
 
     /// A page without a doctype would lay out in quirks mode, which the
-    /// styles Atrium gives it aren't written for. `head` goes right after
+    /// styles Diffs gives it aren't written for. `head` goes right after
     /// the doctype, before anything of the page's own.
     nonisolated static func standardsMode(_ html: String, head: String = "") -> String {
         var content = html.trimmingPrefix(while: \.isWhitespace)

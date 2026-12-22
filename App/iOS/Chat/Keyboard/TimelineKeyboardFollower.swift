@@ -39,8 +39,8 @@ final class TimelineKeyboardFollower {
 
     /// The key UIKit animates scroll offset corrections under.
     private static let systemAnimationKey = "bounds.origin"
-    private static let animationKey = "atrium.keyboardFollow"
-    private static let mirrorKey = "atrium.keyboardFollow.spring"
+    private static let animationKey = "diffs.keyboardFollow"
+    private static let mirrorKey = "diffs.keyboardFollow.spring"
     /// Ends a follow whose composer or timeline never settles.
     private static let maximumDuration: CFTimeInterval = 1
     private static let minimumDuration: CFTimeInterval = 0.1

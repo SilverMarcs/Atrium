@@ -413,8 +413,8 @@ final class PromptFlights: PromptSendAnimating {
   }
 
   #if DEBUG
-  /// `ATRIUM_DEBUG_SLOWMO=10` plays the send ten times slower, to check it by eye.
-  private static let speed = 1 / (Float(ProcessInfo.processInfo.environment["ATRIUM_DEBUG_SLOWMO"] ?? "") ?? 1)
+  /// `DIFFS_DEBUG_SLOWMO=10` plays the send ten times slower, to check it by eye.
+  private static let speed = 1 / (Float(ProcessInfo.processInfo.environment["DIFFS_DEBUG_SLOWMO"] ?? "") ?? 1)
   #else
   private static let speed: Float = 1
   #endif

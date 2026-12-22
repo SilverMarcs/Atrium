@@ -23,7 +23,7 @@ final class NotificationRouting {
     var macTaskID: String?
     /// Both alert paths require current provider metadata, including for retained tasks.
     var isMainTask: (String) -> Bool = { _ in false }
-    /// Atrium came to the front on a companion, or on this Mac when nil, so
+    /// Diffs came to the front on a companion, or on this Mac when nil, so
     /// everything counts as seen and the other devices drop their alerts.
     var onCameToFront: (_ device: UUID?) -> Void = { _ in }
 
@@ -70,10 +70,10 @@ final class NotificationRouting {
     }
 
     /// How long the Mac goes without input before it stops counting as in use,
-    /// so a Mac left unlocked with Atrium in front doesn't keep every alert.
+    /// so a Mac left unlocked with Diffs in front doesn't keep every alert.
     private static let macIdleTimeout: Duration = .seconds(5 * 60)
 
-    /// When the Mac last had keyboard or pointer input, if Atrium is frontmost
+    /// When the Mac last had keyboard or pointer input, if Diffs is frontmost
     /// on an unlocked screen and that input was recent.
     private var macUsedAt: Date? {
         guard NSApplication.shared.isActive, !isScreenLocked,
@@ -83,7 +83,7 @@ final class NotificationRouting {
         return .now - idle
     }
 
-    /// Atrium stays the active app while the screen is locked.
+    /// Diffs stays the active app while the screen is locked.
     private var isScreenLocked: Bool {
         let session = CGSessionCopyCurrentDictionary() as? [String: Any]
         return session?["CGSSessionScreenIsLocked"] as? Bool == true

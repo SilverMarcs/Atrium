@@ -30,10 +30,10 @@ enum Route: Hashable {
 #if DEBUG
 extension Route {
     /// A screen of the opened task's project to show at launch, named by
-    /// `ATRIUM_DEBUG_ROUTE`: files, search, sourceControl, commands or
+    /// `DIFFS_DEBUG_ROUTE`: files, search, sourceControl, commands or
     /// pullRequest, its first.
     static func debugLaunch(for ref: TaskRef, in hosts: HostDirectory) -> Route? {
-        guard let name = ProcessInfo.processInfo.environment["ATRIUM_DEBUG_ROUTE"],
+        guard let name = ProcessInfo.processInfo.environment["DIFFS_DEBUG_ROUTE"],
               let host = hosts.host(ref.hostID), let task = host.task(ref.taskID) else { return nil }
         if name == "pullRequest" { return task.pullRequests.first.map { .pullRequest(ref, url: $0.url) } }
         guard let workspace = task.workspace(on: host) else { return nil }

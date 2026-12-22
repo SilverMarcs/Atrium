@@ -29,8 +29,8 @@ jobs:
 
       - name: Resolve pinned Swift packages
         run: >-
-          xcodebuild -resolvePackageDependencies -project Atrium.xcodeproj
-          -scheme Atrium -onlyUsePackageVersionsFromResolvedFile
+          xcodebuild -resolvePackageDependencies -project Diffs.xcodeproj
+          -scheme Diffs -onlyUsePackageVersionsFromResolvedFile
 
       - name: Install signing credentials
         env:

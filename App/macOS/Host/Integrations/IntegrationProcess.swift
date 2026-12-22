@@ -5,7 +5,7 @@ enum IntegrationProcess {
     static let shell = "/bin/zsh"
 
     static func shellArguments(command: String, arguments: [String]) -> [String] {
-        ["-lc", "exec \"$@\"", "atrium", command] + arguments
+        ["-lc", "exec \"$@\"", "diffs", command] + arguments
     }
 
     /// Where agent CLIs are looked for after the inherited PATH, which an app

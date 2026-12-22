@@ -4,7 +4,7 @@ import Foundation
 /// classes show_page describes to agents, what makes its tabs and
 /// tooltips work.
 enum ChatPageScripts {
-    /// Atrium's green leads; the other series hues sit beside it without competing.
+    /// Diffs’ green leads; the other series hues sit beside it without competing.
     private static let variables = """
         :root{color-scheme:light dark;accent-color:var(--primary);--radius:10px;
         --font-sans:-apple-system,BlinkMacSystemFont,system-ui,sans-serif;
@@ -58,16 +58,16 @@ enum ChatPageScripts {
         .tabs [role=tab][aria-selected=true]{color:var(--foreground);background:var(--popover);box-shadow:0 1px 2px rgb(0 0 0/.12)}
         [role=tabpanel][hidden]{display:none}
         [data-symbol]{display:inline-block;width:1em;height:1em;vertical-align:-.125em;background:currentColor;
-        -webkit-mask:var(--atrium-symbol) center/contain no-repeat;mask:var(--atrium-symbol) center/contain no-repeat}
-        .atrium-tooltip{position:fixed;z-index:100;pointer-events:none;max-width:240px;padding:4px 8px;
+        -webkit-mask:var(--diffs-symbol) center/contain no-repeat;mask:var(--diffs-symbol) center/contain no-repeat}
+        .diffs-tooltip{position:fixed;z-index:100;pointer-events:none;max-width:240px;padding:4px 8px;
         font-size:.85em;color:var(--popover-foreground);background:var(--popover);border-radius:6px;
         box-shadow:0 2px 8px rgb(0 0 0/.18)}
         """
 
-    /// `data-symbol` draws its SF Symbol, asked for in Atrium's own scheme.
+    /// `data-symbol` draws its SF Symbol, asked for in Diffs’ own scheme.
     private static let symbolBehavior = """
         function symbols(){document.querySelectorAll("[data-symbol]").forEach(function(el){
-        el.style.setProperty("--atrium-symbol",'url("atrium-symbol:'+encodeURIComponent(el.dataset.symbol)+'")');});}
+        el.style.setProperty("--diffs-symbol",'url("diffs-symbol:'+encodeURIComponent(el.dataset.symbol)+'")');});}
         document.addEventListener("DOMContentLoaded",symbols);
         new MutationObserver(symbols).observe(document.documentElement,{childList:true,subtree:true,attributes:true,attributeFilter:["data-symbol"]});
         """
@@ -81,7 +81,7 @@ enum ChatPageScripts {
         t.setAttribute("aria-selected",on);if(p)p.hidden=!on;});});
         var tip;function hide(){if(tip)tip.remove();tip=null;}
         function show(e){var el=e.target.closest&&e.target.closest("[data-tooltip]");if(!el){hide();return;}
-        if(!tip){tip=document.createElement("div");tip.className="atrium-tooltip";tip.setAttribute("role","tooltip");document.body.append(tip);}
+        if(!tip){tip=document.createElement("div");tip.className="diffs-tooltip";tip.setAttribute("role","tooltip");document.body.append(tip);}
         tip.textContent=el.getAttribute("data-tooltip");var w=tip.offsetWidth,h=tip.offsetHeight;
         tip.style.left=Math.max(4,Math.min(innerWidth-w-4,e.clientX-w/2))+"px";
         tip.style.top=(e.clientY-h-10<4?e.clientY+16:e.clientY-h-10)+"px";}
@@ -104,7 +104,7 @@ enum ChatPageScripts {
     static func standaloneHead(title: String, symbols: [String: Data]) -> String {
         let title = title.replacing("&", with: "&amp;").replacing("<", with: "&lt;").replacing(">", with: "&gt;")
         let symbolStyles = symbols.map { name, png in
-            "[data-symbol=\"\(name)\"]{--atrium-symbol:url(\"data:image/png;base64,\(png.base64EncodedString())\")}"
+            "[data-symbol=\"\(name)\"]{--diffs-symbol:url(\"data:image/png;base64,\(png.base64EncodedString())\")}"
         }.joined()
         return """
             <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">\
@@ -117,7 +117,7 @@ enum ChatPageScripts {
     #endif
 
     /// Name of the message a page shown at its own height posts its height in.
-    static let heightMessage = "atriumHeight"
+    static let heightMessage = "diffsHeight"
 
     /// For a page shown at its own height in the chat: it never scrolls,
     /// and it reports its height whenever its content changes size.

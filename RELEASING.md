@@ -84,7 +84,8 @@ notification service. The built-in GitHub token pushes this change without
 triggering Sparkle. Xcode Cloud assigns the build number.
 
 Keep **Diffs iOS App Store** in Xcode Cloud configured for manual starts on
-`main`, archiving `AtriumiOS` for App Store distribution. CI reuses a matching
+`main`, archiving scheme `DiffsiOS` from `Diffs.xcodeproj` for App Store
+distribution. CI reuses a matching
 run or starts a new one. It verifies the commit, app, platform, version and
 processed build before tagging the source as `ios/VERSION-BUILD` for the manual
 Sparkle compatibility check. If the branch moved before checkout, inspect the

@@ -65,7 +65,7 @@ nonisolated final class SimulatorAccessibility: NSObject, @unchecked Sendable {
     /// One read at a time: the translator is shared, and its delegate
     /// answers for whichever simulator the current read is of.
     private let readLock = NSLock()
-    private let replies = DispatchQueue(label: "Atrium.SimulatorAccessibility", qos: .userInitiated)
+    private let replies = DispatchQueue(label: "Diffs.SimulatorAccessibility", qos: .userInitiated)
     private var devices: [String: NSObject] = [:]
     private var translator: NSObject?
     /// Apps, by simulator and name, that stayed empty after loading

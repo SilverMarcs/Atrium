@@ -3,17 +3,17 @@ import UniformTypeIdentifiers
 import WebKit
 
 /// The files a page names on its task's host. A page loads from the task's
-/// directory in a scheme of Atrium's own, so every path in it, absolute or
+/// directory in a scheme of Diffs’ own, so every path in it, absolute or
 /// relative, resolves into that scheme with no rewriting, and its requests
 /// come here to be answered with images from the host.
 nonisolated struct ChatPageFiles: URLSchemeHandler {
-    static let scheme = "atrium-file"
+    static let scheme = "diffs-file"
     /// Images in pages load at most this large, which covers a page shown full screen.
     static let maxPixelSize = 2048
 
     let media: ChatMedia
     let pageKey: String?
-    /// Where the page itself loads from: the task's directory, in Atrium's scheme.
+    /// Where the page itself loads from: the task's directory, in Diffs’ scheme.
     let baseURL: URL
 
     init(media: ChatMedia, pageKey: String?) {

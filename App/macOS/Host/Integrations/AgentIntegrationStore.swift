@@ -38,7 +38,7 @@ final class AgentIntegrationStore {
     @ObservationIgnored var onStatusChange: ((AgentThread) -> Void)?
     /// The background commands running changed.
     @ObservationIgnored var onBackgroundSessionsChange: (() -> Void)?
-    /// A thread was deleted, by Atrium or its provider.
+    /// A thread was deleted, by Diffs or its provider.
     @ObservationIgnored var onThreadRemoved: ((String) -> Void)?
     /// A thread was settled, by its ID.
     @ObservationIgnored var onThreadSettled: ((String) -> Void)?
@@ -547,7 +547,7 @@ final class AgentIntegrationStore {
         await updateReadState(thread, unread: true)
     }
 
-    /// Threads with provider read state stay in sync with the provider's own clients; others are tracked by Atrium alone.
+    /// Threads with provider read state stay in sync with the provider's own clients; others are tracked by Diffs alone.
     private func updateReadState(_ thread: AgentThread, unread: Bool) async {
         guard let adapter = adapters[thread.provider] else { return }
         guard thread.readState != nil else {
@@ -594,7 +594,7 @@ final class AgentIntegrationStore {
         acknowledgeResult(for: id)
     }
 
-    /// Opening a task reads its result in Atrium independently of provider read support.
+    /// Opening a task reads its result in Diffs independently of provider read support.
     func acknowledgeResult(for id: String) {
         guard let index = threads.firstIndex(where: { $0.id == id }) else { return }
         activity[threads[index].id]?.markRead(threads[index])
@@ -807,7 +807,7 @@ final class AgentIntegrationStore {
         let window = reported ?? ForkHandoff.assumedContextWindow
         let handoff = ForkHandoff.text(of: messages.map(withPages), from: thread.provider,
                                        fittingIn: Int(Double(window) * ForkHandoff.windowShare))
-        Logger(subsystem: "Atrium", category: "Forks").info("""
+        Logger(subsystem: "Diffs", category: "Forks").info("""
             Forked \(thread.id, privacy: .public) into \(fork.id, privacy: .public): a handoff of about \
             \(ForkHandoff.estimatedTokens(handoff ?? "")) tokens for a \(window)-token window\(reported == nil ? " (assumed)" : "", privacy: .public)
             """)
@@ -855,7 +855,7 @@ final class AgentIntegrationStore {
         if let isFastMode = settings?.isFastMode {
             try validate(.fastMode(isFastMode), provider: provider, model: settings?.model ?? defaultSettings[provider]?.model)
         }
-        // Every chat starts in a mode Atrium chose, rather than whatever the provider's own settings say.
+        // Every chat starts in a mode Diffs chose, rather than whatever the provider's own settings say.
         var started = settings ?? TaskStartSettings()
         started.permissionMode = PermissionMode.resolved(
             settings?.permissionMode ?? defaultPermissionMode,
@@ -895,7 +895,7 @@ final class AgentIntegrationStore {
     }
 
     /// A thread by task ID, asking its provider for one that isn't listed,
-    /// such as a subagent whose session's turns Atrium hasn't read yet.
+    /// such as a subagent whose session's turns Diffs hasn't read yet.
     func lookUpThread(_ id: String) async -> AgentThread? {
         if let thread = threads.first(where: { $0.id == id }) { return thread }
         let parts = id.split(separator: ":", maxSplits: 1).map(String.init)
@@ -973,7 +973,7 @@ final class AgentIntegrationStore {
     }
 
     /// The conversation as apps show it. Prompts another agent wrote show as
-    /// relayed, holding only what was relayed: work and results Atrium relayed
+    /// relayed, holding only what was relayed: work and results Diffs relayed
     /// between sessions, and every prompt a subagent took from its agent. Pages written in replies
     /// show as pages. Reading a transcript records the media it shows, for
     /// clients to fetch. A chat forked from another provider's shows that
@@ -985,7 +985,7 @@ final class AgentIntegrationStore {
     }
 
     /// The conversation as clients show it, except that pages stay in the
-    /// replies that wrote them, as Atrium keeps it for a fork.
+    /// replies that wrote them, as Diffs keeps it for a fork.
     private func conversation(of thread: AgentThread) async throws -> [TranscriptMessage] {
         let own = try await availableAdapter(for: thread.provider).transcript(for: thread).map { relayed($0, in: thread) }
         return (inherited[thread.id]?.messages ?? []) + own

@@ -17,8 +17,8 @@
                BuildableIdentifier = "primary"
                BlueprintIdentifier = "08D10C492F64897100754649"
                BuildableName = "Diffs.app"
-               BlueprintName = "Atrium"
-               ReferencedContainer = "container:Atrium.xcodeproj">
+               BlueprintName = "Diffs"
+               ReferencedContainer = "container:Diffs.xcodeproj">
             </BuildableReference>
          </BuildActionEntry>
       </BuildActionEntries>
@@ -39,8 +39,8 @@
             BuildableIdentifier = "primary"
             BlueprintIdentifier = "08D10C492F64897100754649"
             BuildableName = "Diffs.app"
-            BlueprintName = "Atrium"
-            ReferencedContainer = "container:Atrium.xcodeproj">
+            BlueprintName = "Diffs"
+            ReferencedContainer = "container:Diffs.xcodeproj">
          </BuildableReference>
       </BuildableProductRunnable>
    </LaunchAction>
@@ -56,8 +56,8 @@
             BuildableIdentifier = "primary"
             BlueprintIdentifier = "08D10C492F64897100754649"
             BuildableName = "Diffs.app"
-            BlueprintName = "Atrium"
-            ReferencedContainer = "container:Atrium.xcodeproj">
+            BlueprintName = "Diffs"
+            ReferencedContainer = "container:Diffs.xcodeproj">
          </BuildableReference>
       </BuildableProductRunnable>
    </ProfileAction>

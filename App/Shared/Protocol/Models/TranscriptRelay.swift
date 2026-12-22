@@ -1,13 +1,13 @@
 import Foundation
 
 /// A user turn another agent wrote: work another session handed this one
-/// through Atrium, a subagent's instructions from its agent, or agents
+/// through Diffs, a subagent's instructions from its agent, or agents
 /// reporting back or asking, whether sessions this one handed work to or its
 /// agent's own subagents. Agents only take input as user turns, so all arrive
 /// as one; apps show none as typed by the user.
 nonisolated struct TranscriptRelay: Codable, Sendable, Hashable {
     enum Kind: String, Codable, Sendable {
-        /// Work for this session, from another session through Atrium or from
+        /// Work for this session, from another session through Diffs or from
         /// the agent running it as a subagent. Its text blocks hold only the request.
         case task
         /// Agents reporting back or asking, or work the agent left running
@@ -22,7 +22,7 @@ nonisolated struct TranscriptRelay: Codable, Sendable, Hashable {
         /// Whether it asks this session a question rather than reporting back.
         var asksQuestion: Bool
         /// The provider session it runs in, when the message says, so the host
-        /// can name it as Atrium lists that session.
+        /// can name it as Diffs lists that session.
         var sessionID: String?
         /// What happened, when work the agent left running tells it rather
         /// than an agent reporting back, such as

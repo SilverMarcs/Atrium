@@ -118,7 +118,7 @@ final class GlobalAgentsStore {
             self.homeDirectory = homeDirectory
         } else {
             #if DEBUG
-            if let override = ProcessInfo.processInfo.environment["ATRIUM_DEBUG_HOME"], !override.isEmpty {
+            if let override = ProcessInfo.processInfo.environment["DIFFS_DEBUG_HOME"], !override.isEmpty {
                 self.homeDirectory = URL(filePath: override, directoryHint: .isDirectory)
             } else {
                 self.homeDirectory = FileManager.default.homeDirectoryForCurrentUser
@@ -424,7 +424,7 @@ final class GlobalAgentsStore {
 
     private func claudeConfigDirectory() -> URL {
         #if DEBUG
-        if ProcessInfo.processInfo.environment["ATRIUM_DEBUG_HOME"] != nil {
+        if ProcessInfo.processInfo.environment["DIFFS_DEBUG_HOME"] != nil {
             return homeDirectory.appending(path: ".claude", directoryHint: .isDirectory)
         }
         #endif

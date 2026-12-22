@@ -10,7 +10,7 @@ nonisolated enum PromptAttachments {
         "@\"" + url.path.replacing("\\", with: "\\\\").replacing("\"", with: "\\\"") + "\""
     }
 
-    /// Only the leading references Atrium adds, never paths in the user's prose
+    /// Only the leading references Diffs adds, never paths in the user's prose
     /// or references to files elsewhere in their project. Recognition does not
     /// depend on the file still existing.
     static func references(in text: String) -> (text: String, files: [URL]) {

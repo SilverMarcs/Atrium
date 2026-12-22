@@ -66,8 +66,8 @@ final class ToolServer {
         init(_ message: String) { self.message = message }
     }
 
-    /// What agents call this server, which names its tools to them, such as Claude's `mcp__atrium__show_page`.
-    nonisolated static let name = "atrium"
+    /// What agents call this server, which names its tools to them, such as Claude's `mcp__diffs__show_page`.
+    nonisolated static let name = "diffs"
     static let protocolVersions = ["2025-11-25", "2025-06-18", "2025-03-26"]
 
     private let settings: IntegrationSettings

@@ -53,7 +53,7 @@ nonisolated struct CommandOutput: Sendable {
 
     init() {}
 
-    /// Adds a line of Atrium's own, such as the command a run starts, on a line of its own.
+    /// Adds a line of Diffs’ own, such as the command a run starts, on a line of its own.
     mutating func appendLine(_ line: String) {
         if !current.isEmpty { newline() }
         current = Array(line.unicodeScalars)

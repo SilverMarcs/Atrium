@@ -17,11 +17,11 @@ nonisolated enum HostProtocol {
     /// Bounds a single message so a corrupt or hostile peer can't exhaust memory.
     static let maxMessageBytes = 16 * 1024 * 1024
 
-    /// The Atrium relay every host and client connect through. Development
-    /// builds can point at a local relay with `ATRIUM_RELAY_URL`.
+    /// The Diffs relay every host and client connect through. Development
+    /// builds can point at a local relay with `DIFFS_RELAY_URL`.
     static let relayURL: URL = {
         #if DEBUG
-        if let override = ProcessInfo.processInfo.environment["ATRIUM_RELAY_URL"], let url = URL(string: override) {
+        if let override = ProcessInfo.processInfo.environment["DIFFS_RELAY_URL"], let url = URL(string: override) {
             return url
         }
         #endif

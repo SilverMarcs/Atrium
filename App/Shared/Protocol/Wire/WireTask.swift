@@ -12,7 +12,7 @@ nonisolated struct WireTask: Codable, Sendable, Hashable, Identifiable {
     var path: String
     /// Home-relative path of the checkout, for display.
     var directory: String
-    /// The Atrium project the task belongs to, when one exists on the Mac.
+    /// The Diffs project the task belongs to, when one exists on the Mac.
     var workspaceID: UUID?
     var updatedAt: Date
     var hasUnreadResult: Bool

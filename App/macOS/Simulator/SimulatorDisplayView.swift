@@ -450,7 +450,7 @@ final class SimulatorDisplayView: NSView {
         session.input.key(usage, down: down)
     }
 
-    /// ⌘ shortcuts the simulator handles, rather than Atrium's menus.
+    /// ⌘ shortcuts the simulator handles, rather than Diffs’ menus.
     override func performKeyEquivalent(with event: NSEvent) -> Bool {
         guard window?.firstResponder === self, let session, isBooted,
               event.type == .keyDown, event.modifierFlags.contains(.command) else { return super.performKeyEquivalent(with: event) }

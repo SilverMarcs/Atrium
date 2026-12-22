@@ -3,7 +3,7 @@ import OSLog
 
 /// Connection milestones, for working out why a client can't reach a host.
 enum ClientLog {
-    private static let logger = Logger(subsystem: "com.SilverMarcs.Atrium", category: "HostClient")
+    private static let logger = Logger(subsystem: "Diffs", category: "HostClient")
 
     static func info(_ message: String) {
         logger.info("\(message, privacy: .public)")

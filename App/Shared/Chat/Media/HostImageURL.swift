@@ -1,10 +1,10 @@
 import Foundation
 
-/// An image on a host as a URL in Atrium's own scheme, so views that load
+/// An image on a host as a URL in Diffs’ own scheme, so views that load
 /// images by URL, like SwiftMediaViewer's, fetch it through that host's
 /// connection, wherever the host is.
 nonisolated struct HostImageURL: Hashable, Sendable {
-    static let scheme = "atrium-image"
+    static let scheme = "diffs-image"
 
     enum Image: Hashable, Sendable {
         /// A file an agent showed, by the path it wrote, for the host to resolve.

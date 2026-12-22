@@ -1,6 +1,6 @@
 import Foundation
 
-/// How Atrium's permission modes map to Codex's approval policy, sandbox and
+/// How Diffs’ permission modes map to Codex's approval policy, sandbox and
 /// approvals reviewer. Codex keeps them with the thread across turns and resumes.
 nonisolated enum CodexPermissions {
     /// For `thread/start`.

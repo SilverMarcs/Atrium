@@ -2,7 +2,7 @@ import Foundation
 
 /// Claude asks once, in a terminal, before any session may bypass permissions
 /// or use auto mode, and refuses to start a background session that may
-/// bypass them until then. Atrium's chats show no terminal to ask in, and
+/// bypass them until then. Diffs’ chats show no terminal to ask in, and
 /// every one may switch to Full Access, so this personal app accepts both,
 /// in the user settings Claude reads them from.
 @MainActor

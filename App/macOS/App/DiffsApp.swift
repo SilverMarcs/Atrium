@@ -1,14 +1,14 @@
 import SwiftUI
 
 @main
-struct AtriumApp: App {
+struct DiffsApp: App {
     @NSApplicationDelegateAdaptor(AppDelegate.self) var appDelegate
     @State private var app = AppModel()
     @State private var updater = UpdaterManager()
     @State private var dictationSettings = DictationSettings()
 
     var body: some Scene {
-        Window("Diffs", id: "atrium") {
+        Window("Diffs", id: "diffs") {
             ContentView()
                 .environment(app)
                 .environment(app.hosts)

@@ -6,7 +6,7 @@ import UniformTypeIdentifiers
 /// images from their agent's conversation, as they are now; nothing is copied.
 ///
 /// A client may fetch only what the task's transcript shows. What isn't known
-/// yet, as after Atrium restarts while a client still shows the chat, is looked
+/// yet, as after Diffs restarts while a client still shows the chat, is looked
 /// for again after reading the transcript once more.
 @MainActor
 final class MediaService {

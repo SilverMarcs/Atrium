@@ -1,6 +1,6 @@
 /// The permission-mode menu's state for a task, a new chat or a mirrored companion task.
 nonisolated struct TaskPermissionSelection: Equatable, Sendable {
-    /// Nil while the agent runs in a mode Atrium doesn't offer, such as plan mode.
+    /// Nil while the agent runs in a mode Diffs doesn't offer, such as plan mode.
     var mode: PermissionMode?
     /// The modes the agent can use with its model, as its host allows.
     var available: [PermissionMode]

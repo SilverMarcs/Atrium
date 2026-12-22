@@ -11,12 +11,16 @@ nonisolated struct PairingLink: Equatable, Sendable {
     var hostName: String
     var hostIcon: HostIcon
 
-    static let scheme = "atrium"
+    // Keep QR codes and copied links readable by released iOS clients until they accept diffs://.
+    private static let pairingScheme = "atrium"
+
+    static func accepts(_ url: URL) -> Bool { url.scheme == "diffs" || url.scheme == pairingScheme }
+
     private static let version = "3"
 
     var url: URL? {
         var components = URLComponents()
-        components.scheme = Self.scheme
+        components.scheme = Self.pairingScheme
         components.host = "pair"
         components.queryItems = [
             URLQueryItem(name: "v", value: Self.version),
@@ -38,7 +42,7 @@ nonisolated struct PairingLink: Equatable, Sendable {
     }
 
     init?(url: URL) {
-        guard url.scheme == Self.scheme, url.host == "pair",
+        guard Self.accepts(url), url.host == "pair",
               let items = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems else { return nil }
         func value(_ name: String) -> String? { items.first { $0.name == name }?.value }
         guard value("v") == Self.version,

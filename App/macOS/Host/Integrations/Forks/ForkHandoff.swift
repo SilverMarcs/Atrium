@@ -6,10 +6,10 @@ import Foundation
 /// conversation they didn't hold before a turn.
 ///
 /// The conversation is the one the chat showed, as text: what the user and the
-/// agent wrote, with tool calls counted but not shown. Atrium finds the handoff
+/// agent wrote, with tool calls counted but not shown. Diffs finds the handoff
 /// in the fork's history and shows only the prompt that follows it.
 nonisolated enum ForkHandoff {
-    static let tag = "atrium-handoff"
+    static let tag = "diffs-handoff"
 
     /// The share of the new agent's context window the conversation may take,
     /// leaving the rest for its instructions, its tools and the work that
@@ -55,6 +55,7 @@ nonisolated enum ForkHandoff {
     /// The prompt that follows a handoff, for showing it as the user wrote it.
     /// Nil for a prompt without one.
     static func request(in text: String) -> String? {
+        let tag = text.hasPrefix("<atrium-handoff ") ? "atrium-handoff" : Self.tag
         guard text.hasPrefix("<\(tag) "), let end = text.range(of: "\n</\(tag)>") else { return nil }
         return text[end.upperBound...].trimmingCharacters(in: .whitespacesAndNewlines)
     }

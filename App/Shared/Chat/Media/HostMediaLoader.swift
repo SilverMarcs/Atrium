@@ -5,7 +5,7 @@ import AVFoundation
 /// plays without first arriving whole.
 nonisolated final class HostMediaLoader: NSObject, AVAssetResourceLoaderDelegate, @unchecked Sendable {
     /// Where the asset's requests arrive; `loads` is only touched here.
-    let queue = DispatchQueue(label: "com.SilverMarcs.Atrium.HostMediaLoader")
+    let queue = DispatchQueue(label: "Diffs.HostMediaLoader")
     private let fileName: String
     private let fetch: @Sendable (_ offset: Int64, _ length: Int) async throws -> MediaRange
     private var loads: [ObjectIdentifier: Task<Void, Never>] = [:]
@@ -20,10 +20,10 @@ nonisolated final class HostMediaLoader: NSObject, AVAssetResourceLoaderDelegate
     func asset() -> AVURLAsset {
         // Any URL in a scheme AVFoundation doesn't know comes to the delegate.
         var components = URLComponents()
-        components.scheme = "atrium-media"
+        components.scheme = "diffs-media"
         components.host = "media"
         components.path = "/" + fileName
-        let asset = AVURLAsset(url: components.url ?? URL(string: "atrium-media://media/file")!)
+        let asset = AVURLAsset(url: components.url ?? URL(string: "diffs-media://media/file")!)
         asset.resourceLoader.setDelegate(self, queue: queue)
         return asset
     }

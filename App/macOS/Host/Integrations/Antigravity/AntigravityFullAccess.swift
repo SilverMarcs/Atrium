@@ -1,8 +1,8 @@
 import Foundation
 
 /// The Antigravity chats with Full Access. Antigravity has no mode that never
-/// asks, so these run in its Default mode and Atrium allows whatever they ask,
-/// as T3 Code does; Atrium keeps which they are, since Antigravity can't.
+/// asks, so these run in its Default mode and Diffs allows whatever they ask,
+/// as T3 Code does; Diffs keeps which they are, since Antigravity can't.
 @MainActor
 final class AntigravityFullAccess {
     private let file: URL

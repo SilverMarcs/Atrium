@@ -1,6 +1,6 @@
 //
 //  ExpandableText.swift
-//  Atrium
+//  Diffs
 //
 //  Adapted from LynkChat
 //

@@ -65,7 +65,7 @@ final class OrchestrationStore {
     }
 }
 
-/// One turn a session took on for another: from the prompt Atrium relayed to
+/// One turn a session took on for another: from the prompt Diffs relayed to
 /// it until its result reaches the session that asked, wherever the session
 /// that took it on is listed.
 nonisolated struct DelegatedTurn: Codable, Sendable {

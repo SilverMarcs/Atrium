@@ -79,7 +79,7 @@ struct ContentView: View {
             app.hosts.pendingTask = nil
             #if DEBUG
             // Development builds can open a tab at launch, such as files, changes or commands.
-            if let name = ProcessInfo.processInfo.environment["ATRIUM_DEBUG_TAB"],
+            if let name = ProcessInfo.processInfo.environment["DIFFS_DEBUG_TAB"],
                let kind = NewTabKind.allCases.first(where: { "\($0)".lowercased() == name.lowercased() }) {
                 app.openNewTab(kind)
             }

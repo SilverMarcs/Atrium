@@ -208,7 +208,7 @@ extension AgentBrowser {
         return Box(x: number("x"), y: number("y"), width: number("width"), height: number("height"), blocked: box["blocked"] as? String)
     }
 
-    /// Runs one of the page-event helpers in Atrium's world.
+    /// Runs one of the page-event helpers in Diffs’ world.
     @discardableResult
     func help(_ action: String, ref: String?, selector: String?, arguments: [String: Any] = [:]) async throws -> String? {
         var all: [String: Any] = ["action": action, "ref": ref ?? NSNull(), "selector": selector ?? NSNull(), "values": [String](),

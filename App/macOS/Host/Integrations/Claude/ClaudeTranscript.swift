@@ -116,7 +116,7 @@ nonisolated enum ClaudeTranscript {
         return messages
     }
 
-    /// Claude may leave Atrium's image references as plain text and read the
+    /// Claude may leave Diffs’ image references as plain text and read the
     /// files with a tool. Restore those prompts without relying on a separate
     /// provider attachment record, in saved history and live hook messages alike.
     static func restoringAttachments(in message: TranscriptMessage, embeddedPreviews: [String: Data] = [:]) -> TranscriptMessage {
@@ -200,7 +200,7 @@ nonisolated enum ClaudeTranscript {
 
     // MARK: - Claude's frames
 
-    /// What a user turn says: a prompt typed, pasted or relayed by Atrium, or
+    /// What a user turn says: a prompt typed, pasted or relayed by Diffs, or
     /// subagents reporting back and background work telling the agent what
     /// happened, with the relay naming them. Nil for tool results,
     /// slash-command output, injected context and other sessions' messages.
@@ -234,7 +234,7 @@ nonisolated enum ClaudeTranscript {
 
     /// A skill run from the prompt, as it was typed. Claude saves one starting
     /// with `<command-message>`; its built-in commands, such as the `/context`
-    /// Atrium runs to fork, start with `<command-name>` and stay hidden.
+    /// Diffs runs to fork, start with `<command-name>` and stay hidden.
     private static func skillInvocation(_ text: String) -> String? {
         guard text.hasPrefix("<command-message>"), let name = element("command-name", in: text[...]) else { return nil }
         let arguments = element("command-args", in: text[...]) ?? ""

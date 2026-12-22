@@ -14,7 +14,7 @@ final class AgentUsageModel {
             snapshot = result
         } catch {
             guard !Task.isCancelled else { return }
-            Logger(subsystem: "Atrium", category: "AgentUsage").error("\(provider.rawValue, privacy: .public) account read failed: \(error.localizedDescription, privacy: .public)")
+            Logger(subsystem: "Diffs", category: "AgentUsage").error("\(provider.rawValue, privacy: .public) account read failed: \(error.localizedDescription, privacy: .public)")
             snapshot = AgentUsageSnapshot(status: "Unavailable")
         }
     }

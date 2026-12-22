@@ -88,7 +88,7 @@ final class AppModel {
         // Development builds can approve at once and print where the browser
         // would go, for tests that can't click.
         // `readOnly` or a permission mode, such as `fullAccess`.
-        if let level = ProcessInfo.processInfo.environment["ATRIUM_DEBUG_APPROVE_AGENT"] {
+        if let level = ProcessInfo.processInfo.environment["DIFFS_DEBUG_APPROVE_AGENT"] {
             let access = PermissionMode(rawValue: level).map(AgentAccess.upTo) ?? .readOnly
             Task {
                 let redirect = try? await AgentGateway.approve(request, access: access, on: server)

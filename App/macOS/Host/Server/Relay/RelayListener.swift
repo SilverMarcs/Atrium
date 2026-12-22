@@ -1,7 +1,7 @@
 import Foundation
 import Network
 
-/// Accepts clients through the Atrium relay. The host keeps one control
+/// Accepts clients through the Diffs relay. The host keeps one control
 /// connection open to the relay; for each client that arrives, it opens a data
 /// connection the relay joins to the client's, and ends a Noise handshake inside
 /// it, so the relay only passes ciphertext. Nothing on the Mac listens for

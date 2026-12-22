@@ -29,8 +29,8 @@
 set -euo pipefail
 
 # ----- Config -----
-SCHEME="Atrium"
-PROJECT="Atrium.xcodeproj"
+SCHEME="Diffs"
+PROJECT="Diffs.xcodeproj"
 PBXPROJ="$PROJECT/project.pbxproj"
 APP_NAME="Diffs"
 DMG_NAME="Diffs.dmg"

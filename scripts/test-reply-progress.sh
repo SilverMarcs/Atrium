@@ -1,7 +1,7 @@
 #!/bin/bash
 set -euo pipefail
 cd "$(dirname "$0")/.."
-scratch="${ATRIUM_TEST_SCRATCH:-${TMPDIR:-/tmp}/atrium-reply-progress}"
+scratch="${DIFFS_TEST_SCRATCH:-${TMPDIR:-/tmp}/diffs-reply-progress}"
 mkdir -p "$scratch"
 trap 'rm -f "$scratch/reply-progress-tests"' EXIT
 xcrun swiftc -swift-version 6 -parse-as-library \

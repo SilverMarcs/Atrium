@@ -1,6 +1,6 @@
 import Foundation
 
-/// Lets sessions hand work to each other through Atrium's session tools, and
+/// Lets sessions hand work to each other through Diffs’ session tools, and
 /// brings each one's result back to the session that asked.
 ///
 /// Two links are kept apart. Who a session belongs to is settled when it's
@@ -55,7 +55,7 @@ final class Orchestrator {
     init(integrations: AgentIntegrationStore, directory: URL) {
         self.integrations = integrations
         store = OrchestrationStore(file: directory.appending(path: "orchestration.json"))
-        // Whether a prompt sent before Atrium quit reached its agent can't be
+        // Whether a prompt sent before Diffs quit reached its agent can't be
         // known; its turn counts as begun, and ends when the session is done.
         for (id, turn) in store.turns where turn.state == .sent { store.turns[id]?.state = .running }
     }
@@ -203,8 +203,8 @@ final class Orchestrator {
     /// Called with every status a session reports, in order.
     func observe(_ thread: AgentThread) {
         if observedSessions.insert(thread.id).inserted, store.turns[thread.id] != nil {
-            // A turn left running when Atrium quit is followed again, with the
-            // conversation open so its events reach Atrium.
+            // A turn left running when Diffs quit is followed again, with the
+            // conversation open so its events reach Diffs.
             Task { try? await integrations.openConversation(thread) }
         }
         if thread.status.isWorking {

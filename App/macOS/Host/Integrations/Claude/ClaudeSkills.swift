@@ -5,14 +5,14 @@ import Foundation
 @MainActor
 enum ClaudeSkills {
     static func list(directory: String) async throws -> [AgentSkill] {
-        let request = #"{"type":"control_request","request_id":"atrium","request":{"subtype":"initialize"}}"# + "\n"
+        let request = #"{"type":"control_request","request_id":"diffs","request":{"subtype":"initialize"}}"# + "\n"
         let output = try await IntegrationProcess.run("claude", arguments: [
             "-p", "--input-format", "stream-json", "--output-format", "stream-json", "--verbose", "--no-session-persistence",
             "--settings", #"{"disableAllHooks":true}"#
         ], directory: directory, input: Data(request.utf8), timeout: .seconds(30))
         let response = output.split(separator: UInt8(ascii: "\n")).lazy
             .compactMap { try? JSONDecoder().decode(ClaudeInitializeResponse.self, from: Data($0)) }
-            .first { $0.type == "control_response" && $0.requestID == "atrium" }
+            .first { $0.type == "control_response" && $0.requestID == "diffs" }
         guard let commands = response?.commands else {
             throw IntegrationError(message: "Claude did not list its skills.")
         }
