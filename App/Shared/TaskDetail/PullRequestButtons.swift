@@ -1,68 +1,37 @@
 import SwiftUI
 
-/// One button for each pull request, opening its page: in a tab on the Mac,
-/// pushed over the chat on iOS; then one copying their links, and on the Mac
-/// one opening them on GitHub.
+#if os(macOS)
+/// Each pull request opens in a tab, with actions to copy or open all links.
 struct PullRequestButtons: View {
-    let item: HostTask
-    private var pullRequests: [PullRequest] { item.task.pullRequests }
-    #if os(macOS)
+    let item: TaskMenu
+    private var pullRequests: [PullRequest] { item.pullRequests }
     @Environment(AppModel.self) private var app
-    #else
-    @Environment(\.openPullRequest) private var openPullRequest
-    #endif
 
     var body: some View {
         ForEach(pullRequests) { pullRequest in
             Button {
-                #if os(macOS)
-                app.openPullRequest(pullRequest, of: item)
-                #else
-                openPullRequest(item.id, pullRequest.url)
-                #endif
+                if let task = app.hosts.task(item.id) {
+                    app.openPullRequest(pullRequest, of: task)
+                }
             } label: {
-                PullRequestMenuLabel(pullRequest: pullRequest, in: pullRequests)
+                let label = item.pullRequestLabel(pullRequest)
+                MenuItemLabel(text: label.title, detail: label.detail, icon: Image(pullRequest.icon))
             }
         }
         // Mac menus leave out item icons unless asked for.
         .labelStyle(.titleAndIcon)
 
         Divider()
-        Button(pullRequests.count > 1 ? "Copy Links" : "Copy Link", systemImage: "link") {
-            Pasteboard.copy(pullRequests.map(\.url.absoluteString).joined(separator: "\n"))
-        }
-        .labelStyle(.titleAndIcon)
-        #if os(macOS)
-        // Not on iOS, which would open just the first: the app goes to the
-        // background as Safari comes up, and the rest are dropped.
+        Button(item.copyLinksTitle, systemImage: "link", action: item.copyLinks)
+            .labelStyle(.titleAndIcon)
         Button(pullRequests.count > 1 ? "Open All on GitHub" : "Open on GitHub", systemImage: "arrow.up.right") {
-            item.host.openOnGitHub(pullRequests, of: item.task.id)
+            item.host.openOnGitHub(pullRequests, of: item.id.taskID)
         }
         .labelStyle(.titleAndIcon)
-        #endif
     }
 }
 
-/// A pull request's menu item: its number and title, with its state, checks
-/// and review beneath, and its repository when a task has pull requests in
-/// several, since numbers repeat across them.
-struct PullRequestMenuLabel: View {
-    let pullRequest: PullRequest
-    let namesRepository: Bool
-
-    init(pullRequest: PullRequest, in pullRequests: [PullRequest]) {
-        self.pullRequest = pullRequest
-        namesRepository = Set(pullRequests.map(\.repository)).count > 1
-    }
-
-    var body: some View {
-        MenuItemLabel(
-            text: "\(pullRequest.numberText) \(pullRequest.title)",
-            detail: namesRepository ? "\(pullRequest.repositoryName) · \(pullRequest.detail)" : pullRequest.detail,
-            icon: Image(pullRequest.icon)
-        )
-    }
-}
+#endif
 
 extension HostClient {
     /// Opens pull requests of the chat `taskID` on GitHub, telling the host

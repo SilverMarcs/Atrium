@@ -15,9 +15,9 @@ extension HostClient {
     /// A new task's draft until it has a conversation, while it shows where
     /// it starts above the composer.
     func newChatDraft(_ id: String) -> TaskDraft? {
-        guard conversations.transcripts[id]?.isEmpty == true,
+        guard let draft = drafts[id], conversations.transcripts[id]?.isEmpty == true,
               conversations.pendingPrompts[id]?.isEmpty != false else { return nil }
-        return drafts[id]
+        return draft
     }
 
     /// A draft whose first prompt hasn't been sent, which can still change.
@@ -55,11 +55,14 @@ extension HostClient {
         drafts[id]?.taskID ?? id
     }
 
-    /// What a draft shows in place of its task, by the draft's ID or, once
-    /// the host has created the task, by the task's own until the task list
-    /// shows it.
+    /// A draft can be shown under its original ID or its new task ID
+    /// before the first snapshot containing that task arrives.
+    private func displayedDraft(_ id: String) -> TaskDraft? {
+        drafts[id] ?? drafts.values.first { $0.taskID == id }
+    }
+
     func draftTask(_ id: String) -> WireTask? {
-        guard let draft = drafts[id] ?? drafts.values.first(where: { $0.taskID == id }) else { return nil }
+        guard let draft = displayedDraft(id) else { return nil }
         let workspace = workspace(draft.workspaceID)
         let defaults = tasks?.providers.first { $0.provider == draft.provider }?.defaultSettings
         let model = draft.settings?.model ?? defaults?.model
@@ -141,6 +144,12 @@ extension HostClient {
     func displayedTask(_ id: String) -> WireTask? {
         let id = resolvedTaskID(id)
         return task(id) ?? draftTask(id)
+    }
+
+    /// Observe availability without reading the task or building a draft row.
+    func containsDisplayedTask(_ id: String) -> Bool {
+        let id = resolvedTaskID(id)
+        return tasks?.contains(id) == true || displayedDraft(id) != nil
     }
 
     /// Has the host create a draft's task for its first prompt. Prompts sent

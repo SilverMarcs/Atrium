@@ -1,13 +1,8 @@
 import SwiftUI
 
 extension EnvironmentValues {
-    /// Opens one of the subagents of the task on screen, over that task.
-    @Entry var openSubagent: (TaskRef) -> Void = { _ in }
-    /// Opens the side chat of the task on screen, over that task.
-    @Entry var openSideChat: (TaskRef) -> Void = { _ in }
+    /// Pushes a destination over the task on screen.
+    @Entry var openRoute: (Route) -> Void = { _ in }
     /// Opens a new side chat in place of the one on screen.
     @Entry var replaceSideChat: (TaskRef) -> Void = { _ in }
-    /// Opens the page of one of a task's pull requests, by its link, over
-    /// the task on screen, as a link to it in a reply does.
-    @Entry var openPullRequest: (TaskRef, URL) -> Void = { _, _ in }
 }

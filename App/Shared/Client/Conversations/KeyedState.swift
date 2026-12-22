@@ -10,12 +10,15 @@ final class KeyedState<Value> {
     @Observable
     final class Slot {
         var value: Value?
-        init(_ value: Value? = nil) { self.value = value }
+        var hasContent = false
     }
 
     private var slots: [String: Slot] = [:]
+    private let nonempty: (Value) -> Bool
 
-    init() {}
+    init(nonempty: @escaping (Value) -> Bool = { _ in true }) {
+        self.nonempty = nonempty
+    }
 
     private func slot(_ key: String) -> Slot {
         if let slot = slots[key] { return slot }
@@ -28,13 +31,10 @@ final class KeyedState<Value> {
     subscript(key: String) -> Value? {
         get { slot(key).value }
         set {
-            guard let slot = slots[key] else {
-                if let newValue { slots[key] = Slot(newValue) }
-                return
-            }
-            // Clearing an empty key isn't a change readers need to hear about.
-            guard newValue != nil || slot.value != nil else { return }
+            guard newValue != nil || slots[key]?.value != nil else { return }
+            let slot = slot(key)
             slot.value = newValue
+            slot.hasContent = newValue.map(nonempty) ?? false
         }
     }
 
@@ -43,17 +43,29 @@ final class KeyedState<Value> {
         set { self[key] = newValue }
     }
 
+    /// Observe just presence (or nonempty content for a collection), so
+    /// updating a row or streaming more text doesn't refresh its container.
+    func hasContent(for key: String) -> Bool { slot(key).hasContent }
+
     /// Keys that hold a value.
     var keys: [String] { slots.compactMap { $0.value.value == nil ? nil : $0.key } }
 
     @discardableResult
     func removeValue(forKey key: String) -> Value? {
         guard let value = slots[key]?.value else { return nil }
-        slots[key]?.value = nil
+        self[key] = nil
         return value
     }
 
     func removeAll() {
-        for slot in slots.values where slot.value != nil { slot.value = nil }
+        for key in keys { self[key] = nil }
+    }
+}
+
+extension KeyedState where Value: Equatable {
+    /// Reconcile a complete snapshot without invalidating unchanged keys.
+    func replace(with values: [String: Value]) {
+        for key in keys where values[key] == nil { self[key] = nil }
+        for (key, value) in values where self[key] != value { self[key] = value }
     }
 }

@@ -6,7 +6,7 @@ import Observation
 @Observable
 final class ConversationStore {
   // Per task, so a chat only updates for its own task's changes.
-  let transcripts = KeyedState<[TranscriptMessage]>()
+  let transcripts = KeyedState<[TranscriptMessage]> { !$0.isEmpty }
   let pendingPrompts = KeyedState<[PendingPrompt]>()
   let tasksAwaitingAgent = KeyedState<UUID>()
   @ObservationIgnored private var deliveries: [UUID: Task<Void, Never>] = [:]

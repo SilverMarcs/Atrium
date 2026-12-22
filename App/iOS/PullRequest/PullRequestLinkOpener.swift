@@ -6,7 +6,7 @@ import SwiftUI
 @MainActor
 final class PullRequestLinkOpener {
     var item: HostTask?
-    var openPullRequest: (TaskRef, URL) -> Void = { _, _ in }
+    var openRoute: (Route) -> Void = { _ in }
     /// How the app opens other links.
     var openOther: OpenURLAction?
 
@@ -15,7 +15,7 @@ final class PullRequestLinkOpener {
     private(set) lazy var action = OpenURLAction { [weak self] url in
         guard let self else { return .systemAction }
         if let item, let pullRequest = item.linkedPullRequest(at: url) {
-            openPullRequest(item.id, pullRequest.url)
+            openRoute(.pullRequest(item.id, url: pullRequest.url))
             return .handled
         }
         guard let openOther else { return .systemAction }

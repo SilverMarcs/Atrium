@@ -6,14 +6,14 @@ import SwiftUI
 /// Only what the chat has shows, each in its own section; badged with how
 /// many subagents and commands are still running.
 struct TaskActivityMenu: View {
-    let item: HostTask
+    let item: TaskMenu
     let project: Project?
     @Environment(AppModel.self) private var app
 
     var body: some View {
         Menu("Activity", systemImage: "ellipsis") {
             Group {
-                if !item.task.pullRequests.isEmpty {
+                if !item.pullRequests.isEmpty {
                     Section("Pull Requests") {
                         PullRequestButtons(item: item)
                     }
@@ -30,17 +30,17 @@ struct TaskActivityMenu: View {
                         }
                     }
                 }
-                if item.hasSubagents {
+                if !item.subagents.isEmpty {
                     Section("Subagents") {
                         SubagentMenuButtons(item: item) { app.selection = $0 }
                     }
                 }
-                if let sideChat = item.sideChat {
+                if let sideChatTitle = item.sideChatTitle {
                     Section {
                         Button {
                             app.openSideChat()
                         } label: {
-                            MenuItemLabel(text: NewTabKind.sideChat.title, detail: sideChat.title,
+                            MenuItemLabel(text: NewTabKind.sideChat.title, detail: sideChatTitle,
                                           icon: Image(systemName: NewTabKind.sideChat.systemImage))
                         }
                     }
@@ -65,16 +65,16 @@ struct TaskActivityMenu: View {
 /// The subagents still working, then the finished ones in a menu of their
 /// own, so the menu stays short however many the agent ran.
 private struct SubagentMenuButtons: View {
-    let item: HostTask
+    let item: TaskMenu
     let open: (TaskRef) -> Void
 
     var body: some View {
         let all = item.subagents
         let finished = all.filter { !$0.status.isWorking }
-        SubagentButtons(item: item, subagents: all.filter(\.status.isWorking), open: open)
+        SubagentButtons(subagents: all.filter(\.status.isWorking), open: open)
         if !finished.isEmpty {
             Menu {
-                SubagentButtons(item: item, subagents: finished, open: open)
+                SubagentButtons(subagents: finished, open: open)
             } label: {
                 Label("Finished (\(finished.count))", systemImage: Subagents.systemImage)
             }

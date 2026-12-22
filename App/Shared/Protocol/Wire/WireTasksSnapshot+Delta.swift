@@ -16,8 +16,9 @@ nonisolated extension WireTasksSnapshot {
     private static func merging<Element: Identifiable>(
         _ elements: [Element], upserted: [Element], removed: [Element.ID]
     ) -> [Element] {
+        guard !upserted.isEmpty || !removed.isEmpty else { return elements }
         let removed = Set(removed)
-        var result = elements.filter { !removed.contains($0.id) }
+        var result = removed.isEmpty ? elements : elements.filter { !removed.contains($0.id) }
         for element in upserted {
             if let index = result.firstIndex(where: { $0.id == element.id }) {
                 result[index] = element

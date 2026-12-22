@@ -5,7 +5,7 @@ struct TaskDetailScreen: View {
     @Environment(\.scenePhase) private var scenePhase
     @Environment(HostDirectory.self) private var hosts
     @Environment(\.replaceSideChat) private var replaceSideChat
-    @Environment(\.openPullRequest) private var openPullRequest
+    @Environment(\.openRoute) private var openRoute
     @Environment(\.openURL) private var openURL
     @Environment(\.isPresented) private var isPresented
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
@@ -35,7 +35,7 @@ struct TaskDetailScreen: View {
     private var composerPrompt: String {
         guard let item, !TaskDraft.isDraftID(item.task.id) else { return "Ask anything…" }
         let task = item.task
-        let hasConversation = item.host.conversations.transcripts[task.id]?.isEmpty == false
+        let hasConversation = item.host.conversations.transcripts.hasContent(for: task.id)
             || item.host.conversations.pendingPrompts[task.id]?.isEmpty == false
             || task.queuedPrompt != nil
         return hasConversation ? "Ask \(task.provider.name)" : "Ask anything…"
@@ -78,7 +78,7 @@ struct TaskDetailScreen: View {
         // A draft's chat keeps this screen once its task has an ID on the host.
         .onChange(of: item?.id, initial: true) {
             links.item = item
-            links.openPullRequest = openPullRequest
+            links.openRoute = openRoute
             links.openOther = openURL
         }
         .onAppear {
@@ -116,7 +116,7 @@ struct TaskDetailScreen: View {
                     ToolbarItem(placement: newChatPlacement) {
                         NewSideChatButton(sideChat: item, open: replaceSideChat)
                     }
-                } else if task.workspaceID != nil, let item {
+                } else if task.workspaceID != nil {
                     ToolbarItem(placement: newChatPlacement) {
                         Button("New Session", systemImage: "square.and.pencil") { hosts.openNewChat() }
                     }
@@ -124,7 +124,7 @@ struct TaskDetailScreen: View {
                 if let item, !task.isSideChat, task.workspaceID != nil || item.hasSubagents
                     || item.sideChat != nil || task.actions.contains(.sideChat) || !task.pullRequests.isEmpty {
                     ToolbarItem(placement: .primaryAction) {
-                        TaskMoreMenu(item: item)
+                        TaskMoreMenu(host: item.host, taskID: task.id, count: item.workingSubagents + item.runningCount)
                     }
                 }
             }

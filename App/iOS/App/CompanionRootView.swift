@@ -35,10 +35,7 @@ struct CompanionRootView: View {
                             RouteDestination(route: route)
                         }
                     }
-                    // Subagents and side chats open over their session, so Back returns to it.
-                    .environment(\.openSubagent) { ref in detailPath.append(.task(ref)) }
-                    .environment(\.openSideChat) { ref in detailPath.append(.task(ref)) }
-                    .environment(\.openPullRequest) { ref, url in detailPath.append(.pullRequest(ref, url: url)) }
+                    .environment(\.openRoute) { detailPath.append($0) }
                     .environment(\.replaceSideChat) { ref in
                         if !detailPath.isEmpty { detailPath.removeLast() }
                         detailPath.append(.task(ref))
@@ -68,7 +65,7 @@ struct CompanionRootView: View {
             }
             #endif
         }
-        .onChange(of: DetailPresence(ref: detailTask, isListed: detailTask.flatMap(hosts.task) != nil)) { old, new in
+        .onChange(of: DetailPresence(ref: detailTask, isListed: isDetailListed)) { old, new in
             // Only the shown task leaving its host's list, not one that's
             // still starting or a different task being opened.
             guard let ref = new.ref, old.ref == ref, old.isListed, !new.isListed else { return }
@@ -90,6 +87,13 @@ struct CompanionRootView: View {
         } message: {
             Text(hosts.actionError ?? "")
         }
+    }
+
+    /// Observe membership only. Rebuilding this stack also replaces the
+    /// navigation actions in every open menu.
+    private var isDetailListed: Bool {
+        guard let ref = detailTask, let host = hosts.host(ref.hostID) else { return false }
+        return host.containsDisplayedTask(ref.taskID)
     }
 
     /// Going back on iPhone clears the selection, but the detail column keeps

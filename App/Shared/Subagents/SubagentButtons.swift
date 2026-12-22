@@ -1,35 +1,24 @@
 import SwiftUI
 
-/// Subagents a task's agent ran as menu items, by default every one, finished or not, in `HostTask.subagents`
-/// order, working first. They aren't listed, so this is where they're opened.
+/// Subagents in working-first order, opening their own chats.
 struct SubagentButtons: View {
-    let item: HostTask
-    let subagents: [WireTask]
+    let subagents: [TaskMenu.Subagent]
     let open: (TaskRef) -> Void
 
-    init(item: HostTask, subagents: [WireTask]? = nil, open: @escaping (TaskRef) -> Void) {
-        self.item = item
-        self.subagents = subagents ?? item.subagents
-        self.open = open
-    }
-
     var body: some View {
-        ForEach(subagents) { button(for: $0) }
-            // Mac menus leave out icons unless asked.
-            .labelStyle(.titleAndIcon)
-    }
-
-    private func button(for subagent: WireTask) -> some View {
-        Button {
-            open(TaskRef(hostID: item.host.id, taskID: subagent.id))
-        } label: {
-            let agent = HostTask(host: item.host, task: subagent)
-            MenuItemLabel(
-                text: subagent.title,
-                detail: "\(subagent.status.rawValue) · \(agent.subagentDetail)",
-                icon: Image(systemName: Subagents.systemImage)
-            )
+        ForEach(subagents) { subagent in
+            Button {
+                open(subagent.id)
+            } label: {
+                MenuItemLabel(
+                    text: subagent.title,
+                    detail: subagent.detail,
+                    icon: Image(systemName: Subagents.systemImage)
+                )
+            }
         }
+        // Mac menus leave out icons unless asked.
+        .labelStyle(.titleAndIcon)
     }
 }
 
@@ -48,13 +37,13 @@ extension HostTask {
     }
 
     /// Whether this task's agent ran any subagents.
-    var hasSubagents: Bool { !subagents.isEmpty }
+    var hasSubagents: Bool { host.tasks?.hasChildren(of: task.id) == true }
 
     /// The side chat about this task's conversation, while it lasts.
     var sideChat: WireTask? { host.tasks?.sideChat(of: task.id) }
 
     /// Its subagents still working or waiting for an answer.
-    var workingSubagents: Int { subagents.count(where: \.status.isWorking) }
+    var workingSubagents: Int { host.tasks?.workingChildCount(of: task.id) ?? 0 }
 
     /// The task's status for its progress indicators in its chat and its
     /// list row, which stay up while its subagents work in the background

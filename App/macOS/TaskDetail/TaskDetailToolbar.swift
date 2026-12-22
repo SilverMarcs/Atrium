@@ -25,7 +25,7 @@ struct TaskDetailToolbar: ToolbarContent {
         let hasActivity = item.hasActivity(in: project)
         if hasActivity {
             ToolbarItem {
-                TaskActivityMenu(item: item, project: project)
+                TaskActivityMenu(item: TaskMenu(item), project: project)
             }
         }
         if let shown {

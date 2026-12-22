@@ -47,18 +47,22 @@ final class HostClient: Identifiable {
     /// The latest failed action, shown as an alert.
     var actionError: String?
 
-    @ObservationIgnored private var hostTasks: WireTasksSnapshot? { didSet { applyTaskUpdates() } }
+    @ObservationIgnored private var hostTasks: WireTasksSnapshot?
     @ObservationIgnored private var taskUpdates: [OptimisticTaskUpdate] = [] { didSet { applyTaskUpdates() } }
     /// The host's tasks, projects and agents, with actions this client sent
-    /// shown before the host confirms them. Kept rather than worked out on
-    /// each read: lists, toolbars and every task lookup read it many times a second.
-    private(set) var tasks: WireTasksSnapshot?
+    /// shown before the host confirms them. Keep the same observable store
+    /// across snapshots so readers stay subscribed to their own rows.
+    private(set) var tasks: HostTasks?
 
-    private func applyTaskUpdates() {
+    private func applyTaskUpdates(_ delta: WireTasksDelta? = nil) {
         guard var snapshot = hostTasks else { tasks = nil; return }
         for update in taskUpdates { update.apply(to: &snapshot) }
-        tasks = snapshot
+        let store = tasks ?? HostTasks()
+        // Optimistic changes can hide or modify rows in the incoming delta.
+        store.update(snapshot, delta: taskUpdates.isEmpty ? delta : nil)
+        if tasks == nil { tasks = store }
     }
+
     private(set) var gitStatuses: [GitScope: [GitRepositoryStatus]] = [:]
     private(set) var commands: [UUID: [WireCommand]] = [:]
     /// What followed commands printed, by command. Kept after they're no longer
@@ -553,7 +557,7 @@ final class HostClient: Identifiable {
     }
 
     func task(_ id: String) -> WireTask? {
-        tasks?.tasks.first { $0.id == id }
+        tasks?.task(id)
     }
 
     /// The models a provider's tasks can switch to, as the host lists them.
@@ -671,6 +675,7 @@ final class HostClient: Identifiable {
         case .tasks(let snapshot):
             let previous = hostTasks
             hostTasks = snapshot
+            applyTaskUpdates()
             tasksDidChange(from: previous)
             connections?.delegate?.hostDidLoadTasks(self)
         case .tasksChanged(let delta):
@@ -678,6 +683,7 @@ final class HostClient: Identifiable {
             let previous = snapshot
             snapshot.apply(delta)
             hostTasks = snapshot
+            applyTaskUpdates(delta)
             tasksDidChange(from: previous)
         case .transcript(let taskID, let messages):
             transcriptErrors[taskID] = nil

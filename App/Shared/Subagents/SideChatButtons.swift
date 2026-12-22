@@ -1,23 +1,5 @@
 import SwiftUI
 
-/// Opens the task's existing side chat or starts one when it has none.
-struct SideChatButton: View {
-    let item: HostTask
-    let open: (TaskRef) -> Void
-
-    var body: some View {
-        let hasSideChat = item.sideChat != nil
-        Button("Side Chat", systemImage: hasSideChat ? "plus.bubble.fill" : "plus.bubble") {
-            if let sideChat = item.sideChat {
-                open(TaskRef(hostID: item.host.id, taskID: sideChat.id))
-            } else {
-                item.host.startSideChat(about: item.task.id, open: open)
-            }
-        }
-        .disabled(!hasSideChat && !item.task.actions.contains(.sideChat))
-    }
-}
-
 /// Shown in a side chat: starts a new one about the same session, replacing
 /// this one once the user confirms.
 struct NewSideChatButton: View {

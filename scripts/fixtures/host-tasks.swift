@@ -1,0 +1,89 @@
+import Foundation
+import Observation
+import Synchronization
+
+@main
+enum HostTasksTests {
+    @MainActor
+    static func main() {
+        let store = HostTasks()
+        func row(_ id: String, _ origin: WireTaskOrigin? = nil) -> WireTask {
+            WireTask(id: id, title: id, provider: .codex, status: .processing, projectName: "Test",
+                     path: "/", directory: "/", updatedAt: .distantPast, hasUnreadResult: false,
+                     isSettled: false, supportsDeletion: true, actions: [], origin: origin)
+        }
+        var snapshot = WireTasksSnapshot(tasks: [row("chat"), row("child", .subagent("chat")), row("other")],
+                                         workspaces: [], providers: [])
+        store.update(snapshot, delta: nil)
+        func change(_ edit: (inout WireTasksSnapshot) -> Void) {
+            var next = snapshot
+            edit(&next)
+            let delta = WireTasksDelta(from: snapshot, to: next)
+            snapshot.apply(delta)
+            store.update(snapshot, delta: delta)
+            precondition(store.tasks == snapshot.tasks)
+            for task in snapshot.tasks { precondition(store.task(task.id) == task) }
+        }
+        let presence = observe { _ = store.contains("chat") }
+        let chat = observe { _ = store.task("chat") }
+        let tree = observe { _ = store.descendants(of: "chat") }
+        let side = observe { _ = store.sideChat(of: "chat") }
+        let projects = observe { _ = store.workspaces; _ = store.providers }
+        let list = observe { _ = store.tasks }
+        change { $0.isRefreshing = true }
+        precondition(store.isRefreshing && !list())
+        change { $0.tasks[2].updatedAt = .now }
+        store.update(snapshot, delta: nil)
+        precondition(list() && !presence() && !chat() && !tree() && !side() && !projects())
+        change { $0.tasks[0].updatedAt = .now }
+        precondition(chat() && !presence() && !tree())
+        let membership = observe { _ = store.hasChildren(of: "chat") }
+        let firstChild = observe { _ = store.hasChildren(of: "child") }
+        change { $0.tasks[1].updatedAt = .now }
+        precondition(tree() && !membership() && store.workingChildCount(of: "chat") == 1)
+        let working = observe { _ = store.workingChildCount(of: "chat") }
+        change { $0.tasks[1].status = .done }
+        precondition(working() && store.workingChildCount(of: "chat") == 0 && !membership())
+        let descendants = observe { _ = store.descendants(of: "chat") }
+        change { $0.tasks.append(row("nested", .session("child"))) }
+        precondition(firstChild() && store.hasChildren(of: "child") && !membership())
+        precondition(descendants() && store.descendants(of: "chat").map(\.id) == ["child", "nested"])
+        change { $0.tasks[3].status = .waiting }
+        precondition(store.subagentsNeedInput("chat") && !side())
+        change { $0.tasks[1].origin = .sideChat("chat") }
+        precondition(membership() && !store.hasChildren(of: "chat"))
+        precondition(side() && store.sideChat(of: "chat")?.id == "child" && store.children(of: "chat").isEmpty)
+        change { $0.tasks[1].origin = .subagent("nested") }
+        precondition(store.sideChat(of: "chat") == nil && store.descendants(of: "child").count == 1)
+        // Full reconciliation after an optimistic deletion and its rollback.
+        var deleted = snapshot
+        deleted.tasks.removeFirst()
+        store.update(deleted, delta: nil)
+        precondition(presence() && !store.contains("chat"))
+        let missing = observe { _ = store.task("chat") }
+        store.update(snapshot, delta: nil)
+        precondition(missing() && store.contains("chat") && !projects())
+        change { $0.tasks.removeAll() }
+        precondition(store.task("chat") == nil && store.children(of: "child").isEmpty)
+
+        let messages = KeyedState<[String]> { !$0.isEmpty }
+        let first = observe { _ = messages.hasContent(for: "chat") }
+        messages["chat"] = []
+        precondition(!first())
+        messages["chat", default: []].append("First")
+        precondition(first())
+        let cleared = observe { _ = messages.hasContent(for: "chat") }
+        messages["chat"] = ["First", "Streaming"]
+        precondition(!cleared())
+        messages.removeAll()
+        precondition(cleared() && !messages.hasContent(for: "chat"))
+        print("Host task observation tests passed")
+    }
+
+    @MainActor
+    private static func observe(_ read: () -> Void) -> () -> Bool {
+        let changed = Mutex(false)
+        withObservationTracking(read) { changed.withLock { $0 = true } }
+        return { changed.withLock { $0 } }
+    }
+}
