@@ -9,6 +9,7 @@ struct SettingsSheet: View {
 
     let page: Page
     @Environment(\.dismiss) private var dismiss
+    @Environment(DictationSettings.self) private var dictation
 
     var body: some View {
         NavigationStack {
@@ -38,14 +39,22 @@ struct SettingsSheet: View {
             }
             Section {
                 SendModePicker()
-            }
-            Section("Task List") {
                 TaskRowHostLabelPicker()
-            }
-            Section {
                 DiffLayoutPicker()
             }
-            DictationSettingsSection()
+            Section {
+                NavigationLink {
+                    Form { DictationSettingsSection(showsHeader: false) }
+                        .contentMargins(.top, 10)
+                        .navigationTitle("Dictation")
+                } label: {
+                    LabeledContent {
+                        Text(dictation.isEnabled ? "On" : "Off")
+                    } label: {
+                        Label("Dictation", systemImage: "mic")
+                    }
+                }
+            }
         }
         .contentMargins(.top, 10)
         .navigationTitle("Settings")
