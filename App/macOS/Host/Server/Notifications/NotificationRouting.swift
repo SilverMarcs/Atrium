@@ -1,14 +1,9 @@
 import AppKit
 import CoreGraphics
 
-/// One decision shared by Mac alerts and companion pushes: alerts go to the
-/// device in the foreground that was used last, unless it's already showing the
-/// task, and to every device when none is in the foreground.
-///
-/// Nothing is recorded per event. The Mac's last input is read from the system
-/// when an alert is routed, and the Mac counts as in the foreground only while
-/// that input is recent. A companion counts as used when it comes to the
-/// foreground, opens a task, or sends any request.
+/// A task alert goes to one device, unless the foreground device already
+/// shows the task. When Diffs is in the background everywhere, prefer a
+/// recently used Mac, then the last companion that had Diffs in front.
 @MainActor
 final class NotificationRouting {
     static let shared = NotificationRouting()
@@ -20,6 +15,7 @@ final class NotificationRouting {
 
     /// Companions in the foreground, by connection.
     private var companions: [UUID: NotificationPresence] = [:]
+    private var lastCompanionID: UUID?
     var macTaskID: String?
     /// Both alert paths require current provider metadata, including for retained tasks.
     var isMainTask: (String) -> Bool = { _ in false }
@@ -32,6 +28,7 @@ final class NotificationRouting {
         companions[connectionID] = activity.isActive
             ? NotificationPresence(deviceID: deviceID, taskID: activity.taskID, usedAt: .now)
             : nil
+        if activity.isActive { lastCompanionID = deviceID }
         if cameToFront { onCameToFront(deviceID) }
     }
 
@@ -41,42 +38,57 @@ final class NotificationRouting {
 
     /// Marks a companion in the foreground as just used.
     func used(connectionID: UUID) {
+        guard let companion = companions[connectionID] else { return }
         companions[connectionID]?.usedAt = .now
+        lastCompanionID = companion.deviceID
     }
 
     func remove(connectionID: UUID) {
         companions[connectionID] = nil
     }
 
-    func shouldNotifyMac(taskID: String) -> Bool {
-        guard isMainTask(taskID) else { return false }
-        guard let active = activeDevice() else { return true }
-        return active.deviceID == nil && active.taskID != taskID
+    enum Destination: Equatable {
+        case mac
+        case push(UUID, PushRegistration)
     }
 
-    func shouldNotify(_ deviceID: UUID, taskID: String) -> Bool {
-        guard isMainTask(taskID) else { return false }
-        guard let active = activeDevice() else { return true }
-        return active.deviceID == deviceID && active.taskID != taskID
+    func destination(for taskID: String, pushDevices: [PairedDevice]) -> Destination? {
+        destination(for: taskID, pushDevices: pushDevices, macInFront: NSApplication.shared.isActive, macUsedAt: macUsedAt)
     }
 
-    private func activeDevice() -> (deviceID: UUID?, taskID: String?)? {
+    func destination(
+        for taskID: String, pushDevices: [PairedDevice], macInFront: Bool, macUsedAt: Date?
+    ) -> Destination? {
+        guard isMainTask(taskID) else { return nil }
         let companion = companions.values.max { $0.usedAt < $1.usedAt }
-        if let macUsedAt, macUsedAt >= companion?.usedAt ?? .distantPast {
-            return (nil, macTaskID)
+        let foregroundMacInput = macInFront ? macUsedAt : nil
+        let macDestination: Destination? = foregroundMacInput != nil && macTaskID == taskID ? nil : .mac
+        if let companion, companion.usedAt > (foregroundMacInput ?? .distantPast) {
+            guard companion.taskID != taskID else { return nil }
+            if let push = pushDevices.first(where: { $0.id == companion.deviceID })?.push {
+                return .push(companion.deviceID, push)
+            }
+            return macDestination
         }
-        if let companion { return (companion.deviceID, companion.taskID) }
-        return nil
+        if macUsedAt != nil { return macDestination }
+
+        // After a restart or unpairing, use the latest connection we know about.
+        let devices = pushDevices.filter { $0.push != nil }
+        let device = devices.first { $0.id == lastCompanionID } ?? devices.max {
+            ($0.lastConnectedAt ?? $0.pairedAt) < ($1.lastConnectedAt ?? $1.pairedAt)
+        }
+        guard let device, let push = device.push else { return .mac }
+        return .push(device.id, push)
     }
 
     /// How long the Mac goes without input before it stops counting as in use,
     /// so a Mac left unlocked with Diffs in front doesn't keep every alert.
     private static let macIdleTimeout: Duration = .seconds(5 * 60)
 
-    /// When the Mac last had keyboard or pointer input, if Diffs is frontmost
-    /// on an unlocked screen and that input was recent.
+    /// When the Mac last had keyboard or pointer input, in any app,
+    /// while the screen is unlocked and that input is recent.
     private var macUsedAt: Date? {
-        guard NSApplication.shared.isActive, !isScreenLocked,
+        guard !isScreenLocked,
               let anyInput = CGEventType(rawValue: ~0) else { return nil }
         let idle = CGEventSource.secondsSinceLastEventType(.combinedSessionState, eventType: anyInput)
         guard .seconds(idle) < Self.macIdleTimeout else { return nil }

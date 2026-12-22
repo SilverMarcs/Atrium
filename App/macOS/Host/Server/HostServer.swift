@@ -387,8 +387,13 @@ final class HostServer {
             if connection.device?.kind == .agent {
                 guard case .mcp = request else { return .failed(message: "This device can only use the host’s tools.") }
             }
-            // Any request from a device in the foreground means it's in use.
-            if !connection.isLocal { NotificationRouting.shared.used(connectionID: connection.id) }
+            // Activity updates record their own use. Going into the background doesn't count.
+            if !connection.isLocal {
+                switch request {
+                case .activity: break
+                default: NotificationRouting.shared.used(connectionID: connection.id)
+                }
+            }
             guard let key else { return await handleAuthenticated(request, from: connection) }
             let client = connection.device?.id.uuidString ?? "local"
             return await ledger.perform(key, for: client) { [weak self, connection] in
@@ -693,23 +698,21 @@ final class HostServer {
         status = .stopped
     }
 
-    /// Alerts this Mac unless Diffs is showing the task already, and the
-    /// active device, or every phone when none is active.
     private func alert(about thread: AgentThread) {
+        let pushDevices = status == .running ? pairing.devices : []
+        guard let destination = NotificationRouting.shared.destination(for: thread.id, pushDevices: pushDevices) else { return }
         // Alerts name a task's project, which a task relocated into a
         // linked worktree keeps, rather than the worktree folder.
         let workspace = workspaces.workspace(for: thread)
         let projectName = workspace?.name ?? thread.projectName
         let icon = ProjectNotificationIcon.pngData(at: workspace?.customIconURL)
         let needsInput = thread.status == .waiting
-        if NotificationRouting.shared.shouldNotifyMac(taskID: thread.id) {
+        switch destination {
+        case .mac:
             NotificationRouting.shared.mac?.alert(
                 taskID: thread.id, title: thread.title, projectName: projectName, needsInput: needsInput, projectIcon: icon)
-        }
-        guard let listener else { return }
-        for device in pairing.devices {
-            guard let push = device.push,
-                  NotificationRouting.shared.shouldNotify(device.id, taskID: thread.id) else { continue }
+        case .push(let deviceID, let push):
+            guard let listener else { return }
             listener.push(RelayPushAlert(
                 token: push.token,
                 environment: push.environment,
@@ -719,7 +722,7 @@ final class HostServer {
                 taskID: thread.id,
                 projectIcon: icon
             ))
-            alertedDevices.insert(device.id)
+            alertedDevices.insert(deviceID)
         }
     }
 

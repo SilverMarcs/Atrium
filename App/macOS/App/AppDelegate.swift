@@ -105,8 +105,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
             } else {
                 notification = content
             }
-            // Diffs may have come to the front while the avatar was made.
-            guard NotificationRouting.shared.shouldNotifyMac(taskID: taskID) else { return }
+            // Delivery is already committed to this Mac. Recheck whether the
+            // chat was opened while making the avatar, without switching to push.
+            guard NotificationRouting.shared.destination(for: taskID, pushDevices: []) == .mac else { return }
             let request = UNNotificationRequest(identifier: "thread:\(taskID)", content: notification, trigger: nil)
             try? await UNUserNotificationCenter.current().add(request)
             bounceDockIcon()
