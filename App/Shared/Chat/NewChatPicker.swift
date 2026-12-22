@@ -41,7 +41,6 @@ struct NewChatPicker: View {
         // margin and 16 more.
         .padding(.leading, 31)
         .padding(.trailing, 16)
-        .padding(.bottom, 26)
         #endif
         // The project folder's own checkout, which the checkout picker reads
         // whichever worktree the project's pages show.
