@@ -84,5 +84,14 @@ extension ViewedImages {
         }
         guard urls[tap.index] != nil else { return nil }
         self.init(urls: urls.compactMap(\.self), startIndex: urls[..<tap.index].count { $0 != nil })
+        // SwiftMarkdownView draws the uncropped image directly into the tapped layer.
+        #if os(macOS)
+        let contents = tap.sourceView?.layer?.contents
+        #else
+        let contents = tap.sourceView?.layer.contents
+        #endif
+        if let contents, CFGetTypeID(contents as CFTypeRef) == CGImage.typeID {
+            previews[startIndex] = Image(decorative: contents as! CGImage, scale: 1)
+        }
     }
 }

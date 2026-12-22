@@ -1,17 +1,22 @@
 import SwiftUI
 import SwiftMediaViewer
 
-/// Images someone tapped, open in SwiftMediaViewer from the one they tapped.
+/// A gallery starting at the image tapped in chat.
 struct ViewedImages: Identifiable {
     let urls: [URL]
-    var startIndex = 0
+    let startIndex: Int
+    /// Images already visible in chat, available while the originals load.
+    var previews: [Int: Image] = [:]
     /// Keeps a sending prompt's images loadable while they're open.
     var loan: PromptImageLoan?
     let id = UUID()
 
-    init(urls: [URL], startIndex: Int = 0) {
+    init(urls: [URL], startIndex: Int, previews: [Data] = []) {
         self.urls = urls
         self.startIndex = startIndex
+        for (index, data) in previews.enumerated() {
+            self.previews[index] = Image(data: data)
+        }
     }
 
     /// The images a prompt on its way sends, which live only in memory, lent under `id`.
@@ -38,18 +43,19 @@ extension View {
 }
 
 private struct ImageViewer: ViewModifier {
-    /// Full screen, or a large sheet on Mac.
-    private static let pixelSize = 4096
-
     @Binding var images: ViewedImages?
     let namespace: Namespace.ID
+
+    private func modal(for images: ViewedImages) -> some View {
+        SMVImageModal(urls: images.urls, startIndex: images.startIndex, targetSize: 4096,
+                      namespace: namespace, previews: images.previews)
+    }
 
     func body(content: Content) -> some View {
         #if os(macOS)
         content.sheet(item: $images) { images in
             NavigationStack {
-                SMVImageModal(urls: images.urls, startIndex: images.startIndex, targetSize: Self.pixelSize,
-                              namespace: namespace)
+                modal(for: images)
                     .toolbar {
                         ToolbarItem(placement: .close) {
                             Button(role: .close) { self.images = nil }
@@ -61,8 +67,7 @@ private struct ImageViewer: ViewModifier {
         }
         #else
         content.fullScreenCover(item: $images) { images in
-            SMVImageModal(urls: images.urls, startIndex: images.startIndex, targetSize: Self.pixelSize,
-                          namespace: namespace)
+            modal(for: images)
         }
         #endif
     }

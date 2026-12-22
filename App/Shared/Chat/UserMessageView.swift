@@ -35,7 +35,7 @@ struct UserMessageView: View {
                     let urls = originals ?? PromptImageLoan.urls(id: imagesID, count: images.count)
                     ForEach(images.enumerated(), id: \.offset) { index, data in
                         Button {
-                            viewedImages = originals.map { ViewedImages(urls: $0, startIndex: index) }
+                            viewedImages = originals.map { ViewedImages(urls: $0, startIndex: index, previews: images) }
                                 ?? ViewedImages(prompt: images, id: imagesID, startIndex: index)
                         } label: {
                             PromptImageThumbnail(data: data)
