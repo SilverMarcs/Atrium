@@ -338,9 +338,22 @@ final class HostClient: Identifiable {
                 if let pairedHost { try credentials.save(pairedHost, token: token) }
                 authentication = .token(token)
                 connections?.didPair(self)
-            case .token(let token):
-                guard let device = connections?.credentials.device else { throw HostClientError.notConnected }
-                let reply = try await authenticating.request(.authenticate(token: token, deviceID: device.id), key: nil)
+            case .token(var token):
+                guard let credentials = connections?.credentials, let pairedHost else { throw HostClientError.notConnected }
+                let deviceID = credentials.device.id
+                var reply = try await authenticating.request(.authenticate(token: token, deviceID: deviceID), key: nil)
+                // Re-pairing invalidated one of the two old tokens. Only the host knows which.
+                if let legacy = credentials.legacyToken(for: pairedHost) {
+                    if case .failed = reply, legacy != token {
+                        token = legacy
+                        reply = try await authenticating.request(.authenticate(token: token, deviceID: deviceID), key: nil)
+                    }
+                    guard connection === authenticating else { return }
+                    if case .done = reply {
+                        authentication = .token(token)
+                        try? credentials.saveToken(token, for: pairedHost)
+                    }
+                }
                 if case .failed(let message) = reply { throw HostClientError.rejected(message) }
             }
             guard connection === authenticating else { return }

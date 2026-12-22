@@ -1,4 +1,5 @@
 import Foundation
+import Security
 
 /// The apps' credentials. Tokens live in the Keychain; the hosts' relay IDs
 /// and public keys and this install's device id are not secret, so they live
@@ -31,21 +32,48 @@ final class KeychainCredentialStore: CredentialStore {
     }
 
     func token(for host: PairedHost) -> String? {
-        #if DEBUG
+        #if os(macOS) && DEBUG
         return defaults.string(forKey: debugTokenKey(for: host))
         #else
-        guard case .found(let data) = keychainItem(for: host).read() else { return nil }
-        return String(data: data, encoding: .utf8)
+        switch keychainItem(for: host).read() {
+        case .found(let data):
+            return String(data: data, encoding: .utf8)
+        case .missing:
+            guard let token = legacyToken(for: host) else { return nil }
+            // A failed move leaves the original available for the next launch.
+            try? saveToken(token, for: host)
+            return token
+        case .failed:
+            return nil
+        }
         #endif
     }
 
-    func save(_ host: PairedHost, token: String) {
-        #if DEBUG
+    func legacyToken(for host: PairedHost) -> String? {
+        #if os(iOS)
+        defaults.string(forKey: debugTokenKey(for: host))
+        #else
+        nil
+        #endif
+    }
+
+    func save(_ host: PairedHost, token: String) throws {
+        try saveToken(token, for: host)
+        store(pairedHosts.adding(host))
+    }
+
+    func saveToken(_ token: String, for host: PairedHost) throws {
+        #if os(macOS) && DEBUG
         defaults.set(token, forKey: debugTokenKey(for: host))
         #else
-        keychainItem(for: host).save(Data(token.utf8))
+        let status = keychainItem(for: host).save(Data(token.utf8))
+        guard status == errSecSuccess else {
+            throw PairingError(message: "Couldn’t save the pairing in Keychain (\(status)).")
+        }
+        #if os(iOS)
+        defaults.removeObject(forKey: debugTokenKey(for: host))
         #endif
-        store(pairedHosts.adding(host))
+        #endif
     }
 
     func update(_ host: PairedHost) {
@@ -53,9 +81,10 @@ final class KeychainCredentialStore: CredentialStore {
     }
 
     func forget(_ host: PairedHost) {
-        #if DEBUG
+        #if os(iOS) || DEBUG
         defaults.removeObject(forKey: debugTokenKey(for: host))
-        #else
+        #endif
+        #if !(os(macOS) && DEBUG)
         keychainItem(for: host).delete()
         #endif
         store(pairedHosts.filter { $0.id != host.id })
@@ -67,10 +96,8 @@ final class KeychainCredentialStore: CredentialStore {
         }
     }
 
-    #if DEBUG
-    /// Development builds keep tokens in their own defaults, away from the Keychain.
+    /// Used by Mac development builds and older iOS development builds.
     private func debugTokenKey(for host: PairedHost) -> String { "debug.deviceToken.\(host.id)" }
-    #endif
 
     private func keychainItem(for host: PairedHost) -> KeychainItem {
         KeychainItem(service: keychainService, account: "deviceToken.\(host.id)")
