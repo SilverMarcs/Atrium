@@ -6,6 +6,32 @@
         <description>Diffs updates</description>
         <language>en</language>
         <item>
+            <title>Version 1.3.127</title>
+            <pubDate>Tue, 22 Dec 2026 14:50:56 +0000</pubDate>
+            <sparkle:version>192</sparkle:version>
+            <sparkle:shortVersionString>1.3.127</sparkle:shortVersionString>
+            <sparkle:minimumSystemVersion>26.0</sparkle:minimumSystemVersion>
+            <description><![CDATA[<ul>
+<li>Keep iOS prompt bubbles hidden until their send animation lands</li>
+<li>Animate composer send icons into a continuous spinner and balance follow-up sizing</li>
+<li>Show running background commands in Steps</li>
+<li>Keep iOS pairings when switching between development and App Store builds</li>
+<li>Send task alerts to one device when Diffs is in the background</li>
+<li>Scope task observation by ID and keep iOS activity submenus open</li>
+<li>Give the iPhone new chat picker the space up to the navigation bar</li>
+<li>Pass chat previews to SwiftMediaViewer while full-size images load</li>
+<li>Set a 10-point top margin on iOS Git, history and commit lists</li>
+<li>Show agent usage and reset times in iOS Settings</li>
+<li>Keep full-resolution project icons in the iOS New Chat picker</li>
+<li>Reopen pending agent requests and keep waiting chats stoppable</li>
+</ul>]]></description>
+            <enclosure
+                url="https://github.com/SilverMarcs/Atrium/releases/download/v1.3.127/Diffs.dmg"
+                length="14567984"
+                type="application/x-apple-diskimage"
+                sparkle:edSignature="PnngakPgJZFWdPssC6mxC0mZYbV8FGUcTHcHYTy2MX3o0XFB+yQI2/3NInDdcGt+b7Lb21UL0ET8W/ApxZ7pBQ==" />
+        </item>
+        <item>
             <title>Version 1.3.126</title>
             <pubDate>Tue, 22 Dec 2026 06:29:40 +0000</pubDate>
             <sparkle:version>191</sparkle:version>
@@ -1804,6 +1830,6 @@
     </channel>
 </rss>
 <!-- sparkle-signatures:
-edSignature: v3dskMCHT8HfkgWan/ClFlnRfhHSzFVUSEac2OO3XmGt0M7bPMNCnGwvvr11Sm1hpN5kVZQ2fbv14g08xMEACw==
-length: 102271
+edSignature: cGV6nGOgkY4uYX5Hy8xqlynWiAaMpJlABg0VIq3bXF+VtWE/J3yGpv5ITok/E/j0sqBzLYiOeODGlUBapv0BBw==
+length: 103883
 -->
