@@ -141,6 +141,22 @@ struct MessagePhaseTests {
         let waiting = ConversationTurns(provider: .codex, messages: [live], pendingPrompts: [], status: .waiting)
         check(waiting.outline(of: live).endsInFooter && TranscriptToolCall.activity(for: waiting.latestToolCall, status: .waiting) == "Needs input",
               "A command awaiting approval is neither running nor finished")
+        let commands = CodexTranscript.messages(fromTurns: [turn([
+            ["id": "first", "type": "commandExecution", "command": "make"],
+            ["id": "second", "type": "commandExecution", "command": "make"],
+            ["id": "once", "type": "commandExecution", "command": "sleep 10"]
+        ])])
+        let finished = ConversationTurns(provider: .codex, messages: commands, pendingPrompts: [], status: .done)
+        var shell = try JSONDecoder().decode(WireBackgroundSession.self, from: Data(#"{"id":"shell","provider":"codex","command":"make"}"#.utf8))
+        check(finished.runningStepIDs(for: [shell]).isEmpty, "An old host cannot disambiguate repeated commands")
+        shell.stepID = "second"
+        let decoded = try JSONDecoder().decode(WireBackgroundSession.self, from: JSONEncoder().encode(shell))
+        let running = finished.runningStepIDs(for: [decoded])
+        check(commands[0].blocks.filter { running.contains($0.id) }.map(\.id) == ["second"], "Only the launching step spins")
+        shell.stepID = nil
+        shell.command = "sleep 10"
+        check(finished.runningStepIDs(for: [shell]) == ["once"], "A unique command can identify a session without an ID")
+        check(finished.runningStepIDs(for: []).isEmpty, "Stopped sessions leave no running steps")
         let legacy = try JSONDecoder().decode(TranscriptToolCall.self, from: Data(#"{"name":"commandExecution","argument":"pwd"}"#.utf8))
         check(legacy.summary(count: 4) == "4 tool calls" && legacy.summary(count: 1) == "pwd",
               "A legacy host provides only the last kind in a mixed run")

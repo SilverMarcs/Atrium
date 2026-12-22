@@ -1,19 +1,32 @@
 import SwiftUI
 
+extension EnvironmentValues {
+    @Entry var runningStepIDs: Set<String> = []
+}
+
 /// One entry in the steps sheet.
 struct AssistantStepRow: View {
     let step: TranscriptBlock
+    @Environment(\.runningStepIDs) private var runningStepIDs
     @ScaledMetric(relativeTo: .body) private var iconSize = 15
 
     var body: some View {
-        HStack(alignment: .firstTextBaseline, spacing: 8) {
-            Image(systemName: step.symbolName)
-                .resizable()
-                .scaledToFit()
-                .frame(width: iconSize, height: iconSize)
-                .foregroundStyle(.secondary)
-                .accessibilityHidden(true)
-            Text.toolLabel(step)
+        HStack(spacing: 8) {
+            HStack(alignment: .firstTextBaseline, spacing: 8) {
+                Image(systemName: step.symbolName)
+                    .resizable()
+                    .scaledToFit()
+                    .frame(width: iconSize, height: iconSize)
+                    .foregroundStyle(.secondary)
+                    .accessibilityHidden(true)
+                Text.toolLabel(step)
+            }
+            if runningStepIDs.contains(step.id) {
+                Spacer(minLength: 0)
+                ProgressView()
+                    .controlSize(.small)
+                    .accessibilityLabel("Running in background")
+            }
         }
     }
 }

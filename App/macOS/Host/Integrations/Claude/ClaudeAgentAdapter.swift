@@ -136,7 +136,7 @@ final class ClaudeAgentAdapter: AgentProviderAdapter {
                     directory: task.directory.isEmpty ? info.cwd : task.directory,
                     startedAt: task.startedAt,
                     outputFilePath: task.outputFilePath,
-                    itemID: nil,
+                    itemID: task.toolUseID,
                     // Stopping finds the shell by its output file, which a Monitor has none of.
                     canStop: task.outputFilePath != nil
                 ))

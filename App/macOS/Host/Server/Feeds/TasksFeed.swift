@@ -185,6 +185,7 @@ final class TasksFeed: TopicFeed {
                     id: $0.id,
                     provider: $0.provider,
                     taskID: $0.taskID,
+                    stepID: $0.itemID,
                     title: $0.title,
                     command: $0.command,
                     directory: $0.directory,

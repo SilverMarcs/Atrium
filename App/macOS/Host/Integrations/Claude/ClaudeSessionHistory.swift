@@ -650,31 +650,28 @@ actor ClaudeSessionHistory {
                       record["type"] as? String == "user",
                       let result = record["toolUseResult"] as? [String: Any] else { return true }
                 let contentBlocks = (record["message"] as? [String: Any])?["content"] as? [[String: Any]] ?? []
-                let bgID = result["backgroundTaskId"] as? String
-                let monID = result["taskId"] as? String
-                let matchedID = (bgID?.isEmpty == false ? bgID : nil) ?? (monID?.isEmpty == false ? monID : nil)
-                let toolResultBlocks = contentBlocks.filter { $0["type"] as? String == "tool_result" }
-                let toolResultBlock = toolResultBlocks.first { block in
-                    if let matchedID, Self.toolResultText(in: block).contains(matchedID) { return true }
-                    if let id = block["tool_use_id"] as? String, scan.pendingCalls[id] != nil { return true }
-                    return false
-                } ?? toolResultBlocks.first
+                let backgroundID = result["backgroundTaskId"] as? String ?? ""
+                let isMonitor = backgroundID.isEmpty
+                let taskID = isMonitor ? (result["taskId"] as? String ?? "") : backgroundID
+                guard !taskID.isEmpty, scan.active[taskID] == nil else { return true }
+                // A result naming the task takes precedence over other pending calls in the same record.
+                let results = contentBlocks.filter { $0["type"] as? String == "tool_result" }
+                var candidates = results
+                if results.count > 1 {
+                    candidates = results.filter { Self.toolResultText(in: $0).contains(taskID) }
+                }
+                if candidates.isEmpty {
+                    candidates = results.filter { block in
+                        guard let id = block["tool_use_id"] as? String else { return false }
+                        return scan.pendingCalls[id] != nil
+                    }
+                }
+                let toolResultBlock = candidates.count == 1 ? candidates.first : nil
                 let toolUseID = toolResultBlock?["tool_use_id"] as? String
                 let resultText = toolResultBlock.map(Self.toolResultText) ?? ""
 
-                let taskID: String?
-                let isMonitor: Bool
-                if let bgID, !bgID.isEmpty {
-                    taskID = bgID
-                    isMonitor = false
-                } else if let monID, !monID.isEmpty,
-                          (toolUseID.flatMap { scan.pendingCalls[$0]?.isMonitor } == true) || resultText.contains(monitorStartedMarker) {
-                    taskID = monID
-                    isMonitor = true
-                } else {
-                    return true
-                }
-                guard let taskID, scan.active[taskID] == nil else { return true }
+                if isMonitor, toolUseID.flatMap({ scan.pendingCalls[$0]?.isMonitor }) != true,
+                   !resultText.contains(monitorStartedMarker) { return true }
                 let pending = toolUseID.flatMap { scan.takePending($0) }
 
                 let command = pending?.command ?? ""
@@ -685,6 +682,7 @@ actor ClaudeSessionHistory {
                 let outputFilePath = Self.extractOutputPath(from: resultText)
                 scan.active[taskID] = ClaudeBackgroundTaskRecord(
                     taskID: taskID,
+                    toolUseID: toolUseID,
                     title: title,
                     command: command,
                     directory: directory,

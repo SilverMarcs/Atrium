@@ -215,6 +215,7 @@ nonisolated struct EditScan: Codable, Equatable, Sendable {
 /// A background Bash or Monitor task recorded in a Claude transcript.
 nonisolated struct ClaudeBackgroundTaskRecord: Equatable, Sendable {
     let taskID: String
+    let toolUseID: String?
     var title: String
     var command: String
     var directory: String

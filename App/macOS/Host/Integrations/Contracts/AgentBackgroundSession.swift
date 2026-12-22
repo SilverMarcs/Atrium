@@ -16,7 +16,7 @@ nonisolated struct AgentBackgroundSession: Identifiable, Sendable, Equatable, Ha
     let startedAt: Date?
     /// Local log file path when the provider writes live output to disk.
     let outputFilePath: String?
-    /// Provider-specific item ID when live output comes from adapter notifications.
+    /// The launching tool call's transcript ID, also used for Codex output notifications.
     let itemID: String?
     /// Whether the adapter can stop this shell without the rest of its thread's work.
     let canStop: Bool

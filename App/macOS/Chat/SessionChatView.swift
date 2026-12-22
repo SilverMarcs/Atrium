@@ -126,6 +126,7 @@ struct SessionChatView: View {
       }
       // Pages and images agents show in replies load from the task's host.
       .environment(\.chatMedia, ChatMedia(host: host, taskID: task.id, directory: task.path))
+      .environment(\.runningStepIDs, turns.runningStepIDs(for: task.backgroundSessions))
       .environment(\.skillNames, skillNames)
       .onChange(of: skillNames, initial: true) { flights.skillNames = skillNames }
       .environment(\.promptActions, actions)

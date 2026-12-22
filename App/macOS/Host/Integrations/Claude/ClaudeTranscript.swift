@@ -355,7 +355,9 @@ nonisolated enum ClaudeTranscript {
             if let block = block(forTool: content["name"] as? String, input: content["input"], directory: directory, id: id) {
                 blocks.append(block)
             } else {
-                blocks.appendToolCall(TranscriptToolCall(name: content["name"] as? String, arguments: content["input"]), id: id)
+                // Match the live hook and the background task's tool_use_id after the turn is saved.
+                let call = TranscriptToolCall(name: content["name"] as? String, arguments: content["input"])
+                blocks.appendToolCall(call, id: content["id"] as? String ?? id)
             }
         default:
             break

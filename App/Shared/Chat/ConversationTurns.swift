@@ -70,6 +70,24 @@ struct ConversationTurns {
             ? running.last?.blocks.last?.latestToolCall : nil
     }
 
+    /// Antigravity and older hosts lack launch IDs. Only use a whole command
+    /// that identifies a single step across the conversation in that case.
+    func runningStepIDs(for sessions: [WireBackgroundSession]) -> Set<String> {
+        var ids = Set(sessions.compactMap(\.stepID))
+        let commands = Set(sessions.lazy.filter { $0.stepID == nil }.map(\.command))
+        guard !commands.isEmpty else { return ids }
+        var matches: [String: [String]] = [:]
+        for message in messages {
+            for block in message.blocks where block.toolCount == 1 {
+                guard let call = block.latestToolCall, call.kind == .command,
+                      let command = call.argument, commands.contains(command) else { continue }
+                matches[command, default: []].append(block.id)
+            }
+        }
+        for match in matches.values where match.count == 1 { ids.insert(match[0]) }
+        return ids
+    }
+
     /// What of `reply` sits in its steps, and where the agent woke up again.
     func outline(of reply: TranscriptMessage) -> ReplyOutline {
         ReplyOutline(endsInFooter: latestToolCall != nil && messages.last?.id == reply.id,
