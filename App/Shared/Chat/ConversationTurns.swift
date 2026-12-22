@@ -7,12 +7,14 @@ import Foundation
 /// and continues the reply before it as one message.
 ///
 /// Messages stay in the order they happened. Live replies show their progress.
-/// A finished reply shows the latest answer a turn gave in it. Its steps hold
+/// Codex folds only commentary from turns with a final answer. Other providers
+/// show the latest answer a turn gave in a finished reply. Its steps hold
 /// that turn's short progress notes and, images aside, all its other turns
 /// said, such as the status updates of the wakes before it. An update on a
 /// watched pull request is news rather than work the agent was waiting on, so
 /// the answer before one stays too.
 struct ConversationTurns {
+    private let provider: AgentProvider
     let messages: [TranscriptMessage]
     /// The running turn's replies.
     let liveIDs: Set<String>
@@ -27,7 +29,8 @@ struct ConversationTurns {
     /// The first block of each turn the agent woke up to, by the reply it continues.
     private let replyWakes: [String: Set<String>]
 
-    init(messages: [TranscriptMessage], pendingPrompts: [PendingPrompt], status: AgentThreadStatus) {
+    init(provider: AgentProvider, messages: [TranscriptMessage], pendingPrompts: [PendingPrompt], status: AgentThreadStatus) {
+        self.provider = provider
         // A prompt on its way that isn't a steer starts a new turn, so the one
         // before it has finished, even once the agent starts on that prompt.
         let isRunning = (status == .processing || status == .waiting)
@@ -76,7 +79,21 @@ struct ConversationTurns {
     /// The text blocks of `reply` that sit in its steps.
     private func progressIDs(in reply: TranscriptMessage) -> Set<String> {
         let shown = Set(reply.blocks.map(\.id))
-        let turns = (replyTurns[reply.id] ?? []).map { TurnText(finishedTurns[$0].flatMap(\.blocks)) }
+        let indices = replyTurns[reply.id] ?? []
+        // Forks can inherit labeled Codex replies from another session.
+        if provider == .codex || reply.blocks.contains(where: { $0.phase != nil }) {
+            // A wake can add another answer without superseding the first.
+            var commentary = Set<String>()
+            for index in indices {
+                let blocks = finishedTurns[index].flatMap(\.blocks)
+                guard blocks.contains(where: { $0.phase == .finalAnswer }) else { continue }
+                for block in blocks where block.phase == .commentary {
+                    commentary.insert(block.id)
+                }
+            }
+            return commentary.intersection(shown)
+        }
+        let turns = indices.map { TurnText(finishedTurns[$0].flatMap(\.blocks)) }
         // The latest answer stays, and so does the latest before each pull request update.
         var answered = Set<Int>()
         var isReplaced = false
@@ -100,8 +117,8 @@ struct ConversationTurns {
 
     /// What one finished turn said, by block ID.
     private struct TurnText {
-        /// The text after the turn's last tool call or report, or Codex's
-        /// final answer. Empty for a turn that ended without one, such as one
+        /// The text after the turn's last tool call or report.
+        /// Empty for a turn that ended without one, such as one
         /// stopped midway.
         var answer: Set<String> = []
         /// The progress notes written on the way to the answer. None without an
@@ -115,13 +132,7 @@ struct ConversationTurns {
         init(_ blocks: [TranscriptBlock]) {
             isPullRequestUpdate = blocks.prefix { $0.reporter != nil }.contains { $0.reporter?.isPullRequestUpdate == true }
             foldable = Set(blocks.filter { $0.text.map(isMedia) == false }.map(\.id))
-            // Codex labels its own notes.
-            if blocks.contains(where: { $0.phase != nil }) {
-                answer = Set(blocks.filter { $0.phase == .finalAnswer }.map(\.id))
-                if !answer.isEmpty { notes = Set(blocks.filter { $0.phase == .commentary }.map(\.id)) }
-                return
-            }
-            // Otherwise a note before the answer is progress unless it reads as
+            // A note before the answer is progress unless it reads as
             // an answer of its own, as a report written before a final check does.
             let lastWork = blocks.lastIndex(where: { $0.text == nil && $0.page == nil && $0.event == nil })
             answer = Set(blocks[(lastWork ?? blocks.startIndex)...].filter { $0.text != nil }.map(\.id))

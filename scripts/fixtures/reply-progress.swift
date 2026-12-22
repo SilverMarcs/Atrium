@@ -32,20 +32,20 @@ struct MessagePhaseTests {
 
     /// A reply of a turn with no other replies, as the timeline shows it.
     static func reply(_ message: TranscriptMessage, streaming: Bool = false) -> AssistantReply {
-        let turns = ConversationTurns(messages: [message], pendingPrompts: [], status: streaming ? .processing : .idle)
+        let turns = ConversationTurns(provider: .codex, messages: [message], pendingPrompts: [], status: streaming ? .processing : .idle)
         return AssistantReply(blocks: message.blocks, outline: turns.outline(of: message), isLive: streaming)
     }
 
     /// Each reply's visible text, as the timeline shows a conversation.
-    static func texts(_ messages: [TranscriptMessage], status: AgentThreadStatus = .idle) -> [String?] {
-        let turns = ConversationTurns(messages: messages, pendingPrompts: [], status: status)
+    static func texts(_ messages: [TranscriptMessage], provider: AgentProvider = .claude, status: AgentThreadStatus = .idle) -> [String?] {
+        let turns = ConversationTurns(provider: provider, messages: messages, pendingPrompts: [], status: status)
         return turns.messages.filter { $0.role == .assistant }
             .map { AssistantReply(blocks: $0.blocks, outline: turns.outline(of: $0), isLive: turns.liveIDs.contains($0.id)).text }
     }
 
     /// The sections of the latest reply.
     static func sections(_ messages: [TranscriptMessage], status: AgentThreadStatus = .idle) -> [AssistantReply.Section] {
-        let turns = ConversationTurns(messages: messages, pendingPrompts: [], status: status)
+        let turns = ConversationTurns(provider: .claude, messages: messages, pendingPrompts: [], status: status)
         let reply = turns.messages.last!
         return AssistantReply(blocks: reply.blocks, outline: turns.outline(of: reply), isLive: turns.liveIDs.contains(reply.id))
             .sections
@@ -115,10 +115,10 @@ struct MessagePhaseTests {
         ])
         check(reply(reports, streaming: true).sections.flatMap(\.content).filter { $0.reporter != nil }.map(\.id)
               == ["question", "event", "other"], "Only a matching completion folds into its launch")
-        let turns = ConversationTurns(messages: [live], pendingPrompts: [], status: .processing)
+        let turns = ConversationTurns(provider: .codex, messages: [live], pendingPrompts: [], status: .processing)
         check(turns.outline(of: live).endsInFooter && TranscriptToolCall.activity(for: turns.latestToolCall, status: .processing) == "git status",
               "The footer shows the unwrapped command with arguments")
-        let waiting = ConversationTurns(messages: [live], pendingPrompts: [], status: .waiting)
+        let waiting = ConversationTurns(provider: .codex, messages: [live], pendingPrompts: [], status: .waiting)
         check(waiting.outline(of: live).endsInFooter && TranscriptToolCall.activity(for: waiting.latestToolCall, status: .waiting) == "Needs input",
               "A command awaiting approval is neither running nor finished")
         let legacy = try JSONDecoder().decode(TranscriptToolCall.self, from: Data(#"{"name":"commandExecution","argument":"pwd"}"#.utf8))
@@ -224,12 +224,12 @@ struct MessagePhaseTests {
         ])])
         let segments = steered.filter { $0.role == .assistant }
         check(segments.count == 2, "A steer must retain the existing message boundaries")
-        check(texts(steered) == [nil, "Done"], "Progress before a steer folds, and the answer after it stays")
+        check(texts(steered, provider: .codex) == [nil, "Done"], "Progress before a steer folds, and the answer after it stays")
 
         let legacy = CodexTranscript.messages(fromTurns: [turn([prompt, item("old", "Old progress"), item("old-answer", "Old answer")])]).last!
         check(reply(legacy).text == "Old progress\n\nOld answer", "Unclassified history without tool calls must stay readable")
         let legacyWork = CodexTranscript.messages(fromTurns: [turn([prompt, item("old", "Old progress"), work, item("old-answer", "Old answer")])])
-        check(texts(legacyWork) == ["Old answer"], "Unclassified Codex history folds as other providers do")
+        check(texts(legacyWork, provider: .codex) == ["Old progress\n\nOld answer"], "Unclassified Codex text stays visible across tools")
         let future = CodexTranscript.messages(fromTurns: [turn([item("future", "Future content", "new_phase"), item("answer", "Done", "final_answer")])]).last!
         check(reply(future).text == "Future content\n\nDone", "Unknown provider phases must stay visible")
 
@@ -274,13 +274,13 @@ struct MessagePhaseTests {
         check(reply(conversation.messages.last!).text == "Done", "Restoring history must not erase live phases or completion")
 
         for status in [AgentThreadStatus.processing, .waiting] {
-            let turns = ConversationTurns(messages: messages, pendingPrompts: [], status: status)
+            let turns = ConversationTurns(provider: .codex, messages: messages, pendingPrompts: [], status: status)
             check(turns.liveIDs.contains(message.id), "Progress must remain unfolded while working or awaiting input")
         }
         let wake = TranscriptMessage(id: "wake", role: .assistant, blocks: [.text("Resuming", id: "wake-note", phase: .commentary)], isWake: true)
-        let resumed = ConversationTurns(messages: messages + [wake], pendingPrompts: [], status: .processing)
+        let resumed = ConversationTurns(provider: .codex, messages: messages + [wake], pendingPrompts: [], status: .processing)
         check(resumed.liveIDs.contains(message.id), "A wake must keep the joined reply live")
-        check(texts(messages + [wake], status: .processing) == [finished.text! + "\n\nResuming"],
+        check(texts(messages + [wake], provider: .codex, status: .processing) == [finished.text! + "\n\nResuming"],
               "A wake leaves the turn before it folded and shows its own progress")
 
         // Providers that don't label their notes: Claude and Antigravity.
@@ -309,8 +309,8 @@ struct MessagePhaseTests {
 
         let wakeBlocks: [TranscriptBlock] = [.report(.init(name: "Reviewer"), id: "wake-report"), .text("Applying the review.", id: "w1"), tools("t3")]
         let waking = sections(plain + [agent("w", wakeBlocks, isWake: true)], status: .processing)
-        check(waking.flatMap(\.content).map(\.id) == ["answer", "w1", "t3"],
-              "A wake keeps earlier tools folded and shows its report only in the divider")
+        check(waking.flatMap(\.content).map(\.id) == ["answer", "wake-report", "w1", "t3"],
+              "A wake keeps earlier tools folded and shows its report before the new text")
         check(texts(plain + [agent("w", wakeBlocks, isWake: true)], status: .processing) == ["Build passes.\n\nApplying the review."],
               "A running wake leaves the turn before it folded")
         check(texts(plain + [agent("w", wakeBlocks + [.text("Applied.", id: "w2")], isWake: true)]) == ["Applied."],
@@ -333,10 +333,12 @@ struct MessagePhaseTests {
         check(texts([userPrompt("p"), agent("a", [note, tools("t"), media, answer]), woke("w1", .text("Build finished.", id: "w1-text"))])
                 == [media.text! + "\n\nBuild finished."],
               "An earlier turn's image stays when a wake answers")
-        check(texts([userPrompt("p"), agent("a", [.text("Looking.", id: "c1", phase: .commentary), tools("ct"), .text("First.", id: "c2", phase: .finalAnswer)]),
-                     agent("w", [.text("Rechecking.", id: "c3", phase: .commentary), tools("cw"), .text("Second.", id: "c4", phase: .finalAnswer)], isWake: true)])
-                == ["Second."],
-              "Codex wakes keep only the latest final answer")
+        let followUp = agent("w", [.text("Rechecking.", id: "c3", phase: .commentary), tools("cw"),
+                                   .text("Summary.", id: "c4", phase: .finalAnswer)], isWake: true)
+        for provider in [AgentProvider.codex, .claude] {
+            check(texts(messages + [followUp], provider: provider) == [finished.text! + "\n\nSummary."],
+                  "Codex answers survive wakes even when inherited by a fork")
+        }
         check(texts(plain + [woke("w1", long), userPrompt("s", isSteer: true), agent("b", [tools("t6"), .text("Fixed.", id: "b-text")])])
                 == ["Build passes.\n\n" + long.text!, "Fixed."],
               "A wake answering after a steer keeps its notes judged on their own")
@@ -370,8 +372,21 @@ struct MessagePhaseTests {
         check(dividers(opened + checked + updated("u2", .text("Merged.", id: "u2-text"))) == [nil, "#7 checks passed", "#7 checks passed"],
               "Each pull request update sits above its answer")
         check(dividers(plain + [woke("w1", .text("All done.", id: "w1-text"))]) == [nil], "A wake whose answer is the only one left splits nothing")
-        check(dividers(plain + [agent("w", [.report(.init(name: "Reviewer"), id: "r1")], isWake: true)], status: .processing) == [nil, "Reviewer reported back"],
-              "A wake shows before the agent writes anything")
+        let reports = [TranscriptBlock.report(.init(name: "Reviewer"), id: "r1"), .report(.init(name: "Tester"), id: "r2")]
+        let reporting = plain + [agent("w", reports + [tools("next")], isWake: true)]
+        let liveReports = sections(reporting, status: .processing)
+        check(liveReports.flatMap(\.opening).isEmpty && liveReports.flatMap(\.rows).filter(\.isActivity).map(\.blocks) == [reports + [tools("next")]],
+              "Reports that wake the agent share the next tool chip without a divider")
+        let completed = ConversationTurns(provider: .codex, messages: messages + [agent("w", reports + followUp.blocks, isWake: true)],
+                                          pendingPrompts: [], status: .idle)
+        let joined = completed.messages.last!
+        let completedReply = AssistantReply(blocks: joined.blocks, outline: completed.outline(of: joined), isLive: false)
+        check(completedReply.sections.flatMap(\.opening).isEmpty && completedReply.steps.filter { $0.reporter != nil } == reports,
+              "Completed reports appear once in Steps without a divider between Codex answers")
+        let event = TranscriptBlock.report(.init(name: "Job", event: "Finished"), id: "job")
+        let mixed = sections(plain + [agent("w", reports + [event, .text("Done.", id: "done")], isWake: true)], status: .processing)
+        check(mixed.flatMap(\.opening) == [event] && mixed.flatMap(\.rows).filter(\.isActivity).map(\.blocks) == [reports],
+              "Only the background event appears in a mixed wake divider")
         let toolOnlyWake = sections([userPrompt("p"), agent("a", [tools("t")]), woke("w1")], status: .processing)
         check(toolOnlyWake.flatMap(\.opening).isEmpty && toolOnlyWake.flatMap(\.content).map(\.id) == ["w1-report"],
               "A live report with no preceding visible answer stays in the first activity chip")

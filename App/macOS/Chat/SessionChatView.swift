@@ -43,7 +43,7 @@ struct SessionChatView: View {
     let transcript = conversation.transcripts[task.id]
     let prompts = conversation.pendingPrompts[task.id] ?? []
     let turns = ConversationTurns(
-      messages: conversation.displayMessages(for: task.id), pendingPrompts: prompts, status: task.status)
+      provider: task.provider, messages: conversation.displayMessages(for: task.id), pendingPrompts: prompts, status: task.status)
     let rows = conversation.rows(for: task.id, turns: turns, queued: task.queuedPrompt)
     let footerStatus = conversation.footerStatus(for: task.id, status: item.progressStatus)
     let replyForks = task.actions.contains(.fork)

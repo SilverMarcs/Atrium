@@ -48,7 +48,7 @@ struct TaskChatView: View {
             guard messages?.contains(where: { $0.id == id }) == false else { return id }
             return messages?.last { $0.role == .user && !$0.isSteer }?.id
         }
-        let turns = ConversationTurns(messages: messages ?? [], pendingPrompts: pendingPrompts, status: task.status)
+        let turns = ConversationTurns(provider: task.provider, messages: messages ?? [], pendingPrompts: pendingPrompts, status: task.status)
         let sections = TimelineSections(messages: turns.messages, pendingPrompts: pendingPrompts, anchorID: anchorID)
         let editEnabled = task.actions.contains(.editMessage) && pendingPrompts.isEmpty
         let forkEnabled = task.actions.contains(.fork)

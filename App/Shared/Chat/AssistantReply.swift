@@ -8,7 +8,7 @@ struct AssistantReply {
     struct Section: Identifiable {
         /// Its place in the reply. Block IDs can change once a provider saves the turn.
         let id: Int
-        /// What it follows: the reports that woke the agent to it, or the
+        /// What it follows: the events that woke the agent to it, or the
         /// compaction before it. Empty for a wake with nothing shown before it.
         fileprivate(set) var opening: [TranscriptBlock] = []
         /// Adjacent text stays selectable as one document.
@@ -81,7 +81,9 @@ struct AssistantReply {
         for (index, block) in blocks.enumerated() {
             if outline.wakeIDs.contains(block.id) {
                 agents.removeAll()
-                open(after: blocks[index...].prefix { $0.reporter != nil })
+                // Subagent reports share the tool activity chip. Only events get a divider.
+                let reports = blocks[index...].prefix { $0.reporter != nil }
+                open(after: reports.filter { $0.reporter?.event != nil })
             }
             let section = sections.endIndex - 1
             switch block.event {
