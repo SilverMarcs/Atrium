@@ -56,6 +56,14 @@ struct TaskDetailScreen: View {
             if let item {
                 TaskChatView(item: item)
                     .environment(\.openURL, links.action)
+                    // On iPhone the composer inset can leave very little room
+                    // for the picker. Use the empty timeline up to the toolbar.
+                    .overlay(alignment: .bottom) {
+                        if isPhone, let draft = item.host.newChatDraft(item.task.id) {
+                            NewChatPicker(hosts: hosts, host: item.host, draft: draft)
+                                .clipped()
+                        }
+                    }
             } else if host?.tasks == nil || host?.isConnected != true {
                 ProgressView()
                     .controlSize(.large)
@@ -125,7 +133,7 @@ struct TaskDetailScreen: View {
         .safeAreaInset(edge: .bottom, spacing: 0) {
             if item?.task.isSubagent != true {
                 ComposerBar(item: item, sendMode: sendMode, prompt: composerPrompt, submit: sendDraft) {
-                    if let item, let draft = item.host.newChatDraft(item.task.id) {
+                    if !isPhone, let item, let draft = item.host.newChatDraft(item.task.id) {
                         NewChatPicker(hosts: hosts, host: item.host, draft: draft)
                     }
                 }
