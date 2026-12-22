@@ -76,9 +76,10 @@ struct NewChatProjectPicker: View {
             guard let data = await host.icon(forKey: key) else { continue }
             guard !Task.isCancelled else { return }
             #if os(iOS)
-            guard let image = UIImage(data: data),
-                  let thumbnail = image.preparingThumbnail(of: CGSize(width: 18, height: 18)) else { continue }
-            customIcons[key] = Image(uiImage: thumbnail)
+            guard let image = UIImage(data: data), let pixels = image.cgImage else { continue }
+            // Keep the menu icon at 18 points and preserve the pixels for the larger picker label.
+            let scale = CGFloat(max(pixels.width, pixels.height)) / 18
+            customIcons[key] = Image(uiImage: UIImage(cgImage: pixels, scale: scale, orientation: image.imageOrientation))
             #else
             guard let image = NSImage(data: data) else { continue }
             let longestSide = max(image.size.width, image.size.height)
