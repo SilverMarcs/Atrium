@@ -57,15 +57,11 @@ struct AssistantStepsSheet: View {
                         .font(.subheadline.monospacedDigit())
                         .foregroundStyle(.secondary)
                         .layoutPriority(1)
-                    if let latest = row.blocks.last {
-                        Text.toolLabel(latest, compact: true)
-                            #if os(macOS)
-                            .font(.subheadline)
-                            #endif
-                            .lineLimit(1)
-                            .truncationMode(.middle)
-                    }
+                    Text(row.blocks.activitySummary)
+                        .font(.subheadline)
+                        .foregroundStyle(.secondary)
                 }
+                .lineLimit(1)
             }
         }
     }

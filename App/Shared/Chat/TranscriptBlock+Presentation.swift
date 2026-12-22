@@ -10,19 +10,21 @@ extension TranscriptBlock {
         }
     }
 
-    fileprivate var activityKind: (symbol: String, label: String) {
+    fileprivate var activityKind: (symbol: String, label: String, action: String) {
         if let reporter {
-            return reporter.event == nil ? ("arrowshape.turn.up.backward", "Reports") : ("bell", "Events")
+            return reporter.event == nil
+                ? ("arrowshape.turn.up.backward", "Reports", "received reports")
+                : ("bell", "Events", "received updates")
         }
         switch latestToolCall?.kind(forCount: toolCount) {
-        case .command: return ("terminal", "Commands")
-        case .read: return ("doc.text", "Files read")
-        case .edit: return ("pencil", "Edits")
-        case .search: return ("magnifyingglass", "Searches")
-        case .web: return ("globe", "Web searches")
-        case .image: return ("photo", "Images")
-        case .agent: return ("person", "Agents")
-        case .other, nil: return ("hammer", "Other tools")
+        case .command: return ("terminal", "Commands", "ran commands")
+        case .read: return ("doc.text", "Files read", "read files")
+        case .edit: return ("pencil", "Edits", "edited files")
+        case .search: return ("magnifyingglass", "Searches", "searched files")
+        case .web: return ("globe", "Web searches", "searched the web")
+        case .image: return ("photo", "Images", "viewed images")
+        case .agent: return ("person", "Agents", "delegated work")
+        case .other, nil: return ("hammer", "Other tools", "used tools")
         }
     }
 
@@ -32,14 +34,6 @@ extension TranscriptBlock {
         case .compacted: "Context compacted"
         case nil: reporter?.title ?? latestToolCall?.summary(count: toolCount) ?? Self.toolCalls(toolCount)
         }
-    }
-
-    /// Keep the filename readable beside the counts. Details still show its path.
-    var previewTitle: String {
-        guard toolCount == 1, var call = latestToolCall, [.read, .edit, .image].contains(call.kind),
-              let filename = call.argument?.split(separator: "/").last else { return title }
-        call.argument = String(filename)
-        return call.summary(count: 1)
     }
 
     static func toolCalls(_ count: Int) -> String {
@@ -127,16 +121,26 @@ extension TranscriptToolCall {
 }
 
 extension [TranscriptBlock] {
+    var activitySummary: String {
+        let actions = activityCounts.map(\.action)
+        guard let first = actions.first else { return "" }
+        if actions == ["read files", "searched files"] {
+            return "Read and searched files"
+        }
+        let phrases = [first.prefix(1).uppercased() + first.dropFirst()] + actions.dropFirst()
+        return phrases.formatted(.list(type: .and).locale(Locale(identifier: "en_GB")))
+    }
+
     /// In order of first appearance, even when a later call returns to the same tool.
-    var activityCounts: [(symbol: String, label: String, count: Int)] {
-        var counts: [(symbol: String, label: String, count: Int)] = []
+    var activityCounts: [(symbol: String, label: String, action: String, count: Int)] {
+        var counts: [(symbol: String, label: String, action: String, count: Int)] = []
         for block in self {
-            let (symbol, label) = block.activityKind
+            let (symbol, label, action) = block.activityKind
             let count = Swift.max(1, block.toolCount)
             if let index = counts.firstIndex(where: { $0.symbol == symbol }) {
                 counts[index].count += count
             } else {
-                counts.append((symbol, label, count))
+                counts.append((symbol, label, action, count))
             }
         }
         return counts

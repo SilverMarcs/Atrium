@@ -162,10 +162,20 @@ struct MessagePhaseTests {
         }
         check(reply(agent("mixed", mixed)).steps.map(\.title) == ["pwd", "Read /src/App.swift", "Edited /src/App.swift", "pwd", "pwd"],
               "Different kinds stay distinct in the transcript and in Steps")
-        check(mixed.map(\.previewTitle) == ["pwd", "Read App.swift", "Edited App.swift", "pwd", "pwd"],
-              "Steps previews shorten paths only in the overview")
-        check(overview[2].blocks.last?.previewTitle == "git status", "Preview the command with its arguments")
-        let withReports = mixed + [.report(.init(name: "Review"), id: "report"), .tools(count: 4, latest: legacy, id: "old")]
+        check(mixed.activitySummary == "Ran commands, read files and edited files", "Summarize each category once in icon order")
+        check(overview[2].blocks.activitySummary == "Ran commands", "Summarize commands without exposing arguments")
+        let web = TranscriptBlock.tools(count: 1, latest: .init(name: "WebSearch"), id: "web")
+        let unknown = TranscriptBlock.tools(count: 4, latest: legacy, id: "old")
+        let research = overview[2].blocks + [unknown, web]
+        check(research.activitySummary == "Ran commands, used tools and searched the web" && [unknown].activitySummary == "Used tools",
+              "Summaries respect legacy grouping and specific tool categories")
+        let report = TranscriptBlock.report(.init(name: "Review"), id: "report")
+        check((research + [report]).activitySummary == "Ran commands, used tools, searched the web and received reports",
+              "Reports appear alongside the tools")
+        let search = TranscriptBlock.tools(count: 1, latest: .init(name: "Grep"), id: "search")
+        check([mixed[1], search].activitySummary == "Read and searched files", "File actions share their object")
+        check([search, mixed[1]].activitySummary == "Searched files and read files", "Search-first runs keep icon order")
+        let withReports = mixed + [report, unknown]
         let chips = reply(agent("mixed", withReports + [.tools(count: 1, latest: read, id: "active")]), streaming: true).sections.flatMap(\.rows)
         check(chips.count == 1 && chips.first?.blocks == withReports, "Reports and older transcripts share the same chip")
         let counts = withReports.activityCounts

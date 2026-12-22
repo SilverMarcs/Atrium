@@ -19,8 +19,8 @@ struct AssistantStepRow: View {
 }
 
 extension Text {
-    static func toolLabel(_ step: TranscriptBlock, compact: Bool = false) -> Text {
-        toolLabel(compact ? step.previewTitle : step.title, isCommand: step.toolCount == 1 && step.latestToolCall?.kind == .command)
+    static func toolLabel(_ step: TranscriptBlock) -> Text {
+        toolLabel(step.title, isCommand: step.toolCount == 1 && step.latestToolCall?.kind == .command)
     }
 
     /// Keep one text layout for wrapping in Steps and transitioning in the live row.
