@@ -104,9 +104,6 @@ struct ComposerBar<Accessory: View>: View {
     }
     private var showsAttach: Bool { item?.task.actions.contains(.attachImages) != false }
     private var showsCancelEdit: Bool { composer.messageEdit != nil }
-    private var action: ComposerBarActionButton.Action {
-        composer.sendState(for: item) == .stop ? .stop : .send
-    }
     private var skillLoadKey: String {
         guard let item, composer.skillQuery != nil else { return "" }
         return taskSkillsKey
@@ -142,6 +139,9 @@ struct ComposerBar<Accessory: View>: View {
 
     var body: some View {
         @Bindable var composer = composer
+        let state = composer.sendState(for: item)
+        let action: ComposerBarActionButton.Action = state == .stop ? .stop : .send
+        let isActionEnabled = action == .stop || (item != nil && composer.canSend)
 
         VStack(spacing: 0) {
             accessory
@@ -206,8 +206,8 @@ struct ComposerBar<Accessory: View>: View {
                             action: action,
                             isExpanded: isExpanded,
                             isCollapsed: isCollapsed,
-                            isEnabled: action == .stop || (item != nil && composer.canSend),
-                            isBusy: composer.sendState(for: item) == .sending
+                            isEnabled: isActionEnabled,
+                            isBusy: state == .sending
                         )
                         .composerBarPart(.action)
                         #if os(iOS)
@@ -312,8 +312,8 @@ struct ComposerBar<Accessory: View>: View {
                         isExpanded: isExpanded,
                         isEditing: composer.messageEdit != nil,
                         followUp: item?.task.status.isWorking == true ? sendMode : nil,
-                        isEnabled: action == .stop || (item != nil && composer.canSend),
-                        isBusy: composer.sendState(for: item) == .sending
+                        isEnabled: isActionEnabled,
+                        isBusy: state == .sending
                     ) {
                         if action == .send { send() } else if let item { composer.stop(item) }
                     }

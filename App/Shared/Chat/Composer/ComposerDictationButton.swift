@@ -63,7 +63,11 @@ private struct DictationSymbol: View {
         Group {
             if state == .transcribing {
                 ProgressView()
+                    #if os(iOS)
+                    .controlSize(.regular)
+                    #else
                     .controlSize(.small)
+                    #endif
             } else if state == .recording {
                 Label("Finish Dictation", systemImage: "waveform")
                     .labelStyle(.iconOnly)

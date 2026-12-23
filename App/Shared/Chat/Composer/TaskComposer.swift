@@ -169,20 +169,22 @@ final class TaskComposer {
         !draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || hasAttachments || messageEdit?.images.isEmpty == false
     }
 
-    /// Keep Stop available while waiting for an answer, even with a draft.
-    func offersStop(for actions: TaskActions) -> Bool {
-        actions.contains(.interrupt) && (!actions.contains(.prompt) || !hasContent)
-            && !dictation.isActive && !isSubmittingDictation
-    }
-
-    /// Busy only while the draft itself isn't ready: a recording being
-    /// transcribed, an edit or a queued prompt on its way. A prompt already
-    /// sent is the timeline's to show, so Send stays ready for the next.
     func sendState(for item: HostTask?) -> ComposerSendState {
-        ComposerSendState(
-            isBusy: isSubmittingDictation || messageEdit?.isSubmitting == true || isQueueingPrompt,
-            offersStop: item.map { offersStop(for: $0.task.actions) } == true
-        )
+        if isSubmittingDictation || messageEdit?.isSubmitting == true || isQueueingPrompt {
+            return .sending
+        }
+        guard let item, !dictation.isActive else { return .send }
+
+        // Keep Stop available while waiting for an answer, even with a draft.
+        let actions = item.task.actions
+        if actions.contains(.interrupt) {
+            return actions.contains(.prompt) && hasContent ? .send : .stop
+        }
+        // Keep the spinner until the host offers Stop or a new draft takes over.
+        if item.host.conversations.tasksAwaitingAgent.hasContent(for: item.task.id), !hasContent {
+            return .sending
+        }
+        return .send
     }
 
     /// Whether there's something to send, or a recording to transcribe and

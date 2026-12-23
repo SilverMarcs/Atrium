@@ -5,6 +5,7 @@ import SwiftUI
 struct ComposerBarActionButton: View {
     enum Action { case send, stop }
 
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     let action: Action
     let isExpanded: Bool
     let isEditing: Bool
@@ -35,13 +36,16 @@ struct ComposerBarActionButton: View {
                     if action == .stop {
                         Image(systemName: "stop.fill")
                             .foregroundStyle(isExpanded ? .white : .red)
+                            .transition(.scale(scale: 0.55).combined(with: .opacity))
                     } else {
                         ComposerSendGlyph(isEditing: isEditing, followUp: followUp, isBusy: isBusy, diameter: diameter)
                             .opacity(isDimmed ? 0.45 : 1)
+                            .transition(.scale(scale: 0.55).combined(with: .opacity))
                     }
                 }
                 .font(symbolFont)
                 .contentShape(.circle)
+                .animation(reduceMotion ? nil : .easeInOut(duration: 0.2), value: action)
         }
         .buttonStyle(.plain)
         #if os(macOS)
@@ -134,6 +138,7 @@ private struct ComposerSendGlyph: View {
 /// Only the resting material participates in the container's glass morph.
 /// The button and its symbol are separate, overlaid above this material.
 struct ComposerBarActionGlass: View {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     let action: ComposerBarActionButton.Action
     let isExpanded: Bool
     /// Folded into a plain circle with the rest of the composer.
@@ -146,6 +151,7 @@ struct ComposerBarActionGlass: View {
             .frame(width: isExpanded ? ComposerBarLayout.rowHeight : ComposerBarLayout.restingButtonSize,
                    height: isExpanded ? ComposerBarLayout.rowHeight : ComposerBarLayout.restingButtonSize)
             .glassEffect(glass, in: .circle)
+            .animation(reduceMotion ? nil : .easeInOut(duration: 0.2), value: action)
             .accessibilityHidden(true)
     }
 
