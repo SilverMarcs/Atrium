@@ -17,7 +17,7 @@ struct AgentInteractionPresentation: ViewModifier {
     func body(content: Content) -> some View {
         content
             .toolbar {
-                if let request = requests.first {
+                if presented == nil, let request = requests.first {
                     ToolbarItem {
                         Button("Review Request", systemImage: "questionmark.bubble") { present(request) }
                             .disabled(!canPresent)
