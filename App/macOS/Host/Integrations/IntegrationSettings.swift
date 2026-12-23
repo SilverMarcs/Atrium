@@ -41,6 +41,10 @@ final class IntegrationSettings {
         didSet { defaults.set(defaultPermissionMode.rawValue, forKey: Self.permissionModeKey) }
     }
 
+    var textGenerationModel: TextGenerationModel {
+        didSet { defaults.set(try? JSONEncoder().encode(textGenerationModel), forKey: Self.textGenerationKey) }
+    }
+
     /// How long swiping a task snoozes it, on this Mac and its companions.
     var defaultSnooze: SnoozeDuration {
         didSet { defaults.set(defaultSnooze.rawValue, forKey: Self.snoozeKey) }
@@ -53,6 +57,7 @@ final class IntegrationSettings {
     private static let browserKey = "integrations.browser.enabled"
     private static let simulatorKey = "integrations.simulator.enabled"
     private static let secretRequestsKey = "integrations.secretRequests.enabled"
+    private static let textGenerationKey = "agents.textGenerationModel"
     private static let permissionModeKey = "agents.defaultPermissionMode"
     private static let snoozeKey = "tasks.defaultSnooze"
 
@@ -63,6 +68,8 @@ final class IntegrationSettings {
         isBrowserEnabled = defaults.object(forKey: Self.browserKey) as? Bool ?? true
         isSimulatorEnabled = defaults.object(forKey: Self.simulatorKey) as? Bool ?? true
         isSecretRequestsEnabled = defaults.object(forKey: Self.secretRequestsKey) as? Bool ?? true
+        textGenerationModel = defaults.data(forKey: Self.textGenerationKey)
+            .flatMap { try? JSONDecoder().decode(TextGenerationModel.self, from: $0) } ?? .luna
         defaultPermissionMode = defaults.string(forKey: Self.permissionModeKey).flatMap(PermissionMode.init(rawValue:)) ?? .fullAccess
         defaultSnooze = defaults.string(forKey: Self.snoozeKey).flatMap(SnoozeDuration.init(rawValue:)) ?? .default
     }

@@ -127,7 +127,7 @@ actor ClaudeSessionHistory {
         return result
     }
 
-    func renameThread(_ id: String, to proposedTitle: String, directory: String) throws {
+    func renameThread(_ id: String, to proposedTitle: String, directory: String, automatic: Bool = false) throws {
         guard UUID(uuidString: id) != nil else { throw IntegrationError(message: "Invalid Claude session identifier.") }
         let title = proposedTitle.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !title.isEmpty else { throw IntegrationError(message: "Enter a name for this chat.") }
@@ -138,6 +138,7 @@ actor ClaudeSessionHistory {
             == URL(fileURLWithPath: directory).standardizedFileURL.resolvingSymlinksInPath() else {
             throw IntegrationError(message: "The Claude session's project directory changed. Refresh and try again.")
         }
+        if automatic && metadata.isRenamed { throw CancellationError() }
         var record = try JSONSerialization.data(withJSONObject: ["type": "custom-title", "sessionId": id, "customTitle": title])
         record.append(10)
         let descriptor = open(file.url.path, O_WRONLY | O_APPEND | O_NOFOLLOW)

@@ -22,11 +22,12 @@ protocol AgentProviderAdapter: AnyObject {
     /// adapter lists, prompts and interrupts like a thread until `endSideChat` or the provider ends it.
     func startSideChat(of thread: AgentThread) async throws -> AgentThread
     func endSideChat(_ thread: AgentThread) async
+    /// Generate structured text independently of any user conversation.
+    func generateText(_ request: AgentTextRequest, model: String) async throws -> String
     /// A new thread, named `title` when one is given. In a new worktree, it
     /// works in a linked worktree of the repository whose main checkout
-    /// `directory` is, from its checked-out commit, created and named the way
-    /// the provider's own agent does.
-    func createThread(directory: String, settings: TaskStartSettings?, title: String?, inNewWorktree: Bool) async throws -> AgentThread
+    /// `directory` is, from its checked-out commit.
+    func createThread(directory: String, settings: TaskStartSettings?, title: String?, worktree: AgentWorktree?) async throws -> AgentThread
     /// The tokens the model a thread runs can take in at once, as its provider
     /// works it out, or nil when the provider doesn't say.
     func contextWindow(for thread: AgentThread) async -> Int?
@@ -34,7 +35,7 @@ protocol AgentProviderAdapter: AnyObject {
     /// to it, without starting another conversation.
     func prepareLaunch(for thread: AgentThread) async throws -> AgentLaunch
     func stopThread(_ thread: AgentThread) async throws
-    func renameThread(_ thread: AgentThread, to title: String) async throws
+    func renameThread(_ thread: AgentThread, to title: String, automatic: Bool) async throws
     func markRead(_ thread: AgentThread) async throws -> AgentReadState
     func markUnread(_ thread: AgentThread) async throws -> AgentReadState
     func deleteThread(_ thread: AgentThread) async throws

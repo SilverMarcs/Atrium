@@ -95,6 +95,13 @@ struct AgentsSettingsView: View {
             }
 
             Section {
+                TextGenerationMenu(providers: providers, selection: $settings.textGenerationModel)
+            } footer: {
+                Text("Used for chat titles and branch names.")
+                    .frame(maxWidth: .infinity, alignment: .leading)
+            }
+
+            Section {
                 ForEach(providers) { provider in
                     NavigationLink(value: provider.provider) {
                         AgentProviderSummaryRow(
@@ -137,6 +144,46 @@ struct AgentsSettingsView: View {
         app.localHost?.send(.refreshTasks)
         globalAgents.refresh()
         refreshToken += 1
+    }
+}
+
+private struct TextGenerationMenu: View {
+    let providers: [WireProvider]
+    @Binding var selection: TextGenerationModel
+
+    private var selectedName: String {
+        let provider = providers.first { $0.provider == selection.provider }
+        let model = provider?.models?.model(running: selection.model)
+        let name = model?.name ?? (selection == .luna ? "GPT-6 Luna" : selection.model)
+        return "\(selection.provider.name) · \(name)"
+    }
+
+    var body: some View {
+        LabeledContent("Text generation model") {
+            Menu(selectedName) {
+                ForEach(providers) { provider in
+                    Menu(provider.provider.name) {
+                        ForEach(provider.models ?? []) { model in
+                            let choice = TextGenerationModel(provider: provider.provider, model: model.id)
+                            Button {
+                                selection = choice
+                            } label: {
+                                if selection == choice {
+                                    Label(model.name, systemImage: "checkmark")
+                                } else {
+                                    Text(model.name)
+                                }
+                            }
+                        }
+                    }
+                    .disabled(!provider.isAvailable || provider.models?.isEmpty != false)
+                }
+                Divider()
+                Button("Use Default (GPT-6 Luna)") { selection = .luna }
+                    .disabled(selection == .luna)
+            }
+            .fixedSize()
+        }
     }
 }
 

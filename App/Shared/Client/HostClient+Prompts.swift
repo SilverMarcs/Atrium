@@ -77,10 +77,11 @@ extension HostClient {
     /// prompt. Asking again with the same key returns the same task.
     func createTask(
         provider: AgentProvider, workspaceID: UUID, settings: TaskStartSettings? = nil,
-        checkout: TaskStartCheckout? = nil, key: UUID
+        checkout: TaskStartCheckout? = nil, worktreePrompt: String? = nil, key: UUID
     ) async throws -> String {
         guard case .task(let taskID) = try await request(
-            .compose(provider: provider, workspaceID: workspaceID, settings: settings, checkout: checkout), key: key
+            .compose(provider: provider, workspaceID: workspaceID, settings: settings, checkout: checkout,
+                     worktreePrompt: worktreePrompt), key: key
         ) else {
             throw HostClientError.unexpectedReply
         }

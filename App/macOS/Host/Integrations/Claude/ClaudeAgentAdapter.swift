@@ -628,8 +628,8 @@ final class ClaudeAgentAdapter: AgentProviderAdapter {
         }
     }
 
-    func renameThread(_ thread: AgentThread, to title: String) async throws {
-        try await history.renameThread(thread.sessionID, to: title, directory: thread.directory)
+    func renameThread(_ thread: AgentThread, to title: String, automatic: Bool) async throws {
+        try await history.renameThread(thread.sessionID, to: title, directory: thread.directory, automatic: automatic)
         onEvent?(.threadInvalidated(sessionID: thread.sessionID))
     }
 
@@ -648,14 +648,30 @@ final class ClaudeAgentAdapter: AgentProviderAdapter {
         onEvent?(.threadDeleted(sessionID: thread.sessionID))
     }
 
-    func createThread(directory: String, settings: TaskStartSettings?, title: String?, inNewWorktree: Bool) async throws -> AgentThread {
+    func generateText(_ request: AgentTextRequest, model: String) async throws -> String {
+        let schema = try JSONSerialization.data(withJSONObject: request.schema)
+        let output = try await IntegrationProcess.run("claude", arguments: [
+            "-p", "--safe-mode", "--no-session-persistence", "--model", model,
+            "--tools", "", "--disable-slash-commands", "--permission-mode", "dontAsk",
+            "--output-format", "json", "--json-schema", String(decoding: schema, as: UTF8.self)
+        ], input: Data(request.prompt.utf8), timeout: .seconds(10))
+        guard let reply = try JSONSerialization.jsonObject(with: output) as? [String: Any],
+              reply["is_error"] as? Bool != true else { throw IntegrationError(message: "Claude couldn’t generate text.") }
+        if let object = reply["structured_output"] as? [String: Any] {
+            return String(decoding: try JSONSerialization.data(withJSONObject: object), as: UTF8.self)
+        }
+        return reply["result"] as? String ?? ""
+    }
+
+    func createThread(directory: String, settings: TaskStartSettings?, title: String?, worktree request: AgentWorktree?) async throws -> AgentThread {
         // Claude saves the name as the thread's title once it's saved, and lists it as the job's name until then.
         let session = try await startBackgroundSession(directory: directory, instructions: instructions.text(directory: directory), name: title,
-                                                       settings: settings, inNewWorktree: inNewWorktree)
+                                                       settings: settings, worktree: request)
         guard var thread = session.thread else {
             throw IntegrationError(message: "Claude did not provide a session identifier.")
         }
         thread.title = title ?? "New Claude thread"
+        thread.hasProviderTitle = title != nil
         thread.status = .idle
         // Its transcript names the model only with the first reply, so until then it shows the
         // one chosen, or else the default Claude starts it with, as the new chat did.
@@ -735,9 +751,8 @@ final class ClaudeAgentAdapter: AgentProviderAdapter {
 
     /// Starts a background job with the chat's instructions, which a job that
     /// already ran the session keeps from its own launch.
-    /// A new session in a new worktree has Claude create and name the
-    /// worktree, under `.claude/worktrees/`, and work there.
-    private func startBackgroundSession(directory: String, instructions: String, resuming sessionID: String? = nil, name: String? = nil, settings startSettings: TaskStartSettings? = nil, inNewWorktree: Bool = false) async throws -> ClaudeBackgroundSession {
+    /// Claude creates the named checkout under `.claude/worktrees/`.
+    private func startBackgroundSession(directory: String, instructions: String, resuming sessionID: String? = nil, name: String? = nil, settings startSettings: TaskStartSettings? = nil, worktree: AgentWorktree? = nil) async throws -> ClaudeBackgroundSession {
         try watchHistory()
         // Claude refuses an --add-dir folder it hasn't trusted, so trust the project's other folders too.
         let otherFolders = self.instructions.otherFolders(for: directory)
@@ -762,7 +777,14 @@ final class ClaudeAgentAdapter: AgentProviderAdapter {
         if let model = startSettings?.model { arguments += ["--model", model] }
         if let effort = startSettings?.reasoningEffort { arguments += ["--effort", effort] }
         if let sessionID { arguments += ["--resume", sessionID] }
-        if inNewWorktree { arguments.append("--worktree") }
+        if let worktree {
+            let repository = URL(filePath: directory, directoryHint: .isDirectory)
+            let folder = try await worktree.availableName(
+                in: repository, under: repository.appending(path: ".claude/worktrees"), branchPrefix: "worktree-"
+            )
+            try Task.checkCancellation()
+            arguments += ["--worktree", folder]
+        }
         if let name { arguments += ["--name", name] }
         let output = try await IntegrationProcess.run("claude", arguments: arguments, directory: directory, timeout: .seconds(120))
         guard let line = String(decoding: output, as: UTF8.self).split(separator: "\n").first(where: { $0.hasPrefix("backgrounded") }),

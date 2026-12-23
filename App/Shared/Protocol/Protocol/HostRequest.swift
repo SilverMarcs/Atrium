@@ -50,12 +50,14 @@ nonisolated enum HostRequest: Codable, Sendable {
     case skills(taskID: String, provider: AgentProvider, workspaceID: UUID?)
     /// Creates a task in a project, in its folder as it is unless `checkout`
     /// asks for a worktree and the folder is a repository's main checkout.
+    /// `worktreePrompt` previews the first prompt for naming only. The
+    /// client still sends the prompt separately once the task exists.
     /// An agent's task is listed under whoever started it, its session or
     /// else its device, unless it's `standalone`: then it's listed on its
     /// own, as one the user started, and reports to no one.
     case compose(
         provider: AgentProvider, workspaceID: UUID, settings: TaskStartSettings? = nil,
-        checkout: TaskStartCheckout? = nil, standalone: Bool? = nil
+        checkout: TaskStartCheckout? = nil, standalone: Bool? = nil, worktreePrompt: String? = nil
     )
     /// Sends a prompt to the task's agent, with any attached images as JPEG data.
     /// With `queue`, the prompt waits for the agent's current turn to end

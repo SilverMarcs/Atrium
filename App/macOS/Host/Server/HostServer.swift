@@ -514,8 +514,9 @@ final class HostServer {
             publishTasks()
             if case .rewind = action { feeds[.transcript(taskID: id)]?.refresh() }
             return reply
-        case .compose(let provider, let workspaceID, let settings, let checkout, let standalone):
-            let reply = await tasks.compose(provider: provider, workspaceID: workspaceID, settings: settings, checkout: checkout)
+        case .compose(let provider, let workspaceID, let settings, let checkout, let standalone, let worktreePrompt):
+            let reply = await tasks.compose(provider: provider, workspaceID: workspaceID, settings: settings,
+                                            checkout: checkout, worktreePrompt: worktreePrompt)
             if case .task(let id) = reply, standalone != true, let device = connection.device, device.kind == .agent {
                 orchestrator.started(id, by: device, caller: connection.caller)
             }

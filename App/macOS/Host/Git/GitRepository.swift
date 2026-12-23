@@ -470,6 +470,17 @@ actor GitRepository {
         try await self.executor.execute(GitRemoveWorktreeCommand(worktreeURL: worktree.path, force: force), at: repositoryRootURL)
     }
 
+    /// Reserve top-level names too, since Git can't have both foo and foo/bar.
+    func worktreeBranchNames(at root: URL) async throws -> Set<String> {
+        let refs = try await executor.runRawData(
+            arguments: ["for-each-ref", "--format=%(refname)", "refs/heads", "refs/remotes"], at: root
+        )
+        return Set(String(decoding: refs, as: UTF8.self).split(separator: "\n").compactMap { ref in
+            let parts = ref.split(separator: "/")
+            return parts.dropFirst(ref.hasPrefix("refs/remotes/") ? 3 : 2).first?.lowercased()
+        })
+    }
+
     /// Checks out the commit `repositoryRootURL` has checked out in a new
     /// linked worktree at `worktreeURL`, on a new branch named `branch`.
     func addWorktree(at worktreeURL: URL, branch: String, from repositoryRootURL: URL) async throws {

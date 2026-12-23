@@ -23,7 +23,7 @@ final class TaskSessionController {
     /// main checkout; anywhere else the task works in the folder as it is.
     @discardableResult
     func compose(provider: AgentProvider, workspace: Workspace, settings: TaskStartSettings? = nil,
-                 checkout: TaskStartCheckout? = nil) async -> AgentThread? {
+                 checkout: TaskStartCheckout? = nil, worktreePrompt: String? = nil) async -> AgentThread? {
         guard !isOpening, integrations.availableProviders.contains(provider) else { return nil }
         isOpening = true
         defer { isOpening = false }
@@ -36,7 +36,8 @@ final class TaskSessionController {
                 false
             }
             var thread = try await integrations.createThread(
-                provider: provider, directory: workspace.directory, settings: settings, inNewWorktree: inNewWorktree
+                provider: provider, directory: workspace.directory, settings: settings,
+                inNewWorktree: inNewWorktree, worktreePrompt: worktreePrompt
             )
             try Task.checkCancellation()
             guard canOpen(thread) else { return nil }

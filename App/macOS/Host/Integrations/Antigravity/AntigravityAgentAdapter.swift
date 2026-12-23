@@ -22,6 +22,8 @@ final class AntigravityAgentAdapter: AgentProviderAdapter {
     private let history = AntigravityHistory()
     private var brainWatcher: FileSystemWatcher?
     private var sessions: [String: Session] = [:]
+    /// Short-lived generation sessions never join the chat list or receive tool permissions.
+    private var textOutputs: [String: String] = [:]
     private var opening: [String: Task<Session, Error>] = [:]
     private var decisions: [String: Pending] = [:]
     /// Cached base metadata for listed/created main threads so single-thread refreshes avoid re-running `session/list`.
@@ -365,10 +367,37 @@ final class AntigravityAgentAdapter: AgentProviderAdapter {
         meta["antigravity.google/conversation_id"] as? String
     }
 
-    func createThread(directory: String, settings: TaskStartSettings?, title: String?, inNewWorktree: Bool) async throws -> AgentThread {
+    func generateText(_ input: AgentTextRequest, model: String) async throws -> String {
+        try await start()
+        let reply = try await connection.request("session/new", [
+            "cwd": AntigravityConnection.folder.filePath, "mcpServers": [],
+            "_meta": ["antigravity": ["systemPrompt": ["append": "Return only JSON. Never use tools or access files."]]]
+        ], timeout: .seconds(10))
+        guard let id = reply["sessionId"] as? String else { throw IntegrationError(message: "Antigravity didn’t start a session.") }
+        textOutputs[id] = ""
+        defer {
+            textOutputs[id] = nil
+            Task { [connection] in
+                _ = try? await connection.request("session/close", ["sessionId": id], timeout: .seconds(5))
+                _ = try? await connection.languageServer("DeleteCascadeTrajectory", ["cascadeId": id])
+            }
+        }
+        try await connection.request("session/set_config_option", [
+            "sessionId": id, "configId": "model", "value": model
+        ], timeout: .seconds(5))
+        let result = try await connection.request("session/prompt", [
+            "sessionId": id, "prompt": [["type": "text", "text": input.prompt]]
+        ], timeout: .seconds(10))
+        guard result["stopReason"] as? String == "end_turn", let text = textOutputs[id] else {
+            throw IntegrationError(message: "Antigravity couldn’t generate text.")
+        }
+        return text
+    }
+
+    func createThread(directory: String, settings: TaskStartSettings?, title: String?, worktree request: AgentWorktree?) async throws -> AgentThread {
         try await start()
         watchBrain()
-        let worktree = inNewWorktree ? try await AgentWorktree.make(of: directory, in: Self.home) : nil
+        let worktree = try await request?.make(of: directory, in: Self.home)
         let cwd = worktree?.filePath ?? directory
         let reply: [String: Any]
         do {
@@ -412,7 +441,11 @@ final class AntigravityAgentAdapter: AgentProviderAdapter {
         onEvent?(.threadUpdated(sessionID: thread.sessionID, update: AgentThreadUpdate(status: .unknown)))
     }
 
-    func renameThread(_ thread: AgentThread, to title: String) async throws {
+    func renameThread(_ thread: AgentThread, to title: String, automatic: Bool) async throws {
+        // A first native title can still arrive after this rename.
+        if let session = sessions[thread.sessionID], session.pendingTitle != nil || (session.title == nil && !thread.hasProviderTitle) {
+            session.pendingTitle = title
+        }
         try await name(thread.sessionID, title)
     }
 
@@ -452,7 +485,7 @@ final class AntigravityAgentAdapter: AgentProviderAdapter {
         let last = try await steps(of: thread.sessionID).lastStep(beforePrompt: ordinal)
         guard last >= 0 else {
             let settings = TaskStartSettings(model: thread.model, reasoningEffort: thread.reasoningEffort, permissionMode: thread.permissionMode)
-            return try await createThread(directory: thread.directory, settings: settings, title: thread.forkTitle, inNewWorktree: false)
+            return try await createThread(directory: thread.directory, settings: settings, title: thread.forkTitle, worktree: nil)
         }
         let id = try await copy(thread, through: last)
         try await name(id, thread.forkTitle)
@@ -694,7 +727,7 @@ final class AntigravityAgentAdapter: AgentProviderAdapter {
 
     func models() async throws -> [AgentModel] {
         try await start()
-        let reply = try await connection.setup(avoiding: Set(sessions.keys).union(opening.keys))
+        let reply = try await connection.setup(avoiding: Set(sessions.keys).union(opening.keys).union(textOutputs.keys))
         let configOptions = reply["configOptions"] as? [[String: Any]] ?? []
         let modes = (reply["modes"] as? [String: Any])?["availableModes"] as? [[String: Any]] ?? []
         let models = AntigravitySettings.models(
@@ -850,6 +883,17 @@ final class AntigravityAgentAdapter: AgentProviderAdapter {
     private func receive(_ method: String, _ params: [String: Any]) {
         guard method == "session/update", let id = params["sessionId"] as? String,
               let update = params["update"] as? [String: Any] else { return }
+        if let output = textOutputs[id] {
+            let kind = update["sessionUpdate"] as? String
+            if kind == "agent_message_chunk", let content = update["content"] as? [String: Any],
+               let chunk = content["text"] as? String, output.utf8.count + chunk.utf8.count <= AgentTextRequest.maxOutputBytes {
+                textOutputs[id] = output + chunk
+            } else if kind == "tool_call" || kind == "tool_call_update" || kind == "agent_message_chunk" {
+                textOutputs[id] = nil
+                connection.notify("session/cancel", ["sessionId": id])
+            }
+            return
+        }
         if update["sessionUpdate"] as? String == "available_commands_update" {
             let parsed = (update["availableCommands"] as? [[String: Any]] ?? []).compactMap { command -> AgentSkill? in
                 guard let name = command["name"] as? String, !name.isEmpty else { return nil }
@@ -1036,6 +1080,7 @@ final class AntigravityAgentAdapter: AgentProviderAdapter {
         guard let sessionID = request.params["sessionId"] as? String else {
             return connection.refuse(request)
         }
+        if textOutputs[sessionID] != nil { return connection.refuse(request) }
         if let openOwner = openSessionOwner(of: sessionID) {
             handle(request, for: sessionID, openOwner: openOwner)
             return

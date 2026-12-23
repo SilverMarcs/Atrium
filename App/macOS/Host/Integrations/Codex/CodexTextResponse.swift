@@ -1,7 +1,7 @@
 import Foundation
 
 @MainActor
-final class CodexTitleResponse {
+final class CodexTextResponse {
     private let stream: AsyncThrowingStream<String, Error>
     private let continuation: AsyncThrowingStream<String, Error>.Continuation
     private var text = ""
@@ -9,12 +9,12 @@ final class CodexTitleResponse {
     var turnID: String?
     private(set) var completed = false
 
-    init() {
+    init(timeout duration: Duration) {
         let pair = AsyncThrowingStream<String, Error>.makeStream(bufferingPolicy: .bufferingNewest(1))
         stream = pair.stream
         continuation = pair.continuation
         timeout = Task { [weak self] in
-            do { try await Task.sleep(for: .seconds(45)) }
+            do { try await Task.sleep(for: duration) }
             catch { return }
             self?.cancel()
         }
@@ -25,31 +25,25 @@ final class CodexTitleResponse {
             turnID = (params["turn"] as? [String: Any])?["id"] as? String
         } else if method == "item/completed", let item = params["item"] as? [String: Any],
            item["type"] as? String == "agentMessage", let value = item["text"] as? String {
-            guard value.utf8.count <= 8192 else { cancel(); return }
+            guard value.utf8.count <= AgentTextRequest.maxOutputBytes else { cancel(); return }
             text = value
         } else if method == "turn/completed" {
             completed = true
             timeout?.cancel()
             guard (params["turn"] as? [String: Any])?["status"] as? String == "completed",
-                  let value = try? JSONDecoder().decode(Title.self, from: Data(text.utf8)) else { cancel(); return }
-            let title = String(value.title.split(whereSeparator: \.isWhitespace).joined(separator: " ").prefix(60))
-            guard !title.isEmpty else { cancel(); return }
-            continuation.yield(title)
+                  !text.isEmpty else { cancel(); return }
+            continuation.yield(text)
             continuation.finish()
         }
     }
 
     func value() async throws -> String {
-        for try await title in stream { return title }
+        for try await text in stream { return text }
         throw CancellationError()
     }
 
     func cancel() {
         timeout?.cancel()
         continuation.finish(throwing: CancellationError())
-    }
-
-    private struct Title: Decodable {
-        let title: String
     }
 }

@@ -163,9 +163,12 @@ extension HostClient {
         Task {
             defer { hold.end() }
             do {
+                let preview = draft.checkout == .worktree
+                    ? conversations.pendingPrompts[draft.id]?.first.map { String($0.text.prefix(HostProtocol.maxNamingCharacters)) }
+                    : nil
                 let taskID = try await createTask(
                     provider: draft.provider, workspaceID: draft.workspaceID, settings: draft.settings,
-                    checkout: draft.checkout, key: draft.key
+                    checkout: draft.checkout, worktreePrompt: preview, key: draft.key
                 )
                 didCreateTask(taskID, from: draft.id)
             } catch {

@@ -42,6 +42,8 @@ nonisolated enum HostProtocol {
     static let maxFoundFiles = 300
     /// Images one prompt can attach. Hosts accept JPEG only.
     static let maxPromptImages = 10
+    /// The part of a first prompt used to name a chat and its worktree.
+    static let maxNamingCharacters = 1000
     static let maxSearchFiles = 100
     static let maxSearchMatches = 1000
 }

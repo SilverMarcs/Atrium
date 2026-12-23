@@ -64,6 +64,13 @@ final class AgentIntegrationStore {
     @ObservationIgnored private var metadataTask: Task<Void, Never>?
     @ObservationIgnored private var refreshTask: Task<Void, Never>?
     @ObservationIgnored private var requestedProviders: Set<AgentProvider> = []
+    /// Only Diffs-created chats without an opening preview need a title on send.
+    private enum PendingTitle {
+        case awaitingPrompt
+        case sending
+        case generating(Task<Void, Never>)
+    }
+    @ObservationIgnored private var pendingTitles: [String: PendingTitle] = [:]
     @ObservationIgnored private var drafts: [String: AgentThread] = [:]
     /// Drafts set aside by settling, so restoring the thread brings them back.
     @ObservationIgnored private var settledDrafts: [String: AgentThread] = [:]
@@ -196,7 +203,7 @@ final class AgentIntegrationStore {
     }
 
     @discardableResult
-    func renameThread(_ thread: AgentThread, to proposedTitle: String) async -> Bool {
+    func renameThread(_ thread: AgentThread, to proposedTitle: String, automatic: Bool = false) async -> Bool {
         let title = proposedTitle.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !title.isEmpty else {
             actionError = "Enter a name for this chat."
@@ -204,11 +211,12 @@ final class AgentIntegrationStore {
         }
         guard canRename(thread), let adapter = adapters[thread.provider] else { return false }
         let generation = generations[thread.provider, default: 0]
+        if !automatic { cancelTitle(thread.id) }
         renamingThreadIDs.insert(thread.id)
         revisions[thread.id, default: 0] += 1
         defer { renamingThreadIDs.remove(thread.id) }
         do {
-            try await adapter.renameThread(thread, to: title)
+            try await adapter.renameThread(thread, to: title, automatic: automatic)
             guard isCurrent(thread.provider, generation: generation), !deletedThreadIDs.contains(thread.id),
                   let index = threads.firstIndex(where: { $0.id == thread.id }) else { return false }
             threads[index].title = title
@@ -218,7 +226,7 @@ final class AgentIntegrationStore {
             saveRetainedThreads()
             return true
         } catch {
-            if isCurrent(thread.provider, generation: generation), !deletedThreadIDs.contains(thread.id) {
+            if !automatic, isCurrent(thread.provider, generation: generation), !deletedThreadIDs.contains(thread.id) {
                 actionError = error.localizedDescription
             }
             return false
@@ -264,6 +272,7 @@ final class AgentIntegrationStore {
         threads.removeAll { $0.id == id }
         backgroundSessions.removeAll { $0.taskID == id }
         drafts[id] = nil
+        cancelTitle(id)
         activity[id] = nil
         metadataRequests.remove(id)
         settledThreadIDs.remove(id)
@@ -802,7 +811,7 @@ final class AgentIntegrationStore {
             }
             messages.removeSubrange(end...)
         }
-        let fork = try await adapter.createThread(directory: thread.directory, settings: nil, title: thread.forkTitle, inNewWorktree: false)
+        let fork = try await adapter.createThread(directory: thread.directory, settings: nil, title: thread.forkTitle, worktree: nil)
         let reported = await adapter.contextWindow(for: fork)
         let window = reported ?? ForkHandoff.assumedContextWindow
         let handoff = ForkHandoff.text(of: messages.map(withPages), from: thread.provider,
@@ -844,7 +853,7 @@ final class AgentIntegrationStore {
     }
 
     func createThread(provider: AgentProvider, directory: String, settings: TaskStartSettings?,
-                      inNewWorktree: Bool) async throws -> AgentThread {
+                      inNewWorktree: Bool, worktreePrompt: String?) async throws -> AgentThread {
         let adapter = try availableAdapter(for: provider)
         let generation = generations[provider, default: 0]
         var settings = settings
@@ -861,11 +870,47 @@ final class AgentIntegrationStore {
             settings?.permissionMode ?? defaultPermissionMode,
             allowed: models[provider]?.permissionModes(running: settings?.model ?? defaultSettings[provider]?.model)
         )
-        settings = started
-        let thread = try await adapter.createThread(directory: directory, settings: settings, title: nil, inNewWorktree: inNewWorktree)
+        // Only a new checkout needs its name before the first turn.
+        let preview = inNewWorktree ? worktreePrompt : nil
+        let names: ChatNames? = if let preview { await chatNames(for: preview) } else { nil }
         try Task.checkCancellation()
         guard isCurrent(provider, generation: generation) else { throw CancellationError() }
+        let worktree = inNewWorktree ? AgentWorktree(name: names?.branch ?? "\(provider.rawValue)-task") : nil
+        let thread = try await adapter.createThread(directory: directory, settings: started, title: names?.title, worktree: worktree)
+        try Task.checkCancellation()
+        guard isCurrent(provider, generation: generation) else { throw CancellationError() }
+        if preview == nil { pendingTitles[thread.id] = .awaitingPrompt }
         return thread
+    }
+
+    /// Keep the chosen provider boundary even if its CLI fails or is uninstalled.
+    func generateText(_ request: AgentTextRequest) async throws -> String {
+        let selection = settings.textGenerationModel
+        let generator = try availableAdapter(for: selection.provider)
+        return try await generator.generateText(request, model: selection.model)
+    }
+
+    private func chatNames(for prompt: String) async -> ChatNames? {
+        // An image-only prompt has no text to share with the naming model.
+        if prompt.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            return ChatNames(title: "Discuss Attached Image", branch: "discuss-attached-image")
+        }
+        guard let output = try? await generateText(ChatNames.request(for: prompt)) else { return nil }
+        return ChatNames.parse(output)
+    }
+
+    private func cancelTitle(_ id: String) {
+        if case let .generating(task) = pendingTitles.removeValue(forKey: id) { task.cancel() }
+    }
+
+    private func titleAfterFirstSend(_ thread: AgentThread, prompt: String) {
+        guard case .sending = pendingTitles[thread.id] else { return }
+        pendingTitles[thread.id] = .generating(Task {
+            defer { pendingTitles[thread.id] = nil }
+            guard let names = await chatNames(for: prompt), !Task.isCancelled,
+                  let current = threads.first(where: { $0.id == thread.id }) else { return }
+            await renameThread(current, to: names.title, automatic: true)
+        })
     }
 
     func registerDraft(_ thread: AgentThread) {
@@ -1044,6 +1089,18 @@ final class AgentIntegrationStore {
         // Before its session opens, so it isn't stopped again as settled.
         if aside { asideThreadIDs.insert(thread.id) }
         else if settledThreadIDs.contains(thread.id) { restore(thread) }
+        // Reserve the first prompt before sending. A follow-up can finish first.
+        if case .awaitingPrompt = pendingTitles[thread.id] {
+            pendingTitles[thread.id] = .sending
+            do {
+                try await adapter.sendPrompt(text, images: images, to: thread)
+                titleAfterFirstSend(thread, prompt: text)
+            } catch {
+                if case .sending = pendingTitles[thread.id] { pendingTitles[thread.id] = .awaitingPrompt }
+                throw error
+            }
+            return
+        }
         // A fork of another provider's chat hands its agent that chat's conversation with its first prompt.
         guard var conversation = inherited[thread.id], let handoff = conversation.handoff, !conversation.isDelivered else {
             return try await adapter.sendPrompt(text, images: images, to: thread)
