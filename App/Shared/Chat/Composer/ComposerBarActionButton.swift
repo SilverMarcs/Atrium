@@ -33,7 +33,7 @@ struct ComposerBarActionButton: View {
                     ComposerActionGlyph(
                         state: state,
                         isEditing: isEditing, followUp: followUp,
-                        diameter: diameter, stopSize: expandedDiameter * 0.4
+                        diameter: diameter
                     )
                     .foregroundStyle(state == .stop && !isExpanded ? .red : .white)
                     .opacity(isDimmed ? 0.45 : 1)
@@ -86,7 +86,6 @@ private struct ComposerActionGlyph: View {
     let isEditing: Bool
     let followUp: SendMode?
     let diameter: CGFloat
-    let stopSize: CGFloat
     private var pointsRight: Bool { !isEditing && followUp == .steer }
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -106,9 +105,11 @@ private struct ComposerActionGlyph: View {
 
     var body: some View {
         let side = diameter * 0.48
+        let stopSize = diameter * 0.4
         let showsSymbol = state == .send
         let isStop = state == .stop
-        let ringSide = isStop ? stopSize / 2 : side
+        let lineWidth = isStop ? stopSize / 2 : side * 0.105
+        let ringSide = (isStop ? stopSize : side) - lineWidth
         let spinning = state == .sending && !reduceMotion
         let origin = pointsRight ? 0.0 : -90.0
         TimelineView(.animation(paused: !spinning)) { context in
@@ -132,7 +133,7 @@ private struct ComposerActionGlyph: View {
                     RoundedRectangle(cornerRadius: isStop ? 0 : side / 2, style: .circular)
                         .trim(from: 0, to: isStop ? 1 : showsSymbol ? 0 : 0.76)
                         .stroke(style: StrokeStyle(
-                            lineWidth: isStop ? stopSize / 2 : side * 0.105,
+                            lineWidth: lineWidth,
                             lineCap: .round, lineJoin: .round
                         ))
                         .frame(width: ringSide, height: ringSide)
