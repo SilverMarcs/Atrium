@@ -140,8 +140,7 @@ struct ComposerBar<Accessory: View>: View {
     var body: some View {
         @Bindable var composer = composer
         let state = composer.sendState(for: item)
-        let action: ComposerBarActionButton.Action = state == .stop ? .stop : .send
-        let isActionEnabled = action == .stop || (item != nil && composer.canSend)
+        let isActionEnabled = state == .stop || (item != nil && composer.canSend)
 
         VStack(spacing: 0) {
             accessory
@@ -203,11 +202,10 @@ struct ComposerBar<Accessory: View>: View {
                         // content is drawn above the container so the glass
                         // transition cannot fade the action itself.
                         ComposerBarActionGlass(
-                            action: action,
+                            state: state,
                             isExpanded: isExpanded,
                             isCollapsed: isCollapsed,
-                            isEnabled: isActionEnabled,
-                            isBusy: state == .sending
+                            isEnabled: isActionEnabled
                         )
                         .composerBarPart(.action)
                         #if os(iOS)
@@ -308,14 +306,13 @@ struct ComposerBar<Accessory: View>: View {
                     // One Button keeps its identity and layout frame in both
                     // composer states, outside Liquid Glass's content animation.
                     ComposerBarActionButton(
-                        action: action,
+                        state: state,
                         isExpanded: isExpanded,
                         isEditing: composer.messageEdit != nil,
                         followUp: item?.task.status.isWorking == true ? sendMode : nil,
-                        isEnabled: isActionEnabled,
-                        isBusy: state == .sending
+                        isEnabled: isActionEnabled
                     ) {
-                        if action == .send { send() } else if let item { composer.stop(item) }
+                        if state == .send { send() } else if state == .stop, let item { composer.stop(item) }
                     }
                     .composerBarPart(.action)
 

@@ -3,15 +3,12 @@ import SwiftUI
 /// One Send/Stop control travels above the composer's glass between its
 /// resting circle and the smaller filled circle inside the expanded panel.
 struct ComposerBarActionButton: View {
-    enum Action { case send, stop }
-
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    let action: Action
+    let state: ComposerSendState
     let isExpanded: Bool
     let isEditing: Bool
     let followUp: SendMode?
     let isEnabled: Bool
-    let isBusy: Bool
     let perform: () -> Void
 
     #if os(macOS)
@@ -23,29 +20,27 @@ struct ComposerBarActionButton: View {
     private var diameter: CGFloat { isExpanded ? expandedDiameter : ComposerBarLayout.restingButtonSize }
 
     var body: some View {
-        Button(role: action == .stop ? .destructive : nil) {
+        Button(role: state == .stop ? .destructive : nil) {
             guard isEnabled && !isBusy else { return }
             perform()
         } label: {
             Circle()
-                .fill(action == .stop ? .red : .accentColor)
+                .fill(state == .stop ? .red : .accentColor)
                 .opacity(fillOpacity)
                 .frame(width: diameter, height: diameter)
                 .frame(width: cell, height: cell)
                 .overlay {
-                    if action == .stop {
-                        Image(systemName: "stop.fill")
-                            .foregroundStyle(isExpanded ? .white : .red)
-                            .transition(.scale(scale: 0.55).combined(with: .opacity))
-                    } else {
-                        ComposerSendGlyph(isEditing: isEditing, followUp: followUp, isBusy: isBusy, diameter: diameter)
-                            .opacity(isDimmed ? 0.45 : 1)
-                            .transition(.scale(scale: 0.55).combined(with: .opacity))
-                    }
+                    ComposerActionGlyph(
+                        state: state,
+                        isEditing: isEditing, followUp: followUp,
+                        diameter: diameter, stopSize: expandedDiameter * 0.4
+                    )
+                    .foregroundStyle(state == .stop && !isExpanded ? .red : .white)
+                    .opacity(isDimmed ? 0.45 : 1)
                 }
                 .font(symbolFont)
                 .contentShape(.circle)
-                .animation(reduceMotion ? nil : .easeInOut(duration: 0.2), value: action)
+                .animation(reduceMotion ? nil : .easeInOut(duration: 0.2), value: state == .stop)
         }
         .buttonStyle(.plain)
         #if os(macOS)
@@ -57,15 +52,15 @@ struct ComposerBarActionButton: View {
         .accessibilityValue(!isEnabled && !isBusy ? "Unavailable" : "")
         .help(isBusy ? "Sending" : title)
         #if os(macOS)
-        .keyboardShortcut(action == .stop ? nil : KeyboardShortcut(.return, modifiers: .command))
+        .keyboardShortcut(state == .stop ? nil : KeyboardShortcut(.return, modifiers: .command))
         #endif
     }
 
+    private var isBusy: Bool { state == .sending }
+
     private var title: String {
-        switch action {
-        case .send: isEditing ? "Save and Continue" : followUp?.title ?? "Send"
-        case .stop: "Stop"
-        }
+        if state == .stop { return "Stop" }
+        return isEditing ? "Save and Continue" : followUp?.title ?? "Send"
     }
 
     private var isDimmed: Bool { !isEnabled && !isBusy }
@@ -81,20 +76,21 @@ struct ComposerBarActionButton: View {
 
     private var fillOpacity: Double {
         if isExpanded { return isDimmed ? 0.3 : 1 }
-        return action == .stop ? 0.1 : isDimmed ? 0.12 : 0.18
+        return state == .stop ? 0.1 : isDimmed ? 0.12 : 0.18
     }
 }
 
-/// Draw the spinner from the symbol's tip as the symbol folds into it.
-private struct ComposerSendGlyph: View {
+/// Draw the spinner from the symbol's tip, then close it into the Stop square.
+private struct ComposerActionGlyph: View {
+    let state: ComposerSendState
     let isEditing: Bool
     let followUp: SendMode?
-    let isBusy: Bool
     let diameter: CGFloat
+    let stopSize: CGFloat
     private var pointsRight: Bool { !isEditing && followUp == .steer }
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @State private var startedAt: Date?
+    @State private var spin: (start: Date, origin: Double, end: Date?)?
 
     @ViewBuilder private var symbol: some View {
         if !isEditing, let followUp {
@@ -110,28 +106,49 @@ private struct ComposerSendGlyph: View {
 
     var body: some View {
         let side = diameter * 0.48
-        let spinning = isBusy && !reduceMotion
+        let showsSymbol = state == .send
+        let isStop = state == .stop
+        let ringSide = isStop ? stopSize / 2 : side
+        let spinning = state == .sending && !reduceMotion
+        let origin = pointsRight ? 0.0 : -90.0
         TimelineView(.animation(paused: !spinning)) { context in
-            // Return by the shorter arc when the send finishes mid-turn.
-            let elapsed = startedAt.map { context.date.timeIntervalSince($0) } ?? 0
-            let turns = (elapsed / 0.85).remainder(dividingBy: 1)
+            let elapsed = spin.map { ($0.end ?? context.date).timeIntervalSince($0.start) } ?? 0
+            let turns = reduceMotion ? 0 : elapsed / 0.85
+            let angle = (spin?.origin ?? origin) + turns * 360
+            // Keep rotation continuous across turns. Stop at the next upright
+            // square, or return to the arrow's tip by the shortest arc.
+            let rotation: Double = switch state {
+            case .sending: angle
+            case .stop: ceil(angle / 90) * 90
+            case .send: origin + ((angle - origin) / 360).rounded() * 360
+            }
             symbol
                 .bold()
-                .foregroundStyle(.white)
                 .frame(width: side, height: side)
-                .scaleEffect(isBusy ? 0 : 1, anchor: pointsRight ? .trailing : .top)
+                .scaleEffect(showsSymbol ? 1 : 0, anchor: pointsRight ? .trailing : .top)
+                .rotationEffect(.degrees(spinning ? turns.remainder(dividingBy: 1) * 360 : 0))
                 .overlay {
-                    Circle()
-                        .trim(from: 0, to: isBusy ? 0.76 : 0)
-                        .stroke(.white, style: StrokeStyle(lineWidth: side * 0.14, lineCap: .round))
-                        .rotationEffect(.degrees(pointsRight ? 0 : -90))
-                        .scaleEffect(isBusy ? 1 : 0.8)
-                        .opacity(isBusy ? 1 : 0)
+                    // At Stop the stroke meets in the middle and fills the square.
+                    RoundedRectangle(cornerRadius: isStop ? 0 : side / 2, style: .circular)
+                        .trim(from: 0, to: isStop ? 1 : showsSymbol ? 0 : 0.76)
+                        .stroke(style: StrokeStyle(
+                            lineWidth: isStop ? stopSize / 2 : side * 0.105,
+                            lineCap: .round, lineJoin: .round
+                        ))
+                        .frame(width: ringSide, height: ringSide)
+                        .rotationEffect(.degrees(rotation))
+                        .scaleEffect(showsSymbol ? 0.8 : 1)
+                        .opacity(showsSymbol ? 0 : 1)
                 }
-                .rotationEffect(.degrees(spinning ? turns * 360 : 0))
-                .animation(reduceMotion ? nil : .easeInOut(duration: 0.32), value: isBusy)
+                .animation(reduceMotion ? nil : .easeInOut(duration: state == .sending ? 0.32 : 0.24), value: state)
         }
-        .onChange(of: isBusy, initial: true) { startedAt = isBusy ? .now : nil }
+        .onChange(of: state, initial: true) {
+            switch state {
+            case .send: spin = nil
+            case .sending: spin = (.now, origin, nil)
+            case .stop: spin?.end = .now
+            }
+        }
     }
 }
 
@@ -139,29 +156,26 @@ private struct ComposerSendGlyph: View {
 /// The button and its symbol are separate, overlaid above this material.
 struct ComposerBarActionGlass: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    let action: ComposerBarActionButton.Action
+    let state: ComposerSendState
     let isExpanded: Bool
     /// Folded into a plain circle with the rest of the composer.
     let isCollapsed: Bool
     let isEnabled: Bool
-    let isBusy: Bool
 
     var body: some View {
         Color.clear
             .frame(width: isExpanded ? ComposerBarLayout.rowHeight : ComposerBarLayout.restingButtonSize,
                    height: isExpanded ? ComposerBarLayout.rowHeight : ComposerBarLayout.restingButtonSize)
             .glassEffect(glass, in: .circle)
-            .animation(reduceMotion ? nil : .easeInOut(duration: 0.2), value: action)
+            .animation(reduceMotion ? nil : .easeInOut(duration: 0.2), value: state == .stop)
             .accessibilityHidden(true)
     }
 
     private var glass: Glass {
         if isExpanded { return .identity }
         if isCollapsed { return .regular }
-        if action == .send {
-            return .regular.tint(.accentColor.opacity(!isEnabled && !isBusy ? 0.3 : 1))
-                .interactive(isEnabled && !isBusy)
-        }
-        return .regular.interactive()
+        if state == .stop { return .regular.interactive() }
+        return .regular.tint(.accentColor.opacity(!isEnabled && state == .send ? 0.3 : 1))
+            .interactive(isEnabled && state == .send)
     }
 }
