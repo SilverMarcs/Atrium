@@ -9,26 +9,12 @@ struct SidebarMenu: View {
     /// Whether it lists chats, as the copy that stands in for a hidden sidebar.
     var listsChats = false
     @Environment(AppModel.self) private var app
-    /// What the menu showed when it opened, kept until it closes: a new
-    /// identity would close it under the pointer as chats change.
-    @State private var held: SidebarMenuContent?
 
     var body: some View {
         let content = SidebarMenuContent(app.hosts, recents: listsChats ? RecentChats.of(app.hosts) : [])
-        let shown = held ?? content
-        // A toolbar menu with a primary action keeps the items it was first
-        // built with, so the host picker's checkmark stayed where it was when
-        // the window opened. A new identity rebuilds them. Wrapping the menu
-        // in a stack would keep the toolbar item, but its rebuilt control
-        // then missed the window's inactive styling.
-        SidebarMenuControl(listsChats: listsChats, recents: shown.recents)
-            .id(shown)
-            .onReceive(NotificationCenter.default.publisher(for: NSMenu.didBeginTrackingNotification)) { note in
-                if (note.object as? NSMenu)?.supermenu == nil { held = content }
-            }
-            .onReceive(NotificationCenter.default.publisher(for: NSMenu.didEndTrackingNotification)) { note in
-                if (note.object as? NSMenu)?.supermenu == nil { held = nil }
-            }
+        TrackedToolbarMenu(value: content) { shown in
+            SidebarMenuControl(listsChats: listsChats, recents: shown.recents)
+        }
     }
 }
 

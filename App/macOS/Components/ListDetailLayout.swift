@@ -4,8 +4,8 @@ import SwiftUI
 /// are expanded in the chat's place, the divider between them dragged to
 /// size the list, past its least width to hide it, and a glass button in
 /// the bottom corner across from the chat's hiding or showing it.
-/// In the inspector they take turns, the detail pushed over the list and the
-/// toolbar's back button (`StageTab.backToList`) going back. Not a split
+/// In the inspector they take turns, the detail pushed over the list and
+/// `StageListNavigation` switching items or going back. Not a split
 /// view: its AppKit panes lose the tab strip's safe area and run under it.
 struct ListDetailLayout<ListContent: View, DetailContent: View>: View {
     private static var animation: Animation { .smooth(duration: 0.25) }

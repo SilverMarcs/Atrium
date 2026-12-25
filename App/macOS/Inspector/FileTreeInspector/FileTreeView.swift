@@ -69,23 +69,14 @@ struct FileTreeView: View {
                 .padding(.horizontal, 10)
                 .padding(.top, 3)
             }
-            .onChange(of: model.shownFolders) { _, folders in
-                model.follow(folders)
-            }
             // The tree's selection is the file shown beside it, and while
-            // they take turns none, so a click on any file shows it. It
-            // follows its folders again on the way back from a file pushed
-            // over it, which kept it alive but out of view.
+            // they take turns none, so a click on any file shows it.
             .onAppear {
-                model.follow(model.shownFolders)
                 guard model.pendingRevealID == nil else { return }
                 let shown = isExpanded ? tab.editor?.fileURL.filePath : nil
                 if model.selectedID != shown { model.selectedID = shown }
             }
-            .onDisappear {
-                revealScrollTask?.cancel()
-                model.follow([])
-            }
+            .onDisappear { revealScrollTask?.cancel() }
             // A revealed file's row appears once the folders above it have loaded.
             .onChange(of: model.pendingRevealID.flatMap { id in rows.contains { $0.id == id } ? id : nil }, initial: true) { _, id in
                 if let id { scrollToFile(id, using: proxy) }

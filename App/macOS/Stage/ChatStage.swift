@@ -101,7 +101,7 @@ final class ChangesTab {
     /// another repository's branch or commit for every repository's
     /// uncommitted changes.
     func show(_ key: URL, in state: GitInspectorState) {
-        if let status = state.project.scope.folders.first(where: { $0.key == key })?.status, !state.scope.shows(status) {
+        if let checkout = state.scope.repository, state.project.scope.folder(key)?.status?.contains(checkout) != true {
             state.show(.uncommitted)
         }
         selection = key

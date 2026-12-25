@@ -63,7 +63,7 @@ final class FileTreeModel {
         return folders
     }
 
-    /// Follows exactly the folders shown, or none once the tree is hidden.
+    /// Follows the folders shown by the tree or its navigation menu.
     func follow(_ folders: Set<String>) {
         for (path, task) in follows where !folders.contains(path) {
             task.cancel()

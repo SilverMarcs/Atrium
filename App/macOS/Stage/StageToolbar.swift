@@ -16,14 +16,8 @@ struct StageToolbar: ToolbarContent {
     @AppStorage(DiffLayout.key) private var preferredLayout = DiffLayout.standard
 
     var body: some ToolbarContent {
-        // In the inspector, the way back from a tab's detail to its list, first.
-        if isCompact, let back = tab.backToList(in: app.selectedProject) {
-            ToolbarItem {
-                Button(back.title, systemImage: "chevron.left", action: back.action)
-                    .help("Back to \(back.title)")
-            }
-            // In glass of its own, as a window's back button is.
-            ToolbarSpacer(.fixed)
+        if isCompact {
+            StageListNavigation(tab: tab)
         }
         if case .editor(let editor) = tab {
             fileItems(in: editor)
@@ -289,28 +283,6 @@ extension StageTab {
         case .pullRequests(let pullRequests): pullRequests.shown != nil
         case .changes, .commands: true
         case .subagents, .sideChat: false
-        }
-    }
-
-    /// In the inspector, while the tab's detail shows in its list's place:
-    /// the list's name and the way back to it. `project` is the chat's.
-    func backToList(in project: Project?) -> (title: String, action: () -> Void)? {
-        switch self {
-        case .files(let files) where files.showsDetail:
-            ("Files", { files.showsDetail = false })
-        // A project with just one folder has no list to go back to.
-        case .changes(let changes) where changes.showsDetail && project?.git.listsFolders == true:
-            ("Changes", { changes.showsDetail = false })
-        case .commands(let commands) where commands.showsDetail:
-            ("Commands", { commands.showsDetail = false })
-        // A chat with just one pull request has no list to go back to.
-        case .pullRequests(let pullRequests) where pullRequests.showsList && pullRequests.showsDetail:
-            ("Pull Requests", { pullRequests.showsDetail = false })
-        // Nor a chat with just one subagent.
-        case .subagents(let subagents) where subagents.showsList && subagents.showsDetail:
-            ("Subagents", { subagents.showsDetail = false })
-        default:
-            nil
         }
     }
 }
