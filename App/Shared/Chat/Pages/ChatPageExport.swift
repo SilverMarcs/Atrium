@@ -83,12 +83,7 @@ struct ChatPageExport: Transferable {
     #if os(macOS)
     /// Saves into Downloads, numbering the name when a file already has it, as browsers do.
     func saveToDownloads() throws -> URL {
-        var url = URL.downloadsDirectory.appending(path: filename)
-        var number = 2
-        while FileManager.default.fileExists(atPath: url.path(percentEncoded: false)) {
-            url = URL.downloadsDirectory.appending(path: "\(baseName) \(number).\(pathExtension)")
-            number += 1
-        }
+        let url = URL.chatDownload(named: filename)
         try data.write(to: url, options: .withoutOverwriting)
         return url
     }

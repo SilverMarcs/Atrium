@@ -124,7 +124,8 @@ struct SessionChatView: View {
         .frame(maxWidth: SessionChatLayout.maximumWidth)
         .frame(maxWidth: .infinity)
       }
-      // Pages and images agents show in replies load from the task's host.
+      // Resolve media in replies against this task’s host for viewing and saving.
+      .modifier(SaveVideoMenu())
       .environment(\.chatMedia, ChatMedia(host: host, taskID: task.id, directory: task.path))
       .environment(\.runningStepIDs, turns.runningStepIDs(for: task.backgroundSessions))
       .environment(\.skillNames, skillNames)
