@@ -12,6 +12,7 @@ struct TaskChatView: View {
     @State private var pin = TimelinePin()
     @State private var anchorSpace = TimelineAnchorSpace()
     @State private var scrollPolicy = ConversationScrollPolicy()
+    @State private var lastTracker: TranscriptTracker?
     /// Counts the tasks the timeline has shown. Each starts a new lazy stack,
     /// which otherwise sizes the rows it hasn't measured from the last task's.
     @State private var timelineID = 0
@@ -232,7 +233,12 @@ struct TaskChatView: View {
                 hasTranscript: messages != nil,
                 count: (messages?.count ?? 0) + pendingPrompts.count,
                 lastID: pendingPrompts.last?.timelineID ?? messages?.last?.id
-            ), initial: true) { oldTracker, newTracker in
+            ), initial: true) { _, newTracker in
+                // Dismissing full-screen media can repeat the initial callback.
+                // Compare with the last transcript this timeline actually showed.
+                guard lastTracker != newTracker else { return }
+                let oldTracker = lastTracker ?? newTracker
+                lastTracker = newTracker
                 guard composer.messageEdit == nil else { return }
                 if host.drafts[oldTracker.taskID]?.taskID == newTracker.taskID, anchorSpace.anchorID == nil {
                     anchorSpace.anchorID = pendingPrompts.last?.timelineID
