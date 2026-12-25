@@ -15,10 +15,11 @@ final class AgentSimulators {
         let udid: String
     }
 
-    /// The simulators Xcode has, as last listed.
+    /// Apple simulators and configured Android virtual devices.
     private(set) var devices: [SimulatorDevice] = []
-    /// Whether Xcode's simulator frameworks loaded, once listed.
+    /// Whether either platform is available.
     private(set) var isAvailable = true
+    private(set) var androidProblem: String?
     /// The simulators each chat shows, by UDID, in the order they joined it.
     private(set) var shown: [String: [String]] = [:]
     /// Simulators the chat's agent has used in its current turn.
@@ -43,7 +44,14 @@ final class AgentSimulators {
     /// The session for a simulator, starting one when none is open.
     func session(udid: String) -> SimulatorSession? {
         if let session = sessions[udid] { return session }
-        guard let session = SimulatorSession(udid: udid) else { return nil }
+        let session: SimulatorSession
+        if udid.hasPrefix("android:") {
+            guard let device = devices.first(where: { $0.udid == udid }) else { return nil }
+            session = SimulatorSession(android: device)
+        } else {
+            guard let apple = SimulatorSession(udid: udid) else { return nil }
+            session = apple
+        }
         releaseUnused()
         sessions[udid] = session
         return session
@@ -110,14 +118,26 @@ final class AgentSimulators {
 
     // MARK: - Listing
 
-    /// Lists Xcode's simulators again, off the main thread: CoreSimulator can
+    /// Lists both platforms again, off the main thread: CoreSimulator can
     /// hold its lock for seconds while one shuts down.
     func refreshDevices() async {
         if let listing { return await listing.value }
         let task = Task {
-            let found = await Task.detached { (SimulatorKit.isAvailable, SimulatorKit.devices()) }.value
-            isAvailable = found.0
-            if found.1 != devices { devices = found.1 }
+            let apple = Task.detached { (SimulatorKit.isAvailable, SimulatorKit.devices()) }
+            let sdk = AndroidSDK.installed
+            var android: [SimulatorDevice] = []
+            do {
+                android = try await sdk?.devices() ?? []
+                androidProblem = nil
+                for device in android { sessions[device.udid]?.updateAndroid(device) }
+            } catch {
+                android = devices.filter(\.isAndroid)
+                androidProblem = error.localizedDescription
+            }
+            let (available, simulators) = await apple.value
+            isAvailable = available || sdk != nil
+            let found = simulators + android
+            if found != devices { devices = found }
             listing = nil
         }
         listing = task

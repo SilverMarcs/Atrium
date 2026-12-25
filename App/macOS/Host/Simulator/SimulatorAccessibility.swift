@@ -27,6 +27,15 @@ nonisolated final class SimulatorAccessibility: NSObject, @unchecked Sendable {
             frame.minY >= SimulatorAccessibility.statusBarHeight && frame.width > 0 && frame.height > 0
         }
 
+        init(role: String, label: String?, value: String?, identifier: String?, isEnabled: Bool, frame: CGRect) {
+            self.role = role
+            self.label = label
+            self.value = value
+            self.identifier = identifier
+            self.isEnabled = isEnabled
+            self.frame = frame
+        }
+
         fileprivate init(_ object: NSObject) {
             role = SimulatorAccessibility.role(of: object)
             label = SimulatorAccessibility.string(object, "accessibilityLabel")

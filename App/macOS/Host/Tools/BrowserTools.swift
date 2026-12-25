@@ -319,7 +319,7 @@ struct BrowserTools {
             return await AgentRecordings.summary(of: movie)
         }
         if recording?.isRecording == true { throw Failure("You're already recording; stop that first.") }
-        let started = try BrowserRecording(try browser(for: call))
+        let started = try ScreenRecording(try browser(for: call))
         browsers.recordings[caller] = started
         return "Recording to \(started.file.path(percentEncoded: false)). Stop it with action stop."
     }

@@ -160,7 +160,20 @@ nonisolated struct SimulatorDevice: Identifiable, Hashable, Sendable {
     let name: String
     /// Such as "iOS 27.0".
     let runtime: String
-    let state: State
+    var state: State
+    var connection: AndroidConnection?
+    var isAndroid: Bool { udid.hasPrefix("android:") }
+
+    init(avd: String, connection: AndroidConnection?) {
+        udid = "android:" + avd
+        name = avd
+        runtime = "Android"
+        state = connection == nil ? .shutdown : .booted
+        family = .other
+        isFoldable = false
+        self.connection = connection
+    }
+
     let family: Family
     /// Folds, like iPhone Duo, with a screen inside and one on its cover.
     let isFoldable: Bool

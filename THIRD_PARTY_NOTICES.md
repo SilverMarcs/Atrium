@@ -1,5 +1,13 @@
 # Third-party notices
 
+## scrcpy
+
+For Android emulators Diffs downloads the unmodified [scrcpy-server 4.0](https://github.com/Genymobile/scrcpy/releases/tag/v4.0).
+The Swift client implements its video and control protocols.
+
+Copyright (C) 2018 Genymobile. Copyright (C) 2018–2026 Romain Vimont.
+Licensed under the Apache License, Version 2.0, reproduced below.
+
 ## serve-sim
 
 The simulator screen, input, bezel and accessibility code in

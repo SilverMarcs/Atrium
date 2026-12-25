@@ -4,6 +4,24 @@ import Foundation
 import IOKit
 @preconcurrency import XPC
 
+/// Both the tab and the agent send the same normalized input.
+@MainActor
+protocol DeviceInput: AnyObject {
+    func touch(_ phase: SimulatorInput.Phase, at point: CGPoint, second: CGPoint?, edge: SimulatorInput.Edge)
+    func key(_ usage: UInt32, down: Bool)
+    func press(_ button: SimulatorInput.Button, down: Bool)
+    func press(_ button: SimulatorInput.Button, hold: TimeInterval)
+    func flush() async
+}
+
+extension DeviceInput {
+    func touch(_ phase: SimulatorInput.Phase, at point: CGPoint, second: CGPoint? = nil) {
+        touch(phase, at: point, second: second, edge: .none)
+    }
+
+    func press(_ button: SimulatorInput.Button) { press(button, hold: 0.1) }
+}
+
 /// Touches, keys and hardware buttons for one simulator, in the order they're
 /// sent. Points are fractions of the screen as the simulator draws it, upright
 /// (0,0 top left, 1,1 bottom right), whichever way the device is turned.
@@ -13,7 +31,7 @@ import IOKit
 /// the older Indigo keyboard. Simulators without it (Xcode 26) get Indigo
 /// messages through SimulatorKit's legacy HID client, as serve-sim
 /// (https://github.com/EvanBacon/serve-sim, Apache-2.0) sends them.
-nonisolated final class SimulatorInput: @unchecked Sendable {
+nonisolated final class SimulatorInput: DeviceInput, @unchecked Sendable {
     enum Phase: UInt64 { case began = 0, moved = 1, ended = 2 }
 
     /// Which screen edge a touch starts at, for system gestures such as

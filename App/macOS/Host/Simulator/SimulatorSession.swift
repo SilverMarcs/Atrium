@@ -23,18 +23,39 @@ final class SimulatorSession {
     private(set) var isOpening = false
     @ObservationIgnored private var starting: Task<Void, Never>?
     @ObservationIgnored let screen: SimulatorScreen
-    @ObservationIgnored let input: SimulatorInput
+    @ObservationIgnored let input: any DeviceInput
+    var appleInput: SimulatorInput? { input as? SimulatorInput }
+    var android: AndroidEmulator? { input as? AndroidEmulator }
     @ObservationIgnored let chrome: SimulatorChrome
     /// A foldable's bezel around its inner screen, when Xcode has one.
     @ObservationIgnored let innerChrome: SimulatorChrome?
     /// CoreSimulator's `SimDevice`, which the screen, input and accessibility reads go through.
-    @ObservationIgnored nonisolated(unsafe) let simDevice: NSObject
+    @ObservationIgnored nonisolated(unsafe) let simDevice: NSObject?
     @ObservationIgnored private var notificationID: UInt?
     /// The elements the agent's latest snapshot named, by ref, in points.
-    @ObservationIgnored var refs: [String: SimulatorAccessibility.Element] = [:]
-    @ObservationIgnored var refsAreUpright = false
+    @ObservationIgnored var lastOutline: Outline?
     /// When an agent last used it, which keeps it open for a while when no chat shows it.
     @ObservationIgnored var lastAgentUse = Date.distantPast
+
+    init(android device: SimulatorDevice) {
+        udid = device.udid
+        self.device = device
+        simDevice = nil
+        let emulator = AndroidEmulator()
+        input = emulator
+        screen = SimulatorScreen(android: emulator)
+        chrome = .plain(screen: screen.pointSize)
+        innerChrome = nil
+        screen.attach(device.connection)
+    }
+
+    func updateAndroid(_ updated: SimulatorDevice) {
+        guard !isChangingPower, updated != device else { return }
+        device = updated
+        lastOutline = nil
+        screen.attach(device.connection)
+        if !isBooted, isRecording { Task { await stopRecording() } }
+    }
 
     init?(udid: String) {
         guard let simDevice = SimulatorKit.simDevice(udid: udid), let device = SimulatorDevice(device: simDevice) else { return nil }
@@ -42,13 +63,14 @@ final class SimulatorSession {
         self.device = device
         self.simDevice = simDevice
         screen = SimulatorScreen(device: simDevice)
-        input = SimulatorInput(device: simDevice)
+        let appleInput = SimulatorInput(device: simDevice)
+        input = appleInput
         chrome = SimulatorChrome.load(for: simDevice, screen: screen.pointSize)
         innerChrome = device.isFoldable ? SimulatorChrome.loadInner(for: simDevice) : nil
         screen.onInnerScreenChange = { [weak self] inner in
             guard let self else { return }
-            refs.removeAll()
-            input.touchScreen = screen.touchScreenID
+            lastOutline = nil
+            appleInput.touchScreen = screen.touchScreenID
             showsInnerScreen = inner
         }
         watchState()
@@ -59,7 +81,7 @@ final class SimulatorSession {
         unwatchState()
         recording?.interrupt()
         // The next session for this simulator starts upright, so the device does too.
-        if quarterTurns != 0 { input.rotate(to: .portrait) }
+        if quarterTurns != 0 { appleInput?.rotate(to: .portrait) }
     }
 
     var isBooted: Bool { device.state == .booted }
@@ -70,6 +92,19 @@ final class SimulatorSession {
         guard device.state == .shutdown else { return }
         isChangingPower = true
         defer { isChangingPower = false }
+        if device.isAndroid {
+            guard let sdk = AndroidSDK.installed else { throw SimulatorError("Install the Android SDK first.") }
+            device.state = .booting
+            do {
+                let connection = try await sdk.boot(device.name)
+                device = SimulatorDevice(avd: device.name, connection: connection)
+                screen.attach(connection)
+            } catch {
+                device.state = .shutdown
+                throw error
+            }
+            return
+        }
         try await SimulatorKit.simctl(["boot", udid])
         refreshState()
     }
@@ -78,6 +113,15 @@ final class SimulatorSession {
         guard device.state == .booted else { return }
         isChangingPower = true
         defer { isChangingPower = false }
+        if let connection = device.connection {
+            if isRecording { await stopRecording() }
+            await android?.restoreAutoRotation()?.value
+            try await connection.shutdown(avd: device.name)
+            screen.attach(nil)
+            device = SimulatorDevice(avd: device.name, connection: nil)
+            lastOutline = nil
+            return
+        }
         try await SimulatorKit.simctl(["shutdown", udid])
         refreshState()
     }
@@ -85,7 +129,7 @@ final class SimulatorSession {
     /// Follows the simulator booting and shutting down, whoever does it.
     private func watchState() {
         let selector = NSSelectorFromString("registerNotificationHandlerOnQueue:handler:")
-        guard simDevice.responds(to: selector) else { return }
+        guard let simDevice, simDevice.responds(to: selector) else { return }
         let handler: @convention(block) (NSDictionary?) -> Void = { [weak self] info in
             guard info?["notification"] as? String == "device_state" else { return }
             MainActor.assumeIsolated { self?.refreshState() }
@@ -97,14 +141,14 @@ final class SimulatorSession {
 
     private func unwatchState() {
         let selector = NSSelectorFromString("unregisterNotificationHandler:error:")
-        guard let notificationID, simDevice.responds(to: selector) else { return }
+        guard let notificationID, let simDevice, simDevice.responds(to: selector) else { return }
         typealias Unregister = @convention(c) (AnyObject, Selector, UInt, AutoreleasingUnsafeMutablePointer<NSError?>) -> ObjCBool
         var error: NSError?
         _ = unsafeBitCast(simDevice.method(for: selector), to: Unregister.self)(simDevice, selector, notificationID, &error)
     }
 
     private func refreshState() {
-        guard let updated = SimulatorDevice(device: simDevice) else { return }
+        guard let simDevice, let updated = SimulatorDevice(device: simDevice) else { return }
         if updated.state != .booted {
             quarterTurns = 0
             if isRecording { Task { await stopRecording() } }
@@ -123,7 +167,7 @@ final class SimulatorSession {
     private func followStartUp() {
         guard starting == nil else { return }
         isStarting = true
-        input.prepare()
+        appleInput?.prepare()
         starting = Task { [weak self] in
             let deadline = ContinuousClock.now + .seconds(30)
             while let self, !Task.isCancelled, ContinuousClock.now < deadline {
@@ -145,9 +189,10 @@ final class SimulatorSession {
 
     /// Turns the device a quarter turn, as Simulator's Rotate Left and Right do.
     func rotate(clockwise: Bool) {
-        refs.removeAll()
+        lastOutline = nil
+        if let android { return android.rotate(clockwise: clockwise) }
         quarterTurns = (quarterTurns + (clockwise ? 1 : 3)) % 4
-        input.rotate(to: orientation)
+        appleInput?.rotate(to: orientation)
     }
 
     private var orientation: SimulatorInput.Orientation {
@@ -178,12 +223,13 @@ final class SimulatorSession {
     func fold(to pose: FoldPose) {
         guard device.isFoldable else { return }
         screen.watch()
-        input.setHinge(degrees: pose.degrees)
+        appleInput?.setHinge(degrees: pose.degrees)
     }
 
     /// The bezel around the screen that shows: a foldable's inner screen has its own.
     var shownChrome: SimulatorChrome {
-        showsInnerScreen ? innerChrome ?? .plain(screen: screen.pointSize) : chrome
+        if android != nil { return .plain(screen: screen.pointSize) }
+        return showsInnerScreen ? innerChrome ?? .plain(screen: screen.pointSize) : chrome
     }
 
     /// How far the screen as stored is drawn turned clockwise, in quarter
@@ -227,41 +273,66 @@ final class SimulatorSession {
     /// Copies the Mac's clipboard text into the simulator's, for pasting there.
     func pasteMacClipboard() async {
         guard let text = NSPasteboard.general.string(forType: .string) else { return }
+        if let android {
+            try? android.paste(text)
+            return
+        }
         _ = try? await SimulatorKit.simctl(["pbcopy", udid], input: Data(text.utf8))
     }
 
     /// Light or dark, as the simulator is set.
     func appearance() async -> String? {
-        try? await SimulatorKit.simctl(["ui", udid, "appearance"])
+        if let connection = device.connection {
+            let night = try? await connection.shell("cmd", "uimode", "night")
+            return night?.hasSuffix("yes") == true ? "dark" : "light"
+        }
+        return try? await SimulatorKit.simctl(["ui", udid, "appearance"])
     }
 
     func setAppearance(_ appearance: String) async throws {
+        if let connection = device.connection {
+            _ = try await connection.shell("cmd", "uimode", "night", appearance == "dark" ? "yes" : "no")
+            return
+        }
         try await SimulatorKit.simctl(["ui", udid, "appearance", appearance])
     }
 
     func open(url: String) async throws {
         isOpening = true
         defer { isOpening = false }
-        try await SimulatorKit.simctl(["openurl", udid, url])
+        if let connection = device.connection {
+            let result = try await connection.shell("am", "start", "-a", "android.intent.action.VIEW", "-d", url)
+            if result.contains("Error:") { throw SimulatorError(result) }
+        } else {
+            try await SimulatorKit.simctl(["openurl", udid, url])
+        }
         await screen.waitUntilStill(minimum: .seconds(1))
     }
 
     func launch(bundleID: String) async throws {
         isOpening = true
         defer { isOpening = false }
-        try await SimulatorKit.simctl(["launch", udid, bundleID])
+        if let connection = device.connection {
+            let result = try await connection.shell("am", "start", "-a", "android.intent.action.MAIN", "-c",
+                                                    "android.intent.category.LAUNCHER", "-p", bundleID)
+            if result.contains("Error:") { throw SimulatorError(result) }
+        } else {
+            try await SimulatorKit.simctl(["launch", udid, bundleID])
+        }
         await screen.waitUntilStill(minimum: .seconds(1))
     }
 
     // MARK: - Recording
 
     /// Whether the screen is being recorded to a movie.
-    var isRecording: Bool { recording != nil }
+    var isRecording: Bool { recording != nil || androidRecording != nil }
+    private var androidRecording: ScreenRecording?
     /// The chat whose agent is recording, or nil while the user is.
     private(set) var recordingChat: String?
     @ObservationIgnored private var recordingFile: URL?
     @ObservationIgnored private var recordingLimit: Task<Void, Never>?
     private var recording: Process?
+    @ObservationIgnored private var recordingViewer: UUID?
 
     /// Records the screen to a movie until `stopRecording`, as `simctl io recordVideo` does,
     /// and returns where the movie lands: the user's on the Desktop; an agent's
@@ -269,7 +340,19 @@ final class SimulatorSession {
     /// `AgentRecordings.limit`.
     @discardableResult
     func startRecording(for chat: String? = nil) throws -> URL {
-        guard recording == nil, isBooted else { throw SimulatorError("\(device.name) is \(isBooted ? "already being recorded" : "shut down").") }
+        guard !isRecording, isBooted else { throw SimulatorError("\(device.name) is \(isBooted ? "already being recorded" : "shut down").") }
+        if android != nil {
+            let file = chat == nil
+                ? Self.desktopFile("Simulator Recording", device: device.name, extension: "mp4")
+                : try AgentRecordings.temporaryFile(in: "Diffs Simulator Recordings", extension: "mp4")
+            let viewer = screen.addViewer {}
+            defer { if androidRecording == nil { screen.removeViewer(viewer) } }
+            androidRecording = try ScreenRecording(file: file, points: turnedPointSize, limit: nil,
+                active: { [weak self] in self != nil }) { [weak screen] _ in await screen?.image() }
+            recordingViewer = viewer
+            beginRecording(for: chat)
+            return file
+        }
         let file = chat == nil
             ? Self.desktopFile("Simulator Recording", device: device.name, extension: "mov")
             : try AgentRecordings.temporaryFile(in: "Diffs Simulator Recordings", extension: "mov")
@@ -287,19 +370,31 @@ final class SimulatorSession {
         try process.run()
         recording = process
         recordingFile = file
+        beginRecording(for: chat)
+        return chat == nil ? file : Self.chatMovie(for: file)
+    }
+
+    private func beginRecording(for chat: String?) {
         recordingChat = chat
-        guard chat != nil else { return file }
+        guard chat != nil else { return }
         recordingLimit = Task { [weak self] in
             guard (try? await Task.sleep(for: AgentRecordings.limit)) != nil else { return }
             await self?.stopRecording()
         }
-        return Self.chatMovie(for: file)
     }
 
     /// Stops recording; the movie is written once `simctl` finishes it. An
     /// agent's is then scaled down to a 720p MP4 for chats.
     @discardableResult
     func stopRecording() async -> URL? {
+        if let androidRecording {
+            self.androidRecording = nil
+            recordingChat = nil
+            recordingLimit?.cancel()
+            if let recordingViewer { screen.removeViewer(recordingViewer) }
+            recordingViewer = nil
+            return await androidRecording.stop()
+        }
         guard let process = recording, let file = recordingFile else { return nil }
         let isAgents = recordingChat != nil
         recording = nil
@@ -342,7 +437,7 @@ final class SimulatorSession {
         guard isBooted else { throw SimulatorError("\(device.name) is shut down; boot it first.") }
         guard var image = await screen.image() else { throw SimulatorError("\(device.name) has drawn nothing yet.") }
         if screenTurns != 0 { image = Self.turned(image, quarterTurns: screenTurns) ?? image }
-        if points, screen.scale > 1 { image = Self.scaled(image, by: 1 / screen.scale) ?? image }
+        if points { image = Self.scaled(image, to: turnedPointSize) ?? image }
         let data = NSMutableData()
         guard let destination = CGImageDestinationCreateWithData(data, UTType.png.identifier as CFString, 1, nil) else {
             throw SimulatorError("Couldn't make the screenshot.")
@@ -367,9 +462,9 @@ final class SimulatorSession {
         return context.makeImage()
     }
 
-    private static func scaled(_ image: CGImage, by factor: CGFloat) -> CGImage? {
-        let width = Int((CGFloat(image.width) * factor).rounded())
-        let height = Int((CGFloat(image.height) * factor).rounded())
+    private static func scaled(_ image: CGImage, to size: CGSize) -> CGImage? {
+        let width = Int(size.width.rounded()), height = Int(size.height.rounded())
+        guard image.width != width || image.height != height else { return image }
         guard let context = CGContext(data: nil, width: width, height: height, bitsPerComponent: 8, bytesPerRow: 0,
                                       space: CGColorSpace(name: CGColorSpace.sRGB)!,
                                       bitmapInfo: CGImageAlphaInfo.premultipliedFirst.rawValue) else { return nil }

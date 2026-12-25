@@ -35,17 +35,17 @@ struct IntegrationsSettingsView: View {
                         SettingsSymbolBadge(symbolName: "globe", color: .blue)
                     }
                 }
-                Toggle(isOn: hasXcode ? $settings.isSimulatorEnabled : .constant(false)) {
+                Toggle(isOn: hasSimulatorTools ? $settings.isSimulatorEnabled : .constant(false)) {
                     Label {
                         Text("Simulator")
-                        Text(hasXcode
-                            ? "Agents can open and use iPhone and iPad simulators in tabs of the chat."
-                            : "Install Xcode to let agents use simulators.")
+                        Text(hasSimulatorTools
+                            ? "Agents can open and use Apple simulators and Android emulators in tabs of the chat."
+                            : "Install Xcode or the Android SDK to let agents use simulators.")
                     } icon: {
                         SettingsSymbolBadge(symbolName: "iphone", color: .indigo)
                     }
                 }
-                .disabled(!hasXcode)
+                .disabled(!hasSimulatorTools)
                 Toggle(isOn: $settings.isSecretRequestsEnabled) {
                     Label {
                         Text("Secret Requests")
@@ -71,5 +71,5 @@ struct IntegrationsSettingsView: View {
         }
     }
 
-    private var hasXcode: Bool { app.simulators.isAvailable }
+    private var hasSimulatorTools: Bool { app.simulators.isAvailable }
 }

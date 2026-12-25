@@ -13,6 +13,7 @@ struct SimulatorZoomView: NSViewRepresentable {
     private let showsInnerScreen: Bool
     private let screenTurns: Int
     private let isBooted: Bool
+    private let androidSize: CGSize?
 
     init(tab: SimulatorTab, session: SimulatorSession, showsBezel: Bool) {
         self.tab = tab
@@ -22,6 +23,7 @@ struct SimulatorZoomView: NSViewRepresentable {
         showsInnerScreen = session.showsInnerScreen
         screenTurns = session.screenTurns
         isBooted = session.isBooted
+        androidSize = session.android?.pointSize
     }
 
     func makeNSView(context: Context) -> SimulatorScrollView {
@@ -37,6 +39,7 @@ struct SimulatorZoomView: NSViewRepresentable {
         display.session = session
         display.showsBezel = showsBezel
         display.showsInnerScreen = showsInnerScreen
+        display.androidSize = androidSize
         display.isBooted = isBooted
         display.quarterTurns = screenTurns
         view.update(deviceSize: display.deviceSize, zoom: zoom, animated: context.transaction.animation != nil)

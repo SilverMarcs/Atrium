@@ -229,7 +229,7 @@ final class HostServer {
         ).tools)
         tools.register(BrowserTools(browsers: browsers).tools, isEnabled: { $0.isBrowserEnabled })
         tools.register(PullRequestTools(watcher: pullRequestWatcher, tracker: pullRequests, integrations: integrations).tools)
-        // Once simulators are listed, a Mac without Xcode stops offering their tools.
+        // Once simulators are listed, a Mac without either SDK stops offering their tools.
         tools.register(SimulatorTools(simulators: simulators).tools, isEnabled: { [simulators] in
             $0.isSimulatorEnabled && simulators.isAvailable
         })

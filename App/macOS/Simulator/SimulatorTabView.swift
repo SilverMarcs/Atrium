@@ -31,8 +31,8 @@ struct SimulatorTabView: View {
     @ViewBuilder
     private var content: some View {
         if !app.simulators.isAvailable {
-            ContentUnavailableView("Simulators Need Xcode", systemImage: "xmark.octagon",
-                                   description: Text("Install Xcode to show and use simulators here."))
+            ContentUnavailableView("No Simulator Tools", systemImage: "xmark.octagon",
+                                   description: Text("Install Xcode or the Android SDK to use simulators here."))
         } else if let session = tab.session {
             // The controls sit right below the device, the two kept together in the middle.
             VStack(spacing: 0) {
@@ -42,6 +42,12 @@ struct SimulatorTabView: View {
         } else {
             ContentUnavailableView {
                 Label("No Simulator", systemImage: NewTabKind.simulator.systemImage)
+            } description: {
+                if let problem = app.simulators.androidProblem {
+                    Text(problem)
+                } else if AndroidSDK.installed != nil, !app.simulators.devices.contains(where: \.isAndroid) {
+                    Text("For Android, create a virtual device in Android Studio’s Device Manager.")
+                }
             } actions: {
                 SimulatorPicker(tab: tab) {
                     Text("Choose Simulator")
@@ -55,9 +61,9 @@ struct SimulatorTabView: View {
         SimulatorZoomView(tab: tab, session: session, showsBezel: showsBezel)
             .opacity(session.isBooted ? 1 : 0.35)
             .overlay(alignment: .bottom) {
-                if session.isBooted, session.isStarting || session.isOpening {
+                if session.isBooted, session.isStarting || session.isOpening || session.android?.connecting == true {
                     Label {
-                        Text(session.isStarting ? "iOS is starting…" : "Opening app…")
+                        Text(session.android?.connecting == true ? "Connecting to Android…" : session.isStarting ? "iOS is starting…" : "Opening app…")
                     } icon: {
                         ProgressView().controlSize(.mini)
                     }
@@ -73,7 +79,18 @@ struct SimulatorTabView: View {
             .animation(.easeOut(duration: 0.2), value: session.isStarting || session.isOpening)
             // Over the device, so it takes no more room than the device does.
             .overlay {
-                if !session.isBooted {
+                if let android = session.android, let error = android.problem {
+                    ContentUnavailableView {
+                        Label("Android Connection", systemImage: "exclamationmark.triangle")
+                    } description: {
+                        Text(error)
+                    } actions: {
+                        Button("Retry") {
+                            android.disconnect()
+                            android.prepare()
+                        }
+                    }
+                } else if !session.isBooted {
                     ContentUnavailableView {
                         Label(session.device.name, systemImage: session.device.symbol)
                     } description: {
@@ -124,7 +141,14 @@ struct SimulatorControls: View {
         GlassEffectContainer {
             HStack(spacing: 8) {
                 group {
+                    if let android = session.android {
+                        control("Back", "chevron.left") { tab.userActs { android.navigate(.back) } }
+                    }
                     control("Home (⇧⌘H)", "house") { tab.userActs { session.input.press(.home) } }
+                    if let android = session.android {
+                        control("Recents", "square.on.square") { tab.userActs { android.navigate(.recents) } }
+                        divider
+                    }
                     control("Save Screenshot to Desktop", "camera.viewfinder") { saveScreenshot() }
                     control(!session.isRecording ? "Record Screen" : session.recordingChat == nil ? "Stop Recording and Save to Desktop" : "Stop the Agent's Recording",
                             session.isRecording ? "stop.circle.fill" : "record.circle", tint: session.isRecording ? .red : nil) {
@@ -218,7 +242,7 @@ private struct SimulatorControlSymbol: View {
 
 // MARK: - Picker
 
-/// A menu of Xcode's simulators, booted first, that shows the chosen one in the tab.
+/// A menu of Apple simulators and Android emulators, booted first, that shows the chosen one in the tab.
 struct SimulatorPicker<Title: View>: View {
     let tab: SimulatorTab
     @ViewBuilder let label: Title
@@ -356,7 +380,9 @@ struct SimulatorMoreMenu: View {
 
             Section("Buttons") {
                 Button("Side Button", systemImage: "lock") { tab.userActs { session?.input.press(.lock) } }
-                Button("Siri", systemImage: "waveform") { tab.userActs { session?.input.press(.siri) } }
+                if session?.android == nil {
+                    Button("Siri", systemImage: "waveform") { tab.userActs { session?.input.press(.siri) } }
+                }
                 Button("Volume Up", systemImage: "speaker.plus") { tab.userActs { session?.input.press(.volumeUp) } }
                 Button("Volume Down", systemImage: "speaker.minus") { tab.userActs { session?.input.press(.volumeDown) } }
             }

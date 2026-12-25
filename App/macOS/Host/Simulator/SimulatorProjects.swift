@@ -3,7 +3,7 @@ import Foundation
 /// Whether a project holds an app that runs in a simulator, so the
 /// + offers simulator tabs in its chats: an Xcode project with an iOS,
 /// visionOS, tvOS or watchOS target (a Mac-only one doesn't count), a Tuist
-/// or XcodeGen project for one of those, or an Expo or React Native app.
+/// or XcodeGen project for one of those, an Android app, or an Expo or React Native app.
 /// Flutter, Capacitor and Kotlin Multiplatform apps count through the
 /// Xcode project in their `ios` or `iosApp` folder.
 nonisolated enum SimulatorProjects {
@@ -34,6 +34,12 @@ nonisolated enum SimulatorProjects {
                 if tuistProjectTargetsSimulator(entry) { return true }
             case "project.yml":
                 if xcodeGenProjectTargetsSimulator(entry) { return true }
+            case "build.gradle", "build.gradle.kts":
+                if FileManager.default.fileExists(atPath: folder.appending(path: "src/main/AndroidManifest.xml").path),
+                   let gradle = read(entry), gradle.contains("android.application") {
+                    return true
+                }
+                if FileManager.default.fileExists(atPath: folder.appending(path: "app/src/main/AndroidManifest.xml").path) { return true }
             case "package.json":
                 if isMobileJavaScriptApp(entry) { return true }
             default:
@@ -82,7 +88,7 @@ nonisolated enum SimulatorProjects {
         guard let data = try? Data(contentsOf: manifest),
               let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else { return false }
         let dependencies = ["dependencies", "devDependencies"].flatMap { Array((json[$0] as? [String: Any] ?? [:]).keys) }
-        return dependencies.contains { $0 == "expo" || $0 == "react-native" || $0 == "@capacitor/ios" }
+        return dependencies.contains { $0 == "expo" || $0 == "react-native" || $0 == "@capacitor/ios" || $0 == "@capacitor/android" }
     }
 
     private static func read(_ file: URL) -> String? {

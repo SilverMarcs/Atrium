@@ -56,7 +56,7 @@ nonisolated enum SimulatorKeys {
     }
 
     /// Presses a key with modifiers held, then lets them all go.
-    static func press(_ usage: UInt32, modifiers: [UInt32] = [], on input: SimulatorInput) async {
+    @MainActor static func press(_ usage: UInt32, modifiers: [UInt32] = [], on input: any DeviceInput) async {
         for modifier in modifiers { input.key(modifier, down: true) }
         input.key(usage, down: true)
         input.key(usage, down: false)

@@ -52,6 +52,14 @@ The host runs one MCP server with one set of tools, and what a caller may use de
 
 Each provider requires its CLI to be installed separately. Codex conversations use its shared app-server and item events. Claude conversations use `--bg`, a local supervisor connection, and authenticated HTTP hooks delivered directly to Diffs. Antigravity conversations use `agy acp`, its Agent Client Protocol server, which Diffs runs as one child process for all of them; What ACP lacks, forking, rewinding, renaming and deleting conversations, Diffs asks of the server's own local language server, as Antigravity's terminal app does; side chats are forks Diffs deletes when they end. Its permission modes are the ones Antigravity's ACP server offers, plus Full Access, which runs in Antigravity's Default mode while Diffs approves every tool request.
 
+## Simulator tabs
+
+Enable **Settings → Integrations → Simulator**, then choose **+ → Simulator** in a local mobile project. Apple simulators use the selected Xcode. For Android, install Android Emulator and SDK Platform-Tools and create a virtual device in Android Studio’s Device Manager. Diffs checks `ANDROID_HOME`, `ANDROID_SDK_ROOT`, `~/Library/Android/sdk` and Homebrew’s Android SDK locations.
+
+The first Android connection downloads [scrcpy-server 4.0](https://github.com/Genymobile/scrcpy/releases/tag/v4.0) from GitHub and verifies its SHA-256. Diffs runs it inside the emulator and decodes the video on the Mac. You can attach to a running emulator or boot one in the tab. Closing the tab leaves the emulator running. Choose **Shut Down** to stop it.
+
+Agents use the same `simulator_list`, `simulator_open`, `simulator_snapshot`, `simulator_wait_for`, `simulator_act`, `simulator_record` and `simulator_close` tools on both platforms. Pass the listed ID unchanged as `udid`, including the `android:` prefix and the AVD name’s casing. Use the Android package name for `bundle_id` when launching an app and for `app` when waiting for it. Android adds `back` and `recents` to the button actions.
+
 ## Repository layout
 
 - `App/Shared`, compiled into both apps: `Protocol` is what hosts and clients say to each other and the encrypted channels they say it over; `Client` connects to hosts and keeps what each one reports; the rest is SwiftUI shared by both apps.

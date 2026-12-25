@@ -24,7 +24,7 @@ struct SimulatorTools {
         [
             Tool(
                 name: "simulator_list",
-                description: "Lists Xcode's simulators with their UDIDs and states, and which ones your chat shows.",
+                description: "Lists Apple simulators and Android emulators with their IDs (udid) and states, and which ones your chat shows.",
                 properties: [:], audience: .localAgents, readsOnly: true, run: list
             ),
             Tool(
@@ -33,10 +33,11 @@ struct SimulatorTools {
                     Shows a simulator in a tab of your chat, booting it if it's off, where the user watches it live and \
                     can use it; each simulator gets its own tab. Open the simulator you run an app in for the user, as soon as you have its UDID; skip \
                     it for experiments the user didn't ask to watch and pass the UDID to the other simulator_* tools. \
+                    Use simulator_list for IDs. Pass Android IDs (android:AVD_Name) unchanged as udid. \
                     Drive simulators with simulator_snapshot and simulator_act, not computer use, unless the user names \
                     another tool.
                     """,
-                properties: ["udid": ToolSchema.string()],
+                properties: ["udid": ToolSchema.string("Apple UDID or android:AVD_Name from simulator_list.")],
                 required: ["udid"], audience: .localAgents, alwaysLoads: true, reply: open
             ),
             Tool(
@@ -56,7 +57,7 @@ struct SimulatorTools {
                 description: "Waits for all given conditions on the accessibility screen and returns its snapshot. Use for delayed transitions or results.",
                 properties: [
                     "udid": Self.udidProperty,
-                    "app": ToolSchema.string("Frontmost app name as in the snapshot."),
+                    "app": ToolSchema.string("Frontmost app as in the snapshot, a package name on Android."),
                     "text": ToolSchema.string("Part of a label or value."),
                     "text_gone": ToolSchema.string("No longer in a label or value."),
                     "identifier": ToolSchema.string("Exact accessibility identifier."),
@@ -94,9 +95,9 @@ struct SimulatorTools {
                     "key": ToolSchema.string("For key: return, escape, delete, tab, space, an arrow, or a character."),
                     "modifiers": ["type": "array", "items": ToolSchema.choice(["command", "shift", "option", "control"]),
                                   "description": "For key."],
-                    "button": ToolSchema.choice(SimulatorInput.Button.named.keys.sorted()),
+                    "button": ToolSchema.choice(SimulatorInput.Button.named.keys.sorted() + ["back", "recents"], "Back and Recents are Android only. Siri is Apple only."),
                     "url": ToolSchema.string("For open_url: a web address or deep link."),
-                    "bundle_id": ToolSchema.string("For launch."),
+                    "bundle_id": ToolSchema.string("For launch, the Apple bundle ID or Android package name."),
                     "snapshot": ToolSchema.boolean("Default true."),
                     "screenshot": ToolSchema.boolean("Also return a PNG."),
                 ],
@@ -123,20 +124,22 @@ struct SimulatorTools {
     // MARK: - Tools
 
     private func list(_ call: ToolCall) async throws -> String {
-        try requireXcode()
         await simulators.refreshDevices()
         let shown = call.caller.flatMap { simulators.shown[$0] } ?? []
-        let lines = simulators.devices.map { device in
+        var lines = simulators.devices.map { device in
             "- \(device.name) (\(device.runtime)), \(device.state.title.lowercased()): \(device.udid)"
                 + (shown.contains(device.udid) ? " ← your chat shows this one" : "")
         }
-        return lines.isEmpty ? "Xcode has no simulators." : lines.joined(separator: "\n")
+        if let problem = simulators.androidProblem { lines.append("Android: " + problem) }
+        else if !simulators.devices.contains(where: \.isAndroid) {
+            lines.append(AndroidSDK.installed == nil ? "Android SDK not found." : "No Android AVDs. Create one in Android Studio’s Device Manager.")
+        }
+        return lines.joined(separator: "\n")
     }
 
     private func open(_ call: ToolCall) async throws -> Reply {
-        try requireXcode()
         let caller = try call.requiredCaller()
-        let udid = try call.required("udid").uppercased()
+        let udid = try await resolve(call.required("udid"))
         try simulators.noteAgentUse(of: udid, by: caller)
         guard let session = simulators.show(udid, in: caller) else {
             throw Failure("No simulator has UDID \(udid); simulator_list lists them.")
@@ -145,17 +148,22 @@ struct SimulatorTools {
             do { try await session.boot() } catch { throw Failure("\(session.device.name) didn't boot: \(error.localizedDescription)") }
         }
         await simulators.refreshDevices()
-        session.input.prepare()
-        session.prepareReading()
+        if let android = session.android {
+            session.screen.watch()
+            _ = try await android.ready()
+        } else {
+            session.appleInput?.prepare()
+            session.prepareReading()
+        }
         let size = session.turnedPointSize
         return Reply(text: """
             Your chat shows \(session.device.name) in a tab (\(session.device.runtime), \(session.device.state.title.lowercased()), \
-            UDID \(udid)). Its screen is \(Int(size.width))×\(Int(size.height)) points. Read it with simulator_snapshot.
+            UDID \(udid)\(session.device.connection.map { ", ADB " + $0.serial } ?? "")). Its screen is \(Int(size.width))×\(Int(size.height)) points. Read it with simulator_snapshot.
             """)
     }
 
     private func snapshot(_ call: ToolCall) async throws -> Reply {
-        let session = try bootedSession(call)
+        let session = try await bootedSession(call)
         return try await reply(for: session, outline: true, screenshot: call.bool("screenshot") == true)
     }
 
@@ -165,7 +173,9 @@ struct SimulatorTools {
         guard app != nil || text != nil || gone != nil || id != nil || idGone != nil else {
             throw Failure("Give app, text, text_gone, identifier or identifier_gone.")
         }
-        let session = try bootedSession(call)
+        let session = try await bootedSession(call)
+        let viewer = session.device.isAndroid ? session.screen.addViewer {} : nil
+        defer { if let viewer { session.screen.removeViewer(viewer) } }
         let seconds = min(max(call.double("timeout_seconds") ?? 10, 0.5), 60)
         let deadline = Date().addingTimeInterval(seconds)
         var last: SimulatorSession.Outline?
@@ -198,8 +208,28 @@ struct SimulatorTools {
     }
 
     private func act(_ call: ToolCall) async throws -> Reply {
-        let session = try bootedSession(call)
-        session.screen.watch()
+        let session = try await bootedSession(call)
+        // Android input shares the video connection. Keep it alive for the
+        // entire batch, even if the tab is hidden past the idle timeout.
+        let viewer = session.device.isAndroid ? session.screen.addViewer {} : nil
+        defer { if let viewer { session.screen.removeViewer(viewer) } }
+        if session.android == nil { session.screen.watch() }
+
+        let stream = session.android?.stream
+        func checkConnection() throws {
+            guard let android = session.android else { return }
+            guard let stream, stream === android.stream, !stream.closed else {
+                throw Failure("Android disconnected. Check the screen before repeating the action.")
+            }
+        }
+        func perform(_ step: ToolCall) async throws -> String? {
+            if let caller = call.caller { try simulators.noteAgentUse(of: session.udid, by: caller) }
+            try checkConnection()
+            let note = try await self.perform(step, on: session)
+            try checkConnection()
+            return note
+        }
+
         func settle(after action: String?) async {
             switch action {
             case "open_url", "launch": break // Already settled while showing launch progress.
@@ -213,23 +243,21 @@ struct SimulatorTools {
             // Refs from the snapshot before the batch serve every step; checks catch any that moved.
             for (index, step) in steps.enumerated() {
                 do {
-                    // The user may take the simulator between steps.
-                    if let caller = call.caller { try simulators.noteAgentUse(of: session.udid, by: caller) }
-                    let note = try await perform(ToolCall(arguments: step, credential: call.credential, caller: call.caller), on: session)
+                    let note = try await perform(ToolCall(arguments: step, credential: call.credential, caller: call.caller))
                     if let note { notes.append("Step \(index + 1): \(note)") }
                 } catch {
-                    session.refs = [:]
+                    session.lastOutline = nil
                     let done = index == 0 ? "No step ran" : index == 1 ? "Step 1 ran" : "Steps 1–\(index) ran"
                     let after = try? await session.outline()
                     throw Failure("\(done); step \(index + 1) stopped the batch: \(error.localizedDescription)" + (after.map { "\n\n" + $0 } ?? ""))
                 }
                 if index < steps.count - 1 { await settle(after: step["action"] as? String) }
             }
-        } else if let note = try await perform(call, on: session) {
+        } else if let note = try await perform(call) {
             notes.append(note)
         }
         // Refs name what was on screen before; the action may have moved it.
-        session.refs = [:]
+        session.lastOutline = nil
 
         let outline = call.bool("snapshot") ?? true
         let screenshot = call.bool("screenshot") == true
@@ -237,7 +265,12 @@ struct SimulatorTools {
         // Lets the screen settle: animations, keyboards, loads.
         let lastStep = (call.arguments["steps"] as? [[String: Any]])?.last
         await settle(after: lastStep?["action"] as? String ?? call.string("action"))
-        var result = try await reply(for: session, outline: outline, screenshot: screenshot)
+        var result: Reply
+        do {
+            result = try await reply(for: session, outline: outline, screenshot: screenshot)
+        } catch where session.android != nil && !Task.isCancelled {
+            return Reply(text: (notes + ["Action sent. Couldn't read the result. Use simulator_snapshot before repeating it."]).joined(separator: "\n"))
+        }
         if !notes.isEmpty { result.text = notes.joined(separator: "\n") + "\n\n" + result.text }
         return result
     }
@@ -250,7 +283,13 @@ struct SimulatorTools {
 
         /// The element's middle or the point given, in points.
         func target() async throws -> CGPoint? {
-            if let ref = call.string("ref") { return try await session.point(ref: ref) }
+            if let ref = call.string("ref") {
+                let point = try await session.point(ref: ref)
+                // Android re-reads the screen to validate refs. Control can
+                // change hands while that read is in flight.
+                if let caller = call.caller { try simulators.noteAgentUse(of: session.udid, by: caller) }
+                return point
+            }
             guard let x = call.double("x"), let y = call.double("y") else { return nil }
             guard (0...size.width).contains(x), (0...size.height).contains(y) else {
                 throw Failure("(\(x), \(y)) is off the screen, which is \(Int(size.width))×\(Int(size.height)) points.")
@@ -285,6 +324,13 @@ struct SimulatorTools {
         case "set_value":
             guard let ref = call.string("ref") else { throw Failure("set_value needs the slider's ref.") }
             guard let percent = call.double("value"), (0...100).contains(percent) else { throw Failure("set_value needs a value from 0 to 100.") }
+            if session.android != nil {
+                let slider = try session.element(ref: ref)
+                guard slider.role == "Slider" else { throw Failure("set_value needs a slider.") }
+                guard let center = try await target() else { throw Failure("No slider found.") }
+                try await session.tap(at: CGPoint(x: slider.frame.minX + slider.frame.width * percent / 100, y: center.y))
+                return "Tapped \(ref) at \(Int(percent))% of its width. Android doesn't report the exact value."
+            }
             let landed = try await session.setSlider(try session.element(ref: ref), to: percent)
             return "\(ref) reads \(Int(landed.rounded()))%" + (abs(landed - percent) > 0.5 ? ", the nearest step." : ".")
         case "type":
@@ -294,6 +340,7 @@ struct SimulatorTools {
                 // Lets the field take focus and its keyboard come up.
                 try await Task.sleep(for: .milliseconds(400))
             }
+            if let caller = call.caller { try simulators.noteAgentUse(of: session.udid, by: caller) }
             try await session.type(text, submit: call.bool("submit") == true)
         case "key":
             let key = try call.required("key")
@@ -302,6 +349,12 @@ struct SimulatorTools {
             await SimulatorKeys.press(stroke.usage, modifiers: modifiers + (stroke.shift ? [SimulatorKeys.shift] : []), on: session.input)
         case "button":
             let name = try call.required("button")
+            if let android = session.android, name == "back" || name == "recents" {
+                android.navigate(name == "back" ? .back : .recents)
+                await android.flush()
+                break
+            }
+            if session.android != nil, name == "siri" { throw Failure("Siri is only available on Apple simulators.") }
             guard let button = SimulatorInput.Button.named[name] else {
                 throw Failure("button is one of \(SimulatorInput.Button.named.keys.sorted().joined(separator: ", ")).")
             }
@@ -310,6 +363,7 @@ struct SimulatorTools {
         case "rotate":
             session.rotate(clockwise: call.string("direction") != "left")
             await session.input.flush()
+            if let problem = session.android?.problem { throw Failure(problem) }
         case "open_url":
             do { try await session.open(url: try call.required("url")) } catch let failure as Failure { throw failure } catch {
                 throw Failure("The simulator couldn't open it: \(error.localizedDescription)")
@@ -330,7 +384,11 @@ struct SimulatorTools {
     private func reply(for session: SimulatorSession, outline: Bool, screenshot: Bool) async throws -> Reply {
         var text = ""
         if outline {
-            do { text = try await session.outline() } catch { throw Failure("Couldn't read the screen: \(error.localizedDescription)") }
+            do { text = try await session.outline() } catch {
+                guard screenshot, session.android != nil else { throw Failure("Couldn't read the screen: \(error.localizedDescription)") }
+                session.lastOutline = nil
+                text = error.localizedDescription
+            }
         }
         var png: Data?
         if screenshot {
@@ -353,7 +411,7 @@ struct SimulatorTools {
             return await AgentRecordings.summary(of: movie)
         }
         if let recording { throw Failure("You're already recording \(recording.device.name); stop that first.") }
-        let session = try bootedSession(call)
+        let session = try await bootedSession(call)
         do {
             let movie = try session.startRecording(for: caller)
             return "Recording \(session.device.name) to \(movie.path(percentEncoded: false)). Stop it with action stop."
@@ -364,10 +422,15 @@ struct SimulatorTools {
 
     private func close(_ call: ToolCall) async throws -> String {
         let caller = try call.requiredCaller()
-        let named = call.string("udid")?.uppercased()
-        guard let session = named.flatMap(simulators.session(udid:)) ?? simulators.session(for: caller) else {
-            return "Your chat shows no simulator."
-        }
+        let session: SimulatorSession
+        if let named = call.string("udid") {
+            let id = await resolve(named)
+            guard let found = simulators.session(udid: id) else { throw Failure("Unknown simulator. Use simulator_list.") }
+            session = found
+        } else if let current = simulators.session(for: caller) {
+            session = current
+        } else { return "Your chat shows no simulator." }
+        if call.bool("shutdown") == true { try simulators.noteAgentUse(of: session.udid, by: caller) }
         simulators.close(session.udid, in: caller)
         if call.bool("shutdown") == true {
             try await session.shutDown()
@@ -378,17 +441,21 @@ struct SimulatorTools {
 
     // MARK: - Helpers
 
-    private func requireXcode() throws {
-        guard SimulatorKit.isAvailable else { throw Failure("Simulators need Xcode, which this Mac doesn't have selected.") }
+    /// Preserve case in AVD names. Accept a running emulator's ADB serial too.
+    private func resolve(_ id: String) async -> String {
+        if let uuid = UUID(uuidString: id) { return uuid.uuidString }
+        await simulators.refreshDevices()
+        return simulators.devices.first { $0.connection?.serial == id }?.udid ?? id
     }
 
     /// The booted simulator the call names, or else the one its chat shows.
-    private func bootedSession(_ call: ToolCall) throws -> SimulatorSession {
+    private func bootedSession(_ call: ToolCall) async throws -> SimulatorSession {
         let session: SimulatorSession
-        if let udid = call.string("udid")?.uppercased() {
+        if let named = call.string("udid") {
+            let udid = await resolve(named)
             guard let found = simulators.session(udid: udid) else { throw Failure("No simulator has UDID \(udid); simulator_list lists them.") }
             if let caller = call.caller { try simulators.noteAgentUse(of: udid, by: caller) }
-            if found.lastAgentUse == .distantPast { found.input.prepare() }
+            if found.lastAgentUse == .distantPast { found.appleInput?.prepare() }
             found.lastAgentUse = .now
             session = found
         } else {
@@ -400,6 +467,11 @@ struct SimulatorTools {
             session = found
         }
         guard session.isBooted else { throw Failure("\(session.device.name) is shut down; boot it with simulator_open.") }
+        if let android = session.android {
+            session.screen.watch()
+            _ = try await android.ready()
+            if let caller = call.caller { try simulators.noteAgentUse(of: session.udid, by: caller) }
+        }
         return session
     }
 

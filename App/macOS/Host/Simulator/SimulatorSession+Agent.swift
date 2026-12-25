@@ -15,8 +15,7 @@ extension SimulatorSession {
 
     /// A wait may read many screens. Only the one returned to the agent replaces its refs.
     func publish(_ outline: Outline) -> String {
-        refs = outline.refs
-        refsAreUpright = outline.upright
+        lastOutline = outline
         return outline.text
     }
 
@@ -25,8 +24,12 @@ extension SimulatorSession {
     }
 
     func readOutline(deadline: Date = .distantFuture) async throws -> Outline {
-        let device = simDevice
-        let snapshot = try await Task.detached { try SimulatorAccessibility.shared.snapshot(of: device, deadline: deadline) }.value
+        let snapshot: SimulatorAccessibility.Snapshot
+        if let android {
+            snapshot = try await android.snapshot(deadline: deadline)
+        } else if let device = simDevice {
+            snapshot = try await Task.detached { try SimulatorAccessibility.shared.snapshot(of: device, deadline: deadline) }.value
+        } else { throw SimulatorError("No simulator attached.") }
         let size = turnedPointSize
         // Keep frames in the app's coordinate system for both clipping and AX hit testing.
         // Only the final touch needs converting to the turned display.
@@ -35,7 +38,7 @@ extension SimulatorSession {
             && abs(snapshot.bounds.height - upright.height) < 1
         let bounds = CGRect(origin: .zero, size: refsAreUpright ? upright : size)
         var lines = ["\(self.device.name) (\(self.device.runtime)), \(Int(size.width))×\(Int(size.height)) points"
-            + (screenTurns % 2 == 1 ? ", landscape" : "")]
+            + (size.width > size.height ? ", landscape" : "")]
         if let app = snapshot.app { lines.append("App: \(app)") }
         if refsAreUpright { lines.append("The app has not rotated with the screen. Its interface is \(Int(upright.width))×\(Int(upright.height)) points.") }
         lines.append("")
@@ -68,12 +71,12 @@ extension SimulatorSession {
 
     /// Reads the screen once in the background, so the agent's first snapshot is quick.
     func prepareReading() {
-        let device = simDevice
+        guard let device = simDevice else { return }
         Task.detached(priority: .utility) { SimulatorAccessibility.shared.prepare(device) }
     }
 
     func element(ref: String) throws -> SimulatorAccessibility.Element {
-        guard let element = refs[ref] else {
+        guard let element = lastOutline?.refs[ref] else {
             throw SimulatorError("No element \(ref) in the latest snapshot; take a new one with simulator_snapshot.")
         }
         return element
@@ -86,12 +89,18 @@ extension SimulatorSession {
         let element = try element(ref: ref)
         let point = CGPoint(x: element.frame.midX, y: element.frame.midY)
         let touch: CGPoint
-        switch refsAreUpright ? screenTurns : 0 {
+        switch lastOutline?.upright == true ? screenTurns : 0 {
         case 1: touch = CGPoint(x: screen.pointSize.height - point.y, y: point.x)
         case 3: touch = CGPoint(x: point.y, y: screen.pointSize.width - point.x)
         default: touch = point
         }
-        let device = simDevice
+        if let android {
+            let app = lastOutline?.app
+            let current = try await android.snapshot()
+            try current.validateAndroidTarget(element, ref: ref, app: app)
+            return touch
+        }
+        guard let device = simDevice else { throw SimulatorError("No simulator attached.") }
         guard let hit = await Task.detached(operation: { SimulatorAccessibility.shared.element(at: point, of: device) }).value,
               hit.frame.width > 0 else { return touch }
         let target = element.frame.insetBy(dx: -2, dy: -2), found = hit.frame.insetBy(dx: -2, dy: -2)
@@ -170,6 +179,9 @@ extension SimulatorSession {
                 try Task.checkCancellation()
                 await SimulatorKeys.press(stroke.usage, modifiers: stroke.shift ? [SimulatorKeys.shift] : [], on: input)
             }
+        } else if let android {
+            try android.paste(text)
+            await input.flush()
         } else {
             try await SimulatorKit.simctl(["pbcopy", udid], input: Data(text.utf8))
             try Task.checkCancellation()
@@ -185,7 +197,7 @@ extension SimulatorSession {
     /// returns where it landed: sliders that move in steps stop at the nearest.
     func setSlider(_ slider: SimulatorAccessibility.Element, to percent: Double) async throws -> Double {
         guard var current = Self.percent(slider.value) else { throw SimulatorError("It has no value to set; tap or swipe it instead.") }
-        let device = simDevice
+        guard let device = simDevice else { throw SimulatorError("Use a swipe to adjust an Android slider.") }
         let up = percent > current
         var frame = slider.frame
         func adjust(up: Bool, step: Bool) async -> Double? {

@@ -77,7 +77,7 @@ final class AgentBrowsers {
     private var chats: [String: BrowserTabs] = [:]
     /// Each chat's latest recording by its agent, kept once stopped so
     /// stopping again returns its movie, until the chat closes.
-    @ObservationIgnored var recordings: [String: BrowserRecording] = [:]
+    @ObservationIgnored var recordings: [String: ScreenRecording] = [:]
     /// Closes tabs left idle, while any are open.
     @ObservationIgnored private var idleSweep: Task<Void, Never>?
 

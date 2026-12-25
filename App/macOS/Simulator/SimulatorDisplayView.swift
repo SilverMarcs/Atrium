@@ -17,13 +17,16 @@ import QuartzCore
 /// contents, redrawn whenever the simulator draws.
 final class SimulatorDisplayView: NSView {
     var session: SimulatorSession? {
-        didSet {
-            guard session !== oldValue else { return }
+        willSet {
+            guard session !== newValue else { return }
             releaseInput()
             stopViewing()
+        }
+        didSet {
+            guard session !== oldValue else { return }
             rebuild()
             updateViewing()
-            session?.input.prepare()
+            session?.appleInput?.prepare()
         }
     }
 
@@ -46,11 +49,15 @@ final class SimulatorDisplayView: NSView {
         }
     }
 
+    var androidSize: CGSize? {
+        didSet { if androidSize != oldValue { rebuild() } }
+    }
+
     var isBooted = false {
         didSet {
             guard isBooted != oldValue else { return }
             updateViewing()
-            if isBooted { session?.input.prepare() }
+            if isBooted { session?.appleInput?.prepare() }
         }
     }
 
@@ -474,6 +481,7 @@ final class SimulatorDisplayView: NSView {
             // ⌘ is already down in the simulator; the V goes once its clipboard has the text.
             Task {
                 await session.pasteMacClipboard()
+                guard session.android == nil else { return }
                 session.input.key(SimulatorKeys.v, down: true)
                 session.input.key(SimulatorKeys.v, down: false)
             }

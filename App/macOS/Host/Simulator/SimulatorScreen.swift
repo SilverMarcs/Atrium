@@ -1,11 +1,10 @@
 import AppKit
 import CoreImage
+import CoreVideo
 import IOSurface
 
-/// One booted simulator's screen, read straight from the framebuffer
-/// SimulatorKit shares with the simulator: nothing is copied or encoded, so
-/// a view can show the surface itself as a layer's contents. The simulator
-/// calls back each time it draws, and each viewer redraws then.
+/// Each view displays an IOSurface directly. Apple simulators share their
+/// framebuffer through SimulatorKit. Android supplies decoded video frames.
 ///
 /// Framebuffer discovery and selection follow serve-sim's FrameCapture
 /// (https://github.com/EvanBacon/serve-sim, Apache-2.0), without its encoders.
@@ -26,9 +25,11 @@ final class SimulatorScreen {
     var onInnerScreenChange: ((Bool) -> Void)?
     private var litCheck: Task<Void, Never>?
     /// Points per pixel row, such as 3 on most iPhones.
-    let scale: CGFloat
+    private let scale: CGFloat
+    private let android: AndroidEmulator?
+    private var frameBuffer: CVPixelBuffer?
 
-    private let device: NSObject
+    private let device: NSObject?
     private var descriptors: [NSObject] = []
     private var callbackIDs: [ObjectIdentifier: UUID] = [:]
     private var viewers: [UUID: () -> Void] = [:]
@@ -46,11 +47,30 @@ final class SimulatorScreen {
 
     init(device: NSObject) {
         self.device = device
+        android = nil
         let type = device.value(forKey: "deviceType") as? NSObject
         mainSize = Self.mainScreenSize(of: type) ?? CGSize(width: 1170, height: 2532)
         isFoldable = SimulatorDevice.isFoldable(type)
         nativeSize = mainSize
         scale = (type?.value(forKey: "mainScreenScale") as? NSNumber).map { CGFloat($0.floatValue) } ?? 3
+    }
+
+    init(android: AndroidEmulator) {
+        self.android = android
+        device = nil
+        isFoldable = false
+        mainSize = android.pixels
+        nativeSize = mainSize
+        scale = 1
+        android.onFrame = { [weak self] buffer in
+            guard let self, let shared = CVPixelBufferGetIOSurface(buffer) else { return }
+            frameBuffer = buffer
+            surface = unsafeBitCast(shared.takeUnretainedValue(), to: IOSurface.self)
+            nativeSize = CGSize(width: CVPixelBufferGetWidth(buffer), height: CVPixelBufferGetHeight(buffer))
+            changes += 1
+            lastFrame = .now
+            for onFrame in viewers.values { onFrame() }
+        }
     }
 
     isolated deinit {
@@ -59,9 +79,9 @@ final class SimulatorScreen {
     }
 
     /// The screen's size in points, upright.
-    var pointSize: CGSize { CGSize(width: nativeSize.width / scale, height: nativeSize.height / scale) }
+    var pointSize: CGSize { android?.pointSize ?? CGSize(width: nativeSize.width / scale, height: nativeSize.height / scale) }
 
-    var isRunning: Bool { !descriptors.isEmpty }
+    var isRunning: Bool { android?.stream != nil || !descriptors.isEmpty }
 
     /// Calls `onFrame` on the main thread each time the screen changes, until
     /// `removeViewer` with the returned ID.
@@ -76,7 +96,15 @@ final class SimulatorScreen {
 
     func removeViewer(_ id: UUID) {
         viewers[id] = nil
-        if viewers.isEmpty { stop() }
+        guard viewers.isEmpty else { return }
+        if android == nil { stop() } else { stopWhenIdle() }
+    }
+
+    func attach(_ connection: AndroidConnection?) {
+        guard let android, android.device != connection else { return }
+        stop()
+        android.attach(connection)
+        if !viewers.isEmpty { start() }
     }
 
     /// The screen as it is now, upright as the simulator draws it, waiting a
@@ -86,20 +114,21 @@ final class SimulatorScreen {
         start()
         for _ in 0..<20 where surface == nil {
             try? await Task.sleep(for: .milliseconds(50))
-            resolveSurface()
+            if android == nil { resolveSurface() }
         }
         if !wasRunning, viewers.isEmpty { stopWhenIdle() }
         guard let surface else { return nil }
         let image = CIImage(ioSurface: unsafeBitCast(surface, to: IOSurfaceRef.self))
-        return CIContext(options: [.cacheIntermediates: false]).createCGImage(image, from: image.extent)
+        return Self.imageContext.createCGImage(image, from: image.extent)
     }
 
     /// Starts following the screen ahead of an action, so `waitUntilStill`
     /// sees every frame it sets off.
     func watch() {
-        guard !isRunning else { return }
-        start()
-        lastFrame = .now
+        if !isRunning {
+            start()
+            lastFrame = .now
+        }
         if viewers.isEmpty { stopWhenIdle() }
     }
 
@@ -114,7 +143,9 @@ final class SimulatorScreen {
         // A stationary screen before a launch transition or debounced search
         // starts isn't the end of that transition.
         try? await Task.sleep(for: max(quiet, minimum))
-        while !Task.isCancelled, ContinuousClock.now < deadline, ContinuousClock.now - lastFrame < quiet {
+        // Android sends repeated video frames even when idle. UI Automator
+        // waits for the interface to settle before reading its hierarchy.
+        while android == nil, !Task.isCancelled, ContinuousClock.now < deadline, ContinuousClock.now - lastFrame < quiet {
             try? await Task.sleep(for: .milliseconds(50))
         }
         if !wasRunning, viewers.isEmpty { stopWhenIdle() }
@@ -123,6 +154,7 @@ final class SimulatorScreen {
     // MARK: - Framebuffer
 
     private func start() {
+        if let android { android.prepare(); return }
         guard descriptors.isEmpty else { return }
         wire()
         rewire?.cancel()
@@ -137,6 +169,8 @@ final class SimulatorScreen {
     }
 
     private func stop() {
+        android?.disconnect()
+        frameBuffer = nil
         rewire?.cancel()
         rewire = nil
         unregister()
@@ -150,7 +184,10 @@ final class SimulatorScreen {
     private func stopWhenIdle() {
         idleStop?.cancel()
         idleStop = Task { [weak self] in
-            guard (try? await Task.sleep(for: .seconds(30))) != nil, let self, viewers.isEmpty else { return }
+            repeat {
+                guard (try? await Task.sleep(for: .seconds(30))) != nil else { return }
+            } while self?.android?.connecting == true
+            guard let self, viewers.isEmpty else { return }
             stop()
         }
     }
@@ -159,7 +196,7 @@ final class SimulatorScreen {
     /// SimulatorKit connect a port's surface, so before it there's none to read.
     private func wire() {
         unregister()
-        guard let io = device.perform(NSSelectorFromString("io"))?.takeUnretainedValue() as? NSObject else { return }
+        guard let device, let io = device.perform(NSSelectorFromString("io"))?.takeUnretainedValue() as? NSObject else { return }
         io.perform(NSSelectorFromString("updateIOPorts"))
         let ports = io.value(forKey: "deviceIOPorts") as? [NSObject] ?? []
         descriptors = ports.compactMap { port in
@@ -296,14 +333,14 @@ final class SimulatorScreen {
         }
     }
 
-    private static let litContext = CIContext(options: [.cacheIntermediates: false])
+    private static let imageContext = CIContext(options: [.cacheIntermediates: false])
 
     /// Whether any pixel of a screen is brighter than black.
     private static func isLit(_ surface: IOSurface) -> Bool {
         let image = CIImage(ioSurface: unsafeBitCast(surface, to: IOSurfaceRef.self))
         let brightest = image.applyingFilter("CIAreaMaximum", parameters: [kCIInputExtentKey: CIVector(cgRect: image.extent)])
         var pixel = [UInt8](repeating: 0, count: 4)
-        litContext.render(brightest, toBitmap: &pixel, rowBytes: 4, bounds: CGRect(x: 0, y: 0, width: 1, height: 1),
+        imageContext.render(brightest, toBitmap: &pixel, rowBytes: 4, bounds: CGRect(x: 0, y: 0, width: 1, height: 1),
                           format: .RGBA8, colorSpace: nil)
         return pixel[0] > 8 || pixel[1] > 8 || pixel[2] > 8
     }

@@ -25,7 +25,7 @@ final class IntegrationSettings {
     }
 
     /// Agents can open and use simulators in tabs of their chat with
-    /// the `simulator_*` tools, when Xcode is selected.
+    /// the `simulator_*` tools, with Xcode or the Android SDK.
     var isSimulatorEnabled: Bool {
         didSet { defaults.set(isSimulatorEnabled, forKey: Self.simulatorKey) }
     }

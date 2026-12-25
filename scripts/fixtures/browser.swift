@@ -70,6 +70,12 @@ struct BrowserChecks {
         try check(browsers.agentBrowser(for: "test") === shared, "restore shared tab")
         try await expect("localStorage.getItem('test') === 'signed in'")
         try await call("viewport", ["width": 700, "height": 400])
+        try await call("record", ["action": "start"])
+        let movie = browsers.recordings["test"]!.file
+        defer { try? FileManager.default.removeItem(at: movie) }
+        try await Task.sleep(for: .seconds(1))
+        try await call("record", ["action": "stop"])
+        try check(try Data(contentsOf: movie).count > 0, "browser recording")
         let viewport = try await call("wait_for", ["selector_gone": "#hidden", "timeout_seconds": 1])
         try check(!viewport.text.contains("Clipped"), "nested clipping")
         let request = "fetch('data:text/plain,check')"
