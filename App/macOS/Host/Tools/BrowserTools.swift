@@ -14,6 +14,8 @@ struct BrowserTools {
     let browsers: AgentBrowsers
 
     private static let devices = AgentBrowser.Device.allCases.map(\.rawValue)
+    /// The longest a wait lasts, so its reply and snapshot beat agents' 60 s request timeout.
+    static let longestWait = 50
 
     var tools: [Tool] {
         [
@@ -60,11 +62,12 @@ struct BrowserTools {
                     "steps": ["type": "array", "items": ["type": "object"], "maxItems": 30,
                               "description": "Actions to run in order instead of one, each an object with action and its fields."],
                     "ref": ToolSchema.string(),
-                    "selector": ToolSchema.string("CSS."),
+                    "selector": ToolSchema.string(
+                        "CSS, as document.querySelector takes it. Playwright syntax such as :has-text() or >> fails; to pick by text, use a ref."),
                     "x": ToolSchema.number("CSS pixels in the visible page."),
                     "y": ToolSchema.number(),
                     "to_ref": ToolSchema.string("For drag."),
-                    "to_selector": ToolSchema.string("For drag."),
+                    "to_selector": ToolSchema.string("For drag. CSS."),
                     "text": ToolSchema.string("For type."),
                     "clear": ToolSchema.boolean("For type: replace the field's text."),
                     "submit": ToolSchema.boolean("For type: press Enter after."),
@@ -88,10 +91,10 @@ struct BrowserTools {
                 properties: [
                     "text": ToolSchema.string(),
                     "text_gone": ToolSchema.string(),
-                    "selector": ToolSchema.string("Visible."),
-                    "selector_gone": ToolSchema.string("Gone or hidden."),
+                    "selector": ToolSchema.string("CSS, visible."),
+                    "selector_gone": ToolSchema.string("CSS, gone or hidden."),
                     "url_contains": ToolSchema.string(),
-                    "timeout_seconds": ToolSchema.number("Default 10, at most 60."),
+                    "timeout_seconds": ToolSchema.number("Default 10, at most \(Self.longestWait); call again to wait longer."),
                 ],
                 audience: .localAgents, reply: waitFor
             ),
@@ -239,7 +242,7 @@ struct BrowserTools {
         let condition = AgentBrowser.Condition(
             text: call.string("text"), textGone: call.string("text_gone"), selector: call.string("selector"),
             selectorGone: call.string("selector_gone"), urlContains: call.string("url_contains"))
-        let seconds = min(max(call.double("timeout_seconds") ?? 10, 0.5), 60)
+        let seconds = min(max(call.double("timeout_seconds") ?? 10, 0.5), Double(Self.longestWait))
         try await browser.wait(for: condition, seconds: seconds)
         return Reply(text: try await browser.snapshot(viewportOnly: true))
     }

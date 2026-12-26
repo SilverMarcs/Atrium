@@ -34,7 +34,7 @@ struct HostTools {
     var tools: [Tool] {
         let orchestrating: (IntegrationSettings) -> Bool = { $0.isOrchestratorEnabled }
         let session = ToolSchema.string("ID, or a prefix only it has.")
-        let project = ToolSchema.string("ID or name.")
+        let project = ToolSchema.string("ID, name or folder name.")
         return [
             Tool(
                 name: "list_projects",
@@ -59,7 +59,9 @@ struct HostTools {
                     "session": session,
                     "turns": ToolSchema.integer("Default 1."),
                     "after": ToolSchema.string("A message ID: return the messages after it instead of turns."),
-                    "wait_seconds": ToolSchema.integer("Wait up to this long (at most \(Self.maximumWait)) for the turn to end or need an answer."),
+                    "wait_seconds": ToolSchema.integer(
+                        "Only for agents outside this Mac, such as ChatGPT: wait up to this long (at most \(Self.maximumWait)) for the turn to end or "
+                            + "need an answer. Agents on this Mac end their turn instead, and Diffs sends them the result."),
                 ],
                 required: ["session"], audience: [.localAgents, .paired], isEnabled: orchestrating, readsOnly: true, run: readSession
             ),
@@ -643,19 +645,30 @@ struct HostTools {
         if let task = all.first(where: { $0.id == selector }) { return task }
         let tasks = all.filter { !$0.isSideChat }
         let matches = tasks.filter { $0.id.hasPrefix(selector) || $0.id.split(separator: ":", maxSplits: 1).last?.hasPrefix(selector) == true }
-        guard matches.count == 1 else {
-            throw Failure(matches.isEmpty ? "No session has the ID “\(selector)”." : "Several sessions start with “\(selector)”; give more of the ID.")
+        // A subagent's ID extends its session's, so a prefix of the session's ID matches its subagents too.
+        guard let session = matches.first(where: { parent in matches.allSatisfy { $0.id == parent.id || $0.id.hasPrefix(parent.id + ":") } }) else {
+            throw Failure(matches.isEmpty
+                ? "No session has the ID “\(selector)”; list_sessions lists them."
+                : "Several sessions start with “\(selector)”: \(matches.map(\.id).joined(separator: ", ")). Give one of them.")
         }
-        return matches[0]
+        return session
     }
 
     private func project(_ selector: String, in snapshot: WireTasksSnapshot) throws -> WireWorkspace {
-        let matches = snapshot.workspaces.filter {
+        let exact = snapshot.workspaces.filter {
             $0.id.uuidString.caseInsensitiveCompare(selector) == .orderedSame || $0.name.caseInsensitiveCompare(selector) == .orderedSame
                 || $0.path == selector || $0.directory == selector
         }
+        // A project's name can differ from its folder's, which agents know it by.
+        let matches = !exact.isEmpty ? exact : snapshot.workspaces.filter {
+            URL(fileURLWithPath: $0.path).lastPathComponent.caseInsensitiveCompare(selector) == .orderedSame
+        }
         guard matches.count == 1 else {
-            throw Failure(matches.isEmpty ? "No project matches “\(selector)”; list_projects lists them." : "Several projects match “\(selector)”; give its ID.")
+            let names = (matches.isEmpty ? snapshot.workspaces : matches).map { "\($0.name) (\($0.directory), ID \($0.id.uuidString))" }
+                .joined(separator: "; ")
+            throw Failure(matches.isEmpty
+                ? "No project matches “\(selector)”. Projects: \(names)."
+                : "Several projects match “\(selector)”: \(names). Give its ID.")
         }
         return matches[0]
     }
