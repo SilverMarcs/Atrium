@@ -16,7 +16,13 @@ extension ProjectType {
             return contents.contains { ($0 as NSString).pathExtension == ext }
         }
 
-        // Swift (Xcode project, workspace, or standalone Swift package)
+        func dependsOn(_ package: String) -> Bool {
+            guard let data = fm.contents(atPath: (path as NSString).appendingPathComponent("package.json")),
+                  let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+                  let deps = json["dependencies"] as? [String: Any] else { return false }
+            return deps[package] != nil
+        }
+
         if hasExtension("xcodeproj") || hasExtension("xcworkspace") || exists("Package.swift") {
             return .swiftPackage
         }
@@ -26,93 +32,56 @@ extension ProjectType {
             return .nextjs
         }
 
-        // Expo / React Native
         if exists("app.json") || exists("app.config.js") || exists("app.config.ts") {
-            // Distinguish Expo from plain React Native
-            if exists("expo") || exists(".expo") {
-                return .expo
-            }
-            // Check package.json for expo dependency
-            if let data = fm.contents(atPath: (path as NSString).appendingPathComponent("package.json")),
-               let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
-               let deps = json["dependencies"] as? [String: Any],
-               deps["expo"] != nil {
+            if exists("expo") || exists(".expo") || dependsOn("expo") {
                 return .expo
             }
         }
 
         // React Native (has react-native in deps but not Expo)
-        if exists("package.json"),
-           let data = fm.contents(atPath: (path as NSString).appendingPathComponent("package.json")),
-           let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
-           let deps = json["dependencies"] as? [String: Any] {
-            if deps["react-native"] != nil {
-                return .reactNative
-            }
+        if dependsOn("react-native") {
+            return .reactNative
         }
 
-        // Flutter
         if exists("pubspec.yaml") {
             return .flutter
         }
 
-        // Rust
         if exists("Cargo.toml") {
             return .rust
         }
 
-        // Go
         if exists("go.mod") {
             return .go
         }
 
-        // Android (Gradle-based)
         if exists("build.gradle") || exists("build.gradle.kts") {
             if exists("app/src/main/AndroidManifest.xml") {
                 return .android
             }
         }
 
-        // Ruby
         if exists("Gemfile") {
             return .ruby
         }
 
-        // Python
         if exists("pyproject.toml") || exists("requirements.txt") || exists("setup.py") || exists("Pipfile") {
             return .python
         }
 
-        // Docker (standalone)
         if exists("Dockerfile") || exists("docker-compose.yml") || exists("docker-compose.yaml") || exists("compose.yml") {
             return .docker
         }
 
         // TypeScript (check before generic Node)
         if exists("tsconfig.json") {
-            // Check for React in deps
-            if exists("package.json"),
-               let data = fm.contents(atPath: (path as NSString).appendingPathComponent("package.json")),
-               let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
-               let deps = json["dependencies"] as? [String: Any],
-               deps["react"] != nil {
-                return .react
-            }
-            return .typescript
+            return dependsOn("react") ? .react : .typescript
         }
 
-        // Node.js / generic JS with React check
         if exists("package.json") {
-            if let data = fm.contents(atPath: (path as NSString).appendingPathComponent("package.json")),
-               let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
-               let deps = json["dependencies"] as? [String: Any],
-               deps["react"] != nil {
-                return .react
-            }
-            return .nodejs
+            return dependsOn("react") ? .react : .nodejs
         }
 
-        // Generic git repo
         if exists(".git") {
             return .git
         }

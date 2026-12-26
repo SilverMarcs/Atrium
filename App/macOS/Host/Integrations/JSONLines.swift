@@ -5,6 +5,11 @@ import Foundation
 /// megabytes, so they're searched for markers without parsing every line, and
 /// read again only for the lines appended since.
 nonisolated enum JSONLines {
+    /// A record's ISO 8601 timestamp, with the fractional seconds agents write.
+    static func date(_ timestamp: String) -> Date? {
+        try? Date.ISO8601FormatStyle(includingFractionalSeconds: true).parse(timestamp)
+    }
+
     /// What was found in the whole lines of a file read so far.
     struct Scan<State> {
         var state: State

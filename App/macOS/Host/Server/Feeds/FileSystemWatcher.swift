@@ -33,16 +33,6 @@ final class FileSystemWatcher {
         }
     }
 
-    convenience init(
-        url: URL,
-        latency: TimeInterval = 1.0,
-        ignoredSubstrings: [String] = FileSystemWatcher.defaultIgnoredSubstrings,
-        onChange: @escaping @Sendable () -> Void
-    ) {
-        self.init(url: url, latency: latency, ignoredSubstrings: ignoredSubstrings, fileEvents: false,
-                  onPathsChanged: { _ in onChange() })
-    }
-
     /// File-level paths let session watchers ignore heartbeats, logs, and unrelated writes.
     convenience init(
         url: URL,

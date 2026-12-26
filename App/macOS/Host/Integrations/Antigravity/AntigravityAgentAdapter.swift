@@ -823,10 +823,7 @@ final class AntigravityAgentAdapter: AgentProviderAdapter {
             Task { [weak self] in
                 guard let self else { return }
                 let snap = await self.history.snapshot(of: id, directory: rootDirectory)
-                for spawn in snap.work.subagents where self.subagentParents[spawn.sessionID] == nil {
-                    self.subagentParents[spawn.sessionID] = id
-                    self.onEvent?(.threadInvalidated(sessionID: spawn.sessionID))
-                }
+                self.adoptSubagents(of: id, in: snap.work)
                 self.updateBackgroundShells(for: id, directory: rootDirectory ?? "", snapshot: snap)
                 self.onEvent?(.threadInvalidated(sessionID: id))
                 self.onEvent?(.transcriptChanged(sessionID: id))
@@ -837,10 +834,7 @@ final class AntigravityAgentAdapter: AgentProviderAdapter {
             Task { [weak self] in
                 guard let self else { return }
                 let snap = await self.history.snapshot(of: id, directory: directory)
-                for spawn in snap.work.subagents where self.subagentParents[spawn.sessionID] == nil {
-                    self.subagentParents[spawn.sessionID] = id
-                    self.onEvent?(.threadInvalidated(sessionID: spawn.sessionID))
-                }
+                self.adoptSubagents(of: id, in: snap.work)
                 self.updateBackgroundShells(for: id, directory: directory, snapshot: snap)
                 if let session = self.sessions[id],
                    session.isWorkingInBackground,
@@ -862,6 +856,14 @@ final class AntigravityAgentAdapter: AgentProviderAdapter {
             } else {
                 self.onEvent?(.listInvalidated)
             }
+        }
+    }
+
+    /// Records the subagents `id` spawned that weren't known yet.
+    private func adoptSubagents(of id: String, in work: AntigravityHistory.Work) {
+        for spawn in work.subagents where subagentParents[spawn.sessionID] == nil {
+            subagentParents[spawn.sessionID] = id
+            onEvent?(.threadInvalidated(sessionID: spawn.sessionID))
         }
     }
 

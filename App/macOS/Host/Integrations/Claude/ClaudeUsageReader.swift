@@ -62,8 +62,7 @@ enum ClaudeUsageReader {
             ?? FileManager.default.homeDirectoryForCurrentUser.appending(path: ".claude").path
         var service = "Claude Code-credentials"
         if let configured, !configured.isEmpty {
-            let digest = SHA256.hash(data: Data(configured.precomposedStringWithCanonicalMapping.utf8))
-                .prefix(4).map { $0 < 16 ? "0" + String($0, radix: 16) : String($0, radix: 16) }.joined()
+            let digest = SHA256.hash(data: Data(configured.precomposedStringWithCanonicalMapping.utf8)).hexPrefix(4)
             service += "-\(digest)"
         }
         // Use the same Keychain reader as the CLI, keeping the token in memory only.

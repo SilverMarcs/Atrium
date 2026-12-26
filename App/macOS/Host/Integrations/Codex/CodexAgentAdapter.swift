@@ -551,8 +551,6 @@ final class CodexAgentAdapter: AgentProviderAdapter {
         if let settings, let model = settings.model {
             pendingSettings[thread.sessionID] = ["model": model]
             pendingSettings[thread.sessionID]?["effort"] = settings.reasoningEffort
-            thread.model = model
-            thread.reasoningEffort = settings.reasoningEffort ?? thread.reasoningEffort
         }
         thread.model = settings?.model ?? result["model"] as? String ?? thread.model
         thread.reasoningEffort = settings?.reasoningEffort ?? result["reasoningEffort"] as? String ?? thread.reasoningEffort
@@ -788,8 +786,7 @@ final class CodexAgentAdapter: AgentProviderAdapter {
                 return try Data(contentsOf: URL(filePath: path))
             }
             if content["type"] as? String == "image", let url = content["url"] as? String,
-               url.hasPrefix("data:image/"), let comma = url.firstIndex(of: ","),
-               let data = Data(base64Encoded: String(url[url.index(after: comma)...])) { return data }
+               let data = CodexTranscript.imageData(fromDataURL: url) { return data }
             if content["type"] as? String == "image" {
                 throw IntegrationError(message: "This message’s original image isn’t available to resend.")
             }
@@ -1242,10 +1239,7 @@ final class CodexAgentAdapter: AgentProviderAdapter {
             return AgentQuestion(id: questionID, title: title,
                                  options: (value["options"] as? [[String: Any]] ?? []).compactMap { $0["label"] as? String },
                                  isSecret: value["isSecret"] as? Bool ?? false,
-                                 optionDescriptions: Dictionary((value["options"] as? [[String: Any]] ?? []).compactMap { option in
-                                     guard let label = option["label"] as? String else { return nil }
-                                     return (label, option["description"] as? String ?? "")
-                                 }, uniquingKeysWith: { _, new in new }))
+                                 optionDescriptions: AgentQuestion.optionDescriptions(value["options"] as? [[String: Any]] ?? []))
         }
         var supported = ["item/commandExecution/requestApproval", "item/fileChange/requestApproval", "item/permissions/requestApproval", "item/tool/requestUserInput"].contains(method)
         var detail = [params["reason"] as? String, params["command"] as? String].compactMap(\.self).joined(separator: "\n\n")

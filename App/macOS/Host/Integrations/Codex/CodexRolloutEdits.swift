@@ -48,8 +48,7 @@ actor CodexRolloutEdits {
               let item = (record["payload"] as? [String: Any])?["item"] as? [String: Any],
               item["type"] as? String == "CommandExecution",
               let output = item["aggregated_output"] as? String,
-              let date = (record["timestamp"] as? String)
-                .flatMap({ try? Date.ISO8601FormatStyle(includingFractionalSeconds: true).parse($0) }) else { return }
+              let date = (record["timestamp"] as? String).flatMap(JSONLines.date) else { return }
         let directory = (item["cwd"] as? String).map(Self.path)
         let command = (item["command"] as? [String]).map { AgentShellCommand(arguments: $0, directory: directory) }
             ?? (item["command"] as? String).map { AgentShellCommand($0, directory: directory) }
@@ -82,8 +81,7 @@ actor CodexRolloutEdits {
               let item = (record["payload"] as? [String: Any])?["item"] as? [String: Any],
               item["type"] as? String == "FileChange",
               let changes = item["changes"] as? [String: Any],
-              let date = (record["timestamp"] as? String)
-                .flatMap({ try? Date.ISO8601FormatStyle(includingFractionalSeconds: true).parse($0) }) else { return }
+              let date = (record["timestamp"] as? String).flatMap(JSONLines.date) else { return }
         for (path, change) in changes {
             edits.record(file: path, at: date)
             if let moved = (change as? [String: Any])?["move_path"] as? String { edits.record(file: moved, at: date) }

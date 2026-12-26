@@ -14,7 +14,7 @@ xcrun swiftc -swift-version 6 -parse-as-library \
   App/macOS/Host/Orchestration/RelayedMessage.swift \
   App/macOS/Host/Integrations/Forks/ForkHandoff.swift \
   App/macOS/Host/Integrations/TranscriptToolCalls.swift \
-  App/macOS/Host/Integrations/Media/ChatPages.swift \
+  App/macOS/Host/Integrations/Media/ChatPages.swift App/macOS/Host/Integrations/Digest+Hex.swift \
   scripts/fixtures/reply-progress.swift \
   -o "$scratch/reply-progress-tests"
 "$scratch/reply-progress-tests"

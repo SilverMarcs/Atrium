@@ -334,14 +334,7 @@ actor AntigravityHistory {
     // MARK: - Incremental Log Scanning
 
     nonisolated static func scan(_ data: Data, range: Range<Int>, directory: String?, into work: inout Work) {
-        var lineStart = range.lowerBound
-        while lineStart < range.upperBound {
-            let lineEnd = data[lineStart..<range.upperBound].firstIndex(of: 10) ?? range.upperBound
-            let line = data[lineStart..<lineEnd]
-            lineStart = lineEnd + 1
-            guard !line.isEmpty,
-                  let record = (try? JSONSerialization.jsonObject(with: line)) as? [String: Any],
-                  let type = record["type"] as? String else { continue }
+        for (type, record) in records(in: data, range) {
             let status = record["status"] as? String ?? ""
             let date = (record["created_at"] as? String).flatMap(parseISO8601)
             let toolCalls = record["tool_calls"] as? [[String: Any]] ?? []
@@ -352,10 +345,7 @@ actor AntigravityHistory {
                 work.pendingSubagentTitles.removeAll()
                 work.pendingCommands.removeAll()
                 work.pendingRunCommands.removeAll()
-                let urls = (record["media"] as? [[String: Any]] ?? []).compactMap { item -> URL? in
-                    guard let uri = item["uri"] as? String, !uri.isEmpty else { return nil }
-                    return uri.hasPrefix("file://") ? URL(string: uri) : URL(filePath: uri)
-                }
+                let urls = (record["media"] as? [[String: Any]] ?? []).compactMap(mediaURL)
                 work.promptMedia.append(urls)
 
             case "SYSTEM_MESSAGE":
@@ -470,14 +460,7 @@ actor AntigravityHistory {
             assistantBlocks = []
         }
 
-        var lineStart = data.startIndex
-        while lineStart < data.endIndex {
-            let lineEnd = data[lineStart..<data.endIndex].firstIndex(of: 10) ?? data.endIndex
-            let line = data[lineStart..<lineEnd]
-            lineStart = lineEnd + 1
-            guard !line.isEmpty,
-                  let record = (try? JSONSerialization.jsonObject(with: line)) as? [String: Any],
-                  let type = record["type"] as? String else { continue }
+        for (type, record) in records(in: data, data.startIndex..<data.endIndex) {
             let stepIndex = record["step_index"] as? Int ?? messages.count
 
             switch type {
@@ -493,11 +476,7 @@ actor AntigravityHistory {
             case "USER_INPUT":
                 let raw = record["content"] as? String ?? ""
                 let text = unwrapUserRequest(raw).trimmingCharacters(in: .whitespacesAndNewlines)
-                let thumbnails = (record["media"] as? [[String: Any]] ?? []).compactMap { item -> Data? in
-                    guard let uri = item["uri"] as? String, !uri.isEmpty else { return nil }
-                    let url = uri.hasPrefix("file://") ? URL(string: uri) : URL(filePath: uri)
-                    return url.flatMap { TranscriptImage.thumbnail(at: $0) }
-                }
+                let thumbnails = (record["media"] as? [[String: Any]] ?? []).compactMap { mediaURL($0).flatMap { TranscriptImage.thumbnail(at: $0) } }
                 guard !text.isEmpty || !thumbnails.isEmpty else { continue }
                 flushAssistant()
                 promptOrdinal += 1
@@ -608,8 +587,7 @@ actor AntigravityHistory {
         stoppedAt: Date?,
         now: Date = .now
     ) -> [AgentBackgroundSession] {
-        guard !snapshot.work.activeBackgroundTasks.isEmpty else { return [] }
-        return snapshot.work.activeBackgroundTasks.values.compactMap { task -> AgentBackgroundSession? in
+        snapshot.work.activeBackgroundTasks.values.compactMap { task -> AgentBackgroundSession? in
             let logModified = task.logPath.flatMap { path in
                 (try? FileManager.default.attributesOfItem(atPath: path))?[.modificationDate] as? Date
             }
@@ -702,6 +680,26 @@ actor AntigravityHistory {
         return (sender, timestamp, body.trimmingCharacters(in: .whitespacesAndNewlines))
     }
 
+    /// The `type` and record of each JSON line in `data[range]` that has one.
+    private nonisolated static func records(in data: Data, _ range: Range<Int>) -> some Sequence<(String, [String: Any])> {
+        sequence(state: range.lowerBound) { lineStart -> (String, [String: Any])? in
+            while lineStart < range.upperBound {
+                let lineEnd = data[lineStart..<range.upperBound].firstIndex(of: 10) ?? range.upperBound
+                let line = data[lineStart..<lineEnd]
+                lineStart = lineEnd + 1
+                if !line.isEmpty, let record = (try? JSONSerialization.jsonObject(with: line)) as? [String: Any],
+                   let type = record["type"] as? String { return (type, record) }
+            }
+            return nil
+        }
+    }
+
+    /// A prompt's media file, from the file URL or path Antigravity saves it under.
+    private nonisolated static func mediaURL(_ item: [String: Any]) -> URL? {
+        guard let uri = item["uri"] as? String, !uri.isEmpty else { return nil }
+        return uri.hasPrefix("file://") ? URL(string: uri) : URL(filePath: uri)
+    }
+
     private nonisolated static func unwrapUserRequest(_ content: String) -> String {
         guard let start = content.range(of: "<USER_REQUEST>"),
               let end = content.range(of: "</USER_REQUEST>", range: start.upperBound..<content.endIndex) else {
@@ -711,8 +709,7 @@ actor AntigravityHistory {
     }
 
     private nonisolated static func parseISO8601(_ value: String) -> Date? {
-        (try? Date.ISO8601FormatStyle(includingFractionalSeconds: true).parse(value))
-            ?? (try? Date(value, strategy: .iso8601))
+        JSONLines.date(value) ?? (try? Date(value, strategy: .iso8601))
     }
 
     private nonisolated static func humanized(_ name: String) -> String {

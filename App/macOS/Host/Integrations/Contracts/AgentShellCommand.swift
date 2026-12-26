@@ -76,7 +76,7 @@ nonisolated struct AgentShellCommand: Codable, Equatable, Sendable {
             if words.first == "cd", let resolved = Self.resolve(words.dropFirst().first ?? "~", in: current) {
                 directories[directories.count - 1] = resolved
                 moved = resolved
-            } else if let folder = Self.gitDashCFolder(words, in: current) {
+            } else if let git = Self.gitOptions(words, in: current), git.hasDashC, let folder = git.folder {
                 moved = folder
             }
         }
@@ -145,39 +145,30 @@ nonisolated struct AgentShellCommand: Codable, Equatable, Sendable {
 
     /// Where a `git commit` or `git push` runs.
     private static func gitFolder(_ words: ArraySlice<String>, in directory: String?) -> String? {
-        guard words.first.map({ URL(filePath: $0).lastPathComponent == "git" }) == true else { return nil }
-        var folder = directory
-        var rest = words.dropFirst()
-        while let option = rest.first, option.hasPrefix("-") {
-            rest = rest.dropFirst()
-            if option == "-C", let path = rest.first {
-                folder = resolve(path, in: folder)
-                rest = rest.dropFirst()
-            } else if option == "-c" {
-                rest = rest.dropFirst()
-            }
-        }
-        guard let subcommand = rest.first, subcommand == "commit" || subcommand == "push" else { return nil }
-        return folder
+        guard let git = gitOptions(words, in: directory), let subcommand = git.rest.first,
+              subcommand == "commit" || subcommand == "push" else { return nil }
+        return git.folder
     }
 
-    /// The explicit directory targeted by `git -C <path>`, regardless of subcommand.
-    private static func gitDashCFolder(_ words: ArraySlice<String>, in directory: String?) -> String? {
+    /// A `git` command's global options: the folder its `-C`s lead to from
+    /// `directory`, whether it has one, and the words from the subcommand on.
+    private static func gitOptions(_ words: ArraySlice<String>, in directory: String?)
+        -> (folder: String?, hasDashC: Bool, rest: ArraySlice<String>)? {
         guard words.first.map({ URL(filePath: $0).lastPathComponent == "git" }) == true else { return nil }
         var folder = directory
-        var sawDashC = false
+        var hasDashC = false
         var rest = words.dropFirst()
         while let option = rest.first, option.hasPrefix("-") {
             rest = rest.dropFirst()
             if option == "-C", let path = rest.first {
                 folder = resolve(path, in: folder)
-                sawDashC = true
+                hasDashC = true
                 rest = rest.dropFirst()
             } else if option == "-c" {
                 rest = rest.dropFirst()
             }
         }
-        return sawDashC ? folder : nil
+        return (folder, hasDashC, rest)
     }
 
     private static func resolve(_ path: String, in directory: String?) -> String? {

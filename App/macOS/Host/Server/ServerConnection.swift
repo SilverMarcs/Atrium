@@ -135,11 +135,10 @@ final class ServerConnection {
             let delta = WireTranscriptDelta(from: sent, to: messages)
             guard !delta.isEmpty else { return }
             send(.transcriptChanged(taskID: taskID, delta: delta))
-            sentTranscripts[taskID] = messages
         } else {
             send(.transcript(taskID: taskID, messages: messages))
-            sentTranscripts[taskID] = messages
         }
+        sentTranscripts[taskID] = messages
     }
 }
 

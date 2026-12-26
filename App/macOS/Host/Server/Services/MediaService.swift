@@ -19,9 +19,7 @@ final class MediaService {
     }
 
     func page(_ key: String, inTask taskID: String) async -> HostReply {
-        guard let thread = integrations.threads.first(where: { $0.id == taskID }) else {
-            return .failed(message: "This task no longer exists.")
-        }
+        guard let thread = integrations.thread(taskID) else { return .failed(message: "This task no longer exists.") }
         let media = integrations.media
         let cached = { media.shows(page: key, in: taskID) ? ChatPages.html(forKey: key) : nil }
         if cached() == nil { await reread(thread) }
@@ -30,9 +28,7 @@ final class MediaService {
     }
 
     func image(_ path: String, maxPixelSize: Int, inTask taskID: String, pageKey: String? = nil) async -> HostReply {
-        guard let thread = integrations.threads.first(where: { $0.id == taskID }) else {
-            return .failed(message: "This task no longer exists.")
-        }
+        guard let thread = integrations.thread(taskID) else { return .failed(message: "This task no longer exists.") }
         let resolved = TranscriptMedia.resolve(path, in: thread.directory)
         let file: String
         let allowed: Bool
@@ -61,9 +57,7 @@ final class MediaService {
 
     /// Part of an original media file the task's transcript shows, read as it is now.
     func mediaRange(_ path: String, offset: Int64, length: Int, inTask taskID: String) async -> HostReply {
-        guard let thread = integrations.threads.first(where: { $0.id == taskID }) else {
-            return .failed(message: "This task no longer exists.")
-        }
+        guard let thread = integrations.thread(taskID) else { return .failed(message: "This task no longer exists.") }
         let file = TranscriptMedia.resolve(path, in: thread.directory)
         if !integrations.media.shows(image: file, in: taskID) { await reread(thread) }
         guard integrations.media.shows(image: file, in: taskID) else {
@@ -93,9 +87,7 @@ final class MediaService {
     }
 
     func promptImage(_ index: Int, of messageID: String, maxPixelSize: Int, inTask taskID: String) async -> HostReply {
-        guard let thread = integrations.threads.first(where: { $0.id == taskID }) else {
-            return .failed(message: "This task no longer exists.")
-        }
+        guard let thread = integrations.thread(taskID) else { return .failed(message: "This task no longer exists.") }
         guard let original = await integrations.promptImage(index, of: messageID, in: thread),
               let data = await TranscriptImage.display(original, maxPixelSize: maxPixelSize) else {
             return .failed(message: "That image is no longer available.")

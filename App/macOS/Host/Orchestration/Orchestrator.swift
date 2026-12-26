@@ -81,7 +81,7 @@ final class Orchestrator {
     private func attentionTarget(for thread: AgentThread) -> AgentThread? {
         var target = thread
         var visited: Set<String> = [thread.id]
-        while let id = parentID(of: target), let parent = self.thread(id), visited.insert(id).inserted {
+        while let id = parentID(of: target), let parent = self.integrations.thread(id), visited.insert(id).inserted {
             target = parent
         }
         guard target.id != thread.id || store.devices[thread.id] != nil else { return thread }
@@ -125,7 +125,7 @@ final class Orchestrator {
     func delegate(
         _ text: String, images: [Data], to id: String, from callerID: String, queueID: UUID? = nil, using tasks: TaskService
     ) async -> HostReply {
-        guard self.thread(id) != nil, let caller = self.thread(callerID) else { return .failed(message: "That session no longer exists.") }
+        guard self.integrations.thread(id) != nil, let caller = self.integrations.thread(callerID) else { return .failed(message: "That session no longer exists.") }
         guard id != callerID, !requesters(of: callerID).contains(id) else {
             return .failed(message: "That session handed you this work. End your turn with your result instead: Diffs sends it back.")
         }
@@ -139,7 +139,7 @@ final class Orchestrator {
                 """)
         }
         // Its turn starts, and reports back, once the queue sends it.
-        if let queueID, self.thread(id)?.status.isWorking == true {
+        if let queueID, self.integrations.thread(id)?.status.isWorking == true {
             guard tasks.queue.add(text, images: images, to: id, as: queueID, from: callerID) else {
                 return .failed(message: """
                     That session already has a message from someone else waiting for its turn to end. Set `steer` to true to \
@@ -154,7 +154,7 @@ final class Orchestrator {
         if case .failed = reply {
             prompted.remove(id)
             store.turns[id] = previous
-        } else if let latest = self.thread(id) {
+        } else if let latest = self.integrations.thread(id) {
             // The turn may have begun before the prompt call returned, or the prompt joined one under way.
             observe(latest)
         }
@@ -165,7 +165,7 @@ final class Orchestrator {
     /// went, so it won't: the agent hears so, as that turn's result.
     func queuedPromptDropped(for id: String, from requesterID: String) {
         // A turn it asked for, which reports the stop itself, keeps its place.
-        guard store.turns[id] == nil, thread(requesterID) != nil else { return }
+        guard store.turns[id] == nil, integrations.thread(requesterID) != nil else { return }
         store.turns[id] = DelegatedTurn(
             requester: requesterID, state: .finished, outcome: .stopped,
             result: "The user stopped this session's turn before your queued message reached it, so it wasn't sent.")
@@ -263,18 +263,18 @@ final class Orchestrator {
         defer { staying.remove(id) }
         try? await Task.sleep(for: Self.settleDelay)
         // The session may have moved on meanwhile; it's handled when it's done again.
-        guard let thread = self.thread(id), isDone(thread) else { return }
+        guard let thread = self.integrations.thread(id), isDone(thread) else { return }
         if finishing.remove(id) != nil, thread.status == .done, integrations.alertsAbout(id) {
             onAlert?(thread)
         }
         if store.turns[id]?.state == .running { await complete(thread) }
         // Reading the turn's reply took a moment, which the session may have moved on in.
-        if settlingThemselves.contains(id), let latest = self.thread(id), isDone(latest) {
+        if settlingThemselves.contains(id), let latest = self.integrations.thread(id), isDone(latest) {
             settlingThemselves.remove(id)
             onSettleItself?(latest)
         }
         // A command left in the background can wake the agent again, and ends with a settled session.
-        if integrations.asideThreadIDs.contains(id), let latest = self.thread(id), isDone(latest) {
+        if integrations.asideThreadIDs.contains(id), let latest = self.integrations.thread(id), isDone(latest) {
             if latest.status == .failed {
                 integrations.resurface(latest)
             } else if !integrations.backgroundSessions.contains(where: { $0.taskID == id }) {
@@ -299,7 +299,7 @@ final class Orchestrator {
     private func settle() {
         let running = store.turns.filter { $0.value.state == .running }.keys
         for id in settlingThemselves.union(finishing).union(running).union(integrations.asideThreadIDs) {
-            if let thread = self.thread(id), isDone(thread) { Task { await stayedDone(id) } }
+            if let thread = self.integrations.thread(id), isDone(thread) { Task { await stayedDone(id) } }
         }
         let ready = store.turns.filter { $0.value.state == .finished || !newQuestions(from: $0.key).isEmpty }
         for requester in Set(ready.values.map(\.requester)).union(store.updates.keys) {
@@ -331,7 +331,7 @@ final class Orchestrator {
         let id = thread.id
         let messages = (try? await integrations.transcript(for: thread)) ?? []
         // The session may have moved on meanwhile; its turn ends when it's done again.
-        guard store.turns[id]?.state == .running, let latest = self.thread(id), isDone(latest),
+        guard store.turns[id]?.state == .running, let latest = self.integrations.thread(id), isDone(latest),
               let outcome = Self.outcome(of: latest.status) else { return }
         let prompt = messages.lastIndex { $0.role == .user && $0.relay?.kind != .results }
         let reply = Self.finalReply(Array(messages[(prompt.map { $0 + 1 } ?? 0)...]))
@@ -370,11 +370,11 @@ final class Orchestrator {
         defer { flushing.remove(requesterID) }
         // A watch can outlive the provider's recent history page. Keep the
         // recipient in the list until its provider lists the resumed turn.
-        if store.updates[requesterID] != nil, thread(requesterID) == nil,
+        if store.updates[requesterID] != nil, integrations.thread(requesterID) == nil,
            let recipient = await integrations.lookUpThread(requesterID), store.updates[requesterID] != nil {
             integrations.registerDraft(recipient)
         }
-        guard let requester = thread(requesterID), !requester.status.isWorking else { return }
+        guard let requester = integrations.thread(requesterID), !requester.status.isWorking else { return }
         let asked = store.turns.filter { $0.value.requester == requesterID }.keys.sorted()
         // A settled session is done with: its results aren't sent, unless an update wakes it or it's working aside.
         let worksAside = integrations.asideThreadIDs.contains(requesterID)
@@ -388,7 +388,7 @@ final class Orchestrator {
         var sent: [String: DelegatedTurn] = [:]
         var items: [RelayedMessage.Item] = []
         for id in asked {
-            guard let turn = store.turns[id], let child = self.thread(id) else { continue }
+            guard let turn = store.turns[id], let child = self.integrations.thread(id) else { continue }
             let questions = newQuestions(from: id)
             if turn.state == .finished {
                 guard !holdsResults else { continue }
@@ -412,14 +412,14 @@ final class Orchestrator {
         do {
             try await integrations.sendPrompt(RelayedMessage.results(items, aside: staysAside ? requesterID : nil), to: requester, aside: staysAside)
             if !staysAside { integrations.resurface(requester) }
-            if let latest = self.thread(requesterID) { observe(latest) }
+            if let latest = self.integrations.thread(requesterID) { observe(latest) }
         } catch {
             prompted.remove(requesterID)
-            if !pendingUpdates.isEmpty, self.thread(requesterID) != nil {
+            if !pendingUpdates.isEmpty, self.integrations.thread(requesterID) != nil {
                 store.updates[requesterID] = pendingUpdates + (store.updates[requesterID] ?? [])
             }
             // Put back unless the session or the requester went meanwhile, or another turn took its place.
-            for (id, turn) in sent where self.thread(id) != nil && self.thread(requesterID) != nil
+            for (id, turn) in sent where self.integrations.thread(id) != nil && self.integrations.thread(requesterID) != nil
                 && (store.turns[id].map { $0.requester == requesterID } ?? true) {
                 store.turns[id] = turn
             }
@@ -447,7 +447,7 @@ final class Orchestrator {
         }
         for (id, turn) in store.turns where stopped.contains(turn.requester) {
             store.turns[id] = nil
-            if turn.state != .finished, let asked = self.thread(id) { try? await stop(asked) }
+            if turn.state != .finished, let asked = self.integrations.thread(id) { try? await stop(asked) }
         }
     }
 
@@ -455,7 +455,7 @@ final class Orchestrator {
     /// the one its turn under way is for.
     private func stoppers(of id: String) -> [String] {
         var ids: [String] = []
-        if let thread = self.thread(id), let parent = parentID(of: thread) { ids.append(parent) }
+        if let thread = self.integrations.thread(id), let parent = parentID(of: thread) { ids.append(parent) }
         if let turn = store.turns[id], turn.state != .finished { ids.append(turn.requester) }
         return ids
     }
@@ -475,10 +475,6 @@ final class Orchestrator {
     }
 
     // MARK: - Helpers
-
-    private func thread(_ id: String) -> AgentThread? {
-        integrations.threads.first { $0.id == id }
-    }
 
     /// An agent and its session's name, as relayed messages name it.
     private func name(of thread: AgentThread) -> String {

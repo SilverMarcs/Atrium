@@ -170,10 +170,7 @@ actor GitRepository {
         return (old, new)
     }
 
-    /// Returns the raw binary content of a file at a given git ref.
-    /// - For unstaged diffs the "old" version lives in the index (`:path`).
-    /// - For staged diffs the "old" version is HEAD (`HEAD:path`).
-    /// - For commit diffs, the "old" is `commit^:path` and "new" is `commit:path`.
+    /// The raw content of a file at `ref`: `""` for the index, `HEAD`, or a commit.
     func fileData(at relativePath: String, ref: String, repositoryRootURL: URL) async throws -> Data {
         try await self.executor.runRawData(
             arguments: ["show", "\(ref):\(relativePath)"],
@@ -579,8 +576,6 @@ actor GitRepository {
         """
     }
 }
-
-// MARK: - Data Types
 
 // MARK: - Status Parsing
 

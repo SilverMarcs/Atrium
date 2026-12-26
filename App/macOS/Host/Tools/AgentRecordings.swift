@@ -15,6 +15,13 @@ enum AgentRecordings {
         return folder.appending(path: "\(UUID().uuidString.prefix(8)).\(pathExtension)")
     }
 
+    /// Saves a screenshot where the agent can show it in its reply.
+    static func save(_ png: Data, in folder: String) throws -> URL {
+        let file = try temporaryFile(in: folder, extension: "png")
+        try png.write(to: file)
+        return file
+    }
+
     /// Where the movie is, how long it runs and how big it is.
     static func summary(of movie: URL) async -> String {
         let seconds = (try? await AVURLAsset(url: movie).load(.duration)).map(\.seconds) ?? 0

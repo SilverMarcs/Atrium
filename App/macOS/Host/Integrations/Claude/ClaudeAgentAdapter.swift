@@ -881,11 +881,10 @@ final class ClaudeAgentAdapter: AgentProviderAdapter {
             backgroundIDs[sessionID] = id
             let previous = backgroundSessions.updateValue(session, forKey: sessionID)
             // Only a turn seen ending, as a listing can predate the turn a prompt just started.
-            if previous?.threadStatus == .processing, session.threadStatus != .processing, session.threadStatus != .waiting,
-               let thread = awaitingHooks.removeValue(forKey: sessionID) {
-                Task { _ = await connectHooks(to: thread, jobID: id) }
-            }
             if previous?.threadStatus == .processing, session.threadStatus != .processing, session.threadStatus != .waiting {
+                if let thread = awaitingHooks.removeValue(forKey: sessionID) {
+                    Task { _ = await connectHooks(to: thread, jobID: id) }
+                }
                 switchPermissionModeLater(of: sessionID)
             }
             guard previous != session else { continue }
@@ -893,10 +892,6 @@ final class ClaudeAgentAdapter: AgentProviderAdapter {
             onEvent?(.threadInvalidated(sessionID: sessionID))
         }
         await refreshBackgroundShells()
-    }
-
-    private func requestStatusRefresh() {
-        onEvent?(.listInvalidated)
     }
 
     private func liveTranscript(_ sessionID: String) async throws -> ClaudeLiveTranscript {
@@ -948,7 +943,7 @@ final class ClaudeAgentAdapter: AgentProviderAdapter {
         // chats without our hooks take their status from `claude agents` instead.
         guard let event = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
               let type = event["type"] as? String, type != "stream", type != "snapshot" else { return }
-        guard live[sessionID] != nil else { return requestStatusRefresh() }
+        guard live[sessionID] != nil else { onEvent?(.listInvalidated); return }
         let state = event["record"] as? [String: Any] ?? event["patch"] as? [String: Any] ?? [:]
         let status: AgentThreadStatus?
         // A blocked state Claude guesses from the reply's wording, which carries
@@ -1111,10 +1106,7 @@ final class ClaudeAgentAdapter: AgentProviderAdapter {
             return AgentQuestion(id: question, title: question,
                                  options: (value["options"] as? [[String: Any]] ?? []).compactMap { $0["label"] as? String },
                                  allowsMultiple: value["multiSelect"] as? Bool ?? false,
-                                 optionDescriptions: Dictionary((value["options"] as? [[String: Any]] ?? []).compactMap { option in
-                                     guard let label = option["label"] as? String else { return nil }
-                                     return (label, option["description"] as? String ?? "")
-                                 }, uniquingKeysWith: { _, new in new }))
+                                 optionDescriptions: AgentQuestion.optionDescriptions(value["options"] as? [[String: Any]] ?? []))
         }
         let id = "claude:" + UUID().uuidString
         let encoded = try JSONSerialization.data(withJSONObject: input, options: [.prettyPrinted, .sortedKeys])

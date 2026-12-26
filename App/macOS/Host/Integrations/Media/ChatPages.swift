@@ -122,8 +122,7 @@ nonisolated enum ChatPages {
     }()
 
     private static func hash(_ text: String) -> String {
-        SHA256.hash(data: Data(text.utf8)).prefix(16)
-            .map { $0 < 16 ? "0" + String($0, radix: 16) : String($0, radix: 16) }.joined()
+        SHA256.hash(data: Data(text.utf8)).hexPrefix(16)
     }
 
     /// A page read since Diffs started, unless newer ones have pushed it out.

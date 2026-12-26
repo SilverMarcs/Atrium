@@ -13,9 +13,7 @@ struct TaskService {
     /// A person may take back only a person's queued prompt, and an agent only
     /// one it queued from `caller`, its session, as with `interrupt`.
     func perform(_ action: TaskAction, onTask id: String, byPerson isPerson: Bool, caller: String?) async -> HostReply {
-        guard let thread = integrations.threads.first(where: { $0.id == id }) else {
-            return .failed(message: "This task no longer exists.")
-        }
+        guard let thread = integrations.thread(id) else { return .failed(message: "This task no longer exists.") }
         return await reportingErrors {
             switch action {
             case .rewind(let messageID):
@@ -94,9 +92,7 @@ struct TaskService {
     /// for the composer, and an agent that queued one hears it wasn't sent. An
     /// agent's stop takes only its own.
     func interrupt(_ id: String, byPerson isPerson: Bool, caller: String?) async -> HostReply {
-        guard let thread = integrations.threads.first(where: { $0.id == id }) else {
-            return .failed(message: "This task no longer exists.")
-        }
+        guard let thread = integrations.thread(id) else { return .failed(message: "This task no longer exists.") }
         let waiting = queue.entries[id]
         let queued = isPerson || (waiting?.requester != nil && waiting?.requester == caller)
             ? queue.take(from: id) : nil
@@ -116,9 +112,7 @@ struct TaskService {
 
     /// Sends a prompt as its sender wrote it, or queues it; `prompt` decides who sends.
     func send(_ text: String, images: [Data], toTask id: String, queueID: UUID? = nil) async -> HostReply {
-        guard let thread = integrations.threads.first(where: { $0.id == id }) else {
-            return .failed(message: "This task no longer exists.")
-        }
+        guard let thread = integrations.thread(id) else { return .failed(message: "This task no longer exists.") }
         if let queueID, thread.status.isWorking {
             guard queue.add(text, images: images, to: id, as: queueID) else {
                 return .failed(message: "Another session’s message is waiting for this turn to end. Send yours once it has gone.")
@@ -140,7 +134,7 @@ struct TaskService {
 
     func skills(forTask id: String, provider: AgentProvider, workspaceID: UUID?) async -> HostReply {
         do {
-            if let thread = integrations.threads.first(where: { $0.id == id }) {
+            if let thread = integrations.thread(id) {
                 return .skills(try await integrations.skills(for: thread))
             }
             guard let workspaceID, let workspace = workspaces.workspaces.first(where: { $0.id == workspaceID }) else {

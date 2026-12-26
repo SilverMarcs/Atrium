@@ -41,8 +41,7 @@ nonisolated enum CodexTranscript {
                             return TranscriptImage.thumbnail(at: URL(filePath: path))
                         }
                         if content["type"] as? String == "image", let url = content["url"] as? String,
-                           url.hasPrefix("data:image/"), url.utf8.count <= 28 * 1024 * 1024,
-                           let comma = url.firstIndex(of: ","), let data = Data(base64Encoded: String(url[url.index(after: comma)...])) {
+                           url.utf8.count <= 28 * 1024 * 1024, let data = imageData(fromDataURL: url) {
                             return TranscriptImage.thumbnail(data)
                         }
                         return nil
@@ -82,6 +81,12 @@ nonisolated enum CodexTranscript {
 
     /// A subagent's report reaching its session. The host names it as it lists
     /// the subagent's thread, and by the path Codex gave it until then.
+    /// The bytes of a `data:image/…;base64,` URL, as prompts carry pasted images.
+    static func imageData(fromDataURL url: String) -> Data? {
+        guard url.hasPrefix("data:image/"), let comma = url.firstIndex(of: ",") else { return nil }
+        return Data(base64Encoded: String(url[url.index(after: comma)...]))
+    }
+
     private static func report(in item: [String: Any]) -> TranscriptRelay? {
         guard item["type"] as? String == "subAgentActivity", item["kind"] as? String == "completed" else { return nil }
         let path = (item["agentPath"] as? String)?.split(separator: "/").last.map(String.init)

@@ -134,10 +134,7 @@ actor ClaudeSessionHistory {
         guard let file = locate(id), let metadata = try metadata(for: file) else {
             throw IntegrationError(message: "This Claude chat needs saved history before it can be renamed. Send a prompt first.")
         }
-        guard URL(fileURLWithPath: metadata.directory).standardizedFileURL.resolvingSymlinksInPath()
-            == URL(fileURLWithPath: directory).standardizedFileURL.resolvingSymlinksInPath() else {
-            throw IntegrationError(message: "The Claude session's project directory changed. Refresh and try again.")
-        }
+        try Self.checkDirectory(of: metadata, is: directory)
         if automatic && metadata.isRenamed { throw CancellationError() }
         var record = try JSONSerialization.data(withJSONObject: ["type": "custom-title", "sessionId": id, "customTitle": title])
         record.append(10)
@@ -149,14 +146,18 @@ actor ClaudeSessionHistory {
         cache[file.url] = nil
     }
 
-    func deleteThread(_ id: String, directory: String) throws {
-        guard UUID(uuidString: id) != nil else { throw IntegrationError(message: "Invalid Claude session identifier.") }
-        // A draft or a conversation already deleted elsewhere has nothing to remove.
-        guard let file = locate(id), let metadata = try metadata(for: file) else { return }
+    private static func checkDirectory(of metadata: ClaudeSessionMetadata, is directory: String) throws {
         guard URL(fileURLWithPath: metadata.directory).standardizedFileURL.resolvingSymlinksInPath()
             == URL(fileURLWithPath: directory).standardizedFileURL.resolvingSymlinksInPath() else {
             throw IntegrationError(message: "The Claude session's project directory changed. Refresh and try again.")
         }
+    }
+
+    func deleteThread(_ id: String, directory: String) throws {
+        guard UUID(uuidString: id) != nil else { throw IntegrationError(message: "Invalid Claude session identifier.") }
+        // A draft or a conversation already deleted elsewhere has nothing to remove.
+        guard let file = locate(id), let metadata = try metadata(for: file) else { return }
+        try Self.checkDirectory(of: metadata, is: directory)
         try FileManager.default.removeItem(at: file.url)
         let related = file.url.deletingPathExtension()
         if FileManager.default.fileExists(atPath: related.path) { try FileManager.default.removeItem(at: related) }
@@ -566,8 +567,7 @@ actor ClaudeSessionHistory {
             JSONLines.forEachLine(containing: tool.call, in: data, range, newestFirst: false) { line in
                 guard let call = JSONLines.position(of: tool.call, in: data, line),
                       let path = JSONLines.string(after: tool.path, in: data, call..<line.upperBound),
-                      let date = JSONLines.string(after: timestampMarker, in: data, line)
-                        .flatMap({ try? Date.ISO8601FormatStyle(includingFractionalSeconds: true).parse($0) }) else { return true }
+                      let date = JSONLines.string(after: timestampMarker, in: data, line).flatMap(JSONLines.date) else { return true }
                 scan.edits.record(file: path, at: date)
                 return true
             }
@@ -596,8 +596,7 @@ actor ClaudeSessionHistory {
             guard let id = JSONLines.string(after: toolResultMarker, in: data, line), let command = scan.commands[id],
                   let record = (try? JSONSerialization.jsonObject(with: data[line])) as? [String: Any],
                   let result = record["toolUseResult"],
-                  let date = (record["timestamp"] as? String)
-                    .flatMap({ try? Date.ISO8601FormatStyle(includingFractionalSeconds: true).parse($0) }) else { return true }
+                  let date = (record["timestamp"] as? String).flatMap(JSONLines.date) else { return true }
             let output = (result as? [String: Any])?["stdout"] as? String ?? result as? String ?? ""
             scan.edits.record(command, output: output, at: date)
             scan.commands[id] = nil
@@ -673,13 +672,12 @@ actor ClaudeSessionHistory {
 
                 if isMonitor, toolUseID.flatMap({ scan.pendingCalls[$0]?.isMonitor }) != true,
                    !resultText.contains(monitorStartedMarker) { return true }
-                let pending = toolUseID.flatMap { scan.takePending($0) }
+                let pending = toolUseID.flatMap { scan.pendingCalls.removeValue(forKey: $0) }
 
                 let command = pending?.command ?? ""
                 let title = pending?.description ?? AgentBackgroundSession.fallbackTitle(forCommand: command)
                 let directory = pending?.directory ?? record["cwd"] as? String ?? ""
-                let timestamp = (record["timestamp"] as? String)
-                    .flatMap { try? Date.ISO8601FormatStyle(includingFractionalSeconds: true).parse($0) } ?? .now
+                let timestamp = (record["timestamp"] as? String).flatMap(JSONLines.date) ?? .now
                 let outputFilePath = Self.extractOutputPath(from: resultText)
                 scan.active[taskID] = ClaudeBackgroundTaskRecord(
                     taskID: taskID,
@@ -717,8 +715,8 @@ actor ClaudeSessionHistory {
             }
             guard let text, text.contains(taskNotificationMarker) else { return true }
             for chunk in text.split(separator: "</task-notification>") {
-                guard let id = Self.xmlValue("task-id", in: chunk), let active = scan.active[id] else { continue }
-                let hasStatus = Self.xmlValue("status", in: chunk) != nil
+                guard let id = ClaudeSessionMetadata.tag("task-id", in: chunk), let active = scan.active[id] else { continue }
+                let hasStatus = ClaudeSessionMetadata.tag("status", in: chunk) != nil
                 let monitorExpired = active.isMonitor && chunk.contains("[Monitor expired")
                 if hasStatus || monitorExpired {
                     scan.active[id] = nil
@@ -754,13 +752,6 @@ actor ClaudeSessionHistory {
         var path = String(rest[..<end])
         while path.hasSuffix(".") || path.hasSuffix(",") { path.removeLast() }
         return path.isEmpty ? nil : path
-    }
-
-    private static func xmlValue(_ tag: String, in text: Substring) -> String? {
-        guard let start = text.range(of: "<\(tag)>"),
-              let end = text.range(of: "</\(tag)>", range: start.upperBound..<text.endIndex) else { return nil }
-        let value = text[start.upperBound..<end.lowerBound].trimmingCharacters(in: .whitespacesAndNewlines)
-        return value.isEmpty ? nil : value
     }
 
     /// The lines in `range`, newest first, read lazily so a search can stop early. `range` starts a line.

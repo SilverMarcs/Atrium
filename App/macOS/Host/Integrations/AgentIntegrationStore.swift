@@ -279,11 +279,8 @@ final class AgentIntegrationStore {
         asideThreadIDs.remove(id)
         revisions[id, default: 0] += 1
         if viewedThreadID == id { viewedThreadID = nil }
-        defaults.set(settledThreadIDs.sorted(), forKey: "integration.settledThreadIDs")
-        if snoozedUntil.removeValue(forKey: id) != nil {
-            saveSnoozes()
-            scheduleSnoozeWake()
-        }
+        saveSettled()
+        clearSnooze(id)
         saveActivity()
     }
 
@@ -382,12 +379,9 @@ final class AgentIntegrationStore {
               let adapter = adapters[thread.provider] else { return nil }
         settledThreadIDs.insert(thread.id)
         asideThreadIDs.remove(thread.id)
-        defaults.set(settledThreadIDs.sorted(), forKey: "integration.settledThreadIDs")
+        saveSettled()
         onThreadSettled?(thread.id)
-        if snoozedUntil.removeValue(forKey: thread.id) != nil {
-            saveSnoozes()
-            scheduleSnoozeWake()
-        }
+        clearSnooze(thread.id)
         saveRetainedThreads()
         let draft = drafts.removeValue(forKey: thread.id)
         settledDrafts[thread.id] = draft
@@ -452,13 +446,17 @@ final class AgentIntegrationStore {
         let draft = draft ?? settledDrafts.removeValue(forKey: thread.id)
         settledThreadIDs.remove(thread.id)
         asideThreadIDs.remove(thread.id)
-        defaults.set(settledThreadIDs.sorted(), forKey: "integration.settledThreadIDs")
+        saveSettled()
         if let draft { drafts[thread.id] = draft }
         if !threads.contains(where: { $0.id == thread.id }) {
             threads.append(reconcile(thread))
         }
         revisions[thread.id, default: 0] += 1
         saveRetainedThreads()
+    }
+
+    func thread(_ id: String) -> AgentThread? {
+        threads.first { $0.id == id }
     }
 
     /// Whether the user is alerted about the thread: it isn't settled, snoozed or being deleted.
@@ -497,10 +495,7 @@ final class AgentIntegrationStore {
     /// prompt does so even when the provider doesn't report the start of a new turn.
     func resurface(_ thread: AgentThread) {
         if settledThreadIDs.contains(thread.id) { restore(thread) }
-        if snoozedUntil.removeValue(forKey: thread.id) != nil {
-            saveSnoozes()
-            scheduleSnoozeWake()
-        }
+        clearSnooze(thread.id)
         resurface(thread.id, markUnread: false)
         saveActivity()
     }
@@ -544,6 +539,16 @@ final class AgentIntegrationStore {
 
     private func saveSnoozes() {
         defaults.set(snoozedUntil, forKey: "integration.snoozedThreads")
+    }
+
+    private func clearSnooze(_ id: String) {
+        guard snoozedUntil.removeValue(forKey: id) != nil else { return }
+        saveSnoozes()
+        scheduleSnoozeWake()
+    }
+
+    private func saveSettled() {
+        defaults.set(settledThreadIDs.sorted(), forKey: "integration.settledThreadIDs")
     }
 
     func markRead(_ thread: AgentThread) async {
@@ -611,8 +616,7 @@ final class AgentIntegrationStore {
         saveActivity()
     }
 
-    private func reconcile(_ source: AgentThread) -> AgentThread {
-        let thread = source
+    private func reconcile(_ thread: AgentThread) -> AgentThread {
         var state = activity[thread.id] ?? ThreadActivity(thread: thread)
         let result = state.update(thread, isViewed: viewedThreadID == thread.id)
         activity[thread.id] = state
