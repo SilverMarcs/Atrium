@@ -24,8 +24,10 @@ final class PullRequestTracker {
     /// Repository → the tasks whose branches the listing in flight looks for.
     @ObservationIgnored private var discovery: [URL: [String: [TaskWorkspaces.Workspace]]] = [:]
     @ObservationIgnored private var defaultBranches: [URL: String] = [:]
-    /// When each repository's pull requests were last listed.
-    @ObservationIgnored private var listedAt: [URL: Date] = [:]
+    /// Each repository's pull requests as last listed, and when.
+    @ObservationIgnored private var listings: [URL: (pullRequests: [GitHubPullRequest], listedAt: Date)] = [:]
+    /// Repositories whose listing in flight was asked to be fresh.
+    @ObservationIgnored private var freshListings: Set<URL> = []
     /// Pull requests opened by commands, awaiting metadata for these tasks.
     @ObservationIgnored private var opened: [URL: Set<String>] = [:]
     @ObservationIgnored private var canonicalURLs: [URL: URL] = [:]
@@ -75,8 +77,8 @@ final class PullRequestTracker {
 
     /// Reads the status of these tasks' pull requests, merged ones only with
     /// `includeMerged`, and looks for pull requests opened from the branches
-    /// they worked on in these workspaces: with `recentListingsSuffice`, only
-    /// in repositories not listed in the last minute.
+    /// they worked on in these workspaces: with `recentListingsSuffice`, in
+    /// the listing of a repository from the last minute, when there is one.
     func refresh(_ tasks: [String: [TaskWorkspaces.Workspace]], includeMerged: Bool = false, recentListingsSuffice: Bool = false) {
         let taskIDs = Set(tasks.keys)
         let urls = taskIDs.flatMap { taskID in
@@ -93,8 +95,7 @@ final class PullRequestTracker {
         }
         for (repository, candidates) in byRepository {
             readRemotes(of: repository)
-            if recentListingsSuffice, let listed = listedAt[repository], listed > .now.addingTimeInterval(-60) { continue }
-            list(repository, for: candidates)
+            list(repository, for: candidates, recentListingSuffices: recentListingsSuffice)
         }
     }
 
@@ -126,27 +127,43 @@ final class PullRequestTracker {
     // MARK: - Discovery
 
     /// Lists a repository's pull requests once for every task that worked on
-    /// one of its branches. Tasks asked for while a listing runs join it.
-    private func list(_ repository: URL, for candidates: [String: [TaskWorkspaces.Workspace]]) {
+    /// one of its branches, or with `recentListingSuffices` matches them
+    /// against its listing from the last minute. Tasks asked for while a
+    /// listing runs join it.
+    private func list(_ repository: URL, for candidates: [String: [TaskWorkspaces.Workspace]], recentListingSuffices: Bool) {
         let alreadyListing = discovery[repository] != nil
         discovery[repository, default: [:]].merge(candidates) { $1 }
+        if !recentListingSuffices { freshListings.insert(repository) }
         guard !alreadyListing else { return }
         Task {
-            defer { discovery[repository] = nil }
+            defer {
+                discovery[repository] = nil
+                freshListings.remove(repository)
+            }
             let defaultBranch = await defaultBranch(of: repository)
             guard !branches(listedIn: repository, other: defaultBranch).isEmpty else { return }
 
-            let beforeListing = linked
+            // A recent listing may be older than a linked copy of one of its
+            // pull requests, which is kept then; a new one only when the copy
+            // changed while it was listed.
+            let recent = listings[repository].flatMap { listing in
+                !freshListings.contains(repository) && listing.listedAt > .now.addingTimeInterval(-60) ? listing.pullRequests : nil
+            }
+            let beforeListing = recent == nil ? linked : [:]
             let found: [GitHubPullRequest]
-            do {
-                let output = try await IntegrationProcess.run(
-                    "gh", arguments: ["pr", "list", "--state", "all", "--limit", "100", "--json", GitHubPullRequest.fields],
-                    directory: repository.path(percentEncoded: false), timeout: .seconds(30))
-                found = try GitHubPullRequest.decode(output)
-                listedAt[repository] = .now
-            } catch {
-                log.info("Couldn't list pull requests in \(repository.path(percentEncoded: false), privacy: .public): \(error.localizedDescription, privacy: .public)")
-                return
+            if let recent {
+                found = recent
+            } else {
+                do {
+                    let output = try await IntegrationProcess.run(
+                        "gh", arguments: ["pr", "list", "--state", "all", "--limit", "100", "--json", GitHubPullRequest.fields],
+                        directory: repository.path(percentEncoded: false), timeout: .seconds(30))
+                    found = try GitHubPullRequest.decode(output)
+                    listings[repository] = (found, .now)
+                } catch {
+                    log.info("Couldn't list pull requests in \(repository.path(percentEncoded: false), privacy: .public): \(error.localizedDescription, privacy: .public)")
+                    return
+                }
             }
             var updated = linked
             var discovered: [URL: PullRequest] = [:]
