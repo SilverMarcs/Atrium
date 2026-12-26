@@ -26,7 +26,7 @@ struct HostTools {
     let refreshTranscript: (String) -> Void
 
     /// The longest a paired agent waits on a session in one call.
-    private static let maximumWait = 60
+    private static let maximumWait = BrowserTools.longestWait
     private static let maximumTurns = 20
 
     /// Each tool says how to use it, and only what its name and schema don't;
@@ -661,7 +661,7 @@ struct HostTools {
         }
         // A project's name can differ from its folder's, which agents know it by.
         let matches = !exact.isEmpty ? exact : snapshot.workspaces.filter {
-            URL(fileURLWithPath: $0.path).lastPathComponent.caseInsensitiveCompare(selector) == .orderedSame
+            !$0.path.isEmpty && ($0.path as NSString).lastPathComponent.caseInsensitiveCompare(selector) == .orderedSame
         }
         guard matches.count == 1 else {
             let names = (matches.isEmpty ? snapshot.workspaces : matches).map { "\($0.name) (\($0.directory), ID \($0.id.uuidString))" }
