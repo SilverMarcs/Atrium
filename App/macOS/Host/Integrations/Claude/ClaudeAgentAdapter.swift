@@ -25,6 +25,9 @@ final class ClaudeAgentAdapter: AgentProviderAdapter {
     private var toolCallSessions: [String: String] = [:]
     private var live: [String: ClaudeLiveTranscript] = [:]
     private var transcriptLoads: [String: Task<[TranscriptMessage], Error>] = [:]
+    /// Each folder's latest skill listing, running or recently finished.
+    private var skillListings: [String: SkillListing] = [:]
+    private static let skillListingLifetime = Duration.seconds(10)
     private var subscriptions: [String: UnixJSONConnection] = [:]
     private var subscriptionTasks: [String: Task<Void, Never>] = [:]
     private var decisions: [String: ClaudePendingDecision] = [:]
@@ -387,8 +390,28 @@ final class ClaudeAgentAdapter: AgentProviderAdapter {
         onEvent?(.threadUpdated(sessionID: thread.sessionID, update: AgentThreadUpdate(status: .processing, updatedAt: .now)))
     }
 
+    /// Listing skills starts Claude, so requests for a folder share the one
+    /// running and reuse its result for a few seconds. A failed one isn't kept.
     func skills(in directory: String) async throws -> [AgentSkill] {
-        try await ClaudeSkills.list(directory: directory)
+        let now = ContinuousClock.now
+        skillListings = skillListings.filter { $0.value.listedAt.map { now - $0 < Self.skillListingLifetime } ?? true }
+        if let listing = skillListings[directory] { return try await listing.task.value }
+        let task = Task { try await ClaudeSkills.list(directory: directory) }
+        skillListings[directory] = SkillListing(task: task)
+        do {
+            let skills = try await task.value
+            if skillListings[directory]?.task == task { skillListings[directory]?.listedAt = .now }
+            return skills
+        } catch {
+            if skillListings[directory]?.task == task { skillListings[directory] = nil }
+            throw error
+        }
+    }
+
+    private struct SkillListing {
+        let task: Task<[AgentSkill], Error>
+        /// When it finished, or nil while it runs.
+        var listedAt: ContinuousClock.Instant?
     }
 
     /// A prompt's message ID is also its `editTarget`. Rewinding and forking
