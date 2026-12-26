@@ -173,8 +173,9 @@ struct BrowserTools {
         let browser = try usable(browsers.agentBrowserOpening(for: caller, isolated: isolated), by: caller)
         if let device { await browser.setViewport(device.viewport()) }
         try await acting(browser, call) {
-            try await browser.open(url)
-            await browser.settle()
+            let loaded = ContinuousClock.now + AgentBrowser.loadTimeout
+            try await browser.open(url, loadingUntil: loaded)
+            await browser.settle(loadingUntil: loaded)
         }
         return Reply(text: try await browser.snapshot(viewportOnly: false))
     }
@@ -333,6 +334,8 @@ struct BrowserTools {
         let hasPoint = call.double("x") != nil || call.double("y") != nil
         let modifiers = Self.modifiers(call.strings("modifiers"))
         var note: String?
+        // Back, forward and reload share one load time with the settle after them.
+        let loaded = ContinuousClock.now + AgentBrowser.loadTimeout
 
         /// The element's middle once it's in view, or the point given.
         func target() async throws -> CGPoint {
@@ -425,12 +428,12 @@ struct BrowserTools {
             try? await Task.sleep(for: .milliseconds(300))
             // The file chooser takes the files when it opens.
             if browser.pendingUploads != nil { throw Failure("No file chooser opened; target the file input or the button that opens it.") }
-        case "back": try await browser.goBack()
-        case "forward": try await browser.goForward()
-        case "reload": try await browser.reload()
+        case "back": try await browser.goBack(loadingUntil: loaded)
+        case "forward": try await browser.goForward(loadingUntil: loaded)
+        case "reload": try await browser.reload(loadingUntil: loaded)
         default: throw Failure("Unknown action \(action).")
         }
-        await browser.settle()
+        await browser.settle(loadingUntil: ["back", "forward", "reload"].contains(action) ? loaded : nil)
         return note
     }
 

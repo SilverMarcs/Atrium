@@ -247,11 +247,12 @@ extension AgentBrowser {
     // MARK: - Waiting
 
     /// Waits for what an action set off: a page load, the requests it made,
-    /// and the page to stop changing, up to a few seconds.
-    func settle() async {
+    /// and the page to stop changing, up to a few seconds. A navigation
+    /// already waited on passes its own load deadline, so the two share one.
+    func settle(loadingUntil loadDeadline: ContinuousClock.Instant? = nil) async {
         try? await Task.sleep(for: .milliseconds(100))
         let deadline = ContinuousClock.now + .seconds(3)
-        let loadDeadline = ContinuousClock.now + Self.loadTimeout
+        let loadDeadline = loadDeadline ?? ContinuousClock.now + Self.loadTimeout
         while ContinuousClock.now < loadDeadline, webView.isLoading {
             try? await Task.sleep(for: .milliseconds(50))
         }
