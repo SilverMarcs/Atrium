@@ -12,6 +12,19 @@ struct TaskModelMenu: View {
   /// and iPad composer does.
   var isCompact = false
 
+  /// The effort gauge the composers show in place of the model's name.
+  private var effortGauge: some View {
+    Label {
+      Text("Model")
+    } icon: {
+      Image(systemName: ComposerReasoningSymbol.name(for: selection.reasoningEffort))
+        .symbolRenderingMode(.palette)
+        .foregroundStyle(.blue, .secondary)
+    }
+    .labelStyle(.iconOnly)
+    .contentTransition(.symbolEffect(.replace))
+  }
+
   var body: some View {
     let name = selection.modelName(using: models) ?? "Model"
     let detail = selection.reasoningEffort.map(AgentModel.effortName) ?? ""
@@ -24,30 +37,14 @@ struct TaskModelMenu: View {
       if isComposerRow {
         #if os(iOS)
         ComposerControlLabel {
-          Label {
-            Text("Model")
-          } icon: {
-            Image(systemName: ComposerReasoningSymbol.name(for: selection.reasoningEffort))
-              .symbolRenderingMode(.palette)
-              .foregroundStyle(.blue, .secondary)
-          }
-            .labelStyle(.iconOnly)
-            .contentTransition(.symbolEffect(.replace))
+          effortGauge
         }
         #else
         if isCompact {
-          Label {
-            Text("Model")
-          } icon: {
-            Image(systemName: ComposerReasoningSymbol.name(for: selection.reasoningEffort))
-              .symbolRenderingMode(.palette)
-              .foregroundStyle(.blue, .secondary)
-          }
-          .labelStyle(.iconOnly)
-          .font(.title3)
-          .contentTransition(.symbolEffect(.replace))
-          .frame(width: ComposerBarLayout.inlineMenuSize, height: ComposerBarLayout.inlineMenuSize)
-          .contentShape(.circle)
+          effortGauge
+            .font(.title3)
+            .frame(width: ComposerBarLayout.inlineMenuSize, height: ComposerBarLayout.inlineMenuSize)
+            .contentShape(.circle)
         } else {
           ComposerMenuLabel {
             Text(name)

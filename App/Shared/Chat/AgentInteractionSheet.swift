@@ -3,7 +3,7 @@ import SwiftUI
 import UIKit
 #endif
 
-/// One native decision form for the host and companion.
+/// One native decision form for the Mac and iOS apps.
 struct AgentInteractionSheet: View {
     let request: AgentInteraction
     let respond: (AgentDecision) async throws -> Void

@@ -1,12 +1,13 @@
 import Foundation
 
-actor OpenAITranscriber: AudioTranscribing {
+/// Turns a recorded M4A file into plain text. Recording and draft insertion
+/// remain independent of the provider and its credentials.
+actor OpenAITranscriber {
     let apiKey: String
-    let model: String
+    let model = "gpt-transcribe"
 
-    init(apiKey: String, model: String = "gpt-transcribe") {
+    init(apiKey: String) {
         self.apiKey = apiKey
-        self.model = model
     }
 
     func transcribe(audio bytes: Data) async throws -> String {

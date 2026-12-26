@@ -177,7 +177,7 @@ final class SharedDiffTextView: NSTextView {
             for pairIndex in 0..<pairCount {
                 let removedIndex = removedStart + pairIndex
                 let addedIndex = addedStart + pairIndex
-                let (oldRange, newRange) = Self.inlineDiffRanges(
+                let (oldRange, newRange) = InlineDiff.ranges(
                     old: lines[removedIndex].content,
                     new: lines[addedIndex].content
                 )
@@ -211,41 +211,6 @@ final class SharedDiffTextView: NSTextView {
                 }
             }
         }
-    }
-
-    private static func inlineDiffRanges(old: String, new: String) -> (Range<Int>?, Range<Int>?) {
-        let oldCharacters: [unichar] = Array(old.utf16)
-        let newCharacters: [unichar] = Array(new.utf16)
-
-        var prefixLength = 0
-        let minimumLength = min(oldCharacters.count, newCharacters.count)
-        while prefixLength < minimumLength && oldCharacters[prefixLength] == newCharacters[prefixLength] {
-            prefixLength += 1
-        }
-
-        let maximumSuffixLength = min(
-            oldCharacters.count - prefixLength,
-            newCharacters.count - prefixLength
-        )
-        var suffixLength = 0
-        while suffixLength < maximumSuffixLength {
-            let oldIndex = oldCharacters.count - 1 - suffixLength
-            let newIndex = newCharacters.count - 1 - suffixLength
-            guard oldCharacters[oldIndex] == newCharacters[newIndex] else { break }
-            suffixLength += 1
-        }
-
-        let oldDiffEnd = oldCharacters.count - suffixLength
-        let newDiffEnd = newCharacters.count - suffixLength
-        let oldLength = oldDiffEnd - prefixLength
-        let newLength = newDiffEnd - prefixLength
-        if oldLength <= 0 && newLength <= 0 {
-            return (nil, nil)
-        }
-
-        let oldRange = oldLength > 0 ? prefixLength..<oldDiffEnd : nil
-        let newRange = newLength > 0 ? prefixLength..<newDiffEnd : nil
-        return (oldRange, newRange)
     }
 
     private func lineIndex(forCharacterIndex index: Int) -> Int {

@@ -61,7 +61,7 @@ final class ComposerDictation {
     }
 
     func toggle(
-        provider: any AudioTranscribing,
+        provider: OpenAITranscriber,
         feedback: @escaping @MainActor (ComposerFeedback.Kind) -> Void,
         append: @escaping @MainActor (String) -> Void
     ) {

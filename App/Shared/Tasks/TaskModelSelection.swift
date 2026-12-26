@@ -1,4 +1,4 @@
-/// The same model-menu state for a local task or a mirrored companion task.
+/// The same model-menu state for a local task or a task mirrored from a host.
 nonisolated struct TaskModelSelection: Equatable, Sendable {
     var model: String?
     var reasoningEffort: String?

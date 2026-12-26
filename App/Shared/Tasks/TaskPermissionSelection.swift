@@ -1,4 +1,4 @@
-/// The permission-mode menu's state for a task, a new chat or a mirrored companion task.
+/// The permission-mode menu's state for a task, a new chat or a task mirrored from a host.
 nonisolated struct TaskPermissionSelection: Equatable, Sendable {
     /// Nil while the agent runs in a mode Diffs doesn't offer, such as plan mode.
     var mode: PermissionMode?
