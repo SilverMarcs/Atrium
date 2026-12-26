@@ -86,11 +86,16 @@ final class GitFeed: TopicFeed {
         publish(event)
     }
 
+    /// The watcher's usual ignores, and caches of Gradle and Python tools,
+    /// which they rewrite throughout builds and test runs.
+    private static let ignoredSubstrings = FileSystemWatcher.defaultIgnoredSubstrings
+        + ["/.gradle/", "/__pycache__/", "/.pytest_cache/", "/.mypy_cache/"]
+
     private func watch(_ folders: [URL]) {
         guard folders != watched else { return }
         watched = folders
         watcher?.stop()
-        watcher = folders.isEmpty ? nil : FileSystemWatcher(urls: folders, fileEvents: false) { @Sendable [weak self] _ in
+        watcher = folders.isEmpty ? nil : FileSystemWatcher(urls: folders, ignoredSubstrings: Self.ignoredSubstrings, fileEvents: false) { @Sendable [weak self] _ in
             Task { @MainActor in self?.refresh() }
         }
     }
