@@ -20,6 +20,7 @@ enum HostTasksTests {
             edit(&next)
             let delta = WireTasksDelta(from: snapshot, to: next)
             snapshot.apply(delta)
+            precondition(snapshot == next, "delta round trip differs")
             store.update(snapshot, delta: delta)
             precondition(store.tasks == snapshot.tasks)
             for task in snapshot.tasks { precondition(store.task(task.id) == task) }
