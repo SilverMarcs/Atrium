@@ -146,20 +146,20 @@ final class PullRequestTracker {
             // A recent listing may be older than a linked copy of one of its
             // pull requests, which is kept then; a new one only when the copy
             // changed while it was listed.
-            let recent = listings[repository].flatMap { listing in
-                !freshListings.contains(repository) && listing.listedAt > .now.addingTimeInterval(-60) ? listing.pullRequests : nil
-            }
+            if let listing = listings[repository], listing.listedAt <= .now.addingTimeInterval(-60) { listings[repository] = nil }
+            let recent = freshListings.contains(repository) ? nil : listings[repository]?.pullRequests
             let beforeListing = recent == nil ? linked : [:]
             let found: [GitHubPullRequest]
             if let recent {
                 found = recent
             } else {
                 do {
+                    let startedAt = Date.now
                     let output = try await IntegrationProcess.run(
                         "gh", arguments: ["pr", "list", "--state", "all", "--limit", "100", "--json", GitHubPullRequest.fields],
                         directory: repository.path(percentEncoded: false), timeout: .seconds(30))
                     found = try GitHubPullRequest.decode(output)
-                    listings[repository] = (found, .now)
+                    listings[repository] = (found, startedAt)
                 } catch {
                     log.info("Couldn't list pull requests in \(repository.path(percentEncoded: false), privacy: .public): \(error.localizedDescription, privacy: .public)")
                     return
