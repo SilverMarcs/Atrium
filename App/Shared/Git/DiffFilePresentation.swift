@@ -56,10 +56,10 @@ nonisolated struct DiffFilePresentation {
                 let l = lines[index]
                 rawHunkLines.append(l)
 
-                if l.hasPrefix("+") && !l.hasPrefix("+++") {
+                if l.hasPrefix("+") {
                     hunkLines.append(DiffHunkLine(content: l.dropFirst().withoutCarriageReturn, kind: .added, oldLineNumber: nil, newLineNumber: newLine))
                     newLine += 1
-                } else if l.hasPrefix("-") && !l.hasPrefix("---") {
+                } else if l.hasPrefix("-") {
                     hunkLines.append(DiffHunkLine(content: l.dropFirst().withoutCarriageReturn, kind: .removed, oldLineNumber: oldLine, newLineNumber: nil))
                     oldLine += 1
                 } else if l.hasPrefix(" ") {
