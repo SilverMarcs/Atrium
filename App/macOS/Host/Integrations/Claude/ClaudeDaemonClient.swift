@@ -48,6 +48,11 @@ final class ClaudeDaemonClient {
         return kinds.allSatisfy { ["local_bash", "artifact_watch"].contains($0) || $0.hasPrefix("monitor_") }
     }
 
+    /// Whether the job reports subagents, shells or other work still running, as Claude saves it.
+    nonisolated func hasWorkInFlight(jobID: String) -> Bool {
+        (((try? jobState(jobID: jobID))?["inFlight"] as? [String: Any])?["tasks"] as? Int ?? 0) > 0
+    }
+
     /// Changes the options Claude restarts a job with, which `claude respawn` applies.
     func setLaunchOptions(_ options: [String], jobID: String) throws {
         var state = try jobState(jobID: jobID)

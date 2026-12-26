@@ -967,7 +967,10 @@ final class ClaudeAgentAdapter: AgentProviderAdapter {
             liveStatuses[sessionID] = status
             onEvent?(.threadUpdated(sessionID: sessionID, update: AgentThreadUpdate(status: status)))
         }
-        if type == "settled" { runningTurns.remove(sessionID) }
+        if type == "settled" {
+            runningTurns.remove(sessionID)
+            resolveDecisions(sessionID: sessionID)
+        }
         if type == "settled" || state["tempo"] != nil {
             // Claude reports a dialog no hook carries, such as computer use asking for macOS
             // permissions, only as being blocked on what it needs, leaving the job's state as
@@ -981,10 +984,12 @@ final class ClaudeAgentAdapter: AgentProviderAdapter {
         }
     }
 
-    /// Whether a blocked session can only be waiting on its terminal: a turn is running and
-    /// no request it raised through a hook is waiting here.
+    /// Whether a blocked session can only be waiting on its terminal: a turn, or work such as
+    /// a background subagent, is running and no request it raised through a hook is waiting here.
     private func waitsForTerminal(_ sessionID: String) -> Bool {
-        runningTurns.contains(sessionID) && !decisions.values.contains { $0.sessionID == sessionID }
+        guard !decisions.values.contains(where: { $0.sessionID == sessionID }) else { return false }
+        // The daemon's events don't carry the job's work, so its saved record is read.
+        return runningTurns.contains(sessionID) || backgroundIDs[sessionID].map { daemon.hasWorkInFlight(jobID: $0) } == true
     }
 
     /// Shows what the session waits for in its terminal as a request Diffs can't answer.
@@ -1043,6 +1048,10 @@ final class ClaudeAgentAdapter: AgentProviderAdapter {
             if toolCallSessions.count > 200 { toolCallSessions.removeAll() }
             toolCallSessions[toolUseID] = agentID.map { Self.subagentSessionID(sessionID, agentID: $0) } ?? sessionID
         }
+        // A subagent's approval is asked in its parent's chat, where it can outlast the parent's turn.
+        if let agentID, name == "PermissionRequest" {
+            return try await requestDecision(event, sessionID: sessionID, eventName: name, agentID: agentID)
+        }
         // Subagent messages must not be mistaken for the main conversation's text or questions.
         if agentID != nil, name != "SubagentStart", name != "SubagentStop" { return Data("{}".utf8) }
         let transcript = try await liveTranscript(sessionID)
@@ -1078,13 +1087,13 @@ final class ClaudeAgentAdapter: AgentProviderAdapter {
             transcript.finish(event["last_assistant_message"] as? String ?? "")
             // This turn's Stop record is saved only after this hook returns, so the latest one saved now is older.
             unsavedTurns[sessionID] = UnsavedTurn(previousStop: try? await history.transcriptWithStop(sessionID)?.stop)
-            endTurn(sessionID: sessionID)
+            endTurn(sessionID: sessionID, keepingSubagents: true)
             onEvent?(.threadUpdated(sessionID: sessionID, update: AgentThreadUpdate(status: .done)))
             onEvent?(.threadInvalidated(sessionID: sessionID))
         case "StopFailure":
             liveStatuses[sessionID] = .failed
             transcript.finish(event["last_assistant_message"] as? String ?? event["error_details"] as? String ?? "Claude could not complete this response.")
-            endTurn(sessionID: sessionID)
+            endTurn(sessionID: sessionID, keepingSubagents: true)
             onEvent?(.threadUpdated(sessionID: sessionID, update: AgentThreadUpdate(status: .failed)))
         case "PostCompact": transcript.add(.compacted)
         default: break
@@ -1094,7 +1103,7 @@ final class ClaudeAgentAdapter: AgentProviderAdapter {
         return Data("{}".utf8)
     }
 
-    private func requestDecision(_ event: [String: Any], sessionID: String, eventName: String) async throws -> Data {
+    private func requestDecision(_ event: [String: Any], sessionID: String, eventName: String, agentID: String? = nil) async throws -> Data {
         let input = event["tool_input"] as? [String: Any] ?? [:]
         let tool = event["tool_name"] as? String ?? "Tool"
         let questions = (input["questions"] as? [[String: Any]] ?? []).compactMap { value -> AgentQuestion? in
@@ -1113,12 +1122,13 @@ final class ClaudeAgentAdapter: AgentProviderAdapter {
         let detail = questions.isEmpty
             ? (canReview ? String(decoding: encoded, as: UTF8.self) : "Review this large request in the terminal.")
             : ""
+        let asker = agentID == nil ? "" : " for the \((event["agent_type"] as? String).map { "\($0) " } ?? "")subagent"
         let request = AgentInteraction(id: id, taskID: "claude:" + sessionID,
-                                       title: questions.isEmpty ? "Allow \(tool)?" : "Claude needs your input",
+                                       title: questions.isEmpty ? "Allow \(tool)\(asker)?" : "Claude needs your input",
                                        detail: detail, questions: questions, supportsResponse: canReview)
         return try await withTaskCancellationHandler {
             try await withCheckedThrowingContinuation { continuation in
-                decisions[id] = ClaudePendingDecision(sessionID: sessionID, eventName: eventName, input: encoded, continuation: continuation)
+                decisions[id] = ClaudePendingDecision(sessionID: sessionID, agentID: agentID, eventName: eventName, input: encoded, continuation: continuation)
                 liveStatuses[sessionID] = .waiting
                 // Claude reports its own dialog for this request too, which this request answers.
                 setTerminalPrompt(nil, sessionID: sessionID)
@@ -1155,16 +1165,17 @@ final class ClaudeAgentAdapter: AgentProviderAdapter {
         onEvent?(.threadUpdated(sessionID: pending.sessionID, update: AgentThreadUpdate(status: .processing)))
     }
 
-    /// Nothing the turn waited for is still asked once it ends or stops.
-    private func endTurn(sessionID: String) {
+    /// Nothing the turn waited for is still asked once it ends or stops. A turn that ends on
+    /// its own keeps its background subagents' approvals, since those subagents run on.
+    private func endTurn(sessionID: String, keepingSubagents: Bool = false) {
         runningTurns.remove(sessionID)
         setTerminalPrompt(nil, sessionID: sessionID)
-        resolveDecisions(sessionID: sessionID)
+        resolveDecisions(sessionID: sessionID, keepingSubagents: keepingSubagents)
         switchPermissionModeLater(of: sessionID)
     }
 
-    private func resolveDecisions(sessionID: String) {
-        for (id, decision) in decisions.filter({ $0.value.sessionID == sessionID }) {
+    private func resolveDecisions(sessionID: String, keepingSubagents: Bool = false) {
+        for (id, decision) in decisions.filter({ $0.value.sessionID == sessionID && !(keepingSubagents && $0.value.agentID != nil) }) {
             decisions[id] = nil
             decision.continuation.resume(returning: Data("{}".utf8))
             onEvent?(.interactionResolved(id: id))
