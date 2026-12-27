@@ -605,7 +605,7 @@ final class HostClient: Identifiable {
         }
     }
 
-    /// Part of an audio or video file an agent showed in a task's transcript,
+    /// Part of an original media file an agent showed in a task's transcript,
     /// by the path it wrote, for streaming it. Never cached.
     func mediaRange(taskID: String, path: String, offset: Int64, length: Int) async throws -> MediaRange {
         let reply = try await requestMedia(.mediaRange(taskID: taskID, path: path, offset: offset, length: length))

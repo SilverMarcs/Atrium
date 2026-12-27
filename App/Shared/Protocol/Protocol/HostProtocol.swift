@@ -37,7 +37,7 @@ nonisolated enum HostProtocol {
     static let maxPreviewTextBytes: Int64 = 512 * 1024
     static let maxPreviewImageBytes: Int64 = 8 * 1024 * 1024
     static let maxDiffBytes = 2 * 1024 * 1024
-    /// The most of an audio or video file one reply carries.
+    /// The most of an original media file one reply carries.
     static let maxMediaRangeBytes = 2 * 1024 * 1024
     static let maxFoundFiles = 300
     /// Images one prompt can attach. Hosts accept JPEG only.

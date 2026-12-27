@@ -108,6 +108,11 @@ struct TaskDetailScreen: View {
         .modifier(LeadingToolbarTitle())
         .toolbar {
             if let task {
+                if MediaSaves.shared.hasActivity(for: resolvedRef) {
+                    ToolbarItem(placement: newChatPlacement) {
+                        SaveActivityButton(ref: resolvedRef).id(resolvedRef)
+                    }
+                }
                 // On iPhone the new-chat button sits just left of the More menu;
                 // iPad keeps it at the leading edge.
                 if task.isSideChat, let item {

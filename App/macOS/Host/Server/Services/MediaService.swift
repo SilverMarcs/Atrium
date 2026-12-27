@@ -59,19 +59,24 @@ final class MediaService {
         return .image(data: data)
     }
 
-    /// Part of an audio or video file the task's transcript shows, read as it is now.
+    /// Part of an original media file the task's transcript shows, read as it is now.
     func mediaRange(_ path: String, offset: Int64, length: Int, inTask taskID: String) async -> HostReply {
         guard let thread = integrations.threads.first(where: { $0.id == taskID }) else {
             return .failed(message: "This task no longer exists.")
         }
         let file = TranscriptMedia.resolve(path, in: thread.directory)
-        guard MediaPlayback(path: file) != nil else { return .failed(message: "That file doesn’t play.") }
         if !integrations.media.shows(image: file, in: taskID) { await reread(thread) }
         guard integrations.media.shows(image: file, in: taskID) else {
-            return .failed(message: "That recording isn’t part of this chat.")
+            return .failed(message: "That file isn’t part of this chat.")
         }
-        guard let range = await Self.read(URL(filePath: file), offset: offset, length: min(length, HostProtocol.maxMediaRangeBytes)) else {
-            return .failed(message: "That recording is no longer available.")
+        let url = URL(filePath: file)
+        if MediaPlayback(path: file) == nil {
+            guard await TranscriptImage.isImage(at: url) else {
+                return .failed(message: "That image is no longer available.")
+            }
+        }
+        guard let range = await Self.read(url, offset: offset, length: min(length, HostProtocol.maxMediaRangeBytes)) else {
+            return .failed(message: "That file is no longer available.")
         }
         return range
     }

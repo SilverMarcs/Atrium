@@ -21,7 +21,7 @@
 	<key>NSMicrophoneUsageDescription</key>
 	<string>Record your voice to transcribe a prompt with OpenAI.</string>
 	<key>NSPhotoLibraryAddUsageDescription</key>
-	<string>Save videos you choose from chats to Photos.</string>
+	<string>Save photos and videos you choose from chats to Photos.</string>
 	<key>NSCameraUsageDescription</key>
 	<string>Scan a host’s pairing QR code or take a photo to attach to a prompt.</string>
 	<key>ITSAppUsesNonExemptEncryption</key>
@@ -54,8 +54,13 @@
 	<array>
 		<string>INSendMessageIntent</string>
 	</array>
+	<key>BGTaskSchedulerPermittedIdentifiers</key>
+	<array>
+		<string>$(PRODUCT_BUNDLE_IDENTIFIER).media.*</string>
+	</array>
 	<key>UIBackgroundModes</key>
 	<array>
+		<string>processing</string>
 		<string>audio</string>
 		<string>remote-notification</string>
 	</array>

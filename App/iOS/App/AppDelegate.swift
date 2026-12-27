@@ -6,9 +6,16 @@ final class AppDelegate: NSObject, UIApplicationDelegate {
     let hosts = HostDirectory()
 
     func application(_ application: UIApplication, didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]? = nil) -> Bool {
+        MediaSaves.shared.restoreDownloads()
         NotificationCoordinator.shared.hosts = hosts
         UNUserNotificationCenter.current().delegate = NotificationCoordinator.shared
         return true
+    }
+
+    func application(_ application: UIApplication, handleEventsForBackgroundURLSession identifier: String,
+                     completionHandler: @escaping () -> Void) {
+        guard identifier == MediaSaves.sessionID else { completionHandler(); return }
+        MediaSaves.shared.backgroundCompletion = completionHandler
     }
 
     func application(_ application: UIApplication, didRegisterForRemoteNotificationsWithDeviceToken deviceToken: Data) {
