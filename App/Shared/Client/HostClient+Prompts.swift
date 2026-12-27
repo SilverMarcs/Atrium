@@ -92,12 +92,15 @@ extension HostClient {
     /// are, so an edited prompt can replace it.
     /// - Returns: The removed prompt's images, to send with its replacement.
     func rewind(_ taskID: String, before messageTarget: String) async throws -> [Data] {
-        guard case .rewound(let messages, let images) = try await request(
-            .task(id: taskID, action: .rewind(messageID: messageTarget))
-        ) else { throw HostClientError.unexpectedReply }
-        conversations.transcripts[taskID] = messages
-        conversations.reconcile(taskID: taskID)
-        return images
+        switch try await request(.task(id: taskID, action: .rewind(messageID: messageTarget))) {
+        case .transcriptRewound(let images):
+            return images
+        case .rewound(let messages, let images):
+            applyLegacyTranscript(messages, in: taskID)
+            return images
+        default:
+            throw HostClientError.unexpectedReply
+        }
     }
 
     func deliver(_ id: UUID, to taskID: String) {

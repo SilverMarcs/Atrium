@@ -11,6 +11,7 @@ final class TranscriptFeed: TopicFeed {
     private var publish: ((HostEvent) -> Void)?
     private var reload: Task<Void, Never>?
     private var needsReload = false
+    private var revision = 0
 
     init(taskID: String, integrations: AgentIntegrationStore) {
         self.taskID = taskID
@@ -48,7 +49,18 @@ final class TranscriptFeed: TopicFeed {
         }
     }
 
+    /// Publish before the edit is acknowledged so the replacement prompt
+    /// anchors to the retained history. Ignore any pre-rewind read in flight.
+    func rewound(to messages: [TranscriptMessage]) {
+        revision += 1
+        let event = HostEvent.transcript(taskID: taskID, messages: messages)
+        current = event
+        publish?(event)
+        refresh()
+    }
+
     private func load() async {
+        let reading = revision
         guard let thread = integrations.threads.first(where: { $0.id == taskID }) else { return }
         let event: HostEvent
         do {
@@ -57,7 +69,7 @@ final class TranscriptFeed: TopicFeed {
         } catch {
             event = .transcriptUnavailable(taskID: taskID, message: error.localizedDescription)
         }
-        guard !Task.isCancelled, let publish else { return }
+        guard reading == revision, !Task.isCancelled, let publish else { return }
         current = event
         publish(event)
     }

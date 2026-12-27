@@ -176,11 +176,6 @@ struct TaskDetailScreen: View {
             sendAnimator.cancelAll()
             hosts.releaseComposer(for: oldRef)
         }
-        .task(id: resolvedRef) {
-            // The host has no transcript for a draft.
-            guard !TaskDraft.isDraftID(resolvedRef.taskID) else { return }
-            await host?.follow(.transcript(taskID: resolvedRef.taskID))
-        }
         .followsProjectScope(of: item)
         .task(id: isOnScreen ? item.map(TaskReadTrigger.init) : nil) {
             // Viewing a finished task reads it, as selecting it does on the host.

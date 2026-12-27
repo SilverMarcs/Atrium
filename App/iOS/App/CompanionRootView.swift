@@ -9,6 +9,7 @@ struct CompanionRootView: View {
     /// cleared the selection. See `detailTask`.
     @State private var lastSelectedTask: TaskRef?
     @State private var detailPath: [Route] = []
+    @State private var transcript = TranscriptFollow()
     @State private var settingsPage: SettingsSheet.Page?
 
     var body: some View {
@@ -48,6 +49,9 @@ struct CompanionRootView: View {
             }
         }
         .environment(dictationSettings)
+        .onChange(of: openChat, initial: true) { _, chat in
+            transcript.follow(chat, in: hosts)
+        }
         .onOpenURL { url in hosts.handle(url) }
         .onChange(of: selectedTask) { _, ref in
             if let ref { lastSelectedTask = ref }
@@ -89,6 +93,22 @@ struct CompanionRootView: View {
         }
     }
 
+    /// Navigation determines the lifetime of a visit. Back on iPhone
+    /// keeps the detail view alive, and full-screen media can temporarily
+    /// hide it while the same chat is still open. Files and other screens
+    /// pushed over a chat keep that chat's place in the timeline.
+    private var openChat: TaskRef? {
+        var ref = horizontalSizeClass == .compact ? selectedTask : detailTask
+        for case .task(let child) in detailPath.reversed() {
+            ref = child
+            break
+        }
+        guard let ref, let host = hosts.host(ref.hostID) else { return nil }
+        let id = host.resolvedTaskID(ref.taskID)
+        guard !TaskDraft.isDraftID(id) else { return nil }
+        return TaskRef(hostID: ref.hostID, taskID: id)
+    }
+
     /// Observe membership only. Rebuilding this stack also replaces the
     /// navigation actions in every open menu.
     private var isDetailListed: Bool {
@@ -119,6 +139,23 @@ struct CompanionRootView: View {
             detailPath = []
         }
     }
+}
+
+/// Retained across presentations and cancelled when this scene goes away.
+@MainActor
+private final class TranscriptFollow {
+    private var current: TaskRef?
+    private var subscription: Task<Void, Never>?
+
+    func follow(_ chat: TaskRef?, in hosts: HostDirectory) {
+        guard current != chat else { return }
+        current = chat
+        subscription?.cancel()
+        guard let chat, let host = hosts.host(chat.hostID) else { return }
+        subscription = Task { await host.follow(.transcript(taskID: chat.taskID)) }
+    }
+
+    deinit { subscription?.cancel() }
 }
 
 /// The task the detail column shows, and whether its host still lists it.

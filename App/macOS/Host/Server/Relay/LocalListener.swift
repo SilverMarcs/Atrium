@@ -7,7 +7,7 @@ import Network
 /// relayed ones are, so being on the same network grants nothing by itself.
 @MainActor
 final class LocalListener {
-    var onChannel: ((any HostChannel) -> Void)?
+    var onChannel: ((NoiseChannel<ClientFrame>) -> Void)?
     private var listener: NWListener?
 
     func start(name: String) {

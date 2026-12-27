@@ -11,6 +11,7 @@ struct SessionChatView: View {
   @AppStorage(ChatFontSize.key) private var chatFontSize = ChatFontSize.default
   @AppStorage(SendMode.key) private var sendMode = SendMode.steer
   @State private var pin = TimelinePin()
+  @State private var history = TimelineHistory()
   @State private var anchorSpace = TimelineAnchorSpace()
   @State private var turnFill = TurnFill()
   @State private var scrollPolicy = ConversationScrollPolicy()
@@ -43,6 +44,8 @@ struct SessionChatView: View {
     let composer = app.hosts.composer(for: item.id)
     let actions = promptActions(composer)
     let transcript = conversation.transcripts[task.id]
+    let hasEarlier = host.hasEarlierMessages(in: task.id)
+    let loadingEarlier = host.isLoadingEarlierMessages(in: task.id)
     let prompts = conversation.pendingPrompts[task.id] ?? []
     let turns = ConversationTurns(
       provider: task.provider, messages: conversation.displayMessages(for: task.id), pendingPrompts: prompts, status: task.status)
@@ -71,6 +74,9 @@ struct SessionChatView: View {
             .frame(height: 4)
             .id(Self.topID)
             .accessibilityHidden(true)
+          if hasEarlier {
+            EarlierMessagesButton(host: host, taskID: task.id, pin: pin)
+          }
           ForEach(rows.enumerated(), id: \.element.id) { index, row in
             SessionChatMessageRow(
               message: row.message,
@@ -88,6 +94,7 @@ struct SessionChatView: View {
             .background {
               if row.id == anchorID { TurnTopReporter(fill: turnFill) }
             }
+            .historyAnchor(row.id, in: history, enabled: loadingEarlier || (hasEarlier && index == 0))
             .onAppear { endCheck.laidOut.insert(row.id) }
             .onDisappear { endCheck.laidOut.remove(row.id) }
             .transition(.identity)
@@ -151,7 +158,12 @@ struct SessionChatView: View {
         }
       }
       .onScrollGeometryChange(for: CGSize.self, of: \.containerSize) { _, size in
+        history.viewport = size.height
         anchorSpace.noteViewport(size)
+      }
+      .onChange(of: rows.first?.id) { old, _ in
+        guard !pin.isPinned, let old, rows.contains(where: { $0.id == old }) else { return }
+        history.restore(with: proxy)
       }
       // Where a sent prompt is held, which its copy flies to before its row lays out.
       .onGeometryChange(for: CGFloat.self) { $0.frame(in: .global).minY } action: { flights.timelineTop = $0 }

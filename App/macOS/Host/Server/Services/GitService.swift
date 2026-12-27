@@ -2,19 +2,19 @@ import Foundation
 
 /// Runs a client's Git operation in one of a project's repositories.
 enum GitService {
-    static func handle(_ operation: GitOperation, in repository: URL, workspace: Workspace) async -> HostReply {
+    static func handle(_ operation: GitOperation, in repository: URL, workspace: Workspace, isLocal: Bool) async -> HostReply {
         let access = workspace.access
         guard access.allows(repository), operation.urls.allSatisfy(access.allows) else {
             return .failed(message: "That repository isn’t part of this project.")
         }
         do {
-            return .git(try await perform(operation, in: repository))
+            return .git(try await perform(operation, in: repository, isLocal: isLocal))
         } catch {
             return .failed(message: error.localizedDescription)
         }
     }
 
-    private static func perform(_ operation: GitOperation, in root: URL) async throws -> GitReply {
+    private static func perform(_ operation: GitOperation, in root: URL, isLocal: Bool) async throws -> GitReply {
         let git = GitRepository.shared
         switch operation {
         case .initialize:
@@ -76,7 +76,8 @@ enum GitService {
             let hunks = try await git.rawDiff(for: reference)
             return .diff(hunks: hunks.utf8.count <= HostProtocol.maxDiffBytes ? hunks : "")
         case .imageDiff(let reference):
-            let images = await git.imageDiff(for: reference)
+            var images = await git.imageDiff(for: reference)
+            if !isLocal { images = await TranscriptImage.comparison(old: images.old, new: images.new) }
             return .images(old: images.old, new: images.new)
         case .gutterDiff(let file):
             let diff = try await git.gutterDiff(for: file, at: root)

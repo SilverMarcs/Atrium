@@ -7,13 +7,13 @@ nonisolated final class HostMediaLoader: NSObject, AVAssetResourceLoaderDelegate
     /// Where the asset's requests arrive; `loads` is only touched here.
     let queue = DispatchQueue(label: "Diffs.HostMediaLoader")
     private let fileName: String
-    private let fetch: @Sendable (_ offset: Int64, _ length: Int) async throws -> MediaRange
+    private let buffer: MediaBuffer
     private var loads: [ObjectIdentifier: Task<Void, Never>] = [:]
 
     /// `fetch` reads part of the file, as `ChatMedia.mediaRange` does from a host.
     init(fileName: String, fetch: @escaping @Sendable (_ offset: Int64, _ length: Int) async throws -> MediaRange) {
         self.fileName = fileName
-        self.fetch = fetch
+        buffer = MediaBuffer(fetch: fetch)
     }
 
     /// The file as an asset that reads through this loader, which it must outlive.
@@ -50,7 +50,7 @@ nonisolated final class HostMediaLoader: NSObject, AVAssetResourceLoaderDelegate
     /// bytes it wants, fetched a piece at a time.
     private func load(_ request: AVAssetResourceLoadingRequest) async {
         let dataRequest = request.dataRequest
-        var offset = dataRequest?.requestedOffset ?? 0
+        var offset = dataRequest?.currentOffset ?? 0
         let end: Int64 = if let dataRequest, !dataRequest.requestsAllDataToEndOfResource {
             dataRequest.requestedOffset + Int64(dataRequest.requestedLength)
         } else {
@@ -60,9 +60,7 @@ nonisolated final class HostMediaLoader: NSObject, AVAssetResourceLoaderDelegate
             var total = Int64.max
             repeat {
                 try Task.checkCancellation()
-                // A request for only the type and length needs just a byte.
-                let length = dataRequest == nil ? 1 : Int(min(Int64(HostProtocol.maxMediaRangeBytes), end - offset))
-                let range = try await fetch(offset, length)
+                let range = try await buffer.read(from: offset, to: end)
                 try Task.checkCancellation()
                 if total == .max, let information = request.contentInformationRequest {
                     information.contentType = range.contentType
@@ -75,9 +73,8 @@ nonisolated final class HostMediaLoader: NSObject, AVAssetResourceLoaderDelegate
                 offset += Int64(range.data.count)
             } while offset < min(end, total)
             request.finishLoading()
-        } catch is CancellationError {
-            // AVFoundation cancelled it, and needs no answer.
         } catch {
+            guard !Task.isCancelled else { return }
             request.finishLoading(with: error)
         }
     }

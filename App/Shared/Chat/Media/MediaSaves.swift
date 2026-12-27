@@ -2,6 +2,7 @@ import Foundation
 import Observation
 #if os(iOS)
 import Photos
+import UIKit
 #endif
 
 /// The app owns the transfers. Each window only observes the saves for its current host and task.
@@ -48,6 +49,34 @@ final class MediaSave: Identifiable {
         if case .web(let url) = source, url.scheme == "data" { return "Image" }
         let name = (source.fileName as NSString).lastPathComponent
         return name.isEmpty || name == "/" || name == ".." || name == "." ? "Image" : name
+    }
+
+    func copyOriginal(_ path: String, from host: HostClient, to file: URL) async throws {
+        try await MediaFile.copyOriginal(to: file) { [taskID = ref.taskID] offset, length in
+            while true {
+                try Task.checkCancellation()
+                do {
+                    return try await host.mediaRange(taskID: taskID, path: path, offset: offset, length: length)
+                } catch {
+                    #if os(iOS)
+                    if let failure = error as? HostClientError, failure == .disconnected || failure == .notConnected,
+                       await UIApplication.shared.applicationState == .background {
+                        // Retry just this offset when reconnected or back in the foreground.
+                        while await !host.isConnected, await UIApplication.shared.applicationState == .background {
+                            try await Task.sleep(for: .seconds(1))
+                        }
+                        continue
+                    }
+                    #endif
+                    throw error
+                }
+            }
+        } progress: { progress in
+            self.fraction = progress
+            #if os(iOS)
+            self.continuation.update(progress)
+            #endif
+        }
     }
 }
 

@@ -8,6 +8,7 @@ nonisolated enum HostEvent: Codable, Sendable {
     case tasksChanged(WireTasksDelta)
     case transcript(taskID: String, messages: [TranscriptMessage])
     case transcriptChanged(taskID: String, delta: WireTranscriptDelta)
+    case transcriptUpdate(taskID: String, update: TranscriptUpdate)
     /// The host couldn't load a task's conversation.
     case transcriptUnavailable(taskID: String, message: String)
     case git(GitScope, repositories: [GitRepositoryStatus])

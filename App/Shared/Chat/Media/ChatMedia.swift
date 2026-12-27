@@ -62,11 +62,3 @@ extension MediaSource {
 extension EnvironmentValues {
     @Entry var chatMedia: ChatMedia?
 }
-
-/// Part of an original media file a host sent: the bytes, the whole file's
-/// length, and its type as a uniform type identifier.
-nonisolated struct MediaRange: Sendable {
-    let data: Data
-    let totalLength: Int64
-    let contentType: String
-}

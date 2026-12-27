@@ -47,11 +47,29 @@ nonisolated enum TranscriptImage {
         return display(source, bytes: data.count, maxPixelSize: maxPixelSize) { data }
     }
 
+    /// Both sides share one preview budget, so even a base64 reply fits an older companion.
+    @concurrent
+    static func comparison(old: Data?, new: Data?) async -> (old: Data?, new: Data?) {
+        let budget = Int(HostProtocol.maxPreviewImageBytes)
+        guard (old?.count ?? 0) + (new?.count ?? 0) > budget else { return (old, new) }
+        func preview(_ data: Data?) -> Data? {
+            guard let data, data.count > budget / 2 else { return data }
+            guard let source = CGImageSourceCreateWithData(data as CFData, nil) else { return nil }
+            for limit in [2048, 1024, 512] {
+                if let image = display(source, bytes: data.count, maxPixelSize: limit, maximumBytes: budget / 2, original: { data }) {
+                    return image
+                }
+            }
+            return nil
+        }
+        return (preview(old), preview(new))
+    }
+
     /// `original` when it fits, at `bytes` long, in a format clients show, or else a scaled copy.
-    private static func display(_ source: CGImageSource, bytes: Int?, maxPixelSize: Int, original: () -> Data?) -> Data? {
+    private static func display(_ source: CGImageSource, bytes: Int?, maxPixelSize: Int,
+                                maximumBytes: Int = Int(HostProtocol.maxPreviewImageBytes), original: () -> Data?) -> Data? {
         guard let (type, size) = properties(of: source) else { return nil }
         let limit = min(max(maxPixelSize, displaySizes.lowerBound), displaySizes.upperBound)
-        let maximumBytes = Int(HostProtocol.maxPreviewImageBytes)
         if size <= limit, clientTypes.contains(type), let bytes, bytes <= maximumBytes { return original() }
         guard let image = scaled(source, to: min(size, limit)) else { return nil }
         let isOpaque = [.none, .noneSkipFirst, .noneSkipLast].contains(image.alphaInfo)

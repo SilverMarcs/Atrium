@@ -15,6 +15,7 @@ final class ServerConnection {
     var activity: ClientActivity?
     var reportsActivity: Bool { activity != nil }
     private var sentTasks: WireTasksSnapshot?
+    private var streams: [String: TranscriptStream] = [:]
     private var sentTranscripts: [String: [TranscriptMessage]] = [:]
     private var sentOutputs: [HostTopic: WireCommandOutput] = [:]
     private let send: (HostEvent) -> Void
@@ -40,11 +41,18 @@ final class ServerConnection {
         closeChannel()
     }
 
-    func subscribe(_ topic: HostTopic) {
+    func preserveTranscriptsForReconnect() {
+        for stream in streams.values { stream.close(disconnected: true) }
+    }
+
+    func subscribe(_ topic: HostTopic, transcript: TranscriptSubscription? = nil) {
         topics.insert(topic)
         switch topic {
         case .tasks: sentTasks = nil
-        case .transcript(let taskID): sentTranscripts[taskID] = nil
+        case .transcript(let taskID):
+            streams[taskID]?.close()
+            streams[taskID] = transcript.map { TranscriptStream(taskID: taskID, subscription: $0) }
+            sentTranscripts[taskID] = nil
         case .commandOutput, .backgroundSessionOutput: sentOutputs[topic] = nil
         default: break
         }
@@ -52,9 +60,20 @@ final class ServerConnection {
 
     func unsubscribe(_ topic: HostTopic) {
         topics.remove(topic)
-        if case .transcript(let taskID) = topic { sentTranscripts[taskID] = nil }
+        if case .transcript(let taskID) = topic {
+            streams.removeValue(forKey: taskID)?.close()
+            sentTranscripts[taskID] = nil
+        }
         if case .commandOutput = topic { sentOutputs[topic] = nil }
         if case .backgroundSessionOutput = topic { sentOutputs[topic] = nil }
+    }
+
+    func pagesTranscript(_ taskID: String) -> Bool { streams[taskID] != nil }
+
+    func sendEarlier(_ messages: [TranscriptMessage], taskID: String, subscription: UUID) {
+        guard let stream = streams[taskID], stream.subscription.id == subscription,
+              let update = stream.update(messages, earlier: true) else { return }
+        send(.transcriptUpdate(taskID: taskID, update: update))
     }
 
     func sendHello(_ hello: HostHello) {
@@ -106,9 +125,13 @@ final class ServerConnection {
         sentTasks = snapshot
     }
 
-    /// Sends a task's whole conversation first, then only messages that changed.
+    /// Older clients still subscribe to a whole transcript.
     private func push(transcript messages: [TranscriptMessage], of taskID: String) {
-        if let sent = sentTranscripts[taskID] {
+        if let stream = streams[taskID] {
+            if let update = stream.update(messages) {
+                send(.transcriptUpdate(taskID: taskID, update: update))
+            }
+        } else if let sent = sentTranscripts[taskID] {
             let delta = WireTranscriptDelta(from: sent, to: messages)
             guard !delta.isEmpty else { return }
             send(.transcriptChanged(taskID: taskID, delta: delta))

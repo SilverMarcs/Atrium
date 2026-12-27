@@ -15,7 +15,7 @@ final class RelayListener {
         case failed(String)
     }
 
-    var onChannel: ((any HostChannel) -> Void)?
+    var onChannel: ((NoiseChannel<ClientFrame>) -> Void)?
     var onStateChange: ((State) -> Void)?
     /// A push token APNs no longer accepts, so the Mac stops using it.
     var onPushTokenUnregistered: ((String) -> Void)?

@@ -13,6 +13,8 @@ nonisolated enum HostRequest: Codable, Sendable {
     /// Where the host sends this phone's task alerts. Sent after each authentication.
     case registerPush(PushRegistration)
     case subscribe(HostTopic)
+    case followTranscript(taskID: String, subscription: TranscriptSubscription)
+    case earlierTranscript(taskID: String, subscription: UUID)
     case unsubscribe(HostTopic)
     /// Fetches a custom project icon once; icons are referenced by key elsewhere.
     case icon(key: String)

@@ -8,7 +8,7 @@ import Network
 @MainActor
 final class WebSocketChannel: HostChannel {
     var onReady: (() -> Void)?
-    var onMessage: ((Data) -> Void)?
+    var onMessage: (@MainActor (Data) async -> Void)?
     var onClose: ((String?) -> Void)?
 
     private let connection: NWConnection
@@ -48,22 +48,24 @@ final class WebSocketChannel: HostChannel {
         receive()
     }
 
-    func send(_ data: Data) {
-        send(data, opcode: .binary)
+    func send(_ data: Data, completion: @escaping @MainActor @Sendable () -> Void) {
+        send(data, opcode: .binary, completion: completion)
     }
 
     /// Sends a text message, such as a keep-alive the far end matches as text.
     func send(text: String) {
-        send(Data(text.utf8), opcode: .text)
+        send(Data(text.utf8), opcode: .text, completion: {})
     }
 
-    private func send(_ data: Data, opcode: NWProtocolWebSocket.Opcode) {
-        guard !isClosed else { return }
+    private func send(_ data: Data, opcode: NWProtocolWebSocket.Opcode, completion: @escaping @MainActor @Sendable () -> Void) {
+        guard !isClosed else { return completion() }
         let metadata = NWProtocolWebSocket.Metadata(opcode: opcode)
         let context = NWConnection.ContentContext(identifier: "message", metadata: [metadata])
         connection.send(content: data, contentContext: context, isComplete: true, completion: .contentProcessed { [weak self] error in
-            guard let error else { return }
-            MainActor.assumeIsolated { self?.finish(error.connectionReason) }
+            MainActor.assumeIsolated {
+                if let error { self?.finish(error.connectionReason) }
+                completion()
+            }
         })
     }
 
@@ -98,10 +100,11 @@ final class WebSocketChannel: HostChannel {
                     self.finish(nil)
                     return
                 }
-                if let content, !content.isEmpty {
-                    self.onMessage?(content)
+                Task { [weak self] in
+                    if let content, !content.isEmpty { await self?.onMessage?(content) }
+                    guard let self, !self.isClosed else { return }
+                    self.receive()
                 }
-                self.receive()
             }
         }
     }

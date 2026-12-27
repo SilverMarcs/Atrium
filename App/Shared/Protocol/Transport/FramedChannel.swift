@@ -8,7 +8,7 @@ import Network
 @MainActor
 final class FramedChannel: HostChannel {
     var onReady: (() -> Void)?
-    var onMessage: ((Data) -> Void)?
+    var onMessage: (@MainActor (Data) async -> Void)?
     var onClose: ((String?) -> Void)?
 
     private let connection: NWConnection
@@ -47,14 +47,20 @@ final class FramedChannel: HostChannel {
         receiveLength()
     }
 
-    func send(_ data: Data) {
-        guard !isClosed else { return }
+    func send(_ data: Data, completion: @escaping @MainActor @Sendable () -> Void) {
+        guard !isClosed else { return completion() }
         var length = UInt32(data.count).bigEndian
-        let frame = Data(bytes: &length, count: 4) + data
-        connection.send(content: frame, completion: .contentProcessed { [weak self] error in
-            guard let error else { return }
-            MainActor.assumeIsolated { self?.finish(error.connectionReason) }
-        })
+        let header = Data(bytes: &length, count: 4)
+        // Send the prefix and body together without copying the body on main.
+        connection.batch { [connection] in
+            connection.send(content: header, isComplete: false, completion: .idempotent)
+            connection.send(content: data, completion: .contentProcessed { [weak self] error in
+                MainActor.assumeIsolated {
+                    if let error { self?.finish(error.connectionReason) }
+                    completion()
+                }
+            })
+        }
     }
 
     func close() {
@@ -83,8 +89,11 @@ final class FramedChannel: HostChannel {
                 return
             }
             self?.receive(exactly: length) { [weak self] message in
-                self?.onMessage?(message)
-                self?.receiveLength()
+                Task { [weak self] in
+                    await self?.onMessage?(message)
+                    guard let self, !isClosed else { return }
+                    receiveLength()
+                }
             }
         }
     }

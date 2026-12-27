@@ -9,7 +9,7 @@ import Foundation
 @MainActor
 final class RelayClientChannel: HostChannel {
     var onReady: (() -> Void)?
-    var onMessage: ((Data) -> Void)?
+    var onMessage: (@MainActor (Data) async -> Void)?
     var onClose: ((String?) -> Void)?
     /// Called when the relay holds the channel open until the host connects.
     var onHostOffline: (() -> Void)?
@@ -30,7 +30,7 @@ final class RelayClientChannel: HostChannel {
     }
 
     func start() {
-        socket.onMessage = { [weak self] data in self?.receive(data) }
+        socket.onMessage = { [weak self] data in await self?.receive(data) }
         socket.onClose = { [weak self] reason in
             self?.stopTimers()
             self?.onClose?(reason)
@@ -39,8 +39,8 @@ final class RelayClientChannel: HostChannel {
         startTimeout()
     }
 
-    func send(_ data: Data) {
-        socket.send(data)
+    func send(_ data: Data, completion: @escaping @MainActor @Sendable () -> Void) {
+        socket.send(data, completion: completion)
     }
 
     func close() {
@@ -49,15 +49,14 @@ final class RelayClientChannel: HostChannel {
         socket.close()
     }
 
-    private func receive(_ data: Data) {
-        let text = String(decoding: data, as: UTF8.self)
-        // Keep-alive answers can trail "ready"; no sealed message is this short.
-        if text == "pong", data.count == 4 {
+    private func receive(_ data: Data) async {
+        // Keep-alive answers can trail "ready". Never decode ciphertext as text.
+        if data.count == 4, data.elementsEqual("pong".utf8) {
             unansweredPings = 0
             return
         }
         guard isReady else {
-            switch text {
+            switch String(decoding: data, as: UTF8.self) {
             case "ready":
                 isReady = true
                 stopTimers()
@@ -76,7 +75,7 @@ final class RelayClientChannel: HostChannel {
             }
             return
         }
-        onMessage?(data)
+        await onMessage?(data)
     }
 
     private func startTimeout() {

@@ -10,6 +10,7 @@ struct TaskChatView: View {
     @Environment(TaskComposer.self) private var composer
     @Environment(HostDirectory.self) private var hosts
     @State private var pin = TimelinePin()
+    @State private var history = TimelineHistory()
     @State private var anchorSpace = TimelineAnchorSpace()
     @State private var scrollPolicy = ConversationScrollPolicy()
     @State private var lastTracker: TranscriptTracker?
@@ -30,6 +31,8 @@ struct TaskChatView: View {
         // A prompt the transcript shows keeps its pending row's ID, so the
         // row stays put and its turn isn't held at the top again.
         let messages = host.conversations.transcripts[task.id].map { _ in host.conversations.displayMessages(for: task.id) }
+        let hasEarlier = host.hasEarlierMessages(in: task.id)
+        let loadingEarlier = host.isLoadingEarlierMessages(in: task.id)
         let pendingPrompts = host.conversations.pendingPrompts[task.id] ?? []
         // Waiting for the turn to end, until the host sends it as a prompt on its way.
         let queuedPrompt = task.queuedPrompt.flatMap { queued in
@@ -70,6 +73,9 @@ struct TaskChatView: View {
                             .frame(height: 0)
                             .id(Self.topID)
                             .accessibilityHidden(true)
+                        if hasEarlier {
+                            EarlierMessagesButton(host: host, taskID: task.id, pin: pin)
+                        }
                         ForEach(sections.historyMessages.enumerated(), id: \.element.id) { index, message in
                             TranscriptMessageRow(
                                 message: message, isStreaming: turns.liveIDs.contains(message.id), outline: turns.outline(of: message),
@@ -79,7 +85,11 @@ struct TaskChatView: View {
                                     ? PromptAction(isEnabled: { forkEnabled }, perform: { hosts.fork(item, into: task.provider, before: message) }) : nil,
                                 forkReply: replyForks[message.id].map { point in { hosts.fork(item, into: task.provider, after: point) } }
                             )
-                            .padding(.top, ChatMessageSpacing.before(message.role, after: index > 0 ? sections.historyMessages[index - 1].role : nil))
+                            // Leave the usual gap below the history button so
+                            // the first row keeps its inset when a page arrives.
+                            .padding(.top, index == 0 && hasEarlier ? ChatMessageSpacing.standard :
+                                ChatMessageSpacing.before(message.role, after: index > 0 ? sections.historyMessages[index - 1].role : nil))
+                            .historyAnchor(message.id, in: history, enabled: loadingEarlier || (hasEarlier && index == 0))
                         }
                         ForEach(sections.historyPendingPrompts.enumerated(), id: \.element.id) { index, prompt in
                             PendingPromptView(prompt: prompt)
@@ -131,6 +141,7 @@ struct TaskChatView: View {
                             }
                             .frame(minHeight: anchorSpace.turnMinimumHeight, alignment: .top)
                             .id(TimelineAnchorSpace.turnID)
+                            .historyAnchor(TimelineAnchorSpace.turnID, in: history, enabled: loadingEarlier || (hasEarlier && sections.historyMessages.isEmpty))
                         } else {
                             if let queuedPrompt {
                                 QueuedPromptView(prompt: queuedPrompt, item: item)
@@ -179,7 +190,14 @@ struct TaskChatView: View {
             .onScrollGeometryChange(for: CGSize?.self) { geometry in
                 geometry.contentInsets.top > 0 ? geometry.containerSize : nil
             } action: { _, size in
-                if let size { anchorSpace.noteViewport(size) }
+                if let size {
+                    history.viewport = size.height
+                    anchorSpace.noteViewport(size)
+                }
+            }
+            .onChange(of: turns.messages.first?.id) { old, _ in
+                guard !pin.isPinned, let old, turns.messages.contains(where: { $0.id == old }) else { return }
+                history.restore(with: proxy)
             }
             .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardDidHideNotification)) { _ in
                 anchorSpace.keyboardDidHide()
@@ -232,12 +250,17 @@ struct TaskChatView: View {
                 taskID: task.id,
                 hasTranscript: messages != nil,
                 count: (messages?.count ?? 0) + pendingPrompts.count,
-                lastID: pendingPrompts.last?.timelineID ?? messages?.last?.id
+                lastID: pendingPrompts.last?.timelineID ?? messages?.last?.id,
+                visit: host.transcriptVisit(in: task.id)
             ), initial: true) { _, newTracker in
                 // Dismissing full-screen media can repeat the initial callback.
                 // Compare with the last transcript this timeline actually showed.
                 guard lastTracker != newTracker else { return }
                 let oldTracker = lastTracker ?? newTracker
+                // Back on iPhone can keep this screen with its old scroll position.
+                // Ignore the cached transcript shrinking while it is offscreen.
+                if oldTracker.taskID == newTracker.taskID, oldTracker.visit != nil, newTracker.visit == nil { return }
+                let reopened = newTracker.reopens(oldTracker)
                 lastTracker = newTracker
                 guard composer.messageEdit == nil else { return }
                 if host.drafts[oldTracker.taskID]?.taskID == newTracker.taskID, anchorSpace.anchorID == nil {
@@ -246,7 +269,7 @@ struct TaskChatView: View {
                             $0.role == .user && $0.id.hasPrefix("pending-")
                         }?.id
                 }
-                let continuesConversation = oldTracker.taskID == newTracker.taskID || TaskDraft.isDraftID(oldTracker.taskID)
+                let continuesConversation = !reopened && (oldTracker.taskID == newTracker.taskID || TaskDraft.isDraftID(oldTracker.taskID))
                 let preservesTurn = continuesConversation && anchorSpace.anchorID.map {
                     host.conversations.containsTimelineID($0, in: task.id)
                 } == true

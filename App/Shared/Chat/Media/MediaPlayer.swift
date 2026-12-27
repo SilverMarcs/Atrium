@@ -28,7 +28,7 @@ enum MediaPlayer {
         view.loader = loader
         view.player = AVPlayer(playerItem: item)
         poster.addSubview(view)
-        view.player?.play()
+        start(view.player, for: source, in: media)
     }
 
     private static let audioArtworkHeight: CGFloat = 200
@@ -48,7 +48,7 @@ enum MediaPlayer {
         controller.preferredTransition = .zoom { [weak poster] _ in poster }
         presenter.present(controller, animated: true) {
             guard audioOwner === controller else { return }
-            controller.player?.play()
+            start(controller.player, for: source, in: media)
         }
     }
 
@@ -64,6 +64,16 @@ enum MediaPlayer {
         try? session.setCategory(.soloAmbient, mode: .default)
     }
     #endif
+
+    /// Skip the initial bandwidth estimate for a nearby host. Leave automatic
+    /// stall recovery enabled if the connection slows down during playback.
+    private static func start(_ player: AVPlayer?, for source: MediaSource, in media: ChatMedia?) {
+        if case .host = source, let host = media?.host, host.isLocal || host.route == .localNetwork {
+            player?.playImmediately(atRate: 1)
+        } else {
+            player?.play()
+        }
+    }
 
     /// The file to play: from the web as it is, or streamed from the task's
     /// host through a loader, which must live as long as the item.

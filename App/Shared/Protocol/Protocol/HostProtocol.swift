@@ -3,19 +3,23 @@ import Foundation
 /// Constants shared by every host and client.
 ///
 /// A client talks to each host through a connection: in process for the
-/// Mac's own host, otherwise one JSON-encoded `ClientFrame` or `ServerFrame` per
-/// message on a Noise-encrypted channel, directly on the local network when the
+/// Mac's own host, otherwise `ClientFrame` and `ServerFrame`
+/// messages on a Noise-encrypted channel, directly on the local network when the
 /// host is there and through the relay otherwise. Requests carry an id
 /// and receive exactly one `HostReply`; state arrives as `HostEvent`s for the
 /// topics a client follows, first in full and then as changes. Anything a peer
 /// doesn't recognize decodes as `.unknown` and is ignored, and the task
 /// list's rows decode field by field, skipping rows they can't read, so a
-/// field another build changed costs only that field. The version only tells
-/// a client that it's older than its host.
+/// field another build changed costs only that field. Versions also let peers opt into
+/// binary frames and pagination without breaking older builds.
 nonisolated enum HostProtocol {
-    static let version = 15
-    /// Bounds a single message so a corrupt or hostile peer can't exhaust memory.
+    static let version = 16
+    static let binaryFrameVersion = 16
+    static let transcriptPagingVersion = 16
+    /// Per encrypted message, unchanged for legacy peers and the relay.
     static let maxMessageBytes = 16 * 1024 * 1024
+    /// One logical frame, split into consecutive authenticated messages if needed.
+    static let maxFrameBytes = 64 * 1024 * 1024
 
     /// The Diffs relay every host and client connect through. Development
     /// builds can point at a local relay with `DIFFS_RELAY_URL`.
@@ -48,16 +52,67 @@ nonisolated enum HostProtocol {
     static let maxSearchMatches = 1000
 }
 
-/// Encodes frames for the wire. Dates travel as epoch seconds and binary data
-/// as base64, which keeps messages compact and readable while debugging.
+/// Both sides start in JSON, with dates as epoch seconds. A new host advertises
+/// binary frames in its hello, a new client in its authentication request.
 nonisolated enum HostCodec {
-    static func encode(_ value: some Encodable) throws -> Data {
-        let encoder = JSONEncoder()
-        encoder.dateEncodingStrategy = .secondsSince1970
-        return try encoder.encode(value)
+    struct TooLarge: LocalizedError {
+        var errorDescription: String? {
+            "This transfer is too large for the connection. Try fewer or smaller files."
+        }
     }
 
-    static func decode<Value: Decodable>(_ type: Value.Type, from data: Data) throws -> Value {
+    /// One writer per connection. Legacy deltas have no revision check, so
+    /// after a failed delivery they must wait for the next full snapshot.
+    struct Writer {
+        private var missingSnapshots: Set<String> = []
+
+        mutating func encode(_ frame: some Encodable, binary: Bool) throws -> Data? {
+            guard let response = frame as? ServerFrame else { return try HostCodec.encode(frame, binary: binary) }
+            if case .event(.transcriptChanged(let id, _)) = response, missingSnapshots.contains(id) { return nil }
+            do {
+                let data = try HostCodec.encode(response, binary: binary)
+                if case .event(.transcript(let id, _)) = response { missingSnapshots.remove(id) }
+                return data
+            } catch let error as TooLarge {
+                let fallback: ServerFrame
+                switch response {
+                case .reply(let id, _):
+                    fallback = .reply(id: id, reply: .failed(message: error.localizedDescription))
+                case .event(.transcript(let id, _)), .event(.transcriptChanged(let id, _)):
+                    missingSnapshots.insert(id)
+                    fallback = .event(.transcriptUnavailable(taskID: id, message: error.localizedDescription))
+                case .event(.transcriptUpdate(let id, _)):
+                    fallback = .event(.transcriptUnavailable(taskID: id, message: error.localizedDescription))
+                default: throw error
+                }
+                return try HostCodec.encode(fallback, binary: binary)
+            }
+        }
+    }
+
+    static func encode(_ value: some Encodable, binary: Bool = false) throws -> Data {
+        let data: Data
+        if binary {
+            let encoder = PropertyListEncoder()
+            encoder.outputFormat = .binary
+            data = try encoder.encode(value)
+        } else {
+            let encoder = JSONEncoder()
+            encoder.dateEncodingStrategy = .secondsSince1970
+            encoder.outputFormatting = .withoutEscapingSlashes
+            data = try encoder.encode(value)
+        }
+        // A legacy frame must fit in a single message with its authentication tag.
+        guard data.count <= (binary ? HostProtocol.maxFrameBytes : HostProtocol.maxMessageBytes - 16) else {
+            throw TooLarge()
+        }
+        return data
+    }
+
+    static func decode<Value: Decodable>(_ type: Value.Type, from data: Data, binary: Bool = false) throws -> Value {
+        if binary, data.starts(with: "bplist00".utf8) {
+            return try PropertyListDecoder().decode(type, from: data)
+        }
         let decoder = JSONDecoder()
         decoder.dateDecodingStrategy = .secondsSince1970
         return try decoder.decode(type, from: data)
@@ -75,11 +130,16 @@ nonisolated struct ClientFrame: Codable, Sendable {
     var id: UInt32
     var request: HostRequest
     var key: UUID?
+    var protocolVersion: Int?
 
     init(id: UInt32, request: HostRequest, key: UUID? = nil) {
         self.id = id
         self.request = request
         self.key = key
+        switch request {
+        case .authenticate, .pair: protocolVersion = HostProtocol.version
+        default: break
+        }
     }
 
     init(from decoder: any Decoder) throws {
@@ -87,6 +147,7 @@ nonisolated struct ClientFrame: Codable, Sendable {
         id = try container.decode(UInt32.self, forKey: .id)
         request = (try? container.decode(HostRequest.self, forKey: .request)) ?? .unsupported
         key = try? container.decodeIfPresent(UUID.self, forKey: .key)
+        protocolVersion = try? container.decode(Int.self, forKey: .protocolVersion)
     }
 }
 

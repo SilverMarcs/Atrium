@@ -275,6 +275,7 @@ final class HostServer {
     }
 
     func disconnect(_ connection: ServerConnection) {
+        connection.preserveTranscriptsForReconnect()
         NotificationRouting.shared.remove(connectionID: connection.id)
         connections[connection.id] = nil
         pruneFeeds()
@@ -302,27 +303,24 @@ final class HostServer {
     }
 
     /// Takes a client's connection, which authenticates as a paired device.
-    private func accept(_ channel: any HostChannel) {
+    private func accept(_ channel: NoiseChannel<ClientFrame>) {
         // The connection owns its channel; the channel only refers back weakly.
         let connection = ServerConnection(isLocal: false, send: { event in
-            guard let data = try? HostCodec.encode(ServerFrame.event(event)) else { return }
-            channel.send(data)
+            channel.send(ServerFrame.event(event))
         }, close: { channel.close() })
         connections[connection.id] = connection
         channel.onReady = { [weak self, weak connection] in
             guard let self, let connection else { return }
             connection.sendHello(self.hello)
         }
-        channel.onMessage = { [weak self, weak channel, weak connection] data in
+        channel.onMessage = { [weak self, weak channel, weak connection] frame in
             guard let self, let channel, let connection else { return }
-            guard let frame = try? HostCodec.decode(ClientFrame.self, from: data) else {
-                channel.close()
-                return
-            }
             Task {
                 let reply = await self.handle(frame.request, from: connection, key: frame.key)
-                guard let data = try? HostCodec.encode(ServerFrame.reply(id: frame.id, reply: reply)) else { return }
-                channel.send(data)
+                channel.send(ServerFrame.reply(id: frame.id, reply: reply))
+                if connection.isAuthenticated, let version = frame.protocolVersion, version >= HostProtocol.binaryFrameVersion {
+                    channel.binary = true
+                }
             }
         }
         channel.onClose = { [weak self, weak connection] _ in
@@ -438,24 +436,21 @@ final class HostServer {
         case .registerPush(let registration):
             if let id = connection.device?.id { pairing.registerPush(registration, forDevice: id) }
             return .done
+        case .followTranscript(let taskID, let subscription):
+            return subscribe(connection, to: .transcript(taskID: taskID), transcript: subscription)
+        case .earlierTranscript(let taskID, let subscription):
+            let topic = HostTopic.transcript(taskID: taskID)
+            guard connection.topics.contains(topic), case .transcript(_, let messages) = feeds[topic]?.current else {
+                return .failed(message: "Earlier messages aren’t available right now.")
+            }
+            connection.sendEarlier(messages, taskID: taskID, subscription: subscription)
+            return .done
         case .subscribe(.unknown):
             return .unsupported
         case .subscribe(.remoteAccess) where !connection.isLocal:
             return .hostOnly
         case .subscribe(let topic):
-            guard let feed = feed(for: topic) else { return .failed(message: "That’s no longer available on this host.") }
-            connection.subscribe(topic)
-            if let current = feed.current { connection.deliver(current, for: topic) }
-            feed.refresh()
-            switch topic {
-            case .tasks where !isLoadingInitialTasks && connection.device?.kind != .agent:
-                tasksFeed.refreshPullRequests()
-            case .transcript(let taskID):
-                tasksFeed.refreshPullRequests(taskID: taskID)
-            default:
-                break
-            }
-            return .done
+            return subscribe(connection, to: topic)
         case .unsubscribe(let topic):
             connection.unsubscribe(topic)
             pruneFeeds()
@@ -512,7 +507,11 @@ final class HostServer {
             let reply = await tasks.perform(action, onTask: id, byPerson: connection.device?.kind != .agent, caller: connection.caller)
             // Reconcile optimistic client actions before acknowledging them.
             publishTasks()
-            if case .rewind = action { feeds[.transcript(taskID: id)]?.refresh() }
+            if case .rewound(let messages, let images) = reply,
+               let feed = feeds[.transcript(taskID: id)] as? TranscriptFeed {
+                feed.rewound(to: messages)
+                if connection.pagesTranscript(id) { return .transcriptRewound(images: images) }
+            }
             return reply
         case .compose(let provider, let workspaceID, let settings, let checkout, let standalone, let worktreePrompt):
             let reply = await tasks.compose(provider: provider, workspaceID: workspaceID, settings: settings,
@@ -555,7 +554,7 @@ final class HostServer {
             return WorkspaceService(workspaces: workspaces).perform(action, on: command, in: workspace)
         case .git(let workspaceID, let repository, let operation):
             guard let workspace = workspace(workspaceID) else { return .missingProject }
-            let reply = await GitService.handle(operation, in: repository, workspace: workspace)
+            let reply = await GitService.handle(operation, in: repository, workspace: workspace, isLocal: connection.isLocal)
             // Clients see the new status before the reply, so they act on it.
             if operation.changesStatus { await refreshGit(of: workspaceID) }
             return reply
@@ -587,6 +586,23 @@ final class HostServer {
     }
 
     // MARK: - Feeds
+
+    private func subscribe(_ connection: ServerConnection, to topic: HostTopic,
+                           transcript: TranscriptSubscription? = nil) -> HostReply {
+        guard let feed = feed(for: topic) else { return .failed(message: "That’s no longer available on this host.") }
+        connection.subscribe(topic, transcript: transcript)
+        if let current = feed.current { connection.deliver(current, for: topic) }
+        feed.refresh()
+        switch topic {
+        case .tasks where !isLoadingInitialTasks && connection.device?.kind != .agent:
+            tasksFeed.refreshPullRequests()
+        case .transcript(let taskID):
+            tasksFeed.refreshPullRequests(taskID: taskID)
+        default:
+            break
+        }
+        return .done
+    }
 
     private func feed(for topic: HostTopic) -> (any TopicFeed)? {
         if let feed = feeds[topic] { return feed }

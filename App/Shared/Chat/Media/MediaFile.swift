@@ -3,7 +3,6 @@ import ImageIO
 import UniformTypeIdentifiers
 #if os(iOS)
 import BackgroundTasks
-import UIKit
 #endif
 
 nonisolated enum SaveError: LocalizedError {
@@ -35,52 +34,50 @@ nonisolated enum MediaFile {
         if UTType(filenameExtension: path.pathExtension) == type { return name }
         return path.deletingPathExtension + "." + ext
     }
-}
 
-extension MediaSave {
-    /// Host files travel over the existing paired connection in bounded chunks.
-    /// Keep the offset through reconnects, without buffering the recording in memory.
+    /// Discover the length from the first reply. Keep at most three blocks
+    /// ahead of the file, even if later replies arrive before the next write.
     @concurrent
-    func copyOriginal(_ path: String, from host: HostClient, to file: URL) async throws {
+    static func copyOriginal(
+        to file: URL,
+        fetch: @escaping @Sendable (Int64, Int) async throws -> MediaRange,
+        progress: @MainActor @Sendable (Double) -> Void
+    ) async throws {
         try Data().write(to: file, options: .withoutOverwriting)
         let handle = try FileHandle(forWritingTo: file)
         defer { try? handle.close() }
-        var offset: Int64 = 0
-        var total: Int64?
-        while true {
-            try Task.checkCancellation()
-            let range: MediaRange
-            do {
-                range = try await host.mediaRange(taskID: ref.taskID, path: path, offset: offset,
-                                                  length: HostProtocol.maxMediaRangeBytes)
-            } catch {
-                #if os(iOS)
-                if let failure = error as? HostClientError, failure == .disconnected || failure == .notConnected,
-                   await UIApplication.shared.applicationState == .background {
-                    // Retry this offset when the host reconnects or the app becomes active.
-                    while await !host.isConnected, await UIApplication.shared.applicationState == .background {
-                        try await Task.sleep(for: .seconds(1))
+        let blockSize = Int64(min(HostProtocol.maxMediaRangeBytes, 1024 * 1024))
+        try await withThrowingTaskGroup(of: (Int64, MediaRange).self) { group in
+            var total: Int64?
+            var requested: Int64 = 0
+            var written: Int64 = 0
+            var ready: [Int64: Data] = [:]
+            repeat {
+                try Task.checkCancellation()
+                let limit = total ?? blockSize
+                while requested < limit, requested - written < 3 * blockSize {
+                    let offset = requested
+                    let length = min(blockSize, limit - offset)
+                    group.addTask {
+                        try Task.checkCancellation()
+                        return (offset, try await fetch(offset, Int(length)))
                     }
-                    continue
+                    requested += length
                 }
-                #endif
-                throw error
-            }
-            try Task.checkCancellation()
-            let end = offset + Int64(range.data.count)
-            guard !range.data.isEmpty, end <= range.totalLength,
-                  total == nil || total == range.totalLength else { throw SaveError.incomplete }
-            total = range.totalLength
-            try handle.write(contentsOf: range.data)
-            offset = end
-            let progress = Double(end) / Double(range.totalLength)
-            await MainActor.run {
-                fraction = progress
-                #if os(iOS)
-                continuation.update(progress)
-                #endif
-            }
-            if end == range.totalLength { return }
+
+                guard let (offset, range) = try await group.next(),
+                      range.totalLength > offset, total == nil || total == range.totalLength,
+                      range.data.count == min(blockSize, range.totalLength - offset)
+                else { throw SaveError.incomplete }
+                total = range.totalLength
+                ready[offset] = range.data
+                while let data = ready.removeValue(forKey: written) {
+                    try Task.checkCancellation()
+                    try handle.write(contentsOf: data)
+                    written += Int64(data.count)
+                    await progress(Double(written) / Double(range.totalLength))
+                }
+            } while written != total
         }
     }
 }
