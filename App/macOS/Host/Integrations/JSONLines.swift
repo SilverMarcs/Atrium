@@ -38,6 +38,7 @@ nonisolated enum JSONLines {
     static func forEachLine(containing marker: String, in data: Data, _ range: Range<Int>, newestFirst: Bool,
                             _ body: (Range<Int>) -> Bool) {
         let marker = Array(marker.utf8)
+        let anchors = anchors(of: marker)
         let chunk = newestFirst ? 1 << 20 : range.count
         var upper = range.upperBound
         var seen = range.upperBound
@@ -50,8 +51,7 @@ nonisolated enum JSONLines {
                 guard let base = buffer.baseAddress else { return }
                 var position = window.lowerBound
                 while position < window.upperBound,
-                      let match = memmem(base + position, window.upperBound - position, marker, marker.count) {
-                    let offset = base.distance(to: UnsafeRawPointer(match))
+                      let offset = find(marker, anchors: anchors, in: base, position..<window.upperBound) {
                     let start = buffer[range.lowerBound..<offset].lastIndex(of: 10).map { $0 + 1 } ?? range.lowerBound
                     let end = buffer[offset..<range.upperBound].firstIndex(of: 10) ?? range.upperBound
                     position = end + 1
@@ -69,13 +69,14 @@ nonisolated enum JSONLines {
     /// Where the first or last `marker` among the bytes in `range` ends.
     static func position(of marker: String, in data: Data, _ range: Range<Int>, last: Bool = false) -> Int? {
         let marker = Array(marker.utf8)
+        let anchors = anchors(of: marker)
         return data.withUnsafeBytes { buffer -> Int? in
             guard let base = buffer.baseAddress else { return nil }
             var found: Int?
             var position = range.lowerBound
             while position < range.upperBound,
-                  let match = memmem(base + position, range.upperBound - position, marker, marker.count) {
-                let end = base.distance(to: UnsafeRawPointer(match)) + marker.count
+                  let match = find(marker, anchors: anchors, in: base, position..<range.upperBound) {
+                let end = match + marker.count
                 found = end
                 guard last else { break }
                 position = end
@@ -99,6 +100,60 @@ nonisolated enum JSONLines {
             }
         }
         return nil
+    }
+
+    /// Where `marker` first starts among the bytes in `range`, as `memmem`
+    /// finds it. `memmem` compares byte by byte, about 1 GB/s; this compares
+    /// 32 places at a time on two of the marker's rarer bytes, and the whole
+    /// marker only where both match, which makes scanning gigabytes of
+    /// transcripts on a first launch several times faster.
+    private static func find(_ marker: [UInt8], anchors: (Int, Int), in base: UnsafeRawPointer, _ range: Range<Int>) -> Int? {
+        let count = marker.count
+        guard count > 0 else { return range.lowerBound }
+        guard range.count >= count else { return nil }
+        let first = SIMD32<UInt8>(repeating: marker[anchors.0]), second = SIMD32<UInt8>(repeating: marker[anchors.1])
+        var start = range.lowerBound
+        let lastStart = range.upperBound - count
+        return marker.withUnsafeBytes { marker -> Int? in
+            guard let bytes = marker.baseAddress else { return nil }
+            // Each load ends before `lastStart + 31 + anchor`, inside the range.
+            while start + 31 <= lastStart {
+                let candidates = ((base + start + anchors.0).loadUnaligned(as: SIMD32<UInt8>.self) .== first)
+                    .& ((base + start + anchors.1).loadUnaligned(as: SIMD32<UInt8>.self) .== second)
+                if any(candidates) {
+                    for offset in 0..<32 where candidates[offset] && memcmp(base + start + offset, bytes, count) == 0 {
+                        return start + offset
+                    }
+                }
+                start += 32
+            }
+            while start <= lastStart {
+                if memcmp(base + start, bytes, count) == 0 { return start }
+                start += 1
+            }
+            return nil
+        }
+    }
+
+    /// Two of the marker's bytes least common in transcripts, which are JSON
+    /// around prose, code and base64: brackets and underscores are rarest,
+    /// then other punctuation, then letters and digits, then quotes.
+    private static func anchors(of marker: [UInt8]) -> (Int, Int) {
+        func rank(_ byte: UInt8) -> Int {
+            switch byte {
+            case UInt8(ascii: "["), UInt8(ascii: "]"): 0
+            case UInt8(ascii: "{"), UInt8(ascii: "}"): 1
+            case UInt8(ascii: "_"): 2
+            case UInt8(ascii: ":"), UInt8(ascii: "-"), UInt8(ascii: ","): 3
+            case UInt8(ascii: "A")...UInt8(ascii: "Z"): 4
+            case UInt8(ascii: "\""): 6
+            default: 5
+            }
+        }
+        let order = marker.indices.sorted { (rank(marker[$0]), $0) < (rank(marker[$1]), $1) }
+        guard let first = order.first else { return (0, 0) }
+        let second = order.dropFirst().first { marker[$0] != marker[first] } ?? order.dropFirst().first ?? first
+        return (first, second)
     }
 }
 
