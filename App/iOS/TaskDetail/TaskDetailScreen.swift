@@ -84,7 +84,9 @@ struct TaskDetailScreen: View {
         .onAppear {
             if isOnScreen { hosts.setVisibleTask(resolvedRef) }
         }
+        .onChange(of: isOnScreen ? item?.id : nil, initial: true) { sendAnimator.visibleTask = $1 }
         .onDisappear {
+            sendAnimator.visibleTask = nil
             if hosts.visibleTask == resolvedRef { hosts.setVisibleTask(nil) }
             sendAnimator.cancelAll()
             hosts.releaseComposer(for: resolvedRef)
@@ -128,7 +130,7 @@ struct TaskDetailScreen: View {
         // A subagent answers only to its own agent, so it has no composer.
         .safeAreaInset(edge: .bottom, spacing: 0) {
             if item?.task.isSubagent != true {
-                ComposerBar(item: item, sendMode: sendMode, prompt: composerPrompt, submit: sendDraft) {
+                ComposerBar(item: item, sendMode: sendMode, prompt: composerPrompt) {
                     if !isPhone, let item, let draft = item.host.newChatDraft(item.task.id) {
                         NewChatPicker(hosts: hosts, host: item.host, draft: draft)
                     }
@@ -188,11 +190,6 @@ struct TaskDetailScreen: View {
 
     private var title: String { item.map(hosts.navigationTitle) ?? "Task" }
     private var subtitle: String { item.map(hosts.navigationSubtitle) ?? "" }
-
-    private func sendDraft(from sourceFrame: CGRect?) -> Bool {
-        guard let item else { return false }
-        return composer.submit(to: item, animator: sendAnimator, from: sourceFrame, mode: sendMode)
-    }
 }
 
 /// Puts the inline chat title at the leading edge where the system supports it

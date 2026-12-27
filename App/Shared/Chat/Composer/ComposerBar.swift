@@ -16,6 +16,7 @@ import SwiftUI
 /// attachment button and its model menu before dictation.
 struct ComposerBar<Accessory: View>: View {
     @Environment(TaskComposer.self) private var composer
+    @Environment(PromptFlights.self) private var flights
     @Environment(DictationSettings.self) private var dictationSettings
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.composerCollapsedEdge) private var collapsedEdge
@@ -23,15 +24,11 @@ struct ComposerBar<Accessory: View>: View {
     let item: HostTask?
     let sendMode: SendMode
     let prompt: String
-    /// Sends the draft from the field at the given frame, if known, returning
-    /// whether it was sent.
-    let submit: (CGRect?) -> Bool
     /// Shown above everything else the composer holds, such as where a new
     /// chat starts.
     @ViewBuilder let accessory: Accessory
 
     @State private var editFocusTask: Task<Void, Never>?
-    @State private var editorFrame = CGRect.zero
     @State private var width: CGFloat = 0
     @State private var keyboardCloseTask: Task<Void, Never>?
     @State private var isLoadingSkills = false
@@ -147,14 +144,24 @@ struct ComposerBar<Accessory: View>: View {
                 .hiddenWhileComposerCollapsed()
             // What the prompt carries sits above the composer, as it did above
             // the bottom bar.
-            if let edit = composer.messageEdit {
-                ConversationEditContent(edit: edit)
-                    .hiddenWhileComposerCollapsed()
+            Group {
+                if let edit = composer.messageEdit {
+                    ConversationEditContent(edit: edit)
+                        .hiddenWhileComposerCollapsed()
+                }
+                if composer.hasAttachments {
+                    ComposerAttachmentStrip(composer: composer)
+                        .hiddenWhileComposerCollapsed()
+                }
             }
-            if composer.hasAttachments {
-                ComposerAttachmentStrip(composer: composer)
-                    .hiddenWhileComposerCollapsed()
+            #if os(iOS)
+            // The flying prompt takes over the images as soon as the draft clears.
+            .transaction { transaction in
+                if flights.isSending && !composer.hasAttachments {
+                    transaction.animation = nil
+                }
             }
+            #endif
             ZStack {
                 // The container lets the attachment button's circle melt into
                 // the field's glass as it grows.
@@ -162,6 +169,7 @@ struct ComposerBar<Accessory: View>: View {
                     ComposerBarLayout(isExpanded: isExpanded, draft: composer.draft, collapsedEdge: collapsedEdge) {
                         Color.clear
                             .glassEffect(.regular, in: .rect(cornerRadius: isExpanded && !isCollapsed ? ComposerBarLayout.cornerRadius : ComposerBarLayout.restingRowHeight / 2))
+                            .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { flights.panelFrame = $0 }
                             .composerBarPart(.panel)
 
                         if showsAttach {
@@ -263,13 +271,11 @@ struct ComposerBar<Accessory: View>: View {
                             composer.selectSkill(skill)
                         }
                     )
-                    #endif
-                    #if os(iOS)
+                    #else
                     .environment(\.addToScratchpad, item.flatMap { item in
                         item.task.workspaceID == nil || composer.messageEdit != nil ? nil : { composer.addToScratchpad(of: item) }
                     })
                     #endif
-                    .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { editorFrame = $0 }
                     .composerBarPart(.editor)
 
                     if let item, item.offersComposerMenus {
@@ -433,8 +439,16 @@ struct ComposerBar<Accessory: View>: View {
     /// Sends the draft and, once it's gone, collapses the composer and
     /// closes its keyboard. A draft that couldn't be sent stays open.
     private func send() {
-        guard submit(editorFrame) else { return }
-        #if os(iOS)
+        guard let item else { return }
+        #if os(macOS)
+        // Only the outgoing copy moves while the Mac composer resets.
+        var transaction = Transaction(animation: nil)
+        transaction.disablesAnimations = true
+        withTransaction(transaction) {
+            _ = composer.submit(to: item, animator: flights, mode: sendMode)
+        }
+        #else
+        guard composer.submit(to: item, animator: flights, mode: sendMode) else { return }
         guard isExpanded else {
             composer.isFocused = false
             return

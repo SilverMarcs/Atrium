@@ -9,8 +9,9 @@ struct ConversationEditContent: View {
             VStack(alignment: .leading) {
                 if !edit.images.isEmpty {
                     HStack {
-                        ForEach(edit.images.enumerated(), id: \.offset) { _, data in
+                        ForEach(edit.images.enumerated(), id: \.offset) { index, data in
                             PromptImageThumbnail(data: data)
+                                .modifier(PromptImageSource(index: index))
                         }
                     }
                 }

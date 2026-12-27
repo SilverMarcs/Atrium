@@ -255,14 +255,11 @@ final class TaskComposer {
     /// failed transcription never sends a partial draft.
     /// - Parameters:
     ///   - animator: Flies the sent prompt's bubble in from the composer.
-    ///   - sourceFrame: The field the prompt was sent from, which its bubble
-    ///     flies in from. Without one, the composer's own field is used.
     /// - Returns: Whether the prompt was sent.
     @discardableResult
     func submit(
         to item: HostTask,
-        animator: any PromptSendAnimating,
-        from sourceFrame: CGRect? = nil,
+        animator: PromptFlights,
         mode: SendMode = .steer
     ) -> Bool {
         guard sendState(for: item) != .sending else { return false }
@@ -274,19 +271,19 @@ final class TaskComposer {
                 defer { isSubmittingDictation = false }
                 guard await dictation.finish(session: session),
                       let current = item.host.displayedTask(item.task.id) else { return }
-                _ = sendDraft(to: HostTask(host: item.host, task: current), animator: animator, from: sourceFrame, mode: mode)
+                _ = sendDraft(to: HostTask(host: item.host, task: current), animator: animator, mode: mode)
             }
             return false
         }
-        return sendDraft(to: item, animator: animator, from: sourceFrame, mode: mode)
+        return sendDraft(to: item, animator: animator, mode: mode)
     }
 
-    private func sendDraft(to item: HostTask, animator: any PromptSendAnimating, from sourceFrame: CGRect?, mode: SendMode) -> Bool {
+    private func sendDraft(to item: HostTask, animator: PromptFlights, mode: SendMode) -> Bool {
         if let edit = messageEdit {
             Task {
                 _ = await edit.submit { text, images in
+                    editedPromptID = send(text, images: images, to: item, animator: animator)
                     messageEdit = nil
-                    editedPromptID = send(text, images: images, to: item, animator: animator, from: sourceFrame)
                 }
             }
             return false
@@ -304,7 +301,7 @@ final class TaskComposer {
             provideFeedback(.send)
             queue(text, to: item)
         } else {
-            _ = send(text, images: images.map(\.data), to: item, animator: animator, from: sourceFrame)
+            _ = send(text, images: images.map(\.data), to: item, animator: animator)
         }
         draft = ""
         images = []
@@ -444,12 +441,13 @@ final class TaskComposer {
         self.images = images.map { ComposerImage(data: $0) } + self.images
     }
 
-    private func send(_ text: String, images: [Data], to item: HostTask, animator: any PromptSendAnimating, from sourceFrame: CGRect?) -> UUID {
+    private func send(_ text: String, images: [Data], to item: HostTask, animator: PromptFlights) -> UUID {
         provideFeedback(.send)
-        let animationSource = sourceFrame ?? animator.sourceFrame?()
-        animator.willSend()
+        // A delayed submission still goes to its original chat if the user left.
+        let flight = animator.visibleTask == item.id ? animator : nil
+        flight?.willSend()
         let promptID = item.host.sendPrompt(text, images: images, to: item.task.id)
-        animator.begin(promptID, text: text, hasImages: !images.isEmpty, from: animationSource)
+        flight?.begin(promptID, text: text, images: images)
         return promptID
     }
 }

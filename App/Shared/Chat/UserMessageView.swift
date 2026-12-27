@@ -1,8 +1,14 @@
 import SwiftUI
 
-/// A prompt in the timeline: its images and its bubble. Only padding, desktop
-/// copy, and how a just-sent bubble flies in differ by platform.
+/// A prompt in the timeline, including the images that fly in with its bubble.
 struct UserMessageView: View {
+    static let imageGap: CGFloat = 6
+    #if os(macOS)
+    static let bubbleInset: CGFloat = 160
+    #else
+    static let bubbleInset: CGFloat = 60
+    #endif
+
     let text: String
     var questionAnswers: [TranscriptQuestionAnswer]?
     var images: [Data] = []
@@ -22,9 +28,9 @@ struct UserMessageView: View {
     @Namespace private var namespace
 
     var body: some View {
-        VStack(alignment: .trailing, spacing: 6) {
+        VStack(alignment: .trailing, spacing: Self.imageGap) {
             if !images.isEmpty {
-                HStack {
+                HStack(spacing: PromptImageThumbnail.spacing) {
                     let originals = originalURLs
                     let urls = originals ?? PromptImageLoan.urls(id: imagesID, count: images.count)
                     ForEach(images.enumerated(), id: \.offset) { index, data in
@@ -49,19 +55,15 @@ struct UserMessageView: View {
                 PromptBubble(text: text, questionAnswers: questionAnswers, isFromAgent: isFromAgent)
                 // Menu sits on the bubble itself so iOS lifts just the bubble, not the full-width row.
                 #if os(iOS)
-                .contentShape(.contextMenuPreview, .rect(cornerRadius: 20))
+                .contentShape(.contextMenuPreview, .rect(cornerRadius: PromptBubble.cornerRadius))
                 #endif
                 .contextMenu { PromptContextMenu(text: text, edit: edit, fork: fork) }
-                .modifier(PromptFlightTarget(rowID: flightRowID))
                 .frame(maxWidth: .infinity, alignment: .trailing)
-                #if os(macOS)
-                .padding(.leading, 160)
-                #else
-                .padding(.leading, 60)
-                #endif
+                .padding(.leading, Self.bubbleInset)
             }
         }
         .frame(maxWidth: .infinity, alignment: .trailing)
+        .modifier(PromptFlightTarget(rowID: flightRowID))
         .textSelection(.enabled)
         .imageViewer($viewedImages, namespace: namespace)
     }

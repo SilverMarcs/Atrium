@@ -29,6 +29,7 @@ struct ComposerAttachmentStrip: View {
                     #if os(iOS)
                     .modifier(ComposerAttachmentZoomSource(image: image, namespace: namespace))
                     #endif
+                    .modifier(PromptImageSource(index: (composer.messageEdit?.images.count ?? 0) + index))
                 }
             }
             .padding(leadingInset == nil ? .horizontal : .trailing)

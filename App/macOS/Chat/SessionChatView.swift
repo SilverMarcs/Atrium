@@ -131,7 +131,6 @@ struct SessionChatView: View {
       .environment(\.skillNames, skillNames)
       .onChange(of: skillNames, initial: true) { flights.skillNames = skillNames }
       .environment(\.promptActions, actions)
-      .environment(flights)
       .scrollEdgeEffectHidden(true, for: .bottom)
       .scrollEdgeEffectHidden(TaskDraft.isDraftID(task.id), for: .top)
       .scrollEdgeEffectStyle(.soft, for: .top)
@@ -197,9 +196,7 @@ struct SessionChatView: View {
       .safeAreaInset(edge: .bottom) {
         // A subagent answers only to its own agent.
         if !task.isSubagent {
-          ComposerBar(item: item, sendMode: sendMode, prompt: composerPrompt(status: footerStatus, toolCall: turns.latestToolCall)) { frame in
-            send(composer, from: frame, mode: sendMode)
-          } accessory: {
+          ComposerBar(item: item, sendMode: sendMode, prompt: composerPrompt(status: footerStatus, toolCall: turns.latestToolCall)) {
             if let draft = host.newChatDraft(task.id) {
               NewChatPicker(hosts: app.hosts, host: host, draft: draft)
                 .padding(.top, 8)
@@ -296,7 +293,9 @@ struct SessionChatView: View {
         guard !TaskDraft.isDraftID(task.id) else { return }
         await host.follow(.transcript(taskID: task.id))
       }
+      .onChange(of: isChatVisible ? item.id : nil, initial: true) { flights.visibleTask = $1 }
       .onDisappear {
+        flights.visibleTask = nil
         flights.cancelAll()
         endCheck.cancel()
         app.hosts.releaseComposer(for: item.id)
@@ -323,6 +322,7 @@ struct SessionChatView: View {
     .composerDictationLifecycle(composer)
     .composerDropHandler(composer)
     .environment(composer)
+    .environment(flights)
     // One action for the chat's lifetime: a new one on every update would
     // update every reply's Markdown view.
     .environment(\.openURL, links.action)
@@ -387,14 +387,6 @@ struct SessionChatView: View {
           row.pendingPrompt == nil, row.message.editTarget != nil,
           actions.isEditEnabled(row.id) else { return nil }
     return LatestPromptEdit(messageID: row.id) { [message = row.message] in actions.edit(message) }
-  }
-
-  /// Sends with nothing else animating; the sent bubble flies in on its own
-  /// from the composer's editor.
-  private func send(_ composer: TaskComposer, from frame: CGRect?, mode: SendMode) -> Bool {
-    var transaction = Transaction(animation: nil)
-    transaction.disablesAnimations = true
-    return withTransaction(transaction) { composer.submit(to: item, animator: flights, from: frame, mode: mode) }
   }
 
   /// Holds a prompt sent from here at the top of the timeline, as the start
