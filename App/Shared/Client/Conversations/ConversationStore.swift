@@ -1,7 +1,7 @@
 import Foundation
 import Observation
 
-/// Transport-independent conversation state, shared by local and companion clients.
+/// Transport-independent conversation state, shared by local and remote clients.
 @MainActor
 @Observable
 final class ConversationStore {
@@ -17,11 +17,7 @@ final class ConversationStore {
   private let confirmedRows = KeyedState<[String: String]>()
   /// Each transcript's user message IDs, oldest first, as last reconciled.
   @ObservationIgnored private var userMessageIDs: [String: [String]] = [:]
-  private let acknowledgementTimeout: Duration
-
-  init(acknowledgementTimeout: Duration = .seconds(20)) {
-    self.acknowledgementTimeout = acknowledgementTimeout
-  }
+  private static let acknowledgementTimeout: Duration = .seconds(20)
 
   @discardableResult
   func enqueue(_ text: String, images: [Data], to taskID: String, isSteer: Bool = false) -> PendingPrompt {
@@ -73,7 +69,7 @@ final class ConversationStore {
   private func awaitTranscript(
     _ id: UUID, in taskID: String, status: @escaping @MainActor () -> AgentThreadStatus?
   ) async throws {
-    try await Task.sleep(for: acknowledgementTimeout)
+    try await Task.sleep(for: Self.acknowledgementTimeout)
     guard !Task.isCancelled else { return }
     if status() == .processing {
       update(id, in: taskID) { $0.isOverdue = true }

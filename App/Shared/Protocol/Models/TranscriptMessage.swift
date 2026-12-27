@@ -12,7 +12,7 @@ nonisolated struct TranscriptMessage: Codable, Sendable, Hashable, Identifiable 
     var role: Role
     /// In the order the agent produced them, so text and tool runs interleave correctly.
     var blocks: [TranscriptBlock]
-    /// Small previews, rather than full image payloads, for local and companion
+    /// Small previews, rather than full image payloads, for local and remote
     /// history. `HostRequest.promptImage` fetches each one as it was sent.
     var images: [Data]? = nil
     /// Present a question response as a question and answer within its bubble.

@@ -29,7 +29,7 @@ nonisolated struct WireTasksSnapshot: Codable, Sendable, Equatable {
         try container.encode(workspaces, forKey: .workspaces)
         try container.encode(providers, forKey: .providers)
         try container.encode(isRefreshing, forKey: .isRefreshing)
-        // Older companions reject the whole task list for an unfamiliar duration.
+        // Older clients reject the whole task list for an unfamiliar duration.
         if snoozeDuration == .indefinite {
             try container.encode(true, forKey: .snoozeIndefinitely)
         } else {

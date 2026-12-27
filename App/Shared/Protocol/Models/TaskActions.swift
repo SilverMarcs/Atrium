@@ -1,6 +1,6 @@
 import Foundation
 
-/// Task actions that are currently allowed. The Mac decides; the companion
+/// Task actions that are currently allowed. The Mac decides; each client
 /// receives the same set, so neither offers an action the other would reject.
 nonisolated struct TaskActions: OptionSet, Codable, Sendable, Hashable {
     let rawValue: Int

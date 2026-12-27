@@ -1,7 +1,7 @@
 import Foundation
 
 /// One row of the Mac sidebar. Sections and ordering are derived from these
-/// fields on the companion with the same rules the Mac uses.
+/// fields on each client with the same rules the Mac uses.
 nonisolated struct WireTask: Codable, Sendable, Hashable, Identifiable {
     var id: String
     var title: String
@@ -19,7 +19,7 @@ nonisolated struct WireTask: Codable, Sendable, Hashable, Identifiable {
     var isSettled: Bool
     var snoozedUntil: Date?
     var supportsDeletion: Bool
-    /// Actions the Mac currently allows, so the companion never offers one it would reject.
+    /// Actions the Mac currently allows, so a client never offers one it would reject.
     var actions: TaskActions
     /// The model the agent last ran with and its reasoning effort, when known.
     var model: String?

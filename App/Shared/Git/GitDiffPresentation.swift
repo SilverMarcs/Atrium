@@ -125,8 +125,8 @@ struct GitDiffPresentation {
                     self.increment(&newLineNumber)
                 case "@":
                     let hunkHeader = DiffHunkHeader(line)
-                    oldLineNumber = hunkHeader?.oldLineStart
-                    newLineNumber = hunkHeader?.newLineStart
+                    oldLineNumber = hunkHeader?.oldStart
+                    newLineNumber = hunkHeader?.newStart
                     inHunk = true
                     continue
                 default:
@@ -160,28 +160,5 @@ struct GitDiffPresentation {
     private static func increment(_ value: inout Int?) {
         guard let v = value else { return }
         value = v + 1
-    }
-}
-
-private struct DiffHunkHeader {
-    let oldLineStart: Int
-    let newLineStart: Int
-
-    init?(_ line: String) {
-        guard line.hasPrefix("@@ -") else { return nil }
-        let components = line.split(separator: " ").filter { $0 != "@@" }
-        guard components.count >= 2 else { return nil }
-
-        let oldStart = Self.parseLineStart(components[0], expectedPrefix: "-")
-        let newStart = Self.parseLineStart(components[1], expectedPrefix: "+")
-        guard let oldStart, let newStart else { return nil }
-        self.oldLineStart = oldStart
-        self.newLineStart = newStart
-    }
-
-    private static func parseLineStart(_ component: Substring, expectedPrefix: Character) -> Int? {
-        guard component.first == expectedPrefix else { return nil }
-        let numbers = component.dropFirst().split(separator: ",", maxSplits: 1, omittingEmptySubsequences: false)
-        return numbers.first.flatMap { Int(String($0)) }
     }
 }

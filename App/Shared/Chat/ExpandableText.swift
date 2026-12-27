@@ -1,9 +1,4 @@
-//
-//  ExpandableText.swift
-//  Diffs
-//
-//  Adapted from LynkChat
-//
+// Adapted from LynkChat.
 
 import SwiftUI
 

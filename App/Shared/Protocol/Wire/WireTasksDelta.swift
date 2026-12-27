@@ -62,7 +62,7 @@ nonisolated struct WireTasksDelta: Codable, Sendable {
         try container.encodeIfPresent(providers, forKey: .providers)
         try container.encodeIfPresent(isRefreshing, forKey: .isRefreshing)
         if snoozeDuration == .indefinite {
-            // Older companions keep the previous duration for a missing key.
+            // Older clients keep the previous duration for a missing key.
             // Give them the same fallback they get from a fresh snapshot.
             try container.encode(SnoozeDuration.default, forKey: .snoozeDuration)
             try container.encode(true, forKey: .snoozeIndefinitely)

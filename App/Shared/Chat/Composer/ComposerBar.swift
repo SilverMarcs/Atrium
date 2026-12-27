@@ -102,7 +102,7 @@ struct ComposerBar<Accessory: View>: View {
     private var showsAttach: Bool { item?.task.actions.contains(.attachImages) != false }
     private var showsCancelEdit: Bool { composer.messageEdit != nil }
     private var skillLoadKey: String {
-        guard let item, composer.skillQuery != nil else { return "" }
+        guard composer.skillQuery != nil else { return "" }
         return taskSkillsKey
     }
 

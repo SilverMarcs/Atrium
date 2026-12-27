@@ -155,7 +155,7 @@ nonisolated struct PairingError: LocalizedError, Sendable {
 }
 
 /// What an app does as its hosts connect and change, such as registering for
-/// alerts or showing a task the host just created. Every method is optional.
+/// alerts or showing a task the host just created.
 @MainActor
 protocol HostConnectionsDelegate: AnyObject {
     /// A host accepted this device's connection; requests can follow.
@@ -170,12 +170,4 @@ protocol HostConnectionsDelegate: AnyObject {
     func host(_ host: HostClient, isShowingDraft draftID: String) -> Bool
     /// A host was forgotten, by the user or because it revoked this device.
     func hostWasForgotten(_ host: HostClient)
-}
-
-extension HostConnectionsDelegate {
-    func hostDidConnect(_ host: HostClient) {}
-    func hostDidLoadTasks(_ host: HostClient) {}
-    func host(_ host: HostClient, didCreateTask taskID: String, from draft: TaskDraft) {}
-    func host(_ host: HostClient, isShowingDraft draftID: String) -> Bool { false }
-    func hostWasForgotten(_ host: HostClient) {}
 }

@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// The task context menu shared by the Mac sidebar and the companion. Rename
+/// The task context menu shared by the Mac sidebar and the iOS app. Rename
 /// and delete are passed to `perform` like any action; callers confirm them.
 struct TaskContextMenu: View {
     let state: TaskMenuState
