@@ -4,15 +4,23 @@ import SwiftUI
 /// requests, its project's uncommitted and unpushed changes, its subagents,
 /// side chat and its project's commands, each opening in its inspector tab.
 /// Only what the chat has shows, each in its own section; badged with how
-/// many subagents and commands are still running.
+/// many subagents, commands and saves are running or need attention.
 struct TaskActivityMenu: View {
     let item: TaskMenu
     let project: Project?
     @Environment(AppModel.self) private var app
 
+    @State private var showsSaves = false
+
     var body: some View {
+        let saves = SaveActivity(for: item.id)
         Menu("Activity", systemImage: "ellipsis") {
             Group {
+                if !saves.items.isEmpty {
+                    Section {
+                        Button(saves.title, systemImage: saves.icon) { showsSaves = true }
+                    }
+                }
                 if !item.pullRequests.isEmpty {
                     Section("Pull Requests") {
                         PullRequestButtons(item: item)
@@ -56,9 +64,12 @@ struct TaskActivityMenu: View {
             // Mac menus leave out item icons unless asked.
             .labelStyle(.titleAndIcon)
         }
-        .badge(item.workingSubagents + item.runningCount)
+        .badge(item.workingSubagents + item.runningCount + saves.count)
         .menuIndicator(.hidden)
         .help("Activity")
+        .popover(isPresented: $showsSaves) {
+            SaveActivityDetails(ref: item.id)
+        }
     }
 }
 

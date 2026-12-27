@@ -22,15 +22,10 @@ struct TaskDetailToolbar: ToolbarContent {
                 TaskLeadingButton(item: item)
             }
         }
-        if MediaSaves.shared.hasActivity(for: item.id) {
-            ToolbarItem {
-                SaveActivityButton(ref: item.id).id(item.id)
-            }
-        }
-        let hasActivity = item.hasActivity(in: project)
+        let hasActivity = item.hasActivity(in: project) || MediaSaves.shared.hasActivity(for: item.id)
         if hasActivity {
             ToolbarItem {
-                TaskActivityMenu(item: TaskMenu(item), project: project)
+                TaskActivityMenu(item: TaskMenu(item), project: project).id(item.id)
             }
         }
         if let shown {

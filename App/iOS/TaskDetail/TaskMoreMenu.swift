@@ -3,12 +3,17 @@ import SwiftUI
 struct TaskMoreMenu: View {
     let host: HostClient
     let taskID: String
-    let count: Int
+    let running: Int
+    @State private var showsSaves = false
 
     var body: some View {
-        TaskMenuButton(host: host, taskID: taskID)
+        let ref = TaskRef(hostID: host.id, taskID: taskID)
+        let saves = SaveActivity(for: ref)
+        let count = running + saves.count
+        TaskMenuButton(host: host, taskID: taskID, saves: saves, showSaves: { showsSaves = true })
             .frame(width: 38, height: 44)
-            .accessibilityValue(count > 0 ? "\(count) running" : "")
+            .accessibilityValue([running > 0 ? "\(running) running" : nil, saves.count > 0 ? saves.title : nil]
+                .compactMap { $0 }.joined(separator: ", "))
             .overlay(alignment: .topTrailing) {
                 if count > 0 {
                     Text(count, format: .number)
@@ -23,6 +28,9 @@ struct TaskMoreMenu: View {
                         .accessibilityHidden(true)
                 }
             }
+            .sheet(isPresented: $showsSaves) {
+                SaveActivityDetails(ref: ref)
+            }
     }
 }
 
@@ -31,6 +39,8 @@ struct TaskMoreMenu: View {
 private struct TaskMenuButton: UIViewRepresentable {
     let host: HostClient
     let taskID: String
+    let saves: SaveActivity
+    let showSaves: () -> Void
     @Environment(\.openRoute) private var open
 
     final class Coordinator {
@@ -60,8 +70,13 @@ private struct TaskMenuButton: UIViewRepresentable {
 
     private func sections() -> [UIMenuElement] {
         guard let task = host.displayedTask(taskID) else { return [] }
-        let item = TaskMenu(HostTask(host: host, task: task))
         var sections: [UIMenuElement] = []
+        if !saves.items.isEmpty {
+            let action = UIAction(title: saves.title, image: UIImage(systemName: saves.icon)) { _ in showSaves() }
+            sections.append(UIMenu(options: .displayInline, children: [action]))
+        }
+        guard !task.isSideChat else { return sections }
+        let item = TaskMenu(HostTask(host: host, task: task))
         if let lead = item.pullRequests.mostPressing {
             let requests = item.pullRequests
             let links = requests.map { request in

@@ -108,11 +108,6 @@ struct TaskDetailScreen: View {
         .modifier(LeadingToolbarTitle())
         .toolbar {
             if let task {
-                if MediaSaves.shared.hasActivity(for: resolvedRef) {
-                    ToolbarItem(placement: newChatPlacement) {
-                        SaveActivityButton(ref: resolvedRef).id(resolvedRef)
-                    }
-                }
                 // On iPhone the new-chat button sits just left of the More menu;
                 // iPad keeps it at the leading edge.
                 if task.isSideChat, let item {
@@ -124,10 +119,15 @@ struct TaskDetailScreen: View {
                         Button("New Session", systemImage: "square.and.pencil") { hosts.openNewChat() }
                     }
                 }
-                if let item, !task.isSideChat, task.workspaceID != nil || item.hasSubagents
-                    || item.sideChat != nil || task.actions.contains(.sideChat) || !task.pullRequests.isEmpty {
-                    ToolbarItem(placement: .primaryAction) {
-                        TaskMoreMenu(host: item.host, taskID: task.id, count: item.workingSubagents + item.runningCount)
+                if let item {
+                    let hasMenu = !task.isSideChat && (task.workspaceID != nil || item.hasSubagents
+                        || item.sideChat != nil || task.actions.contains(.sideChat) || !task.pullRequests.isEmpty)
+                    if hasMenu || MediaSaves.shared.hasActivity(for: item.id) {
+                        let running = hasMenu ? item.workingSubagents + item.runningCount : 0
+                        ToolbarItem(placement: .primaryAction) {
+                            TaskMoreMenu(host: item.host, taskID: task.id, running: running)
+                                .id(item.id)
+                        }
                     }
                 }
             }
