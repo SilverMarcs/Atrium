@@ -95,54 +95,7 @@ struct TaskChatView: View {
                             PendingPromptView(prompt: prompt)
                                 .padding(.top, ChatMessageSpacing.before(.user, after: index > 0 ? .user : sections.historyMessages.last?.role))
                         }
-                        if sections.hasTurn {
-                            // The space above the turn is a row of its own: a
-                            // lazy stack scrolls to a row's whole frame, so as
-                            // the turn's padding it would hold the prompt that
-                            // far below the top, showing the end of the
-                            // message before it.
-                            Color.clear
-                                .frame(height: ChatMessageSpacing.before(
-                                    sections.turnMessages.first?.role ?? .user,
-                                    after: sections.historyPendingPrompts.isEmpty ? sections.historyMessages.last?.role : .user
-                                ))
-                                .accessibilityHidden(true)
-                            // At least the resting viewport's height, so its
-                            // prompt can scroll to the top.
-                            VStack(alignment: .leading, spacing: 0) {
-                                ForEach(sections.turnMessages.enumerated(), id: \.element.id) { index, message in
-                                    TranscriptMessageRow(
-                                        message: message, isStreaming: turns.liveIDs.contains(message.id), outline: turns.outline(of: message),
-                                        edit: message.editTarget != nil
-                                            ? PromptAction(isEnabled: { editEnabled && composer.canBeginEditing(message.id) }, perform: { composer.beginEditing(message, in: item) }) : nil,
-                                        fork: message.editTarget != nil
-                                            ? PromptAction(isEnabled: { forkEnabled }, perform: { hosts.fork(item, into: task.provider, before: message) }) : nil,
-                                        forkReply: replyForks[message.id].map { point in { hosts.fork(item, into: task.provider, after: point) } }
-                                    )
-                                    .padding(.top, ChatMessageSpacing.before(message.role, after: index > 0 ? sections.turnMessages[index - 1].role : nil))
-                                }
-                                ForEach(sections.turnPendingPrompts.enumerated(), id: \.element.id) { index, prompt in
-                                    PendingPromptView(prompt: prompt)
-                                        .padding(.top, ChatMessageSpacing.before(.user, after: index > 0 ? .user : sections.turnMessages.last?.role))
-                                }
-                                if let queuedPrompt {
-                                    QueuedPromptView(prompt: queuedPrompt, item: item)
-                                        .id(PendingPrompt.timelineID(queuedPrompt.id))
-                                        .padding(.top, ChatMessageSpacing.before(
-                                            .user, after: sections.turnPendingPrompts.isEmpty ? sections.turnMessages.last?.role : .user))
-                                }
-                                TaskChatStatusFooter(status: footerStatus, toolCall: turns.latestToolCall)
-                                    .padding(.top, footerStatus == .processing || footerStatus == .waiting ? ChatMessageSpacing.standard : 0)
-                            }
-                            .onGeometryChange(for: CGFloat.self) { geometry in
-                                geometry.size.height
-                            } action: { height in
-                                anchorSpace.setTurnHeight(height)
-                            }
-                            .frame(minHeight: anchorSpace.turnMinimumHeight, alignment: .top)
-                            .id(TimelineAnchorSpace.turnID)
-                            .historyAnchor(TimelineAnchorSpace.turnID, in: history, enabled: loadingEarlier || (hasEarlier && sections.historyMessages.isEmpty))
-                        } else {
+                        if !sections.hasTurn {
                             if let queuedPrompt {
                                 QueuedPromptView(prompt: queuedPrompt, item: item)
                                     .id(PendingPrompt.timelineID(queuedPrompt.id))
@@ -152,19 +105,68 @@ struct TaskChatView: View {
                             TaskChatStatusFooter(status: footerStatus, toolCall: turns.latestToolCall)
                                 .padding(.top, footerStatus == .processing || footerStatus == .waiting ? ChatMessageSpacing.standard : 0)
                                 .id(Self.footerID)
+                            bottomTarget
                         }
-                        // The end is a row of the lazy stack, so scrolling to it
-                        // lays out the rows above it from the end. Placed after
-                        // the stack, it's put where the stack's estimate of the
-                        // rows above ends, and those rows can stay hidden once
-                        // they're measured and the timeline ends higher.
-                        Color.clear
-                            .frame(height: TimelineAnchorSpace.bottomTargetHeight)
-                            .id(Self.bottomID)
-                            .accessibilityHidden(true)
                     }
                     .id(timelineID)
                     .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { flights.rowWidth = $0 }
+                    // Only a change above the prompt can move it. Wait for
+                    // the new frames before correcting a late history resize.
+                    .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { _ in
+                        guard sections.hasTurn, let id = anchorSpace.anchorID else { return }
+                        Task { @MainActor in
+                            guard anchorSpace.anchorID == id, pin.isPinned, !pin.isReaderScrolling,
+                                  composer.messageEdit == nil else { return }
+                            scrollToPin(with: proxy, animated: false)
+                        }
+                    }
+                    // Keep the latest turn mounted even when the lazy stack's
+                    // estimate puts it far outside the viewport.
+                    if sections.hasTurn {
+                        // Keep the gap outside the scroll target.
+                        Color.clear
+                            .frame(height: ChatMessageSpacing.before(
+                                sections.turnMessages.first?.role ?? .user,
+                                after: sections.historyPendingPrompts.isEmpty ? sections.historyMessages.last?.role : .user
+                            ))
+                            .accessibilityHidden(true)
+                        // At least the resting viewport's height, so its
+                        // prompt can scroll to the top.
+                        VStack(alignment: .leading, spacing: 0) {
+                            ForEach(sections.turnMessages.enumerated(), id: \.element.id) { index, message in
+                                TranscriptMessageRow(
+                                    message: message, isStreaming: turns.liveIDs.contains(message.id), outline: turns.outline(of: message),
+                                    edit: message.editTarget != nil
+                                        ? PromptAction(isEnabled: { editEnabled && composer.canBeginEditing(message.id) }, perform: { composer.beginEditing(message, in: item) }) : nil,
+                                    fork: message.editTarget != nil
+                                        ? PromptAction(isEnabled: { forkEnabled }, perform: { hosts.fork(item, into: task.provider, before: message) }) : nil,
+                                    forkReply: replyForks[message.id].map { point in { hosts.fork(item, into: task.provider, after: point) } }
+                                )
+                                .padding(.top, ChatMessageSpacing.before(message.role, after: index > 0 ? sections.turnMessages[index - 1].role : nil))
+                            }
+                            ForEach(sections.turnPendingPrompts.enumerated(), id: \.element.id) { index, prompt in
+                                PendingPromptView(prompt: prompt)
+                                    .padding(.top, ChatMessageSpacing.before(.user, after: index > 0 ? .user : sections.turnMessages.last?.role))
+                            }
+                            if let queuedPrompt {
+                                QueuedPromptView(prompt: queuedPrompt, item: item)
+                                    .id(PendingPrompt.timelineID(queuedPrompt.id))
+                                    .padding(.top, ChatMessageSpacing.before(
+                                        .user, after: sections.turnPendingPrompts.isEmpty ? sections.turnMessages.last?.role : .user))
+                            }
+                            TaskChatStatusFooter(status: footerStatus, toolCall: turns.latestToolCall)
+                                .padding(.top, footerStatus == .processing || footerStatus == .waiting ? ChatMessageSpacing.standard : 0)
+                        }
+                        .onGeometryChange(for: CGFloat.self) { geometry in
+                            geometry.size.height
+                        } action: { height in
+                            anchorSpace.setTurnHeight(height)
+                        }
+                        .frame(minHeight: anchorSpace.turnMinimumHeight, alignment: .top)
+                        .historyAnchor(TimelineAnchorSpace.turnID, in: history, enabled: loadingEarlier || (hasEarlier && sections.historyMessages.isEmpty))
+                        .id(TimelineAnchorSpace.turnID)
+                        bottomTarget
+                    }
                 }
                 .background { TimelineScrollViewFinder(flights: flights) }
                 // A prompt just sent closes the keyboard in the same turn, before
@@ -347,6 +349,7 @@ struct TaskChatView: View {
                     pin.isReaderScrolling = true
                     // A jump's layout corrections expire when the reader takes over.
                     pin.endChecks = 0
+                    pin.turnAnchor = nil
                 case .idle where pin.isReaderScrolling:
                     pin.isReaderScrolling = false
                     pin.isPinned = context.geometry.isAtBottom
@@ -381,8 +384,6 @@ struct TaskChatView: View {
                 pin.contentFits = new.fits
                 let oldHeight = old.value, newHeight = new.value
                 guard composer.messageEdit == nil, newHeight != oldHeight, pin.isPinned, !pin.isReaderScrolling else { return }
-                // A reply outgrowing the turn below a prompt held at the top
-                // leaves the prompt where it is.
                 guard !sections.hasTurn else { return }
                 // Markdown can finish measuring after initial placement. Keep
                 // those corrections immediate until a same-task update arrives.
@@ -413,6 +414,15 @@ struct TaskChatView: View {
 
     }
 
+    // Keep the end target in the lazy stack when opening history and
+    // next to the latest turn when it is held.
+    private var bottomTarget: some View {
+        Color.clear
+            .frame(height: TimelineAnchorSpace.bottomTargetHeight)
+            .accessibilityHidden(true)
+            .id(Self.bottomID)
+    }
+
     /// Puts a pinned timeline's last row at the end of the view, which lays
     /// out the rows above it.
     private func settleAtEnd(_ endRowID: String?, sections: TimelineSections, with proxy: ScrollViewProxy) {
@@ -424,6 +434,7 @@ struct TaskChatView: View {
 
     private func scrollToEditingMessage(_ id: String, with proxy: ScrollViewProxy) {
         pin.isPinned = false
+        pin.turnAnchor = nil
         withAnimation(reduceMotion ? nil : .easeOut(duration: 0.25)) {
             // A timeline that fits shows the message where it rests; see
             // `scrollToLatest`.
@@ -444,11 +455,17 @@ struct TaskChatView: View {
     private func scrollToLatest(with proxy: ScrollViewProxy, holdingPrompt: Bool? = nil, turnAnchor: UnitPoint = .top, animated: Bool = true) {
         pin.isPinned = true
         let holdsPrompt = holdingPrompt ?? anchorSpace.isHolding
+        pin.turnAnchor = holdsPrompt ? turnAnchor : nil
+        scrollToPin(with: proxy, animated: animated)
+    }
+
+    /// Reapply the chosen destination when the history above it changes.
+    private func scrollToPin(with proxy: ScrollViewProxy, animated: Bool) {
         let shouldAnimate = animated && !reduceMotion
         var transaction = Transaction(animation: shouldAnimate ? .easeOut(duration: 0.25) : nil)
         transaction.disablesAnimations = !shouldAnimate
         withTransaction(transaction) {
-            if holdsPrompt {
+            if let turnAnchor = pin.turnAnchor {
                 proxy.scrollTo(TimelineAnchorSpace.turnID, anchor: turnAnchor)
             } else if pin.contentFits {
                 // SwiftUI takes a short timeline asked to show its end past

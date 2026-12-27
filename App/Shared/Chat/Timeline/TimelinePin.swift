@@ -1,3 +1,5 @@
+import SwiftUI
+
 /// Whether the timeline stays at its newest message as content grows below
 /// it: a reply streaming, the working indicator appearing, or a prompt being
 /// sent. Only the reader scrolling away unpins it.
@@ -6,6 +8,10 @@
 /// the timeline's rows.
 final class TimelinePin {
     var isPinned = true
+    /// The requested alignment of the latest turn, until the reader scrolls
+    /// or a jump targets the end instead. A reply can outgrow the viewport
+    /// while the reader is still at its prompt.
+    var turnAnchor: UnitPoint?
     /// The reader's finger is down, or the scroll they started is still
     /// coasting. Content growing meanwhile mustn't scroll under them.
     var isReaderScrolling = false

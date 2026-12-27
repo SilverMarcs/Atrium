@@ -33,9 +33,23 @@ struct PromptRowTests {
         var pending: [String] { (store.pendingPrompts["chat"] ?? []).map(\.timelineID) }
     }
 
+    @MainActor
+    static func checkTurnSpace() {
+        let fill = TurnFill()
+        fill.noteTurnEnd(400)
+        fill.reset()
+        fill.noteTurnTop(32_000)
+        check(fill.height(minimum: 600) == 600, "An old end must not pad a new prompt by the history height")
+        fill.noteTurnEnd(32_100)
+        check(fill.height(minimum: 600) == 500, "A measured reply must consume the space below the prompt")
+        fill.noteTurnEnd(35_000)
+        check(fill.height(minimum: 600) == 0, "A long reply needs no extra space")
+    }
+
     /// Claude shows a turn's prompts under live IDs and gives them new ones once it saves the turn.
     @MainActor
     static func main() {
+        checkTurnSpace()
         for history in [[], [user("old"), agent("old-reply")]] {
             let chat = Chat()
             let old = history.filter { $0.role == .user }.map(\.id)

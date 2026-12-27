@@ -55,21 +55,20 @@ final class TimelineAnchorSpace {
     /// Records the size the timeline shows its content in. A new width, such
     /// as on rotation, starts afresh.
     func noteViewport(_ size: CGSize) {
+        viewportHeight = size.height
         #if os(macOS)
         // No keyboard takes from a Mac's viewport: it's whatever the window and
         // composer leave, and the turn follows it.
         viewportWidth = size.width
-        viewportHeight = size.height
         setRestingHeight(size.height)
-        return
-        #endif
-        viewportHeight = size.height
+        #else
         if size.width != viewportWidth {
             viewportWidth = size.width
             setRestingHeight(size.height)
         } else if size.height > restingViewportHeight {
             setRestingHeight(size.height)
         }
+        #endif
     }
 
     /// Takes the height with the keyboard gone as the resting height, which

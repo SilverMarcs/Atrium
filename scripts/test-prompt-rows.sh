@@ -7,6 +7,7 @@ trap 'rm -f "$scratch/prompt-rows-tests"' EXIT
 xcrun swiftc -swift-version 6 -parse-as-library \
   App/Shared/Protocol/Models/{TranscriptBlock,TranscriptMessage,TranscriptPage,TranscriptToolCall,TranscriptRelay,TranscriptQuestionAnswer,AgentQuestion,AgentInteraction,AgentProvider,AgentThreadStatus,MediaSource,QueuedPrompt}.swift \
   App/Shared/Client/Conversations/{ConversationStore,KeyedState,PendingPrompt,TranscriptMessage+Prompts}.swift \
+  App/Shared/Chat/Timeline/TimelineAnchorSpace.swift App/macOS/Chat/SessionChatTurnSpace.swift \
   App/Shared/Utils/BackgroundHold.swift \
   scripts/fixtures/prompt-rows.swift \
   -o "$scratch/prompt-rows-tests"

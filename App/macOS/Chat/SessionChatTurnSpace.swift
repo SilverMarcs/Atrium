@@ -12,7 +12,7 @@ import SwiftUI
 @MainActor
 @Observable
 final class TurnFill {
-  static let coordinateSpace = "timeline"
+  nonisolated static let coordinateSpace = "timeline"
 
   /// The top of the row holding the latest turn's prompt, in the timeline's space.
   private(set) var turnTop: CGFloat?
@@ -21,12 +21,13 @@ final class TurnFill {
 
   /// How tall the filler is, given how tall the turn must be.
   func height(minimum: CGFloat) -> CGFloat {
-    guard let turnTop, let turnEnd else { return max(0, minimum) }
-    return max(0, minimum - (turnEnd - turnTop))
+    max(0, minimum - (turnHeight ?? 0))
   }
 
   var turnHeight: CGFloat? {
-    guard let turnTop, let turnEnd else { return nil }
+    // The lazy stack can report a new top before updating the end.
+    // Treat an inverted pair as unmeasured so the gap never exceeds a screen.
+    guard let turnTop, let turnEnd, turnEnd >= turnTop else { return nil }
     return turnEnd - turnTop
   }
 
