@@ -391,10 +391,9 @@ struct ComposerBar<Accessory: View>: View {
             catch { skillLoadFailed = true }
         }
         // Lists the task's skills, so the ones a draft names are tinted
-        // and the skill menu opens with them. Once listed, they're listed
-        // again only when a skill is asked for, since listing can start the agent.
+        // and the skill menu opens with them.
         .task(id: taskSkillsKey) {
-            guard let item, item.host.listedSkills[SkillScope(item.task)] == nil else { return }
+            guard let item else { return }
             try? await item.host.listSkills(for: item.task)
         }
         .onChange(of: composer.skillQuery) { _, query in
