@@ -20,7 +20,7 @@ final class HostConnections {
 
     /// Learns what happens on every host, for what an app does in response.
     @ObservationIgnored weak var delegate: (any HostConnectionsDelegate)?
-    @ObservationIgnored let credentials: KeychainCredentialStore
+    @ObservationIgnored let credentials: any CredentialStore
     /// Whether this device has a network to reach hosts over. Hosts aren't
     /// tried without one, and are tried again as soon as there is one.
     @ObservationIgnored private(set) var hasNetwork = true
@@ -30,7 +30,7 @@ final class HostConnections {
     /// The network interfaces last available, such as Wi-Fi and cellular.
     @ObservationIgnored private var interfaces: Set<String>?
 
-    init(localHost: HostClient? = nil, credentials: KeychainCredentialStore) {
+    init(localHost: HostClient? = nil, credentials: any CredentialStore) {
         self.credentials = credentials
         if let localHost { hosts.append(localHost) }
         for host in credentials.pairedHosts {

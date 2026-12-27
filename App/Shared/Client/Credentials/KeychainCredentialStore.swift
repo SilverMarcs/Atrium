@@ -1,25 +1,28 @@
 import Foundation
 import Security
 
-/// Where a client keeps its own identity, the hosts it's paired with and the
-/// token each host issued it. Tokens live in the Keychain; the hosts' relay
-/// IDs and public keys and this install's device id are not secret, so they
-/// live in user defaults.
-@MainActor
-final class KeychainCredentialStore {
+/// The apps' credentials. Tokens live in the Keychain; the hosts' relay IDs
+/// and public keys and this install's device id are not secret, so they live
+/// in user defaults.
+final class KeychainCredentialStore: CredentialStore {
     private let deviceName: String
-    private let defaults = UserDefaults.standard
-    private let keychainService = KeychainItem.service("client")
+    private let defaults: UserDefaults
+    private let keychainService: String
 
     private static let pairedHostsKey = "pairedHosts"
     private static let deviceIDKey = "clientDeviceID"
 
     /// - Parameter deviceName: What paired hosts list this device as.
-    init(deviceName: String) {
+    init(
+        deviceName: String,
+        defaults: UserDefaults = .standard,
+        keychainService: String = KeychainItem.service("client")
+    ) {
         self.deviceName = deviceName
+        self.defaults = defaults
+        self.keychainService = keychainService
     }
 
-    /// This install, as it introduces itself when pairing. Its id is stable.
     var device: ClientDevice {
         ClientDevice(id: deviceID, name: deviceName)
     }
@@ -32,14 +35,34 @@ final class KeychainCredentialStore {
         #if os(macOS) && DEBUG
         return defaults.string(forKey: debugTokenKey(for: host))
         #else
-        guard case .found(let data) = keychainItem(for: host).read() else { return nil }
-        return String(data: data, encoding: .utf8)
+        switch keychainItem(for: host).read() {
+        case .found(let data):
+            return String(data: data, encoding: .utf8)
+        case .missing:
+            guard let token = legacyToken(for: host) else { return nil }
+            // A failed move leaves the original available for the next launch.
+            try? saveToken(token, for: host)
+            return token
+        case .failed:
+            return nil
+        }
         #endif
     }
 
-    /// Adds or updates a host with its new token. Pairing the same host again
-    /// keeps its place.
+    func legacyToken(for host: PairedHost) -> String? {
+        #if os(iOS)
+        defaults.string(forKey: debugTokenKey(for: host))
+        #else
+        nil
+        #endif
+    }
+
     func save(_ host: PairedHost, token: String) throws {
+        try saveToken(token, for: host)
+        store(pairedHosts.adding(host))
+    }
+
+    func saveToken(_ token: String, for host: PairedHost) throws {
         #if os(macOS) && DEBUG
         defaults.set(token, forKey: debugTokenKey(for: host))
         #else
@@ -47,17 +70,18 @@ final class KeychainCredentialStore {
         guard status == errSecSuccess else {
             throw PairingError(message: "Couldn’t save the pairing in Keychain (\(status)).")
         }
+        #if os(iOS)
+        defaults.removeObject(forKey: debugTokenKey(for: host))
         #endif
-        store(pairedHosts.adding(host))
+        #endif
     }
 
-    /// Updates a saved host's cached advertised metadata in place.
     func update(_ host: PairedHost) {
         store(pairedHosts.updating(host))
     }
 
     func forget(_ host: PairedHost) {
-        #if DEBUG
+        #if os(iOS) || DEBUG
         defaults.removeObject(forKey: debugTokenKey(for: host))
         #endif
         #if !(os(macOS) && DEBUG)
@@ -72,7 +96,7 @@ final class KeychainCredentialStore {
         }
     }
 
-    /// Mac development builds keep tokens in their own defaults, away from the Keychain.
+    /// Used by Mac development builds and older iOS development builds.
     private func debugTokenKey(for host: PairedHost) -> String { "debug.deviceToken.\(host.id)" }
 
     private func keychainItem(for host: PairedHost) -> KeychainItem {
