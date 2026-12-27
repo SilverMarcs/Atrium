@@ -15,12 +15,7 @@ final class FoldingManager {
     private(set) var lineStarts: [Int] = [0]
 
     func recompute(for text: String) {
-        lineStarts = [0]
-        for (i, unit) in text.utf16.enumerated() where unit == 0x0A {
-            lineStarts.append(i + 1)
-        }
-
-        regions = Self.detectFoldRegions(in: text)
+        (lineStarts, regions) = Self.scan(text)
         regionsByStartLine = Dictionary(regions.map { ($0.startLine, $0) }, uniquingKeysWith: { _, last in last })
 
         // Prune any folded lines whose regions no longer exist
@@ -52,29 +47,38 @@ final class FoldingManager {
     // MARK: - Detection
 
     /// Detects fold regions from brace matching, skipping braces inside strings and comments.
-    static func detectFoldRegions(in text: String) -> [FoldRegion] {
-        let lines = text.components(separatedBy: "\n")
+    static func detectFoldRegions(in text: String) -> [FoldRegion] { scan(text).regions }
+
+    /// The text's line starts and fold regions, found in one pass over its
+    /// UTF-16 units, which a text view's string already holds. Splitting it
+    /// into lines and then characters took over half a second on every
+    /// typing pause in a 50,000-line file.
+    private static func scan(_ text: String) -> (lineStarts: [Int], regions: [FoldRegion]) {
+        let string = text as NSString
+        let length = string.length
+        var lineStarts = [0]
         var regions: [FoldRegion] = []
         var braceStack: [Int] = [] // line numbers of unmatched '{'
         var inBlockComment = false
         var blockCommentStart: Int?
         var inString = false
-        var stringDelim: Character = "\""
-
-        for (lineIdx, line) in lines.enumerated() {
-            let lineNum = lineIdx + 1
-            let chars = Array(line)
+        var stringDelimiter: unichar = 0x22
+        var lineNumber = 1
+        let newline: unichar = 0x0A, slash: unichar = 0x2F, star: unichar = 0x2A, backslash: unichar = 0x5C
+        withUnsafeTemporaryAllocation(of: unichar.self, capacity: length) { units in
+            guard let base = units.baseAddress, length > 0 else { return }
+            string.getCharacters(base, range: NSRange(location: 0, length: length))
             var i = 0
-
-            while i < chars.count {
-                let c = chars[i]
-                let next: Character? = i + 1 < chars.count ? chars[i + 1] : nil
+            while i < length {
+                let c = base[i]
+                if c == newline { lineNumber += 1; i += 1; lineStarts.append(i); continue }
+                let next: unichar = i + 1 < length ? base[i + 1] : 0
 
                 if inBlockComment {
-                    if c == "*" && next == "/" {
+                    if c == star && next == slash {
                         inBlockComment = false
-                        if let start = blockCommentStart, lineNum > start + 1 {
-                            regions.append(FoldRegion(startLine: start, endLine: lineNum, closing: "*/"))
+                        if let start = blockCommentStart, lineNumber > start + 1 {
+                            regions.append(FoldRegion(startLine: start, endLine: lineNumber, closing: "*/"))
                         }
                         blockCommentStart = nil
                         i += 2; continue
@@ -83,31 +87,32 @@ final class FoldingManager {
                 }
 
                 if inString {
-                    if c == "\\" { i += 2; continue }
-                    if c == stringDelim { inString = false }
+                    // An escape never takes the line break: the line ends there.
+                    if c == backslash { i += next == newline ? 1 : 2; continue }
+                    if c == stringDelimiter { inString = false }
                     i += 1; continue
                 }
 
-                if c == "/" && next == "/" { break }
-                if c == "/" && next == "*" {
-                    inBlockComment = true; blockCommentStart = lineNum; i += 2; continue
+                if c == slash && next == slash {
+                    while i < length && base[i] != newline { i += 1 }
+                    continue
                 }
-                if c == "\"" || c == "'" || c == "`" {
-                    inString = true; stringDelim = c; i += 1; continue
+                if c == slash && next == star {
+                    inBlockComment = true; blockCommentStart = lineNumber; i += 2; continue
+                }
+                if c == 0x22 || c == 0x27 || c == 0x60 { // " ' `
+                    inString = true; stringDelimiter = c; i += 1; continue
                 }
 
-                if c == "{" {
-                    braceStack.append(lineNum)
-                } else if c == "}" {
-                    if let openLine = braceStack.popLast(), lineNum > openLine {
-                        regions.append(FoldRegion(startLine: openLine, endLine: lineNum, closing: "}"))
-                    }
+                if c == 0x7B { // {
+                    braceStack.append(lineNumber)
+                } else if c == 0x7D, let openLine = braceStack.popLast(), lineNumber > openLine { // }
+                    regions.append(FoldRegion(startLine: openLine, endLine: lineNumber, closing: "}"))
                 }
 
                 i += 1
             }
         }
-
-        return regions.sorted { $0.startLine < $1.startLine }
+        return (lineStarts, regions.sorted { $0.startLine < $1.startLine })
     }
 }
