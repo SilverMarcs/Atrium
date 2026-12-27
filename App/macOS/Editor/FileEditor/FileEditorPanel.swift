@@ -91,8 +91,14 @@ struct FileEditorPanel: View {
     }
 
     private func loadGutter() async {
-        guard case .text = file.phase,
-              case .gutter(let staged, let unstaged) = try? await project.git(.gutterDiff(file: fileURL), in: project.checkout(containing: fileURL)) else {
+        guard case .text = file.phase else {
+            gutterDiff = .empty
+            return
+        }
+        let reply = try? await project.git(.gutterDiff(file: fileURL), in: project.checkout(containing: fileURL))
+        // A newer reload replaced this one while it waited.
+        guard !Task.isCancelled else { return }
+        guard case .gutter(let staged, let unstaged) = reply else {
             gutterDiff = .empty
             return
         }
