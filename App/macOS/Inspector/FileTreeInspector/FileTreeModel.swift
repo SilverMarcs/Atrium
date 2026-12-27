@@ -29,6 +29,14 @@ final class FileTreeModel {
     @ObservationIgnored private var findTask: Task<Void, Never>?
     @ObservationIgnored private var follows: [String: Task<Void, Never>] = [:]
     @ObservationIgnored private var statusCache: (repositories: [GitRepositoryStatus], statuses: [String: GitChangeKind])?
+    @ObservationIgnored private var filterCache: (inputs: FilterInputs, nodes: [String: [FileNode]])?
+
+    /// What the trees a filter shows are built from.
+    private struct FilterInputs: Equatable {
+        let foundPaths: Set<String>?
+        let repositories: [GitRepositoryStatus]?
+        let rootPaths: [String]
+    }
 
     init(project: Project) {
         self.project = project
@@ -127,22 +135,34 @@ final class FileTreeModel {
     }
 
     /// The trees a filter shows, by project folder, or nil while browsing folders.
+    /// The tree view reads them for its rows and to follow their changes on
+    /// every update, so they're built again only when what they're built
+    /// from changes: in a repository with thousands of changes, building
+    /// them took hundreds of milliseconds on the main thread.
     var filteredNodes: [String: [FileNode]]? {
         guard hasActiveFilter else { return nil }
+        // Read as before, so the view depends on the same properties.
+        let foundPaths = foundPaths
+        let inputs = FilterInputs(foundPaths: submittedSearchText.isEmpty ? nil : foundPaths,
+                                  repositories: showChangedOnly ? project.repositories ?? [] : nil,
+                                  rootPaths: rootPaths)
+        if let filterCache, filterCache.inputs == inputs { return filterCache.nodes }
         var paths: Set<String>?
-        if let foundPaths, !submittedSearchText.isEmpty {
+        if let foundPaths = inputs.foundPaths {
             paths = foundPaths
         }
-        if showChangedOnly {
-            let changed = Set((project.repositories ?? [])
+        if let repositories = inputs.repositories {
+            let changed = Set(repositories
                 .flatMap { $0.unstagedFiles + $0.stagedFiles }
                 .map { $0.fileURL.standardizedFileURL.filePath })
             paths = paths.map { $0.intersection(changed) } ?? changed
         }
         let shown = paths ?? []
-        return Dictionary(rootPaths.map { root in
+        let nodes = Dictionary(inputs.rootPaths.map { root in
             (root, FileNode.tree(of: shown.filter { $0.hasPrefix(root + "/") }, under: root))
         }, uniquingKeysWith: { first, _ in first })
+        filterCache = (inputs, nodes)
+        return nodes
     }
 
     /// A file's change, or for a folder the most important change inside it.
