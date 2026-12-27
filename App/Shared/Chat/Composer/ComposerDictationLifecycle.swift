@@ -12,7 +12,7 @@ struct ComposerDictationLifecycle: ViewModifier {
 
     func body(content: Content) -> some View {
         content
-            .onChange(of: settings.isEnabled) {
+            .onChange(of: settings.isEnabled, initial: true) {
                 guard !settings.isEnabled else { return }
                 composer.dictation.cancel()
                 // Including a recording for a chat that isn't open.
@@ -20,17 +20,24 @@ struct ComposerDictationLifecycle: ViewModifier {
             }
             #if os(macOS)
             .onChange(of: scenePhase) {
-                if scenePhase == .background { composer.dictation.cancel() }
+                if scenePhase == .background { composer.dictation.cancel(keepingAudio: true) }
             }
-            .onDisappear { composer.dictation.cancel() }
+            .onDisappear { composer.dictation.cancel(keepingAudio: true) }
             #endif
-            .alert("Couldn’t Dictate", isPresented: Binding(
+            .alert(composer.dictation.canRetry ? "Couldn’t Transcribe" : "Couldn’t Dictate", isPresented: Binding(
                 get: { composer.dictation.error != nil },
                 set: { if !$0 { composer.dictation.error = nil } }
             )) {
-                Button("OK") { composer.dictation.error = nil }
+                if composer.dictation.canRetry {
+                    Button("Retry") { composer.toggleDictation(using: settings) }
+                    Button("Cancel", role: .cancel) {}
+                } else {
+                    Button("OK") {}
+                }
             } message: {
-                Text(composer.dictation.error ?? "")
+                if !composer.dictation.canRetry, let error = composer.dictation.error {
+                    Text(error)
+                }
             }
     }
 }

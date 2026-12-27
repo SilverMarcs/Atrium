@@ -122,10 +122,10 @@ final class TaskComposer {
     static let contextMenuDismissalDelay: Duration = .zero
     #endif
 
-    /// Not while an edit is saving, and not the message already being edited,
-    /// which would throw away its draft.
+    /// Protect an unsent recording and avoid replacing an edit that’s saving
+    /// or reopening the same message over its own draft.
     func canBeginEditing(_ messageID: String) -> Bool {
-        messageEdit?.isSubmitting != true && messageEdit?.messageID != messageID
+        !dictation.isActive && messageEdit?.isSubmitting != true && messageEdit?.messageID != messageID
     }
 
     func beginEditing(_ message: TranscriptMessage, in item: HostTask) {

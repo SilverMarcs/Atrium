@@ -19,9 +19,16 @@ struct ComposerDictationButton: View {
 
     private var state: ComposerDictationButtonState {
         ComposerDictationButtonState(isRecording: composer.dictation.isRecording,
-                                    isBusy: composer.dictation.isBusy, isSending: composer.isSubmittingDictation)
+                                    isBusy: composer.dictation.isBusy, isSending: composer.isSubmittingDictation,
+                                    canRetry: composer.dictation.canRetry)
     }
-    private var color: Color { state == .recording ? .accentColor : .secondary }
+    private var color: Color {
+        switch state {
+        case .recording: .accentColor
+        case .retry: .orange
+        default: .secondary
+        }
+    }
 
     var body: some View {
         if settings.isEnabled {
@@ -46,14 +53,21 @@ struct ComposerDictationButton: View {
             // Toolbar buttons take their color from the tint.
             .tint(color)
             .disabled(composer.dictation.isBusy || composer.isSubmittingDictation)
-            .accessibilityLabel(state == .transcribing ? "Transcribing" : state == .recording ? "Finish Dictation" : "Dictate")
-            .accessibilityValue(state == .transcribing ? "Processing" : state == .recording ? "Recording" : "Ready")
-            .help(state == .recording ? "Finish dictation and transcribe" : "Dictate a message")
+            .accessibilityLabel(state.label)
+            .accessibilityValue(state.value)
+            .help(state == .recording ? "Finish dictation and transcribe" : state.label)
+            .contextMenu {
+                if state == .retry {
+                    Button("Discard Recording", systemImage: "trash", role: .destructive) {
+                        composer.dictation.cancel()
+                    }
+                }
+            }
         }
     }
 }
 
-/// A waveform, or a spinner while the recording is transcribed.
+/// Shows retry in the waveform’s place if transcription fails.
 private struct DictationSymbol: View {
     let state: ComposerDictationButtonState
     let scale: Image.Scale
@@ -76,7 +90,7 @@ private struct DictationSymbol: View {
                     // sweep leaves every bar dim between passes.
                     .symbolEffect(.variableColor.iterative.dimInactiveLayers.reversing, options: .repeat(.continuous))
             } else {
-                Label("Dictate", systemImage: "waveform")
+                Label(state.label, systemImage: state == .retry ? "arrow.clockwise" : "waveform")
                     .labelStyle(.iconOnly)
                     .imageScale(scale)
             }

@@ -9,8 +9,7 @@ actor OpenAITranscriber: AudioTranscribing {
         self.model = model
     }
 
-    func transcribe(audio: URL) async throws -> String {
-        let bytes = try Data(contentsOf: audio)
+    func transcribe(audio bytes: Data) async throws -> String {
         guard bytes.count < 25_000_000 else {
             throw NSError(domain: "Transcription", code: 1, userInfo: [NSLocalizedDescriptionKey: "This recording is too large. Try a shorter recording."])
         }
@@ -26,8 +25,19 @@ actor OpenAITranscriber: AudioTranscribing {
         request.timeoutInterval = 120
         request.setValue("Bearer \(apiKey)", forHTTPHeaderField: "Authorization")
         request.setValue("multipart/form-data; boundary=\(boundary)", forHTTPHeaderField: "Content-Type")
+        // Give a brief connection drop or server outage one silent retry.
+        do {
+            return try await upload(request, body: body)
+        } catch let error as URLError where [.networkConnectionLost, .timedOut, .badServerResponse].contains(error.code) {
+            try await Task.sleep(for: .seconds(1))
+            return try await upload(request, body: body)
+        }
+    }
+
+    private func upload(_ request: URLRequest, body: Data) async throws -> String {
         let (data, response) = try await URLSession.shared.upload(for: request, from: body)
         guard let response = response as? HTTPURLResponse else { throw URLError(.badServerResponse) }
+        if (500...599).contains(response.statusCode) { throw URLError(.badServerResponse) }
         guard (200..<300).contains(response.statusCode) else {
             // Keep diagnostics useful without exposing keys or recorded content.
             let requestID = response.value(forHTTPHeaderField: "x-request-id") ?? "unavailable"

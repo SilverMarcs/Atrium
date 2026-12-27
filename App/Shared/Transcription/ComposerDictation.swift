@@ -34,7 +34,10 @@ final class ComposerDictation {
     }
     private(set) var isBusy = false
     var error: String?
-    var isActive: Bool { isRecording || isBusy }
+    /// Keep a failed recording with its draft until retry or discard.
+    private var pendingAudio: Data?
+    var canRetry: Bool { pendingAudio != nil && !isBusy }
+    var isActive: Bool { isRecording || isBusy || pendingAudio != nil }
     private(set) var sessionID = UUID()
     private var finishRecording: (() -> Void)?
     private var recorder: AVAudioRecorder?
@@ -63,32 +66,44 @@ final class ComposerDictation {
         append: @escaping @MainActor (String) -> Void
     ) {
         guard !isBusy else { return }
-        if isRecording, let recorder {
-            finishRecording = nil
-            let url = recorder.url
-            recorder.stop()
-            self.recorder = nil
-            isRecording = false
-            recordingEnded()
+        error = nil
+        if isRecording || canRetry {
+            let url = recorder?.url
+            if isRecording {
+                finishRecording = nil
+                recorder?.stop()
+                recorder = nil
+                isRecording = false
+                recordingEnded()
+            }
             isBusy = true
             // Leaving the app right after finishing still gets the transcript.
             let hold = BackgroundHold("Transcribe Dictation")
             operation = Task {
                 defer {
-                    try? FileManager.default.removeItem(at: url)
                     isBusy = false
                     hold.end()
                 }
                 do {
-                    let text = try await provider.transcribe(audio: url)
+                    if let url {
+                        let audio = try await Self.readRecording(at: url)
+                        try Task.checkCancellation()
+                        pendingAudio = audio
+                    }
+                    guard let pendingAudio else { return }
+                    let text = try await provider.transcribe(audio: pendingAudio)
                     try Task.checkCancellation()
-                    if !text.isEmpty { append(text) }
+                    guard !text.isEmpty else {
+                        error = "No speech was detected."
+                        return
+                    }
+                    self.pendingAudio = nil
+                    append(text)
                 } catch {
                     if !Task.isCancelled { self.error = error.localizedDescription }
                 }
             }
         } else {
-            error = nil
             sessionID = UUID()
             takeMicrophone()
             finishRecording = { [weak self] in
@@ -138,6 +153,12 @@ final class ComposerDictation {
         }
     }
 
+    @concurrent
+    private static func readRecording(at url: URL) async throws -> Data {
+        defer { try? FileManager.default.removeItem(at: url) }
+        return try Data(contentsOf: url)
+    }
+
     /// Stops recording if necessary, then waits until the transcript is appended.
     /// Cancellation or a failed transcription must never send a partial draft.
     func finish(session: UUID) async -> Bool {
@@ -150,7 +171,9 @@ final class ComposerDictation {
         return session == sessionID && error == nil && !isActive
     }
 
-    func cancel() {
+    func cancel(keepingAudio: Bool = false) {
+        if !keepingAudio { pendingAudio = nil }
+        error = nil
         sessionID = UUID()
         finishRecording = nil
         operation?.cancel()
