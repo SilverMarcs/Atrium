@@ -101,8 +101,11 @@ final class SharedDiffTextView: NSTextView {
             .foregroundColor: NSColor.secondaryLabelColor,
         ]
 
+        // Lines come in order, so each one's index is counted on from the one before.
+        var counted = (location: 0, lineIndex: 0)
         text.enumerateSubstrings(in: charRange, options: [.byLines, .substringNotRequired]) { _, substringRange, enclosingRange, _ in
-            let lineIndex = self.lineIndex(forCharacterIndex: substringRange.location)
+            let lineIndex = self.lineIndex(forCharacterIndex: substringRange.location, countedTo: counted)
+            counted = (substringRange.location, lineIndex)
             guard lineIndex < self.lineData.count else { return }
 
             let glyphRange = layoutManager.glyphRange(forCharacterRange: enclosingRange, actualCharacterRange: nil)
@@ -158,10 +161,13 @@ final class SharedDiffTextView: NSTextView {
         }
     }
 
-    private func lineIndex(forCharacterIndex index: Int) -> Int {
+    /// The line breaks before `index`, counted on from `start`, a location
+    /// whose count is known, rather than from the start of the text.
+    private func lineIndex(forCharacterIndex index: Int, countedTo start: (location: Int, lineIndex: Int) = (0, 0)) -> Int {
         let text = string as NSString
-        var lineIndex = 0
-        var i = 0
+        let start = start.location <= index ? start : (location: 0, lineIndex: 0)
+        var lineIndex = start.lineIndex
+        var i = start.location
         while i < index && i < text.length {
             if text.character(at: i) == 0x0A {
                 lineIndex += 1
