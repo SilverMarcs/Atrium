@@ -280,12 +280,37 @@ extension AgentBrowser {
         while true {
             let urlMatches = condition.urlContains.map { webView.url?.absoluteString.contains($0) == true } ?? true
             if urlMatches, !webView.isLoading,
-               (try? await webView.callAsyncJavaScript(BrowserScripts.check, arguments: arguments, in: nil, contentWorld: Self.world) as? Bool) == true {
+               await check(arguments, until: deadline) as? Bool == true {
                 return
             }
             if userTookControl { throw ToolServer.Failure(Self.userTookControlReply) }
             guard ContinuousClock.now < deadline else { throw ToolServer.Failure("Timed out after \(Int(seconds)) s waiting.\n\n" + status()) }
             try? await Task.sleep(for: .milliseconds(150))
+        }
+    }
+
+    /// Runs the wait's check in Diffs’ world, abandoning it at the deadline:
+    /// a page busy in its own script holds the call until that script ends,
+    /// so awaiting it alone could keep the wait going long past its time.
+    private func check(_ arguments: [String: Any], until deadline: ContinuousClock.Instant) async -> Any? {
+        final class Once {
+            var continuation: CheckedContinuation<Any?, Never>?
+            func finish(_ value: Any?) {
+                continuation?.resume(returning: value)
+                continuation = nil
+            }
+        }
+        let once = Once()
+        return await withCheckedContinuation { continuation in
+            once.continuation = continuation
+            let timer = Task {
+                try? await Task.sleep(until: deadline)
+                once.finish(nil)
+            }
+            webView.callAsyncJavaScript(BrowserScripts.check, arguments: arguments, in: nil, in: Self.world) { result in
+                timer.cancel()
+                once.finish(try? result.get())
+            }
         }
     }
 
