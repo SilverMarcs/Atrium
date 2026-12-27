@@ -33,6 +33,8 @@ enum MediaPlayer {
 
     private static let audioArtworkHeight: CGFloat = 200
     #else
+    fileprivate static weak var audioOwner: PlayerController?
+
     static func play(_ source: MediaSource, from poster: UIView?, in media: ChatMedia?) {
         guard let (item, loader) = playerItem(for: source, in: media),
               var presenter = poster?.window?.rootViewController else { return }
@@ -40,12 +42,26 @@ enum MediaPlayer {
         // Plays aloud even with the ringer off, as something someone chose to play should.
         try? AVAudioSession.sharedInstance().setCategory(.playback, mode: .moviePlayback)
         let controller = PlayerController()
+        audioOwner = controller
         controller.loader = loader
         controller.player = AVPlayer(playerItem: item)
         controller.preferredTransition = .zoom { [weak poster] _ in poster }
         presenter.present(controller, animated: true) {
+            guard audioOwner === controller else { return }
             controller.player?.play()
         }
+    }
+
+    /// Dictation can take the audio session before the dismissal animation ends.
+    /// Only the first of those two events should deactivate it.
+    static func relinquishAudio() {
+        guard let controller = audioOwner else { return }
+        audioOwner = nil
+        // Another window may still show the video. Leave it ready to resume.
+        controller.player?.pause()
+        let session = AVAudioSession.sharedInstance()
+        try? session.setActive(false, options: .notifyOthersOnDeactivation)
+        try? session.setCategory(.soloAmbient, mode: .default)
     }
     #endif
 
@@ -81,9 +97,8 @@ private final class PlayerController: AVPlayerViewController {
 
     override func viewDidDisappear(_ animated: Bool) {
         super.viewDidDisappear(animated)
-        guard isBeingDismissed else { return }
-        // Lets audio the player interrupted, such as music, carry on.
-        try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
+        guard isBeingDismissed, MediaPlayer.audioOwner === self else { return }
+        MediaPlayer.relinquishAudio()
     }
 }
 #endif

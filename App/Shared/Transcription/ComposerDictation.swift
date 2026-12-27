@@ -108,6 +108,7 @@ final class ComposerDictation {
                     }
                     try Task.checkCancellation()
                     #if os(iOS)
+                    MediaPlayer.relinquishAudio()
                     let session = AVAudioSession.sharedInstance()
                     try session.setCategory(.record, mode: .default)
                     // Recording otherwise suppresses the microphone-ready and
