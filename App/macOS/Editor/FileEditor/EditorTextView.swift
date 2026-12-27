@@ -95,8 +95,7 @@ final class EditorTextView: NSTextView {
         let text = string as NSString
         guard text.length > 0 else { return 1 }
         let loc = min(selectedRange().location, text.length)
-        let pre = text.substring(to: loc)
-        return pre.components(separatedBy: "\n").count
+        return text.lineNumber(at: loc)
     }
 
     // MARK: - Bracket Matching
@@ -600,8 +599,7 @@ final class EditorTextView: NSTextView {
         // Count lines before visible range
         var startLineNumber = 1
         if visibleCharRange.location > 0 {
-            let preText = text.substring(to: visibleCharRange.location)
-            startLineNumber = preText.components(separatedBy: "\n").count
+            startLineNumber = text.lineNumber(at: visibleCharRange.location)
         }
 
         let markerBarX = markerBarX
@@ -777,7 +775,7 @@ final class EditorTextView: NSTextView {
         let charRange = layoutManager.characterRange(forGlyphRange: glyphRange, actualGlyphRange: nil)
         guard charRange.location != NSNotFound else { return nil }
         if charRange.location == 0 { return 1 }
-        return text.substring(to: charRange.location).components(separatedBy: "\n").count
+        return text.lineNumber(at: charRange.location)
     }
 
     /// Scrolls so `lineNumber` sits at the top of the viewport (clamped to the
@@ -847,8 +845,7 @@ final class EditorTextView: NSTextView {
             fractionOfDistanceBetweenInsertionPoints: nil
         )
 
-        let preText = text.substring(to: min(charIndex, text.length))
-        let clickedLine = preText.components(separatedBy: "\n").count
+        let clickedLine = text.lineNumber(at: charIndex)
 
         // Fold indicator click
         if localPoint.x >= foldColStart && foldingManager.isFoldable(clickedLine) {
@@ -879,5 +876,38 @@ final class EditorTextView: NSTextView {
             hunkTarget: hunkTarget,
             onReload: gutterDiffReloadHandler
         )
+    }
+}
+
+nonisolated extension NSString {
+    /// The line, counted from 1, that holds UTF-16 offset `location`: one
+    /// more than the line breaks before it. Counted a buffer at a time, as
+    /// copying the text before it into lines on every keystroke and repaint
+    /// took tens of milliseconds in a long file.
+    func lineNumber(at location: Int) -> Int {
+        let end = min(max(location, 0), length)
+        var line = 1
+        var start = 0
+        withUnsafeTemporaryAllocation(of: unichar.self, capacity: 4096) { buffer in
+            guard let base = buffer.baseAddress else { return }
+            while start < end {
+                let count = min(buffer.count, end - start)
+                getCharacters(base, range: NSRange(location: start, length: count))
+                for index in 0..<count where base[index] == 0x0A { line += 1 }
+                start += count
+            }
+        }
+        return line
+    }
+}
+
+nonisolated extension String {
+    /// How many lines the text has: one more than its line breaks. Text from
+    /// a text view is an NSString underneath, which reading as UTF-8 would
+    /// convert in full, so that is counted in UTF-16 instead.
+    var lineCount: Int {
+        if let breaks = utf8.withContiguousStorageIfAvailable({ $0.count { $0 == 0x0A } }) { return breaks + 1 }
+        let text = self as NSString
+        return text.lineNumber(at: text.length)
     }
 }

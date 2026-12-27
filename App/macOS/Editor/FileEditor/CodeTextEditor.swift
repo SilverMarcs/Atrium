@@ -374,7 +374,7 @@ struct CodeTextEditor: NSViewRepresentable {
 
     /// Makes the gutter as wide as this text's longest line number needs.
     private func applyGutter(to textView: EditorTextView) {
-        let lineCount = text.wrappedValue.utf8.count { $0 == UInt8(ascii: "\n") } + 1
+        let lineCount = text.wrappedValue.lineCount
         textView.lineNumberDigits = String(lineCount).count
         let width = textView.gutterWidth
         if textView.textContainerInset.width != width {
@@ -678,7 +678,7 @@ struct CodeTextEditor: NSViewRepresentable {
 
         func updateMinimapMarkers(gutterDiff: GutterDiffResult, text: String) {
             guard let minimap else { return }
-            minimap.totalLines = max(text.components(separatedBy: "\n").count, 1)
+            minimap.totalLines = max(text.lineCount, 1)
             minimap.setMarkers(gutterDiff.markers.mapValues(\.color))
             if let scrollView {
                 minimap.updateViewport(from: scrollView)
