@@ -99,6 +99,7 @@ struct GitDiffPresentation {
         var lineNumbers: [Int: GitDiffLineNumbers] = [:]
         var oldLineNumber: Int?
         var newLineNumber: Int?
+        var inHunk = false
 
         for line in lines {
             let renderedLine: String
@@ -106,12 +107,12 @@ struct GitDiffPresentation {
             let displayedLineNumbers: GitDiffLineNumbers
 
             switch line.first {
-                case "+" where !line.hasPrefix("+++"):
+                case "+" where inHunk || !line.hasPrefix("+++"):
                     renderedLine = line.dropFirst().withoutCarriageReturn
                     lineKind = .added
                     displayedLineNumbers = .init(old: nil, new: newLineNumber)
                     self.increment(&newLineNumber)
-                case "-" where !line.hasPrefix("---"):
+                case "-" where inHunk || !line.hasPrefix("---"):
                     renderedLine = line.dropFirst().withoutCarriageReturn
                     lineKind = .removed
                     displayedLineNumbers = .init(old: oldLineNumber, new: nil)
@@ -126,8 +127,10 @@ struct GitDiffPresentation {
                     let hunkHeader = DiffHunkHeader(line)
                     oldLineNumber = hunkHeader?.oldLineStart
                     newLineNumber = hunkHeader?.newLineStart
+                    inHunk = true
                     continue
                 default:
+                    if line.hasPrefix("diff ") { inHunk = false }
                     if line.hasPrefix("diff --git ") || line.hasPrefix("index ")
                         || line.hasPrefix("--- ") || line.hasPrefix("+++ ")
                         || line.hasPrefix("old mode ") || line.hasPrefix("new mode ")

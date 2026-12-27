@@ -97,9 +97,9 @@ enum GutterDiffParser {
             while index < lines.count && !lines[index].hasPrefix("@@") && !lines[index].hasPrefix("diff ") {
                 let hunkLine = lines[index]
                 rawHunkLines.append(hunkLine)
-                if hunkLine.hasPrefix("-") && !hunkLine.hasPrefix("---") {
+                if hunkLine.hasPrefix("-") {
                     removedLines.append(hunkLine.dropFirst().withoutCarriageReturn)
-                } else if hunkLine.hasPrefix("+") && !hunkLine.hasPrefix("+++") {
+                } else if hunkLine.hasPrefix("+") {
                     addedLines.append(hunkLine.dropFirst().withoutCarriageReturn)
                 }
                 index += 1
