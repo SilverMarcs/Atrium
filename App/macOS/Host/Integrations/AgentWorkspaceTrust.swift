@@ -8,8 +8,10 @@ enum AgentWorkspaceTrust {
         let folder = URL(filePath: directory).standardizedFileURL.resolvingSymlinksInPath()
         var root = folder
         // /usr/bin/git directly: the login shell's startup files can cost more than Git itself.
-        if let output = try? await GitExecutor().runRawData(
-            arguments: ["rev-parse", "--path-format=absolute", "--show-toplevel", "--git-common-dir"], at: folder
+        if let output = try? await IntegrationProcess.run(
+            executable: URL(filePath: "/usr/bin/git"),
+            arguments: ["rev-parse", "--path-format=absolute", "--show-toplevel", "--git-common-dir"],
+            directory: folder.path, timeout: .seconds(15)
         ) {
             let paths = String(decoding: output, as: UTF8.self).split(separator: "\n")
             if let checkout = paths.first {
