@@ -9,25 +9,13 @@ struct SharedDiffLine {
 
 struct SharedDiffTextLayout {
     let gutterWidth: CGFloat
-    let verticalPadding: CGFloat
     let wrapsLines: Bool
     let fontSize: CGFloat
     let lineNumberFontSize: CGFloat
 
-    static func hunk(fontSize: CGFloat) -> SharedDiffTextLayout {
-        SharedDiffTextLayout(
-            gutterWidth: 36,
-            verticalPadding: 0,
-            wrapsLines: true,
-            fontSize: fontSize,
-            lineNumberFontSize: fontSize - 1
-        )
-    }
-
     static func popover(wrapsLines: Bool, fontSize: CGFloat) -> SharedDiffTextLayout {
         SharedDiffTextLayout(
             gutterWidth: 36,
-            verticalPadding: 0,
             wrapsLines: wrapsLines,
             fontSize: fontSize,
             lineNumberFontSize: fontSize - 1
@@ -51,7 +39,7 @@ final class SharedDiffTextView: NSTextView {
         backgroundColor = .clear
         drawsBackground = false
         textColor = .labelColor
-        textContainerInset = NSSize(width: layout.gutterWidth, height: layout.verticalPadding)
+        textContainerInset = NSSize(width: layout.gutterWidth, height: 0)
         isVerticallyResizable = true
         isHorizontallyResizable = !layout.wrapsLines
         autoresizingMask = layout.wrapsLines ? [.width] : []
@@ -153,63 +141,20 @@ final class SharedDiffTextView: NSTextView {
             offset += (line.content as NSString).length + 1
         }
 
-        var index = 0
-        while index < lines.count {
-            guard lines[index].kind == .removed else {
-                index += 1
-                continue
-            }
+        func highlight(_ range: Range<Int>?, inLine index: Int, color: NSColor) {
+            guard let range else { return }
+            let nsRange = NSRange(location: lineOffsets[index] + range.lowerBound, length: range.count)
+            guard nsRange.upperBound <= textStorage.length else { return }
+            textStorage.addAttribute(.backgroundColor, value: color.withAlphaComponent(0.22), range: nsRange)
+        }
 
-            let removedStart = index
-            while index < lines.count && lines[index].kind == .removed {
-                index += 1
-            }
-            let removedEnd = index
-
-            guard index < lines.count && lines[index].kind == .added else { continue }
-            let addedStart = index
-            while index < lines.count && lines[index].kind == .added {
-                index += 1
-            }
-            let addedEnd = index
-
-            let pairCount = min(removedEnd - removedStart, addedEnd - addedStart)
-            for pairIndex in 0..<pairCount {
-                let removedIndex = removedStart + pairIndex
-                let addedIndex = addedStart + pairIndex
-                let (oldRange, newRange) = InlineDiff.ranges(
-                    old: lines[removedIndex].content,
-                    new: lines[addedIndex].content
-                )
-
-                if let oldRange {
-                    let range = NSRange(
-                        location: lineOffsets[removedIndex] + oldRange.lowerBound,
-                        length: oldRange.upperBound - oldRange.lowerBound
-                    )
-                    if range.upperBound <= textStorage.length {
-                        textStorage.addAttribute(
-                            .backgroundColor,
-                            value: NSColor.systemRed.withAlphaComponent(0.22),
-                            range: range
-                        )
-                    }
-                }
-
-                if let newRange {
-                    let range = NSRange(
-                        location: lineOffsets[addedIndex] + newRange.lowerBound,
-                        length: newRange.upperBound - newRange.lowerBound
-                    )
-                    if range.upperBound <= textStorage.length {
-                        textStorage.addAttribute(
-                            .backgroundColor,
-                            value: NSColor.systemGreen.withAlphaComponent(0.22),
-                            range: range
-                        )
-                    }
-                }
-            }
+        // Each removed line beside the added line that replaced it; context
+        // rows hold the same line on both sides.
+        for row in SideBySideDiff.rows(of: Array(lines.indices), kind: { lines[$0].kind }) {
+            guard let removedIndex = row.old, let addedIndex = row.new, removedIndex != addedIndex else { continue }
+            let (oldRange, newRange) = InlineDiff.ranges(old: lines[removedIndex].content, new: lines[addedIndex].content)
+            highlight(oldRange, inLine: removedIndex, color: .systemRed)
+            highlight(newRange, inLine: addedIndex, color: .systemGreen)
         }
     }
 

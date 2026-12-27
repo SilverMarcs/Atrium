@@ -1,7 +1,7 @@
 import AppKit
 import SwiftUI
 
-/// Desktop message geometry from the original chat detail, using normalized transcripts.
+/// One message row of the Mac chat timeline.
 ///
 /// Takes only values and compares them, so an update of the timeline (a send,
 /// a status change, a streamed reply) updates just the rows whose message

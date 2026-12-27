@@ -59,7 +59,7 @@ struct FileTreeView: View {
                     isLoading: model.isSearching,
                     onSubmit: submitSearch
                 ) {
-                    Button(action: toggleChangedFilter) {
+                    Button { model.showChangedOnly.toggle() } label: {
                         Image(systemName: model.showChangedOnly ? "plusminus.circle.fill" : "plusminus.circle")
                             .foregroundStyle(model.showChangedOnly ? Color.accentColor : .secondary)
                     }
@@ -160,10 +160,6 @@ struct FileTreeView: View {
             return .handled
         }
         return .ignored
-    }
-
-    private func toggleChangedFilter() {
-        model.showChangedOnly.toggle()
     }
 
     private func submitSearch() {

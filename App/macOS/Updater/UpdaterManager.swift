@@ -5,7 +5,7 @@ import Sparkle
 /// Observable wrapper around Sparkle's `SPUStandardUpdaterController` so that SwiftUI views
 /// can drive Sparkle's updater and react to its state.
 ///
-/// Starts update checks only when this build has an Diffs feed and signing key configured.
+/// Starts update checks only when this build has a Sparkle feed and signing key configured.
 @MainActor
 @Observable
 final class UpdaterManager {
@@ -80,7 +80,7 @@ final class UpdaterManager {
         }
     }
 
-    /// Triggered by the menu bar and Settings "Check Now" button. Shows Sparkle's standard UI.
+    /// Triggered by the "Check for Updates…" menu item and Settings button. Shows Sparkle's standard UI.
     func checkForUpdates() {
         guard isConfigured else { return }
         controller.checkForUpdates(nil)

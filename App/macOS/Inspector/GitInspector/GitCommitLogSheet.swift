@@ -77,13 +77,13 @@ struct GitCommitLogSheet: View {
         .padding(.vertical, 2)
         .contextMenu {
             Button("Copy Hash") {
-                copyToClipboard(entry.hash)
+                Pasteboard.copy(entry.hash)
             }
             Button("Copy Short Hash") {
-                copyToClipboard(entry.shortHash)
+                Pasteboard.copy(entry.shortHash)
             }
             Button("Copy Subject") {
-                copyToClipboard(entry.subject)
+                Pasteboard.copy(entry.subject)
             }
         }
     }
@@ -93,9 +93,5 @@ struct GitCommitLogSheet: View {
         let result = await state.model.commitLog(repository)
         entries = result
         isLoading = false
-    }
-
-    private func copyToClipboard(_ string: String) {
-        Pasteboard.copy(string)
     }
 }

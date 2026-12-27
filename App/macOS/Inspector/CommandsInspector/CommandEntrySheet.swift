@@ -48,7 +48,6 @@ struct CommandEntrySheet: View {
     private func save() {
         let name = name.trimmingCharacters(in: .whitespaces)
         let script = script.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !name.isEmpty else { return }
         if let command {
             project.send(.update(title: name, script: script.isEmpty ? nil : script), to: command)
         } else {

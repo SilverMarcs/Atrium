@@ -53,11 +53,9 @@ struct GutterDiffHunk {
     var newStart: Int
     var newCount: Int
     var oldStart: Int
-    var oldCount: Int
     var kind: GutterChangeKind
     var stage: GutterHunkStage
     var oldContent: String
-    var header: String
     var patchText: String
 }
 
@@ -127,11 +125,10 @@ enum GutterDiffParser {
             let patchText = fileHeader + "\n" + rawHunkLines.joined(separator: "\n") + "\n"
             hunks.append(GutterDiffHunk(
                 newStart: header.newStart, newCount: header.newCount,
-                oldStart: header.oldStart, oldCount: header.oldCount,
+                oldStart: header.oldStart,
                 kind: kind,
                 stage: stage,
                 oldContent: removedLines.joined(separator: "\n"),
-                header: headerLine,
                 patchText: patchText
             ))
         }

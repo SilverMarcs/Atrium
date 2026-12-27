@@ -240,7 +240,7 @@ struct CodeTextEditor: NSViewRepresentable {
         // NSRect(width: -16) normalizes to (x: -16, width: 16), so a
         // `scrollViewFrame.width > 0` guard passes even when bounds.width is
         // 0.
-        guard let minimap = coordinator.minimap else { return }
+        guard coordinator.minimap != nil else { return }
         let minimumWidth = minimapWidth + 2 * textView.textContainerInset.width
         let geometryUsable = bounds.width >= minimumWidth
 
@@ -250,7 +250,7 @@ struct CodeTextEditor: NSViewRepresentable {
 
         if !coordinator.didConfigure, geometryUsable {
             coordinator.didConfigure = true
-            configure(textView: textView, minimap: minimap, coordinator: coordinator)
+            configure(textView: textView, coordinator: coordinator)
         } else if coordinator.didConfigure, fromSwiftUI {
             update(textView: textView, coordinator: coordinator)
         }
@@ -382,7 +382,7 @@ struct CodeTextEditor: NSViewRepresentable {
         }
     }
 
-    private func configure(textView: EditorTextView, minimap: EditorMinimap, coordinator: Coordinator) {
+    private func configure(textView: EditorTextView, coordinator: Coordinator) {
         textView.isEditable = isEditable
         textView.allowsUndo = true
         textView.isAutomaticQuoteSubstitutionEnabled = false
@@ -423,8 +423,6 @@ struct CodeTextEditor: NSViewRepresentable {
         coordinator.lastIsDark = isDark
 
         finalizeInitialLayout(textView: textView, coordinator: coordinator)
-
-        minimap.totalLines = max(textView.string.components(separatedBy: "\n").count, 1)
     }
 
     /// Forces a fresh layout pass on the text view's contents and resets the
