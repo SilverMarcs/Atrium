@@ -15,13 +15,11 @@ final class FoldingManager {
     private(set) var lineStarts: [Int] = [0]
 
     func recompute(for text: String) {
-        // Build line starts
         lineStarts = [0]
         for (i, unit) in text.utf16.enumerated() where unit == 0x0A {
             lineStarts.append(i + 1)
         }
 
-        // Detect fold regions
         regions = Self.detectFoldRegions(in: text)
         regionsByStartLine = Dictionary(regions.map { ($0.startLine, $0) }, uniquingKeysWith: { _, last in last })
 
@@ -49,16 +47,6 @@ final class FoldingManager {
             if line > region.startLine && line <= region.endLine { return true }
         }
         return false
-    }
-
-    /// 1-based line number for a character index, using binary search.
-    func lineNumber(forCharacterIndex index: Int) -> Int {
-        var lo = 0, hi = lineStarts.count - 1
-        while lo < hi {
-            let mid = (lo + hi + 1) / 2
-            if lineStarts[mid] <= index { lo = mid } else { hi = mid - 1 }
-        }
-        return lo + 1
     }
 
     // MARK: - Detection

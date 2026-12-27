@@ -2,7 +2,6 @@ import AppKit
 
 final class EditorMinimap: NSView {
     var totalLines: Int = 1 { didSet { needsDisplay = true } }
-    var width: CGFloat = 20
     var onScrollToFraction: ((CGFloat) -> Void)?
 
     // Consolidated marker ranges for efficient drawing

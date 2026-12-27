@@ -72,15 +72,20 @@ final class EditorTextView: NSTextView {
             needsDisplay = true
             return
         }
-        let source = string
+        rehighlight()
+    }
+
+    /// Highlights the text afresh, keeping the selection, then hides folded
+    /// regions again.
+    private func rehighlight() {
         let ranges = selectedRanges
         let highlighted = SyntaxHighlighter.highlight(
-            source,
+            string,
             fileExtension: fileExtension,
             fontSize: editorFontSize,
             isDark: isDarkAppearance
         )
-        textStorage.setAttributedString(highlighted)
+        textStorage?.setAttributedString(highlighted)
         setSelectedRanges(ranges, affinity: .downstream, stillSelecting: false)
         applyFoldAttributes()
         needsDisplay = true
@@ -181,18 +186,7 @@ final class EditorTextView: NSTextView {
         foldingManager.toggleFold(lineNumber)
 
         // Re-highlight to reset attributes, then re-apply fold hiding
-        let source = string
-        let ranges = selectedRanges
-        let highlighted = SyntaxHighlighter.highlight(
-            source,
-            fileExtension: fileExtension,
-            fontSize: editorFontSize,
-            isDark: isDarkAppearance
-        )
-        textStorage?.setAttributedString(highlighted)
-        setSelectedRanges(ranges, affinity: .downstream, stillSelecting: false)
-        applyFoldAttributes()
-        needsDisplay = true
+        rehighlight()
     }
 
     /// A folded region is atomic for selection: any non-empty selection that
@@ -395,7 +389,6 @@ final class EditorTextView: NSTextView {
     private func indentSelection(indent: Bool) {
         let text = string as NSString
         let range = selectedRange()
-        let hadSelection = range.length > 0
         let lineRange = text.lineRange(for: range)
         let linesStr = text.substring(with: lineRange)
         let lines = linesStr.components(separatedBy: "\n")
@@ -424,16 +417,21 @@ final class EditorTextView: NSTextView {
             }
         }
 
+        replaceLines(in: lineRange, with: newLines, selection: range, firstLineDelta: firstLineDelta)
+    }
+
+    /// Replaces whole lines as one undoable edit, then selects the new lines
+    /// when there was a selection, or keeps the caret in place on its line.
+    private func replaceLines(in lineRange: NSRange, with newLines: [String], selection range: NSRange, firstLineDelta: Int) {
         let replacement = newLines.joined(separator: "\n")
-        if shouldChangeText(in: lineRange, replacementString: replacement) {
-            replaceCharacters(in: lineRange, with: replacement)
-            didChangeText()
-            if hadSelection {
-                setSelectedRange(NSRange(location: lineRange.location, length: (replacement as NSString).length))
-            } else {
-                let newLoc = max(lineRange.location, range.location + firstLineDelta)
-                setSelectedRange(NSRange(location: newLoc, length: 0))
-            }
+        guard shouldChangeText(in: lineRange, replacementString: replacement) else { return }
+        replaceCharacters(in: lineRange, with: replacement)
+        didChangeText()
+        if range.length > 0 {
+            setSelectedRange(NSRange(location: lineRange.location, length: (replacement as NSString).length))
+        } else {
+            let newLoc = max(lineRange.location, range.location + firstLineDelta)
+            setSelectedRange(NSRange(location: newLoc, length: 0))
         }
     }
 
@@ -460,8 +458,6 @@ final class EditorTextView: NSTextView {
         switch fileExtension {
         case "py", "rb", "sh", "bash", "zsh", "yml", "yaml", "toml":
             return "#"
-        case "html", "xml", "svg":
-            return "//" // simplified — full HTML comments are block-level
         default:
             return "//"
         }
@@ -470,7 +466,6 @@ final class EditorTextView: NSTextView {
     private func toggleComment() {
         let text = string as NSString
         let range = selectedRange()
-        let hadSelection = range.length > 0
         let lineRange = text.lineRange(for: range)
         let linesStr = text.substring(with: lineRange)
         let lines = linesStr.components(separatedBy: "\n")
@@ -493,13 +488,7 @@ final class EditorTextView: NSTextView {
             if allCommented {
                 // Remove comment prefix (handle both "// " and "//")
                 let trimPrefix = commentPrefix
-                if let r = line.range(of: trimPrefix + " ") {
-                    var modified = line
-                    let removedCount = line.distance(from: r.lowerBound, to: r.upperBound)
-                    modified.removeSubrange(r)
-                    newLines.append(modified)
-                    if i == 0 { firstLineDelta = -removedCount }
-                } else if let r = line.range(of: trimPrefix) {
+                if let r = line.range(of: trimPrefix + " ") ?? line.range(of: trimPrefix) {
                     var modified = line
                     let removedCount = line.distance(from: r.lowerBound, to: r.upperBound)
                     modified.removeSubrange(r)
@@ -521,17 +510,7 @@ final class EditorTextView: NSTextView {
             }
         }
 
-        let replacement = newLines.joined(separator: "\n")
-        if shouldChangeText(in: lineRange, replacementString: replacement) {
-            replaceCharacters(in: lineRange, with: replacement)
-            didChangeText()
-            if hadSelection {
-                setSelectedRange(NSRange(location: lineRange.location, length: (replacement as NSString).length))
-            } else {
-                let newLoc = max(lineRange.location, range.location + firstLineDelta)
-                setSelectedRange(NSRange(location: newLoc, length: 0))
-            }
-        }
+        replaceLines(in: lineRange, with: newLines, selection: range, firstLineDelta: firstLineDelta)
     }
 
     override func drawBackground(in rect: NSRect) {
@@ -747,20 +726,12 @@ final class EditorTextView: NSTextView {
         drawBracketHighlights()
     }
 
-    // MARK: - Click handling for gutter diff popover
-
     // MARK: - Scroll to line
 
     func scrollToLine(_ lineNumber: Int) {
         let text = string as NSString
         guard text.length > 0 else { return }
-        var currentLine = 1
-        var lineStart = 0
-        while currentLine < lineNumber && lineStart < text.length {
-            let lineRange = text.lineRange(for: NSRange(location: lineStart, length: 0))
-            lineStart = NSMaxRange(lineRange)
-            currentLine += 1
-        }
+        let (lineStart, _) = startOfLine(lineNumber, in: text)
         let lineRange = text.lineRange(for: NSRange(location: lineStart, length: 0))
         scrollRangeToVisible(lineRange)
         // A line wider than the view, while lines don't wrap, scrolls it
@@ -769,6 +740,19 @@ final class EditorTextView: NSTextView {
             scrollView.contentView.setBoundsOrigin(NSPoint(x: 0, y: scrollView.contentView.bounds.minY))
             scrollView.reflectScrolledClipView(scrollView.contentView)
         }
+    }
+
+    /// Where 1-based `lineNumber` starts, or the end of the text when it has
+    /// fewer lines, and the line reached there.
+    private func startOfLine(_ lineNumber: Int, in text: NSString) -> (offset: Int, line: Int) {
+        var currentLine = 1
+        var lineStart = 0
+        while currentLine < lineNumber && lineStart < text.length {
+            let lineRange = text.lineRange(for: NSRange(location: lineStart, length: 0))
+            lineStart = NSMaxRange(lineRange)
+            currentLine += 1
+        }
+        return (lineStart, currentLine)
     }
 
     /// Back at the top, its first line just below the bars it scrolls under.
@@ -812,13 +796,7 @@ final class EditorTextView: NSTextView {
         let text = string as NSString
         guard text.length > 0 else { return }
 
-        var currentLine = 1
-        var lineStart = 0
-        while currentLine < lineNumber && lineStart < text.length {
-            let lineRange = text.lineRange(for: NSRange(location: lineStart, length: 0))
-            lineStart = NSMaxRange(lineRange)
-            currentLine += 1
-        }
+        let (lineStart, currentLine) = startOfLine(lineNumber, in: text)
         // Target line is past EOF — fall back to plain visibility scroll.
         guard currentLine == lineNumber else {
             scrollToLine(lineNumber)

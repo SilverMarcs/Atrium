@@ -21,27 +21,20 @@ enum SyntaxHighlighter {
         return h
     }()
 
-    /// Resolved from the running app's effective appearance. Views that know
-    /// their own appearance (SwiftUI `colorScheme`, NSView `effectiveAppearance`)
-    /// should pass `isDark` explicitly rather than relying on this fallback.
-    static var isSystemDark: Bool {
-        NSApplication.shared.effectiveAppearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua
-    }
-
     // MARK: - Public
 
     nonisolated static func highlight(
         _ source: String,
         fileExtension: String,
         fontSize: CGFloat,
-        isDark: Bool = isSystemDark
+        isDark: Bool
     ) -> NSAttributedString {
         let font = NSFont.monospacedSystemFont(ofSize: fontSize, weight: .regular)
 
         // Skip Highlightr when we don't know the language. Auto-detect scores
         // every grammar against the source — O(grammars × length) and brutal
         // on large files like project.pbxproj. Plain text is the right call.
-        guard let language = languageName(for: fileExtension) else {
+        guard let language = CodeLanguage.highlightName(forExtension: fileExtension) else {
             return plain(source, font: font)
         }
 
@@ -84,11 +77,5 @@ enum SyntaxHighlighter {
             .font: font,
             .foregroundColor: NSColor.labelColor,
         ])
-    }
-
-    // MARK: - Language Mapping
-
-    private static func languageName(for ext: String) -> String? {
-        CodeLanguage.highlightName(forExtension: ext)
     }
 }

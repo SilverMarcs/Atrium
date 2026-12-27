@@ -63,9 +63,9 @@ enum DiffPopoverPresenter {
         if let layoutManager = popoverTextView.layoutManager, let textContainer = popoverTextView.textContainer {
             layoutManager.ensureLayout(for: textContainer)
             let usedRect = layoutManager.usedRect(for: textContainer)
-            contentHeight = usedRect.height + layout.verticalPadding * 2
+            contentHeight = usedRect.height
         } else {
-            contentHeight = CGFloat(popoverLines.count) * 17 + layout.verticalPadding * 2
+            contentHeight = CGFloat(popoverLines.count) * 17
         }
 
         let scrollView = NSScrollView()
@@ -81,7 +81,6 @@ enum DiffPopoverPresenter {
 
         let popover = NSPopover()
         popover.behavior = .transient
-        popover.animates = true
         let addedCount = popoverLines.filter { $0.kind == .added }.count
         let removedCount = popoverLines.filter { $0.kind == .removed }.count
 
@@ -90,44 +89,14 @@ enum DiffPopoverPresenter {
                 addedCount: addedCount,
                 removedCount: removedCount,
                 stage: hunk.stage,
-                onDiscard: hunkTarget.map { target in
-                    { [weak popover] in
-                        Task {
-                            do {
-                                try await target.apply(hunk.patchText, reverse: true, cached: false)
-                                await onReload?()
-                            } catch {
-                                await DiffPopoverPresenter.showError("Discard failed: \(error.localizedDescription)")
-                            }
-                            await MainActor.run { popover?.performClose(nil) }
-                        }
-                    }
+                onDiscard: hunkTarget.map {
+                    applying(hunk, with: $0, reverse: true, cached: false, action: "Discard", closing: popover, onReload: onReload)
                 },
-                onUnstage: hunkTarget.map { target in
-                    { [weak popover] in
-                        Task {
-                            do {
-                                try await target.apply(hunk.patchText, reverse: true, cached: true)
-                                await onReload?()
-                            } catch {
-                                await DiffPopoverPresenter.showError("Unstage failed: \(error.localizedDescription)")
-                            }
-                            await MainActor.run { popover?.performClose(nil) }
-                        }
-                    }
+                onUnstage: hunkTarget.map {
+                    applying(hunk, with: $0, reverse: true, cached: true, action: "Unstage", closing: popover, onReload: onReload)
                 },
-                onStage: hunkTarget.map { target in
-                    { [weak popover] in
-                        Task {
-                            do {
-                                try await target.apply(hunk.patchText, reverse: false, cached: true)
-                                await onReload?()
-                            } catch {
-                                await DiffPopoverPresenter.showError("Stage failed: \(error.localizedDescription)")
-                            }
-                            await MainActor.run { popover?.performClose(nil) }
-                        }
-                    }
+                onStage: hunkTarget.map {
+                    applying(hunk, with: $0, reverse: false, cached: true, action: "Stage", closing: popover, onReload: onReload)
                 }
             )
         )
@@ -159,6 +128,24 @@ enum DiffPopoverPresenter {
 
         let anchorRect = NSRect(x: gutterWidth - 2, y: point.y - 4, width: 4, height: 8)
         popover.show(relativeTo: anchorRect, of: textView, preferredEdge: .maxX)
+    }
+
+    /// Applies the hunk's patch, reloads, and closes the popover, reporting a failure.
+    private static func applying(
+        _ hunk: GutterDiffHunk, with target: HunkTarget, reverse: Bool, cached: Bool, action: String,
+        closing popover: NSPopover, onReload: (() async -> Void)?
+    ) -> () -> Void {
+        { [weak popover] in
+            Task {
+                do {
+                    try await target.apply(hunk.patchText, reverse: reverse, cached: cached)
+                    await onReload?()
+                } catch {
+                    await DiffPopoverPresenter.showError("\(action) failed: \(error.localizedDescription)")
+                }
+                await MainActor.run { popover?.performClose(nil) }
+            }
+        }
     }
 
     @MainActor
