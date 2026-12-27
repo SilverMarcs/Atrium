@@ -63,7 +63,7 @@ final class AgentIntegrationStore {
     @ObservationIgnored private var metadataRequests: Set<String> = []
     @ObservationIgnored private var metadataTask: Task<Void, Never>?
     @ObservationIgnored private var refreshTask: Task<Void, Never>?
-    @ObservationIgnored private var detectionTask: Task<Void, Never>?
+    @ObservationIgnored private var detectionTask: Task<Bool, Never>?
     @ObservationIgnored private var lastDetection: ContinuousClock.Instant?
     @ObservationIgnored private var requestedProviders: Set<AgentProvider> = []
     /// Only Diffs-created chats without an opening preview need a title on send.
@@ -142,7 +142,8 @@ final class AgentIntegrationStore {
 
     /// Finds which providers' command-line clients are installed. An installed
     /// provider is available everywhere, with nothing to turn on.
-    private func detectInstallations() async {
+    /// Returns whether any lookup answered, so a failed shell is not trusted.
+    private func detectInstallations() async -> Bool {
         let installed = await withTaskGroup(of: (AgentProvider, Bool?).self) { group in
             for provider in providers {
                 group.addTask { await (provider, Self.isInstalled(provider)) }
@@ -150,20 +151,21 @@ final class AgentIntegrationStore {
             return await group.reduce(into: [AgentProvider: Bool]()) { $0[$1.0] = $1.1 }
         }
         for (provider, isInstalled) in installed { setAvailable(isInstalled, provider) }
+        return !installed.isEmpty
     }
 
     /// Joins a lookup already running, as launch and the first activation both
     /// refresh at once. A lookup in the last minute that found every provider is
     /// kept: looking again matters only while one is missing.
     private func detectInstallationsIfNeeded() async {
-        if let detectionTask { return await detectionTask.value }
+        if let detectionTask { _ = await detectionTask.value; return }
         if let lastDetection, ContinuousClock.now - lastDetection < .seconds(60),
            providers.allSatisfy(available.contains) { return }
         let task = Task { await detectInstallations() }
         detectionTask = task
-        await task.value
+        let foundAny = await task.value
         detectionTask = nil
-        lastDetection = .now
+        if foundAny { lastDetection = .now }
     }
 
     /// Whether the provider's command is on the agents' PATH, or nil when the
