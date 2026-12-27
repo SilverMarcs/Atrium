@@ -1,6 +1,6 @@
 import Foundation
 
-struct ThreadActivity: Codable {
+struct ThreadActivity: Codable, Equatable {
     var date: Date
     private var status: AgentThreadStatus
     private var unread = false

@@ -52,6 +52,10 @@ final class AgentIntegrationStore {
     @ObservationIgnored private var pendingSave: Task<Void, Never>?
     @ObservationIgnored private var needsActivitySave = false
     @ObservationIgnored private var needsRetainedThreadsSave = false
+    /// What was last written, so a flush that would rewrite the same values
+    /// skips encoding them; nil until this launch's first write.
+    @ObservationIgnored private var savedActivity: [String: ThreadActivity]?
+    @ObservationIgnored private var savedRetainedThreads: [AgentThread]?
     @ObservationIgnored private var terminationObserver: (any NSObjectProtocol)?
 
     @ObservationIgnored private let defaults: UserDefaults
@@ -662,8 +666,11 @@ final class AgentIntegrationStore {
     func flushSaves() {
         pendingSave?.cancel()
         pendingSave = nil
-        if needsActivitySave, let data = try? JSONEncoder().encode(activity) {
+        // A working agent rarely changes its activity, and comparing costs
+        // far less than encoding every thread's.
+        if needsActivitySave, activity != savedActivity, let data = try? JSONEncoder().encode(activity) {
             defaults.set(data, forKey: "integration.threadActivity")
+            savedActivity = activity
         }
         if needsActivitySave || needsRetainedThreadsSave { writeRetainedThreads() }
         needsActivitySave = false
@@ -675,8 +682,9 @@ final class AgentIntegrationStore {
             let sorted = threads.filter { $0.provider == provider }.sorted(by: AgentThread.newestFirst)
             return Array(sorted.filter { settledThreadIDs.contains($0.id) }.prefix(25)) + sorted.filter { snoozedUntil[$0.id] != nil }
         }
-        if let data = try? JSONEncoder().encode(retained) {
+        if retained != savedRetainedThreads, let data = try? JSONEncoder().encode(retained) {
             defaults.set(data, forKey: "integration.retainedThreads")
+            savedRetainedThreads = retained
         }
     }
 
