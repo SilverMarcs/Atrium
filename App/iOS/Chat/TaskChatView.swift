@@ -59,6 +59,16 @@ struct TaskChatView: View {
         let replyForks = forkEnabled
             ? ReplyForkPoint.points(in: turns.messages, liveIDs: turns.liveIDs, hasLaterPrompts: !pendingPrompts.isEmpty || queuedPrompt != nil)
             : [:]
+        let messageRow = { (message: TranscriptMessage) in
+            TranscriptMessageRow(
+                message: message, isStreaming: turns.liveIDs.contains(message.id), outline: turns.outline(of: message),
+                edit: message.editTarget != nil
+                    ? PromptAction(isEnabled: { editEnabled && composer.canBeginEditing(message.id) }, perform: { composer.beginEditing(message, in: item) }) : nil,
+                fork: message.editTarget != nil
+                    ? PromptAction(isEnabled: { forkEnabled }, perform: { hosts.fork(item, into: task.provider, before: message) }) : nil,
+                forkReply: replyForks[message.id].map { point in { hosts.fork(item, into: task.provider, after: point) } }
+            )
+        }
         // The last row that shows anything, which a jump to the end is
         // checked against.
         let endRowID = footerStatus == .processing || footerStatus == .waiting
@@ -77,14 +87,7 @@ struct TaskChatView: View {
                             EarlierMessagesButton(host: host, taskID: task.id, pin: pin)
                         }
                         ForEach(sections.historyMessages.enumerated(), id: \.element.id) { index, message in
-                            TranscriptMessageRow(
-                                message: message, isStreaming: turns.liveIDs.contains(message.id), outline: turns.outline(of: message),
-                                edit: message.editTarget != nil
-                                    ? PromptAction(isEnabled: { editEnabled && composer.canBeginEditing(message.id) }, perform: { composer.beginEditing(message, in: item) }) : nil,
-                                fork: message.editTarget != nil
-                                    ? PromptAction(isEnabled: { forkEnabled }, perform: { hosts.fork(item, into: task.provider, before: message) }) : nil,
-                                forkReply: replyForks[message.id].map { point in { hosts.fork(item, into: task.provider, after: point) } }
-                            )
+                            messageRow(message)
                             // Leave the usual gap below the history button so
                             // the first row keeps its inset when a page arrives.
                             .padding(.top, index == 0 && hasEarlier ? ChatMessageSpacing.standard :
@@ -92,7 +95,7 @@ struct TaskChatView: View {
                             .historyAnchor(message.id, in: history, enabled: loadingEarlier || (hasEarlier && index == 0))
                         }
                         ForEach(sections.historyPendingPrompts.enumerated(), id: \.element.id) { index, prompt in
-                            PendingPromptView(prompt: prompt)
+                            UserMessageView(text: prompt.text, images: prompt.images, flightRowID: prompt.timelineID)
                                 .padding(.top, ChatMessageSpacing.before(.user, after: index > 0 ? .user : sections.historyMessages.last?.role))
                         }
                         if !sections.hasTurn {
@@ -134,18 +137,11 @@ struct TaskChatView: View {
                         // prompt can scroll to the top.
                         VStack(alignment: .leading, spacing: 0) {
                             ForEach(sections.turnMessages.enumerated(), id: \.element.id) { index, message in
-                                TranscriptMessageRow(
-                                    message: message, isStreaming: turns.liveIDs.contains(message.id), outline: turns.outline(of: message),
-                                    edit: message.editTarget != nil
-                                        ? PromptAction(isEnabled: { editEnabled && composer.canBeginEditing(message.id) }, perform: { composer.beginEditing(message, in: item) }) : nil,
-                                    fork: message.editTarget != nil
-                                        ? PromptAction(isEnabled: { forkEnabled }, perform: { hosts.fork(item, into: task.provider, before: message) }) : nil,
-                                    forkReply: replyForks[message.id].map { point in { hosts.fork(item, into: task.provider, after: point) } }
-                                )
+                                messageRow(message)
                                 .padding(.top, ChatMessageSpacing.before(message.role, after: index > 0 ? sections.turnMessages[index - 1].role : nil))
                             }
                             ForEach(sections.turnPendingPrompts.enumerated(), id: \.element.id) { index, prompt in
-                                PendingPromptView(prompt: prompt)
+                                UserMessageView(text: prompt.text, images: prompt.images, flightRowID: prompt.timelineID)
                                     .padding(.top, ChatMessageSpacing.before(.user, after: index > 0 ? .user : sections.turnMessages.last?.role))
                             }
                             if let queuedPrompt {

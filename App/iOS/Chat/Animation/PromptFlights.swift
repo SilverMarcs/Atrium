@@ -73,7 +73,7 @@ extension PromptFlights {
         scrollView.layer.add(slide(from: -delta), forKey: key)
         // Offsetting the bounds moves the scroll edge effects and indicators
         // with the content; their own offset takes it back out.
-        for view in pinnedSubviews(of: scrollView) {
+        for view in scrollView.pinnedSubviews {
             let pinned = slide(from: -delta)
             pinned.keyPath = "position"
             view.layer.add(pinned, forKey: key)
@@ -122,12 +122,6 @@ extension PromptFlights {
     /// The SwiftUI content of the timeline's scroll view.
     private func contentView(of scrollView: UIScrollView) -> UIView? {
         scrollView.subviews.first { !($0 is SlideCoverView) && !NSStringFromClass(type(of: $0)).hasPrefix("_UI") }
-    }
-
-    /// UIKit's chrome inside the scroll view, which it keeps fixed to the
-    /// viewport: the scroll edge effects behind the bars, and the scroll indicators.
-    private func pinnedSubviews(of scrollView: UIScrollView) -> [UIView] {
-        scrollView.subviews.filter { NSStringFromClass(type(of: $0)).hasPrefix("_UI") }
     }
 
     /// The conversation moves up as quickly as the scroll it replaces did, so

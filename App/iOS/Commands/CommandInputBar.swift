@@ -43,7 +43,6 @@ struct CommandInputBar: View {
         .animation(reduceMotion ? .easeInOut(duration: 0.2) : .smooth(duration: 0.4, extraBounce: 0.05), value: isFocused)
     }
 
-    /// Submits the draft and closes the keyboard.
     private func submit() {
         console.submit()
         isFocused = false

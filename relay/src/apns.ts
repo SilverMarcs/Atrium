@@ -3,6 +3,8 @@
  * (.p8) provider key. Workers reach APNs over HTTP/2, which it requires.
  */
 
+import { base64url } from "./encoding";
+
 export interface APNsEnv {
   APNS_KEY_ID?: string;
   APNS_TEAM_ID?: string;
@@ -19,11 +21,6 @@ const maxPayloadBytes = 4096;
 // Apple rejects provider tokens older than an hour and throttles ones
 // refreshed more often than every 20 minutes, so one is kept per isolate.
 let cachedToken: { token: string; expires: number } | undefined;
-
-function base64url(bytes: ArrayBuffer | Uint8Array): string {
-  return btoa(String.fromCharCode(...new Uint8Array(bytes)))
-    .replaceAll("+", "-").replaceAll("/", "_").replace(/=+$/, "");
-}
 
 async function providerToken(env: APNsEnv): Promise<string> {
   const now = Math.floor(Date.now() / 1000);

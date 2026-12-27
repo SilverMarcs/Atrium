@@ -1,8 +1,8 @@
 import Synchronization
 import UserNotifications
 
-/// The system's expiry callback can race with the network and donation tasks.
-// The original content is immutable; mutable delivery state is protected by the mutex.
+/// The system's expiry callback can race with the network and donation tasks,
+/// so a mutex guards the delivery state. The original content is immutable.
 nonisolated final class NotificationDelivery: @unchecked Sendable {
     private struct State: @unchecked Sendable {
         var handler: ((UNNotificationContent) -> Void)?

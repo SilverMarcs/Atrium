@@ -20,6 +20,7 @@
  * the device in Diffs’ Settings revokes every token for it.
  */
 
+import { base64, base64url, decodeBase64, decodeBase64url } from "./encoding";
 import { NoiseInitiator, type CipherState } from "./noise";
 
 export interface GatewayEnv {
@@ -314,7 +315,6 @@ class Inbox {
   }
 }
 
-// deno-lint-ignore no-explicit-any
 type Reply = Record<string, any>;
 
 /** Requests and replies as Diffs frames them: JSON, one per sealed message. */
@@ -381,25 +381,4 @@ function rpcError(id: unknown, code: number, message: string): Response {
 
 function escapeHTML(text: string): string {
   return text.replace(/[&<>"']/g, char => `&#${char.charCodeAt(0)};`);
-}
-
-function base64(bytes: Uint8Array): string {
-  let binary = "";
-  for (let index = 0; index < bytes.length; index += 0x8000) {
-    binary += String.fromCharCode(...bytes.subarray(index, index + 0x8000));
-  }
-  return btoa(binary);
-}
-
-function base64url(bytes: Uint8Array): string {
-  return base64(bytes).replaceAll("+", "-").replaceAll("/", "_").replace(/=+$/, "");
-}
-
-function decodeBase64(text: string): Uint8Array {
-  return Uint8Array.from(atob(text), char => char.charCodeAt(0));
-}
-
-function decodeBase64url(text: string): Uint8Array {
-  const padded = text.replaceAll("-", "+").replaceAll("_", "/") + "=".repeat((4 - (text.length % 4)) % 4);
-  return decodeBase64(padded);
 }

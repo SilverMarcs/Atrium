@@ -23,7 +23,7 @@ struct CommandsScreen: View {
                 Section("Background") {
                     ForEach(backgroundSessions) { session in
                         NavigationLink(value: Route.backgroundSession(workspaceRef, taskID: taskID, sessionID: session.id)) {
-                            BackgroundSessionRowiOS(session: session) { host.stop(session) }
+                            BackgroundSessionRow(session: session) { host.stop(session) }
                         }
                     }
                 }
@@ -49,7 +49,7 @@ struct CommandsScreen: View {
     }
 }
 
-private struct BackgroundSessionRowiOS: View {
+private struct BackgroundSessionRow: View {
     let session: WireBackgroundSession
     let stop: () -> Void
 

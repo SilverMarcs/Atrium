@@ -26,6 +26,7 @@
  */
 
 import { type APNsEnv, type APNsEnvironment, deliver } from "./apns";
+import { base64url, decodeBase64url } from "./encoding";
 import { type GatewayEnv, handleGateway, isGatewayPath } from "./gateway";
 
 interface Env extends APNsEnv, GatewayEnv {}
@@ -69,24 +70,15 @@ function sendableCode(code: number): number {
   return code >= 1000 && code < 5000 && code !== 1005 && code !== 1006 ? code : 1000;
 }
 
-function base64url(bytes: ArrayBuffer | Uint8Array): string {
-  return btoa(String.fromCharCode(...new Uint8Array(bytes)))
-    .replaceAll("+", "-").replaceAll("/", "_").replace(/=+$/, "");
-}
-
-function decodeBase64url(text: string): Uint8Array | undefined {
-  try {
-    const padded = text.replaceAll("-", "+").replaceAll("_", "/") + "=".repeat((4 - (text.length % 4)) % 4);
-    return Uint8Array.from(atob(padded), char => char.charCodeAt(0));
-  } catch {
-    return undefined;
-  }
-}
-
 /** The Mac ID is the first 16 bytes of the SHA-256 of the Mac's relay secret. */
 async function isOwner(request: Request, macID: string): Promise<boolean> {
   const secret = /^Bearer ([A-Za-z0-9_-]{43})$/.exec(request.headers.get("Authorization") ?? "")?.[1];
-  const bytes = secret ? decodeBase64url(secret) : undefined;
+  let bytes: Uint8Array | undefined;
+  try {
+    bytes = secret ? decodeBase64url(secret) : undefined;
+  } catch {
+    return false;
+  }
   if (!bytes || bytes.length !== 32) return false;
   const digest = await crypto.subtle.digest("SHA-256", bytes);
   return base64url(new Uint8Array(digest).slice(0, 16)) === macID;
