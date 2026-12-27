@@ -289,7 +289,7 @@ final class AgentBrowser: Identifiable {
     /// Diffs’ own script world, where the page can't reach the snapshot's element references.
     static let world = WKContentWorld.world(name: "Diffs")
 
-    static let loadTimeout: Duration = .seconds(20)
+    nonisolated static let loadTimeout: Duration = .seconds(20)
     private static let maximumEntries = 300
     /// The size a page lays out at off screen with no viewport set, until the agent has seen one.
     static let parkedSize = CGSize(width: 1280, height: 800)
