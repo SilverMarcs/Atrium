@@ -385,22 +385,45 @@ actor ClaudeSessionHistory {
             offset -= count
             try handle.seek(toOffset: offset)
             let data = try handle.read(upToCount: Int(count)) ?? Data()
-            var pieces = data.split(separator: 10, omittingEmptySubsequences: false)
-            guard pieces.count > 1 else {
-                partialLine.insert(data, at: 0)
-                continue
+            // Lines are found with a byte search and each is copied once, whole:
+            // splitting the window and appending pieces byte by byte took most
+            // of a cold open's time on transcripts of many megabytes.
+            let found = data.withUnsafeBytes { window -> Bool in
+                var newlines: [Int] = []
+                if let base = window.baseAddress {
+                    var cursor = 0
+                    while cursor < window.count, let newline = memchr(base + cursor, 10, window.count - cursor) {
+                        cursor = base.distance(to: UnsafeRawPointer(newline)) + 1
+                        newlines.append(cursor - 1)
+                    }
+                }
+                guard var end = newlines.last else {
+                    partialLine.insert(data, at: 0)
+                    return false
+                }
+                func line(_ range: Range<Int>) -> Data { Data(UnsafeRawBufferPointer(rebasing: window[range])) }
+                // The window's last piece finishes the line carried over from later windows.
+                if add(Self.joined([line(end + 1 ..< window.count)] + partialLine)) { return true }
+                for newline in newlines.dropLast().reversed() {
+                    if add(line(newline + 1 ..< end)) { return true }
+                    end = newline
+                }
+                partialLine = [line(0 ..< end)]
+                return false
             }
-            // The window's last piece finishes the line carried over from later windows.
-            if add(Data(pieces.removeLast()) + partialLine.joined()) { isDone = true; break }
-            partialLine = [Data(pieces.removeFirst())]
-            for piece in pieces.reversed() {
-                if add(Data(piece)) { isDone = true; break scan }
-            }
+            if found { isDone = true; break scan }
         }
         if offset == 0, !isDone {
-            _ = add(Data(partialLine.joined()))
+            _ = add(Self.joined(partialLine))
         }
         return (lines.reversed(), promptIDs.reversed(), reachedBoundary)
+    }
+
+    /// The pieces as one line, copied into storage sized for all of them.
+    private static func joined(_ pieces: [Data]) -> Data {
+        var line = Data(capacity: pieces.reduce(0) { $0 + $1.count })
+        for piece in pieces { line.append(piece) }
+        return line
     }
 
     private static let fileKeys: [URLResourceKey] = [.isRegularFileKey, .isSymbolicLinkKey, .fileSizeKey, .contentModificationDateKey]
