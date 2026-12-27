@@ -203,17 +203,31 @@ actor ClaudeSessionHistory {
         return urls.compactMap { url -> Subagent? in
             guard url.pathExtension == "jsonl", let agentID = Self.subagentID(inFileNamed: url.lastPathComponent),
                   let stamp = stamp(at: url), stamp.size > 0 else { return nil }
-            let meta = (try? Data(contentsOf: folder.appending(path: "agent-\(agentID).meta.json")))
-                .flatMap { try? JSONSerialization.jsonObject(with: $0) as? [String: Any] } ?? [:]
-            let description = (meta["description"] as? String ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
-            let type = (meta["agentType"] as? String).map(Self.humanized)
-            let isFinished = meta["finished"] as? Bool == true
-            let scan = subagentScan(at: url, stamp: stamp)
-            return Subagent(agentID: agentID, title: description.isEmpty ? type ?? "Subagent" : description,
-                            updatedAt: stamp.modified, isFinished: isFinished,
-                            wasInterrupted: !isFinished && Self.endsInterrupted(url, size: stamp.size),
-                            edits: scan.edits.edits, reply: scan.reply)
+            return subagent(agentID, at: url, stamp: stamp, in: folder)
         }.sorted { $0.updatedAt > $1.updatedAt }
+    }
+
+    /// One subagent a session's agent started, read from its own files only:
+    /// a busy session can have started a hundred, and each one's changes
+    /// refresh it alone.
+    func subagent(of id: String, agentID: String) -> Subagent? {
+        guard let folder = subagentFolder(of: id) else { return nil }
+        let url = folder.appending(path: "agent-\(agentID).jsonl")
+        guard Self.subagentID(inFileNamed: url.lastPathComponent) == agentID, let stamp = stamp(at: url), stamp.size > 0 else { return nil }
+        return subagent(agentID, at: url, stamp: stamp, in: folder)
+    }
+
+    private func subagent(_ agentID: String, at url: URL, stamp: Stamp, in folder: URL) -> Subagent {
+        let meta = (try? Data(contentsOf: folder.appending(path: "agent-\(agentID).meta.json")))
+            .flatMap { try? JSONSerialization.jsonObject(with: $0) as? [String: Any] } ?? [:]
+        let description = (meta["description"] as? String ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        let type = (meta["agentType"] as? String).map(Self.humanized)
+        let isFinished = meta["finished"] as? Bool == true
+        let scan = subagentScan(at: url, stamp: stamp)
+        return Subagent(agentID: agentID, title: description.isEmpty ? type ?? "Subagent" : description,
+                        updatedAt: stamp.modified, isFinished: isFinished,
+                        wasInterrupted: !isFinished && Self.endsInterrupted(url, size: stamp.size),
+                        edits: scan.edits.edits, reply: scan.reply)
     }
 
     /// Brings a subagent's edits and newest reply up to date, reading only what was appended since the last scan.

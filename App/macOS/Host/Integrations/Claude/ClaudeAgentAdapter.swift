@@ -194,7 +194,7 @@ final class ClaudeAgentAdapter: AgentProviderAdapter {
         if let sideChat = sideChats[id] { return sideChat.thread }
         if let (parentID, agentID) = Self.subagent(in: id) {
             guard let parent = try await readThread(parentID) else { return nil }
-            return await history.subagents(of: parentID).first { $0.agentID == agentID }.map { subagentThread($0, of: parent) }
+            return await history.subagent(of: parentID, agentID: agentID).map { subagentThread($0, of: parent) }
         }
         return try await (history.readThread(id) ?? backgroundSessions[id]?.thread).map(withStatus)
     }
