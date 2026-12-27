@@ -41,7 +41,7 @@ struct PairingScreen: View {
                     .keyboardType(.URL)
                     .textInputAutocapitalization(.never)
                     .autocorrectionDisabled()
-                    .disabled((hosts.pairing != nil))
+                    .disabled(hosts.pairing != nil)
                     .onChange(of: pairingLink) { pairWithEnteredLink() }
             }
 
@@ -54,7 +54,7 @@ struct PairingScreen: View {
                 Button("Scan QR Code", systemImage: "qrcode.viewfinder") {
                     showsScanner = true
                 }
-                .disabled((hosts.pairing != nil))
+                .disabled(hosts.pairing != nil)
             }
         }
         .sheet(isPresented: $showsScanner) {
@@ -68,7 +68,7 @@ struct PairingScreen: View {
     }
 
     private func pairWithEnteredLink() {
-        guard !(hosts.pairing != nil),
+        guard hosts.pairing == nil,
               let url = URL(string: pairingLink.trimmingCharacters(in: .whitespacesAndNewlines)),
               let link = PairingLink(url: url) else { return }
         hosts.pair(with: link)

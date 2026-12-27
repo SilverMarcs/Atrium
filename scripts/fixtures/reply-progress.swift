@@ -10,12 +10,12 @@ nonisolated enum AntigravityHistory {
     static func decodeArg(_ value: Any?) -> String? { value as? String }
 }
 nonisolated enum HostStorage {
-    static var directory: URL { FileManager.default.temporaryDirectory.appending(path: "diffs-message-phases") }
+    static var directory: URL { FileManager.default.temporaryDirectory.appending(path: "diffs-reply-progress") }
 }
 nonisolated enum ToolServer { static let name = "diffs" }
 
 @main
-struct MessagePhaseTests {
+struct ReplyProgressTests {
     static func check(_ condition: @autoclosure () -> Bool, _ message: String) {
         precondition(condition(), message)
     }
@@ -481,12 +481,11 @@ struct MessagePhaseTests {
         check(cut.map { $0.content.first?.text } == [note.text] && cut[0].stop == stopped, "A stopped turn keeps its notes and shows where it stopped")
         check(sections([userPrompt("p"), agent("a", [stopped])]).map(\.stop) == [stopped], "A turn stopped before it said anything shows that")
 
-        func codexTurn(_ status: String, _ items: [[String: Any]]) -> [String: Any] { ["id": "turn", "status": status, "items": items] }
         let asked: [String: Any] = ["id": "q", "type": "userMessage", "content": [["type": "text", "text": "Do it"]]]
         let said: [String: Any] = ["id": "m", "type": "agentMessage", "text": "Looking."]
-        check(CodexTranscript.messages(fromTurns: [codexTurn("interrupted", [asked, said])]).last?.blocks.last?.event == .stopped, "An interrupted Codex turn ends stopped")
-        check(CodexTranscript.messages(fromTurns: [codexTurn("completed", [asked, said])]).last?.blocks.compactMap(\.event) == [], "A completed Codex turn doesn't")
-        let compacting = CodexLiveConversation(turns: [codexTurn("inProgress", [asked, said])])
+        check(CodexTranscript.messages(fromTurns: [turn([asked, said], status: "interrupted")]).last?.blocks.last?.event == .stopped, "An interrupted Codex turn ends stopped")
+        check(CodexTranscript.messages(fromTurns: [turn([asked, said])]).last?.blocks.compactMap(\.event) == [], "A completed Codex turn doesn't")
+        let compacting = CodexLiveConversation(turns: [turn([asked, said], status: "inProgress")])
         let compaction: [String: Any] = ["turnId": "turn", "item": ["id": "cc", "type": "contextCompaction"]]
         compacting.apply("item/started", params: compaction)
         check(compacting.messages.last?.blocks.compactMap(\.event) == [], "A Codex compaction doesn't show while it runs")

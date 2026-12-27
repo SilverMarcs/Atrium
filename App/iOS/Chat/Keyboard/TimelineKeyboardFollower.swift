@@ -278,7 +278,7 @@ final class TimelineKeyboardFollower {
         for key in layer.animationKeys() ?? [] where key.hasPrefix(Self.systemAnimationKey) {
             layer.removeAnimation(forKey: key)
         }
-        for view in pinnedSubviews(of: scrollView) {
+        for view in scrollView.pinnedSubviews {
             for key in view.layer.animationKeys() ?? [] where key.hasPrefix("position") {
                 view.layer.removeAnimation(forKey: key)
             }
@@ -287,7 +287,7 @@ final class TimelineKeyboardFollower {
             follow.additive = additive
             layer.add(heldOffset(additive, keyPath: Self.systemAnimationKey), forKey: Self.animationKey)
             // Holding them in place draws them where UIKit already has them.
-            for view in pinnedSubviews(of: scrollView) {
+            for view in scrollView.pinnedSubviews {
                 view.layer.add(heldOffset(additive, keyPath: "position"), forKey: Self.animationKey)
             }
         }
@@ -326,7 +326,7 @@ final class TimelineKeyboardFollower {
         copy.fillMode = .backwards
         copy.keyPath = Self.systemAnimationKey
         scrollView.layer.add(copy, forKey: Self.mirrorKey)
-        for view in pinnedSubviews(of: scrollView) {
+        for view in scrollView.pinnedSubviews {
             guard let pinned = copy.copy() as? CABasicAnimation else { continue }
             pinned.keyPath = "position"
             view.layer.add(pinned, forKey: Self.mirrorKey)
@@ -358,14 +358,6 @@ final class TimelineKeyboardFollower {
             if left(at: mid) > Double(remaining) { low = mid } else { high = mid }
         }
         return (low + high) / 2
-    }
-
-    /// UIKit's chrome inside the scroll view, which it keeps fixed to the
-    /// viewport: the scroll edge effects behind the bars, and the scroll
-    /// indicators. Offsetting the scroll view's bounds moves them with the
-    /// content, so they're held in place too.
-    private func pinnedSubviews(of scrollView: UIScrollView) -> [UIView] {
-        scrollView.subviews.filter { NSStringFromClass(type(of: $0)).hasPrefix("_UI") }
     }
 
     /// Where a timeline kept at its end rests above the current safe area, or
@@ -410,7 +402,7 @@ final class TimelineKeyboardFollower {
         timeout = nil
         guard let scrollView else { return }
         let layers = [(scrollView.layer, Self.systemAnimationKey)]
-            + pinnedSubviews(of: scrollView).map { ($0.layer, "position") }
+            + scrollView.pinnedSubviews.map { ($0.layer, "position") }
         for (layer, keyPath) in layers {
             layer.removeAnimation(forKey: Self.animationKey)
             // A drag takes over mid-spring.
@@ -535,4 +527,14 @@ private final class FrameTickTarget: NSObject {
     static let shared = FrameTickTarget()
 
     @objc func tick() {}
+}
+
+extension UIScrollView {
+    /// UIKit's chrome inside the scroll view, which it keeps fixed to the
+    /// viewport: the scroll edge effects behind the bars, and the scroll
+    /// indicators. Offsetting the scroll view's bounds moves them with the
+    /// content, so they're held in place too.
+    var pinnedSubviews: [UIView] {
+        subviews.filter { NSStringFromClass(type(of: $0)).hasPrefix("_UI") }
+    }
 }

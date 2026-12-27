@@ -28,14 +28,8 @@ final class ComposerPasteDelegate: NSObject, UITextPasteDelegate {
         combineItemAttributedStrings strings: [NSAttributedString],
         for textRange: UITextRange
     ) -> NSAttributedString {
-        let result: NSAttributedString
-        if strings.count == 1 {
-            result = strings[0]
-        } else {
-            let combined = NSMutableAttributedString()
-            for string in strings { combined.append(string) }
-            result = combined
-        }
+        let result = NSMutableAttributedString()
+        for string in strings { result.append(string) }
         if textRange.isEmpty, composer?.attachLargePaste(result.string) == true {
             return NSAttributedString()
         }
