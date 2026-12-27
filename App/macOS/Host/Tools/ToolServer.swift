@@ -194,6 +194,12 @@ extension ToolServer.Tool {
 // MARK: - Arguments
 
 extension ToolServer.ToolCall {
+    /// The chat a local agent calls from.
+    func requiredCaller() throws -> String {
+        guard let caller else { throw ToolServer.Failure("Diffs couldn't tell which of its chats this call comes from.") }
+        return caller
+    }
+
     func string(_ key: String) -> String? {
         (arguments[key] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines).nilIfEmpty
     }

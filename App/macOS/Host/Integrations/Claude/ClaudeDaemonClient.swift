@@ -10,8 +10,7 @@ final class ClaudeDaemonClient {
     init(configDirectory: URL) { directory = configDirectory }
 
     private var socketPath: String {
-        let digest = SHA256.hash(data: Data(directory.path.utf8)).prefix(4)
-            .map { $0 < 16 ? "0" + String($0, radix: 16) : String($0, radix: 16) }.joined()
+        let digest = SHA256.hash(data: Data(directory.path.utf8)).hexPrefix(4)
         return "/tmp/cc-daemon-\(getuid())/\(digest)/control.sock"
     }
 

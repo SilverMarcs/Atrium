@@ -5,7 +5,6 @@ import Foundation
 /// with its checks, latest comments and reviews, to tell what did.
 nonisolated struct WatchedPullRequest: Decodable, Sendable {
     struct Actor: Decodable, Sendable { var login: String }
-    struct Count: Decodable, Sendable { var totalCount: Int }
 
     struct Comment: Decodable, Sendable {
         var author: Actor?

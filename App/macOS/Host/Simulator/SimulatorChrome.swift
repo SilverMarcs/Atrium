@@ -10,8 +10,6 @@ import AppKit
 /// (https://github.com/EvanBacon/serve-sim, Apache-2.0).
 struct SimulatorChrome {
     struct Button {
-        let name: String
-        let title: String
         let frame: CGRect
         let image: NSImage
         let imageDown: NSImage?
@@ -151,7 +149,7 @@ struct SimulatorChrome {
 
         let inputs = withButtons ? json["inputs"] as? [[String: Any]] ?? [] : []
         let buttons = inputs.compactMap { input -> Button? in
-            guard let name = input["name"] as? String, let image = pdf(input["image"]),
+            guard input["name"] is String, let image = pdf(input["image"]),
                   let page = input["usagePage"] as? Int, let usage = input["usage"] as? Int else { return nil }
             let offsets = input["offsets"] as? [String: Any] ?? [:]
             let normal = point(offsets["normal"]) ?? point(offsets["rollover"]) ?? .zero
@@ -159,7 +157,7 @@ struct SimulatorChrome {
             let origin = buttonOrigin(anchor: input["anchor"] as? String ?? "left", trailing: input["align"] as? String == "trailing",
                                       normal: normal, rollover: rollover, image: image.size, body: body)
             return Button(
-                name: name, title: input["accessibilityTitle"] as? String ?? name, frame: CGRect(origin: origin, size: image.size),
+                frame: CGRect(origin: origin, size: image.size),
                 image: image, imageDown: pdf(input["imageDown"]), usagePage: UInt32(page), usage: UInt32(usage),
                 onTop: input["onTop"] as? Bool ?? false
             )

@@ -129,7 +129,7 @@ nonisolated struct ClaudeSessionMetadata: Sendable {
             guard let record = (try? JSONSerialization.jsonObject(with: line)) as? [String: Any],
                   ["user", "assistant"].contains(record["type"] as? String),
                   let timestamp = record["timestamp"] as? String else { continue }
-            if let date = try? Date.ISO8601FormatStyle(includingFractionalSeconds: true).parse(timestamp) { return date }
+            if let date = JSONLines.date(timestamp) { return date }
         }
         return previous
     }
@@ -188,7 +188,8 @@ nonisolated struct ClaudeSessionMetadata: Sendable {
         return nil
     }
 
-    private static func tag(_ name: String, in text: String) -> String? {
+    /// The trimmed text of the first `<name>` element, nil when empty.
+    static func tag(_ name: String, in text: some StringProtocol) -> String? {
         guard let start = text.range(of: "<\(name)>"),
               let end = text.range(of: "</\(name)>", range: start.upperBound..<text.endIndex) else { return nil }
         return nonempty(String(text[start.upperBound..<end.lowerBound]))
@@ -240,10 +241,6 @@ nonisolated struct BackgroundTaskScan: Equatable, Sendable {
     mutating func recordPending(_ id: String, call: PendingCall) {
         if pendingCalls[id] == nil { pendingOrder.append(id) }
         pendingCalls[id] = call
-    }
-
-    mutating func takePending(_ id: String) -> PendingCall? {
-        pendingCalls.removeValue(forKey: id)
     }
 
     /// Evicts oldest unmatched calls after matching `tool_result`s in the current scan chunk.

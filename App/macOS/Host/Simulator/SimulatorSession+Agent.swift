@@ -201,19 +201,19 @@ extension SimulatorSession {
         let up = percent > current
         var frame = slider.frame
         func adjust(up: Bool, step: Bool) async -> Double? {
+            func adjusted(in frame: CGRect) async -> Double? {
+                await Task.detached(operation: {
+                    SimulatorSession.percent(SimulatorAccessibility.shared.adjust(in: frame, of: device, up: up, step: step))
+                }).value
+            }
             let at = frame
-            if let value = await Task.detached(operation: {
-                SimulatorSession.percent(SimulatorAccessibility.shared.adjust(in: at, of: device, up: up, step: step))
-            }).value { return value }
+            if let value = await adjusted(in: at) { return value }
             // What the slider changes can move it, as text size does: find it again.
             let elements = await Task.detached(operation: { try? SimulatorAccessibility.shared.snapshot(of: device, probing: false) }).value?.elements ?? []
             let same = elements.filter { $0.role == slider.role && $0.identifier == slider.identifier && $0.label == slider.label }
             guard let moved = same.min(by: { abs($0.frame.midY - at.midY) < abs($1.frame.midY - at.midY) }) else { return nil }
             frame = moved.frame
-            let again = frame
-            return await Task.detached(operation: {
-                SimulatorSession.percent(SimulatorAccessibility.shared.adjust(in: again, of: device, up: up, step: step))
-            }).value
+            return await adjusted(in: frame)
         }
         for _ in 0..<100 where abs(current - percent) > 0.5 {
             // The value can read as before for a while after a step, as the

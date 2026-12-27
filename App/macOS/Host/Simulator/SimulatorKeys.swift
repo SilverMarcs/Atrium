@@ -13,7 +13,6 @@ nonisolated enum SimulatorKeys {
     static let command: UInt32 = 0xE3
     static let returnKey: UInt32 = 0x28
     static let v: UInt32 = 0x19
-    static let capsLock: UInt32 = 0x39
 
     /// The keys that type `text`, or nil when a character isn't on a US keyboard.
     static func strokes(for text: String) -> [Stroke]? {

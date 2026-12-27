@@ -491,7 +491,7 @@ struct HostTools {
     // MARK: - The caller's own chat
 
     private func requestSecret(_ call: ToolCall) async throws -> String {
-        guard let caller = call.caller else { throw Failure("Diffs couldn't tell which of its chats this call comes from.") }
+        let caller = try call.requiredCaller()
         let label = try call.required("label"), reason = try call.required("reason")
         let link = try call.string("url").map { text in
             guard let url = URL(string: text), ["http", "https"].contains(url.scheme?.lowercased()), url.host() != nil else {

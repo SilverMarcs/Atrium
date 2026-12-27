@@ -30,7 +30,7 @@ struct PullRequestTools {
     }
 
     private func watch(_ call: ToolCall) async throws -> String {
-        guard let taskID = call.caller else { throw Failure("Diffs couldn't tell which of its chats this call comes from.") }
+        let taskID = try call.requiredCaller()
         if call.bool("stop") == true {
             let selector = call.string("pull_request")
             let removed = watcher.unwatch(for: taskID) { selector == nil || $0.absoluteString == selector || $0.lastPathComponent == selector }

@@ -394,7 +394,7 @@ struct SimulatorTools {
         var png: Data?
         if screenshot {
             let data = try await session.screenshot(points: true)
-            let file = try save(data)
+            let file = try AgentRecordings.save(data, in: "Diffs Simulator Screenshots")
             png = data
             text += (text.isEmpty ? "" : "\n\n") + "Screenshot saved to \(file.path(percentEncoded: false))"
         }
@@ -474,19 +474,5 @@ struct SimulatorTools {
             if let caller = call.caller { try simulators.noteAgentUse(of: session.udid, by: caller) }
         }
         return session
-    }
-
-    private func save(_ png: Data) throws -> URL {
-        let file = try AgentRecordings.temporaryFile(in: "Diffs Simulator Screenshots", extension: "png")
-        try png.write(to: file)
-        return file
-    }
-}
-
-private extension ToolServer.ToolCall {
-    /// The chat a local agent calls from.
-    func requiredCaller() throws -> String {
-        guard let caller else { throw ToolServer.Failure("Diffs couldn't tell which of its chats this call comes from.") }
-        return caller
     }
 }

@@ -28,7 +28,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
     }
 
     func applicationDidBecomeActive(_ notification: Notification) {
-        NotificationRouting.shared.cameToFront(device: nil)
+        NotificationRouting.shared.onCameToFront(nil)
     }
 
     // Show notifications even when the app is in the foreground

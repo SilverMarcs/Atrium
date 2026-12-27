@@ -32,10 +32,6 @@ final class NotificationRouting {
         if cameToFront { onCameToFront(deviceID) }
     }
 
-    func cameToFront(device: UUID?) {
-        onCameToFront(device)
-    }
-
     /// Marks a companion in the foreground as just used.
     func used(connectionID: UUID) {
         guard let companion = companions[connectionID] else { return }

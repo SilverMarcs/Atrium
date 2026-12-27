@@ -163,7 +163,7 @@ struct BrowserTools {
     // MARK: - Tools
 
     private func open(_ call: ToolCall) async throws -> Reply {
-        let caller = try caller(of: call)
+        let caller = try call.requiredCaller()
         guard let url = AgentBrowser.url(from: try call.required("url")) else { throw Failure("Give an http, https or file address.") }
         let device = try device(call)
         let isolated = call.bool("isolated") ?? false
@@ -198,7 +198,7 @@ struct BrowserTools {
         // Resolve refs before a fresh outline renumbers them, possibly in a different scope.
         let png = try await browser.screenshot(area)
         let text = try await browser.snapshot(viewportOnly: viewportOnly)
-        let file = try save(png)
+        let file = try AgentRecordings.save(png, in: "Diffs Browser Screenshots")
         return Reply(text: text + "\n\nScreenshot saved to \(file.path(percentEncoded: false))", png: png)
     }
 
@@ -313,7 +313,7 @@ struct BrowserTools {
     }
 
     private func record(_ call: ToolCall) async throws -> String {
-        let caller = try caller(of: call)
+        let caller = try call.requiredCaller()
         let recording = browsers.recordings[caller]
         guard try call.required("action") == "start" else {
             guard let recording else {
@@ -470,21 +470,8 @@ struct BrowserTools {
         return device
     }
 
-    /// Saves a screenshot where the agent can show it in its reply, beside
-    /// the agent's downloads in the system's temporary folder.
-    private func save(_ png: Data) throws -> URL {
-        let file = try AgentRecordings.temporaryFile(in: "Diffs Browser Screenshots", extension: "png")
-        try png.write(to: file)
-        return file
-    }
-
-    private func caller(of call: ToolCall) throws -> String {
-        guard let caller = call.caller else { throw Failure("Diffs couldn't tell which of its chats this call comes from.") }
-        return caller
-    }
-
     private func browser(for call: ToolCall) throws -> AgentBrowser {
-        let caller = try caller(of: call)
+        let caller = try call.requiredCaller()
         guard let browser = browsers.agentBrowser(for: caller) else {
             throw Failure("Your chat has no page open; open one with browser_open.")
         }

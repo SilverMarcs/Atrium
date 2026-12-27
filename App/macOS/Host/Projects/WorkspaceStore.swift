@@ -12,12 +12,6 @@ final class WorkspaceStore {
 
     @ObservationIgnored private let fileURL: URL
     @ObservationIgnored private var saveTask: Task<Void, Never>?
-    /// Saves are gated until a successful load. If the file is missing we set
-    /// this to `true` immediately (an empty store is a valid initial state);
-    /// if the file exists but fails to decode we move it aside and start
-    /// fresh — but never silently overwrite the user's data without rescuing
-    /// it first.
-    @ObservationIgnored private var didLoad = false
 
     init() {
         let dir = HostStorage.directory.appending(path: "TaskWorkspace", directoryHint: .isDirectory)
@@ -31,16 +25,12 @@ final class WorkspaceStore {
 
     private func load() {
         let fm = FileManager.default
-        guard fm.fileExists(atPath: fileURL.path) else {
-            didLoad = true
-            return
-        }
+        guard fm.fileExists(atPath: fileURL.path) else { return }
         do {
             let data = try Data(contentsOf: fileURL)
             let payload = try JSONDecoder().decode(StorePayload.self, from: data)
             for ws in payload.workspaces { ws.store = self }
             workspaces = payload.workspaces
-            didLoad = true
         } catch {
             // Move the unreadable file aside so the user can recover it
             // manually, then start with an empty store.
@@ -48,12 +38,10 @@ final class WorkspaceStore {
             let stamp = Int(Date().timeIntervalSince1970)
             let backup = fileURL.appendingPathExtension("corrupt-\(stamp)")
             try? fm.moveItem(at: fileURL, to: backup)
-            didLoad = true
         }
     }
 
     func save() {
-        guard didLoad else { return }
         do {
             let payload = StorePayload(version: 1, workspaces: workspaces)
             let data = try JSONEncoder().encode(payload)
