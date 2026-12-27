@@ -7,9 +7,9 @@ enum AgentWorkspaceTrust {
     static func folders(in directory: String) async -> [String] {
         let folder = URL(filePath: directory).standardizedFileURL.resolvingSymlinksInPath()
         var root = folder
-        if let output = try? await IntegrationProcess.run(
-            "git", arguments: ["rev-parse", "--path-format=absolute", "--show-toplevel", "--git-common-dir"],
-            directory: folder.path
+        // /usr/bin/git directly: the login shell's startup files can cost more than Git itself.
+        if let output = try? await GitExecutor().runRawData(
+            arguments: ["rev-parse", "--path-format=absolute", "--show-toplevel", "--git-common-dir"], at: folder
         ) {
             let paths = String(decoding: output, as: UTF8.self).split(separator: "\n")
             if let checkout = paths.first {

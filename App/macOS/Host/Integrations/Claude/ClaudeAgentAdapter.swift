@@ -160,7 +160,7 @@ final class ClaudeAgentAdapter: AgentProviderAdapter {
             throw IntegrationError(message: "Claude can’t stop this background task on its own.")
         }
         // Only processes with their standard output on the file: the shell and what it runs.
-        let data = try await IntegrationProcess.run("/usr/sbin/lsof", arguments: ["-t", "-a", "-d", "1", path], acceptedExitCodes: [0, 1])
+        let data = try await IntegrationProcess.run(executable: URL(filePath: "/usr/sbin/lsof"), arguments: ["-t", "-a", "-d", "1", path], acceptedExitCodes: [0, 1])
         let writers = String(decoding: data, as: UTF8.self).split(whereSeparator: \.isNewline).compactMap { pid_t($0) }
         let stopped = Set(writers).filter { getpgid($0) == $0 && kill(-$0, SIGTERM) == 0 }
         guard !stopped.isEmpty else {

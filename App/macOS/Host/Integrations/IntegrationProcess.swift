@@ -22,9 +22,15 @@ enum IntegrationProcess {
     }
 
     static func make(_ command: String, arguments: [String], directory: String? = nil) -> Process {
+        make(executable: URL(fileURLWithPath: shell), arguments: shellArguments(command: command, arguments: arguments), directory: directory)
+    }
+
+    /// Starts `executable` itself, skipping the login shell and its startup
+    /// files, for system tools that need neither its PATH nor its environment.
+    static func make(executable: URL, arguments: [String], directory: String? = nil) -> Process {
         let process = Process()
-        process.executableURL = URL(fileURLWithPath: shell)
-        process.arguments = shellArguments(command: command, arguments: arguments)
+        process.executableURL = executable
+        process.arguments = arguments
         process.environment = environment
         process.currentDirectoryURL = directory.map { URL(fileURLWithPath: $0) } ?? FileManager.default.homeDirectoryForCurrentUser
         process.standardInput = FileHandle.nullDevice
@@ -36,7 +42,19 @@ enum IntegrationProcess {
     static func run(_ command: String, arguments: [String], directory: String? = nil, input: Data? = nil,
                     timeout: Duration = .seconds(15), acceptedExitCodes: Set<Int32> = [0],
                     environment overrides: [String: String] = [:]) async throws -> Data {
-        let process = make(command, arguments: arguments, directory: directory)
+        try await run(make(command, arguments: arguments, directory: directory), named: command, input: input,
+                      timeout: timeout, acceptedExitCodes: acceptedExitCodes, environment: overrides)
+    }
+
+    /// Runs a system tool directly, as `make(executable:)` starts it.
+    static func run(executable: URL, arguments: [String], directory: String? = nil,
+                    timeout: Duration = .seconds(15), acceptedExitCodes: Set<Int32> = [0]) async throws -> Data {
+        try await run(make(executable: executable, arguments: arguments, directory: directory), named: executable.lastPathComponent,
+                      input: nil, timeout: timeout, acceptedExitCodes: acceptedExitCodes, environment: [:])
+    }
+
+    private static func run(_ process: Process, named command: String, input: Data?, timeout: Duration,
+                            acceptedExitCodes: Set<Int32>, environment overrides: [String: String]) async throws -> Data {
         process.environment?.merge(overrides) { $1 }
         let inputPipe = input.map { _ in Pipe() }
         if let inputPipe { process.standardInput = inputPipe }
