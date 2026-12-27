@@ -180,7 +180,7 @@ final class FileTreeModel {
                 var path = file.fileURL.standardizedFileURL.filePath
                 statuses[path] = file.kind
                 while true {
-                    path = (path as NSString).deletingLastPathComponent
+                    path = path.parentPath
                     guard path.count > 1 else { break }
                     if let existing = statuses[path], existing.priority >= file.kind.priority { continue }
                     statuses[path] = file.kind
@@ -303,12 +303,12 @@ struct FileNode: Identifiable, Hashable {
         var childPaths: [String: Set<String>] = [:]
         for path in paths {
             var child = path
-            var parent = (path as NSString).deletingLastPathComponent
+            var parent = path.parentPath
             while parent.count >= root.count {
                 childPaths[parent, default: []].insert(child)
                 guard parent != root else { break }
                 child = parent
-                parent = (parent as NSString).deletingLastPathComponent
+                parent = parent.parentPath
             }
         }
         func nodes(in folder: String) -> [FileNode] {
@@ -320,5 +320,24 @@ struct FileNode: Identifiable, Hashable {
             .sorted { FileEntry.precedes($0.entry, $1.entry) }
         }
         return nodes(in: root)
+    }
+}
+
+private extension String {
+    /// `(self as NSString).deletingLastPathComponent`, kept a native string:
+    /// walking thousands of changed files' folders through NSString, and then
+    /// counting and hashing the bridged results, froze the main thread for
+    /// half a second on each Git refresh of a repository with 5,000 changes.
+    /// Only an absolute path without empty components or a trailing slash, as
+    /// `URL.filePath` spells one, takes the fast way; NSString tidies the rest.
+    var parentPath: String {
+        let utf8 = self.utf8
+        guard utf8.first == UInt8(ascii: "/"), utf8.count > 1, utf8.last != UInt8(ascii: "/"),
+              let slash = utf8.lastIndex(of: UInt8(ascii: "/")) else {
+            return (self as NSString).deletingLastPathComponent
+        }
+        if slash == utf8.startIndex { return "/" }
+        guard utf8[utf8.index(before: slash)] != UInt8(ascii: "/") else { return (self as NSString).deletingLastPathComponent }
+        return String(self[..<slash])
     }
 }
