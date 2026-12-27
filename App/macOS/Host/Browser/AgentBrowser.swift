@@ -499,8 +499,8 @@ final class AgentBrowser: Identifiable {
         Task { try? await open(url) }
     }
 
-    func open(_ url: URL) async throws {
-        try await navigate {
+    func open(_ url: URL, loadingUntil deadline: ContinuousClock.Instant = .now + loadTimeout) async throws {
+        try await navigate(until: deadline) {
             if url.isFileURL {
                 webView.loadFileURL(url, allowingReadAccessTo: url.deletingLastPathComponent())
             } else {
@@ -509,26 +509,26 @@ final class AgentBrowser: Identifiable {
         }
     }
 
-    func goBack() async throws {
+    func goBack(loadingUntil deadline: ContinuousClock.Instant = .now + loadTimeout) async throws {
         guard webView.canGoBack else { throw ToolServer.Failure("There's no page to go back to.") }
-        try await navigate { webView.goBack() }
+        try await navigate(until: deadline) { webView.goBack() }
     }
 
-    func goForward() async throws {
+    func goForward(loadingUntil deadline: ContinuousClock.Instant = .now + loadTimeout) async throws {
         guard webView.canGoForward else { throw ToolServer.Failure("There's no page to go forward to.") }
-        try await navigate { webView.goForward() }
+        try await navigate(until: deadline) { webView.goForward() }
     }
 
-    func reload() async throws {
-        try await navigate { webView.reload() }
+    func reload(loadingUntil deadline: ContinuousClock.Instant = .now + loadTimeout) async throws {
+        try await navigate(until: deadline) { webView.reload() }
     }
 
-    /// Starts a navigation and waits for it to load, or gives up waiting while it still loads.
-    private func navigate(_ start: () -> WKNavigation?) async throws {
+    /// Starts a navigation and waits for it to load, or gives up waiting
+    /// at the deadline while it still loads.
+    private func navigate(until deadline: ContinuousClock.Instant, _ start: () -> WKNavigation?) async throws {
         loadError = nil
         _ = start()
         try? await Task.sleep(for: .milliseconds(150))
-        let deadline = ContinuousClock.now + Self.loadTimeout
         while webView.isLoading, ContinuousClock.now < deadline, !Task.isCancelled {
             try? await Task.sleep(for: .milliseconds(50))
         }
