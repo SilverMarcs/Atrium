@@ -6,6 +6,31 @@
         <description>Diffs updates</description>
         <language>en</language>
         <item>
+            <title>Version 1.3.129</title>
+            <pubDate>Sun, 27 Dec 2026 10:39:18 +0000</pubDate>
+            <sparkle:version>194</sparkle:version>
+            <sparkle:shortVersionString>1.3.129</sparkle:shortVersionString>
+            <sparkle:minimumSystemVersion>26.0</sparkle:minimumSystemVersion>
+            <description><![CDATA[<ul>
+<li>Keep sent prompts visible when earlier chat messages resize</li>
+<li>Move Save Activity into the More menu and compact the transfer rows</li>
+<li>Stream companion media over binary frames and page chat history across clients</li>
+<li>Track concurrent photo and video saves per task and continue transfers in the background</li>
+<li>Lift sent text and images together with shared Core Animation on Mac and iOS</li>
+<li>Keep closing a reply video from interrupting iOS dictation</li>
+<li>Surface Claude subagent approvals and keep them open after the parent turn ends</li>
+<li>Switch inspector details from a checked menu beside Back</li>
+<li>Add Android emulators to simulator tabs and share the agent tools</li>
+<li>Keep the iOS timeline in place when full-screen media closes</li>
+<li>Save original timeline videos to Photos or Downloads</li>
+</ul>]]></description>
+            <enclosure
+                url="https://github.com/SilverMarcs/Atrium/releases/download/v1.3.129/Diffs.dmg"
+                length="15084015"
+                type="application/x-apple-diskimage"
+                sparkle:edSignature="MgfG0NZyZgcjpuRVIa/1o0j5rwjvt560vsX8o6FP1SpqLtOJlwE6ZEXfrFbNukGkX02/q1Ht40vi3S5NGJMfDA==" />
+        </item>
+        <item>
             <title>Version 1.3.128</title>
             <pubDate>Thu, 24 Dec 2026 02:22:40 +0000</pubDate>
             <sparkle:version>193</sparkle:version>
@@ -1851,6 +1876,6 @@
     </channel>
 </rss>
 <!-- sparkle-signatures:
-edSignature: cGULe7nQs90Yeg/eer2SX1SJFnp5i9p9hgoaKW36V4IzmweXwL2wjruWJ0xOK7SnoXCcUZas4B0qejz+xiIuAA==
-length: 105097
+edSignature: r0idWDCG5My/Pi8ZlQdg670FQAYpaxFf2Y8WOgYchtVrEoxOh8nz3azVj5M0iFpFObwO8M3noC6ouxEcuQr4Dg==
+length: 106687
 -->
