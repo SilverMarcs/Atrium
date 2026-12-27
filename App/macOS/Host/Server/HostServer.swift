@@ -488,7 +488,7 @@ final class HostServer {
             await integrations.refresh()
             return .done
         case .openedPullRequest(let taskID):
-            tasksFeed.refreshPullRequests(taskID: taskID)
+            tasksFeed.refreshPullRequests(taskID: taskID, freshListing: true)
             return .done
         case .pullRequest(let url, let action):
             return await pullRequestService.perform(action, on: url)

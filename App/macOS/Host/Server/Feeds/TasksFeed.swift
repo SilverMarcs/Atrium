@@ -93,9 +93,9 @@ final class TasksFeed: TopicFeed {
     }
 
     /// Refreshes one opened task's pull requests, settled or not, or else
-    /// those of the tasks still active. After a turn, a repository listed in
-    /// the last minute isn't listed again.
-    func refreshPullRequests(taskID: String? = nil, afterTurn: Bool = false) {
+    /// those of the tasks still active. Unless `freshListing`, a repository
+    /// listed in the last minute isn't listed again: its listing is reused.
+    func refreshPullRequests(taskID: String? = nil, afterTurn: Bool = false, freshListing: Bool = false) {
         invalidateProjectsIfNeeded()
         recordWork()
         let threads = integrations.visibleThreads().filter { thread in
@@ -105,7 +105,7 @@ final class TasksFeed: TopicFeed {
             (thread.id, taskWorkspaces.workspaces(of: thread.id, in: project(for: thread).map(repositories(of:)) ?? []))
         }, uniquingKeysWith: { first, _ in first })
         if let taskID, !afterTurn { pullRequestWatcher.refresh(for: taskID) }
-        pullRequests.refresh(tasks, includeMerged: taskID != nil && !afterTurn, recentListingsSuffice: afterTurn)
+        pullRequests.refresh(tasks, includeMerged: taskID != nil && !afterTurn, recentListingsSuffice: !freshListing)
     }
 
     private func isActive(_ thread: AgentThread) -> Bool {
