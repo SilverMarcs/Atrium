@@ -21,6 +21,13 @@ nonisolated struct TaskDraft: Identifiable, Equatable, Sendable {
     /// task list shows it.
     var taskID: String?
 
+    mutating func selectProvider(_ provider: AgentProvider) {
+        guard self.provider != provider else { return }
+        self.provider = provider
+        // A permission mode means the same with either agent. Model settings don't.
+        settings = settings?.permissionMode.map { TaskStartSettings(permissionMode: $0) }
+    }
+
     private static let idPrefix = "draft-"
 
     /// Stands in for the task's ID on this device; never sent to the host.

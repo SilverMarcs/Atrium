@@ -1,15 +1,10 @@
 import Foundation
 
 extension HostClient {
-    /// Opens a new task in a project. The host creates it once its first
-    /// prompt is sent, so leaving it unsent leaves nothing behind.
-    /// - Returns: The draft's ID.
-    func openDraft(in workspaceID: UUID, provider: AgentProvider, settings: TaskStartSettings? = nil) -> String {
-        let draft = TaskDraft(workspaceID: workspaceID, provider: provider, settings: settings, checkout: defaultCheckout)
+    /// Opens a draft or moves the existing one without resetting its conversation.
+    func openDraft(_ draft: TaskDraft) {
+        if drafts[draft.id] == nil { conversations.transcripts[draft.id] = [] }
         drafts[draft.id] = draft
-        // A new task has no messages to load.
-        conversations.transcripts[draft.id] = []
-        return draft.id
     }
 
     /// A new task's draft until it has a conversation, while it shows where
@@ -34,12 +29,7 @@ extension HostClient {
 
     /// Picks the agent a draft's task is created with, until its first prompt is sent.
     func setProvider(_ provider: AgentProvider, ofDraft id: String) {
-        updateDraft(id) { draft in
-            guard draft.provider != provider else { return }
-            draft.provider = provider
-            // A permission mode means the same with either agent; model settings don't.
-            draft.settings = draft.settings?.permissionMode.map { TaskStartSettings(permissionMode: $0) }
-        }
+        updateDraft(id) { $0.selectProvider(provider) }
     }
 
     /// Forgets a draft another has opened in place of, unless its first

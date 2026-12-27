@@ -78,6 +78,7 @@ enum HostTasksTests {
         messages.removeAll()
         precondition(cleared() && !messages.hasContent(for: "chat"))
         print("Host task observation tests passed")
+        testNewChatDefaults()
     }
 
     @MainActor

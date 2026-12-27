@@ -285,9 +285,8 @@ final class HostDirectory {
         return ref
     }
 
-    /// Opens the new chat like the chat on screen, or the last one shown:
-    /// on its host, in its project, with its agent, model, effort and fast
-    /// mode. Every new chat button and ⌘N open it this way.
+    /// Opens a new chat in the project on screen, or the last one shown.
+    /// Every new chat button and ⌘N open it this way.
     func openNewChat() {
         guard let ref = prepareNewChat() else { return }
         open(ref)
@@ -295,7 +294,7 @@ final class HostDirectory {
 
     /// Prepares the new chat as `openNewChat()` does, without navigating, for
     /// a detail column with nothing in it. With no chat shown yet, or one
-    /// whose host or agent can't start another, it's the unsent new chat as
+    /// whose host or project is unavailable, it's the unsent new chat as
     /// it is, else one in the project this device last started a task in.
     /// While the lists are narrowed to a host that can start one, the new
     /// chat goes there, even when the chat shown is on another host, unless
@@ -308,7 +307,7 @@ final class HostDirectory {
         if let item = lastShownTask.flatMap(lastShown), isOnFilterHost(item.host.id),
            let ref = prepareNewChat(matching: item) { return ref }
         if let newChat, isOnFilterHost(newChat.hostID) { return newChat }
-        let lastHost = UserDefaults.standard.string(forKey: HostClient.newTaskHostKey)
+        let lastHost = NewChatDefaults.standard.lastHostID
         guard let host = filterHost ?? newChatHosts.first(where: { $0.id == lastHost }) ?? newChatHosts.first,
               let workspaceID = host.defaultWorkspaceID else { return nil }
         return prepareNewChat(in: WorkspaceRef(hostID: host.id, workspaceID: workspaceID))
@@ -322,27 +321,20 @@ final class HostDirectory {
         return HostTask(host: host, task: snapshot)
     }
 
-    /// The new chat like a task, as far as its host still offers what it
-    /// runs, or nil when its host or agent can't start another. The new chat
-    /// itself stays as it is.
+    /// Use the project's defaults even when the task on screen used a
+    /// different agent. Its model choices carry over if the agent matches.
     private func prepareNewChat(matching item: HostTask) -> TaskRef? {
         let host = item.host
         let task = item.task
         if let newChat, newChat.hostID == host.id, newChat.taskID == task.id { return newChat }
-        guard host.canStartTask, host.availableProviders.contains(task.provider),
-              let workspaceID = task.workspaceID, host.workspace(workspaceID) != nil else { return nil }
-        return prepareNewChat(
-            in: WorkspaceRef(hostID: host.id, workspaceID: workspaceID),
-            provider: task.provider,
-            settings: Self.startSettings(matching: task, models: host.models(for: task.provider))
-        )
+        guard host.canStartTask, let workspaceID = task.workspaceID, host.workspace(workspaceID) != nil else { return nil }
+        return prepareNewChat(in: WorkspaceRef(hostID: host.id, workspaceID: workspaceID), matching: task)
     }
 
     /// Opens the new chat in a project on any host, moving an unsent one
-    /// there with what's typed in it. A new task's host creates it once its
-    /// first prompt is sent, so leaving one unsent leaves nothing behind.
-    func openNewChat(in workspace: WorkspaceRef, provider: AgentProvider? = nil, settings: TaskStartSettings? = nil) {
-        guard let ref = prepareNewChat(in: workspace, provider: provider, settings: settings) else { return }
+    /// there with what's typed in it.
+    func openNewChat(in workspace: WorkspaceRef) {
+        guard let ref = prepareNewChat(in: workspace) else { return }
         open(ref)
     }
 
@@ -353,39 +345,20 @@ final class HostDirectory {
         openNewChat(in: WorkspaceRef(hostID: host.id, workspaceID: id))
     }
 
-    private func prepareNewChat(in workspace: WorkspaceRef, provider: AgentProvider? = nil, settings: TaskStartSettings? = nil) -> TaskRef? {
+    private func prepareNewChat(in workspace: WorkspaceRef, matching task: WireTask? = nil) -> TaskRef? {
         guard let host = host(workspace.hostID) else { return nil }
         let current = newChat
-        if let current, current.hostID == host.id {
-            host.updateDraft(current.taskID) { draft in
-                draft.workspaceID = workspace.workspaceID
-                if let provider {
-                    draft.provider = provider
-                    draft.settings = settings
-                }
-            }
-            return current
-        }
-        // Moving to another host keeps the agent where that host has it enabled.
-        let previous = current.flatMap { self.host($0.hostID)?.drafts[$0.taskID]?.provider }
-        guard let provider = provider ?? previous.flatMap({ host.availableProviders.contains($0) ? $0 : nil }) ?? host.defaultProvider else { return nil }
-        let id = host.openDraft(in: workspace.workspaceID, provider: provider, settings: settings)
+        let existing = current.flatMap { $0.hostID == host.id ? host.unsentDraft($0.taskID) : nil }
+        guard let draft = NewChatDefaults.standard.draft(
+            in: workspace, providers: host.tasks?.providers ?? [], matching: task, reusing: existing
+        ) else { return nil }
+        host.openDraft(draft)
+        if let current, existing != nil { return current }
         // One on screen closes once the new one replaces it.
         if let current, !isShowing(current) { self.host(current.hostID)?.closeDraft(current.taskID) }
-        let ref = TaskRef(hostID: host.id, taskID: id)
+        let ref = TaskRef(hostID: host.id, taskID: draft.id)
         newChatRef = ref
         return ref
-    }
-
-    /// A task's model, effort and fast mode as a new task starts with them,
-    /// or nil for its agent's defaults when the model is no longer offered.
-    static func startSettings(matching task: WireTask, models: [AgentModel]) -> TaskStartSettings? {
-        guard let model = models.model(running: task.model) else { return nil }
-        return TaskStartSettings(
-            model: model.id,
-            reasoningEffort: task.reasoningEffort.flatMap { model.reasoningEfforts.contains($0) ? $0 : nil },
-            isFastMode: model.supportsFastMode && task.isFastMode == true
-        )
     }
 
     // MARK: - Activity
@@ -500,7 +473,7 @@ extension HostDirectory: HostConnectionsDelegate {
     }
 
     func host(_ host: HostClient, didCreateTask taskID: String, from draft: TaskDraft) {
-        host.rememberNewTask(draft)
+        NewChatDefaults.standard.remember(draft, on: host.id)
         let draftRef = TaskRef(hostID: host.id, taskID: draft.id)
         let taskRef = TaskRef(hostID: host.id, taskID: taskID)
         // The new chat's composer carries on as the task's, and the next new

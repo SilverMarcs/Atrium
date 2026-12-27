@@ -7,12 +7,6 @@ nonisolated struct TaskRef: Hashable, Codable, Sendable {
     var taskID: String
 }
 
-/// A project on one host.
-nonisolated struct WorkspaceRef: Hashable, Codable, Sendable {
-    var hostID: String
-    var workspaceID: UUID
-}
-
 /// A row in a list spanning hosts: one host's task, with the host it's on.
 @MainActor
 struct HostTask: Identifiable {
