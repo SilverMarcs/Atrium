@@ -10,6 +10,7 @@ struct SearchScreen: View {
     @State private var isTruncated = false
     @State private var isSearching = false
     @State private var error: String?
+    @State private var searchTask: Task<Void, Never>?
 
     private var workspace: WorkspaceRef { WorkspaceRef(hostID: host.id, workspaceID: workspaceID) }
     private var scope: ProjectScope { host.scope(for: workspaceID) }
@@ -56,12 +57,12 @@ struct SearchScreen: View {
         }
         .searchable(text: $query, placement: .navigationBarDrawer(displayMode: .always), prompt: "Text to find")
         .onSubmit(of: .search) {
-            Task { await search() }
+            startSearch()
         }
         .projectScopeTitle(host: host, workspaceID: workspaceID, placeholder: "Search")
         // Searching again below the folder now shown, so no result points into another checkout.
         .onChange(of: scope.filesRoot) {
-            if results != nil { Task { await search() } }
+            if results != nil { startSearch() }
         }
     }
 
@@ -69,20 +70,31 @@ struct SearchScreen: View {
         scope.selected?.name ?? host.workspace(workspaceID)?.name ?? "this project"
     }
 
+    /// Replaces any search still running, so an older reply can't overwrite a newer one.
+    private func startSearch() {
+        searchTask?.cancel()
+        searchTask = Task { await search() }
+    }
+
     private func search() async {
-        guard !query.isEmpty else { return }
+        guard !query.isEmpty else {
+            isSearching = false
+            return
+        }
         let root = scope.filesRoot.filePath
         isSearching = true
         error = nil
-        defer { isSearching = false }
         do {
             guard case .matches(let results, let isTruncated) = try await host.files(.search(root: root, query: query), in: workspaceID) else {
                 throw HostClientError.unexpectedReply
             }
+            guard !Task.isCancelled else { return }
             self.results = results
             self.isTruncated = isTruncated
         } catch {
+            guard !Task.isCancelled else { return }
             self.error = error.localizedDescription
         }
+        isSearching = false
     }
 }
