@@ -69,7 +69,8 @@ struct FileEditorPanel: View {
         .onChange(of: project.host.fileRevisions[.file(workspaceID: project.workspaceID, path: path)], initial: true) {
             file.reloadIfUnchanged(fileURL, in: project)
         }
-        .task(id: GutterID(url: file.loadedURL, repositories: project.repositories)) {
+        .task(id: GutterID(file: file.loadedURL, in: project,
+                           revision: project.host.fileRevisions[.file(workspaceID: project.workspaceID, path: path)])) {
             await loadGutter()
         }
     }
@@ -90,8 +91,14 @@ struct FileEditorPanel: View {
     }
 
     private func loadGutter() async {
-        guard case .text = file.phase,
-              case .gutter(let staged, let unstaged) = try? await project.git(.gutterDiff(file: fileURL), in: project.checkout(containing: fileURL)) else {
+        guard case .text = file.phase else {
+            gutterDiff = .empty
+            return
+        }
+        let reply = try? await project.git(.gutterDiff(file: fileURL), in: project.checkout(containing: fileURL))
+        // A newer reload replaced this one while it waited.
+        guard !Task.isCancelled else { return }
+        guard case .gutter(let staged, let unstaged) = reply else {
             gutterDiff = .empty
             return
         }
@@ -102,8 +109,28 @@ struct FileEditorPanel: View {
     }
 }
 
-/// Reloads the gutter for a newly loaded file and whenever the project's Git status changes.
+/// Reloads the gutter for a newly loaded file, whenever it changes on disk
+/// (as when it's saved here), and when Git's view of it changes: its own
+/// status, or a commit, amend or branch switch. Other files' changes leave it.
 private struct GutterID: Equatable {
     let url: URL?
-    let repositories: [GitRepositoryStatus]?
+    let revision: Int?
+    let checkout: URL?
+    let branchName: String?
+    let unpushedCommits: [String]
+    let staged: [GitChangedFile]
+    let unstaged: [GitChangedFile]
+
+    init(file url: URL?, in project: Project, revision: Int?) {
+        self.url = url
+        self.revision = revision
+        let checkout = url.map(project.checkout(containing:))
+        let repository = project.repositories?.first { $0.repositoryRootURL == checkout }
+        let path = url.flatMap { url in checkout.map { url.relativePath(from: $0) } }
+        self.checkout = checkout
+        branchName = repository?.branchName
+        unpushedCommits = repository?.unpushedCommits.map(\.hash) ?? []
+        staged = repository?.stagedFiles.filter { $0.repositoryRelativePath == path } ?? []
+        unstaged = repository?.unstagedFiles.filter { $0.repositoryRelativePath == path } ?? []
+    }
 }
