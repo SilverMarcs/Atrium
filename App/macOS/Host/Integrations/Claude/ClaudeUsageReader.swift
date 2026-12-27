@@ -69,7 +69,7 @@ enum ClaudeUsageReader {
         // The CLI writes the item with this tool, so its access list lets it read
         // without asking; a locked keychain would still ask for its password.
         let keychain: Data? = if KeychainItem.loginKeychainCanRead(service: service) {
-            try? await IntegrationProcess.run("/usr/bin/security", arguments: ["find-generic-password", "-s", service, "-w"])
+            try? await IntegrationProcess.run(executable: URL(filePath: "/usr/bin/security"), arguments: ["find-generic-password", "-s", service, "-w"])
         } else {
             nil
         }
