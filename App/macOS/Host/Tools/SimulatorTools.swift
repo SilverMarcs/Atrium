@@ -62,7 +62,7 @@ struct SimulatorTools {
                     "text_gone": ToolSchema.string("No longer in a label or value."),
                     "identifier": ToolSchema.string("Exact accessibility identifier."),
                     "identifier_gone": ToolSchema.string("Accessibility identifier no longer on screen."),
-                    "timeout_seconds": ToolSchema.number("Default 10, at most 60."),
+                    "timeout_seconds": ToolSchema.number("Default 10, at most \(BrowserTools.longestWait); call again to wait longer."),
                 ],
                 audience: .localAgents, readsOnly: true, reply: waitFor
             ),
@@ -73,7 +73,8 @@ struct SimulatorTools {
                     an element by ref, which is refused when something else now covers it, or a point by x and y in \
                     points. swipe goes in a direction (up scrolls down) or to to_x and to_y; set_value moves a slider; \
                     type taps ref first when given. `steps` runs several actions, all using refs from the snapshot \
-                    before, and stops at the first that fails.
+                    before, and stops at the first that fails. Once a step focuses a text field, the keyboard covers \
+                    the lower screen and refs there fail: type with submit, or end the steps and act on the new snapshot.
                     """,
                 properties: [
                     "action": ToolSchema.choice(Self.actions),
@@ -176,7 +177,7 @@ struct SimulatorTools {
         let session = try await bootedSession(call)
         let viewer = session.device.isAndroid ? session.screen.addViewer {} : nil
         defer { if let viewer { session.screen.removeViewer(viewer) } }
-        let seconds = min(max(call.double("timeout_seconds") ?? 10, 0.5), 60)
+        let seconds = min(max(call.double("timeout_seconds") ?? 10, 0.5), Double(BrowserTools.longestWait))
         let deadline = Date().addingTimeInterval(seconds)
         var last: SimulatorSession.Outline?
         var problem = ""
