@@ -125,7 +125,7 @@ final class TaskComposer {
     /// Protect an unsent recording and avoid replacing an edit that’s saving
     /// or reopening the same message over its own draft.
     func canBeginEditing(_ messageID: String) -> Bool {
-        !dictation.isActive && messageEdit?.isSubmitting != true && messageEdit?.messageID != messageID
+        !dictation.hasSession && messageEdit?.isSubmitting != true && messageEdit?.messageID != messageID
     }
 
     func beginEditing(_ message: TranscriptMessage, in item: HostTask) {
@@ -251,8 +251,8 @@ final class TaskComposer {
 
     /// Sends the draft and its images to the task's agent, or explains why it
     /// can't take a prompt right now. The draft is kept when nothing is sent.
-    /// A recording is transcribed into the draft first; cancellation or a
-    /// failed transcription never sends a partial draft.
+    /// Finish active dictation first. A recording already waiting for Retry
+    /// stays with the composer when the rest of the draft is sent.
     /// - Parameters:
     ///   - animator: Flies the sent prompt's bubble in from the composer.
     /// - Returns: Whether the prompt was sent.

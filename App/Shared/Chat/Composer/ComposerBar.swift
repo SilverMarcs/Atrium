@@ -440,7 +440,6 @@ struct ComposerBar<Accessory: View>: View {
     /// closes its keyboard. A draft that couldn't be sent stays open.
     private func send() {
         guard let item else { return }
-        if composer.dictation.canRetry { composer.toggleDictation(using: dictationSettings) }
         #if os(macOS)
         // Only the outgoing copy moves while the Mac composer resets.
         var transaction = Transaction(animation: nil)

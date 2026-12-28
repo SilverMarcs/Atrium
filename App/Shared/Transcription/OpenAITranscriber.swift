@@ -45,6 +45,6 @@ actor OpenAITranscriber: AudioTranscribing {
         }
         let object = try JSONSerialization.jsonObject(with: data) as? [String: Any]
         guard let text = object?["text"] as? String else { throw URLError(.cannotParseResponse) }
-        return text.trimmingCharacters(in: .whitespacesAndNewlines)
+        return text
     }
 }

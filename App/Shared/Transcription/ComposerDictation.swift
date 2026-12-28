@@ -1,4 +1,5 @@
 import AVFoundation
+import Accelerate
 import Foundation
 #if os(iOS)
 import UIKit
@@ -34,10 +35,12 @@ final class ComposerDictation {
     }
     private(set) var isBusy = false
     var error: String?
-    /// Keep a failed recording with its draft until retry or discard.
     private var pendingAudio: Data?
-    var canRetry: Bool { pendingAudio != nil && !isBusy }
-    var isActive: Bool { isRecording || isBusy || pendingAudio != nil }
+    /// Send waits only while dictation is recording or processing.
+    var isActive: Bool { isRecording || isBusy }
+    var canRetry: Bool { pendingAudio != nil && !isActive }
+    /// A failed recording still belongs to this composer until retry or discard.
+    var hasSession: Bool { isActive || pendingAudio != nil }
     private(set) var sessionID = UUID()
     private var finishRecording: (() -> Void)?
     private var recorder: AVAudioRecorder?
@@ -70,6 +73,11 @@ final class ComposerDictation {
         if isRecording || canRetry {
             let url = recorder?.url
             if isRecording {
+                // A quick second tap can leave an M4A with only a header.
+                if let recorder, recorder.isRecording, recorder.currentTime < 0.1 {
+                    cancel()
+                    return
+                }
                 finishRecording = nil
                 recorder?.stop()
                 recorder = nil
@@ -90,11 +98,16 @@ final class ComposerDictation {
                         try Task.checkCancellation()
                         pendingAudio = audio
                     }
-                    guard let pendingAudio else { return }
+                    guard let pendingAudio else {
+                        cancel()
+                        return
+                    }
                     let text = try await provider.transcribe(audio: pendingAudio)
+                        .trimmingCharacters(in: .whitespacesAndNewlines)
                     try Task.checkCancellation()
                     guard !text.isEmpty else {
-                        error = "No speech was detected."
+                        // Invalidate any waiting Send so it leaves the draft alone.
+                        cancel()
                         return
                     }
                     self.pendingAudio = nil
@@ -125,7 +138,8 @@ final class ComposerDictation {
                     #if os(iOS)
                     MediaPlayer.relinquishAudio()
                     let session = AVAudioSession.sharedInstance()
-                    try session.setCategory(.record, mode: .default)
+                    try session.setCategory(.playAndRecord, mode: .default,
+                                            options: [.duckOthers, .allowBluetoothA2DP, .defaultToSpeaker])
                     // Recording otherwise suppresses the microphone-ready and
                     // Send haptics while the audio session is active.
                     try? session.setAllowHapticsAndSystemSoundsDuringRecording(true)
@@ -154,9 +168,26 @@ final class ComposerDictation {
     }
 
     @concurrent
-    private static func readRecording(at url: URL) async throws -> Data {
+    private static func readRecording(at url: URL) async throws -> Data? {
         defer { try? FileManager.default.removeItem(at: url) }
-        return try Data(contentsOf: url)
+        let audio = try Data(contentsOf: url)
+        guard !audio.isEmpty else { return nil }
+        // If local analysis fails, let the transcriber try the original audio.
+        return (try? isSilent(at: url)) == true ? nil : audio
+    }
+
+    /// Check the mono recording in small windows so pauses don't dilute a quiet word.
+    nonisolated private static func isSilent(at url: URL) throws -> Bool {
+        let file = try AVAudioFile(forReading: url)
+        guard let buffer = AVAudioPCMBuffer(pcmFormat: file.processingFormat, frameCapacity: 1024),
+              let samples = buffer.floatChannelData?[0] else { return false }
+        while file.framePosition < file.length {
+            try file.read(into: buffer)
+            guard buffer.frameLength > 0 else { break }
+            let window = UnsafeBufferPointer(start: samples, count: Int(buffer.frameLength))
+            if vDSP.rootMeanSquare(window) > 0.001 { return false } // -60 dBFS
+        }
+        return true
     }
 
     /// Stops recording if necessary, then waits until the transcript is appended.
@@ -168,7 +199,7 @@ final class ComposerDictation {
         guard session == sessionID, error == nil else { return false }
         if isRecording { finishRecording?() }
         if let operation { await operation.value }
-        return session == sessionID && error == nil && !isActive
+        return session == sessionID && error == nil && !hasSession
     }
 
     func cancel(keepingAudio: Bool = false) {
@@ -224,8 +255,7 @@ final class ComposerDictation {
         }
         let session = AVAudioSession.sharedInstance()
         try? session.setActive(false, options: .notifyOthersOnDeactivation)
-        // Back to the system's default: left on .record, the session would
-        // silence everything the app plays until it relaunches.
+        // Restore the default so later app sounds don't duck music again.
         try? session.setCategory(.soloAmbient, mode: .default)
         #endif
     }
