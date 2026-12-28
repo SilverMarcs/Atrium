@@ -6,6 +6,71 @@
         <description>Diffs updates</description>
         <language>en</language>
         <item>
+            <title>Version 1.3.130</title>
+            <pubDate>Mon, 28 Dec 2026 13:36:39 +0000</pubDate>
+            <sparkle:version>195</sparkle:version>
+            <sparkle:shortVersionString>1.3.130</sparkle:shortVersionString>
+            <sparkle:minimumSystemVersion>26.0</sparkle:minimumSystemVersion>
+            <description><![CDATA[<ul>
+<li>Update SwiftMarkdownView for faster segment parsing</li>
+<li>Remove the notification service&#x27;s empty entitlements file</li>
+<li>Route relay pushes only by the control socket&#x27;s host tag</li>
+<li>Show task status between the project and chat title in notifications</li>
+<li>Skip empty dictation, keep Retry separate from Send and duck music on iOS</li>
+<li>Use a regular native spinner without glass for transcript loading</li>
+<li>Open chats sooner, budget transcript pages and show refresh progress</li>
+<li>Offer inline tool calls in iOS and macOS settings with chips as the default</li>
+<li>Show live tool progress in grouped chat chips and keep Steps on the selected run</li>
+<li>Reconnect Claude questions and approvals after Diffs restarts</li>
+<li>Lower busy agent workers’ priority during CPU contention and show it in the Mac toolbar</li>
+<li>Move CoreSimulator discovery and device lookup off the main actor</li>
+<li>Build the Files tab&#x27;s filtered trees only when their inputs change</li>
+<li>Walk changed files&#x27; folders as native strings in the file tree</li>
+<li>Count hunk popover line indexes on from the previous line</li>
+<li>Only trust a detection that found something</li>
+<li>Keep the workspace trust Git call&#x27;s timeout</li>
+<li>Find editor fold regions in one pass over UTF-16 units</li>
+<li>Count editor lines without copying the text into lines</li>
+<li>Detect installed agent CLIs once per refresh burst</li>
+<li>List a task&#x27;s skills on every composer open again</li>
+<li>Ignore a gutter reload that a newer one replaced</li>
+<li>Keep the subagent report&#x27;s doc comment on its function</li>
+<li>Remove dead code and repeated logic from the macOS editor and inspectors</li>
+<li>Keep the iOS token migration from older development builds</li>
+<li>Remove duplicated and dead code from the shared client and diff views</li>
+<li>Spawn git, lsof and security directly instead of via the login shell</li>
+<li>Search transcripts for markers 32 bytes at a time</li>
+<li>Let navigation default arguments read the load timeout off the main actor</li>
+<li>Read only the changed subagent when refreshing its thread</li>
+<li>Remove leftover duplication and dead code in iOS, relay and fixtures</li>
+<li>Remove dead code and repeated logic from the macOS host</li>
+<li>Share and briefly cache Claude skill listings</li>
+<li>Find transcript lines with a byte search when reading a chain</li>
+<li>Skip rewriting unchanged thread activity and retained threads</li>
+<li>Ignore Gradle and Python caches in the Git feed&#x27;s watcher</li>
+<li>Drop expired pull request listings and time them from the start</li>
+<li>Record the Diffs tool eval baseline and final scores</li>
+<li>Reuse a repository&#x27;s pull request listing for a minute</li>
+<li>Add Diffs MCP tool evals for recurring agent failures</li>
+<li>Give browser navigations one load timeout, not two</li>
+<li>Match projects by folder name safely and cap session waits below the request timeout</li>
+<li>Stop browser_wait_for running past its timeout</li>
+<li>Scope agent builds to the platform a change reaches</li>
+<li>Fix recurring agent failures with the Diffs tools</li>
+<li>Parse diff body lines that start with -- or ++</li>
+<li>Check the tasks delta round trip in the host tasks fixture</li>
+<li>Keep only the latest file search&#x27;s results on iOS</li>
+<li>Reload the editor gutter only when its own file&#x27;s Git state changes</li>
+<li>Remember the provider and checkout per project for new sessions</li>
+<li>Keep failed dictation in the draft for retry or discard</li>
+</ul>]]></description>
+            <enclosure
+                url="https://github.com/SilverMarcs/Atrium/releases/download/v1.3.130/Diffs.dmg"
+                length="15167555"
+                type="application/x-apple-diskimage"
+                sparkle:edSignature="rkRX+K7rv9usBgcrMtri9PLLgQ/8H1O6FlF9FPp/szy59UvJaW4nkSPrjCnYnQEuvaUdo10XVhInuCBwSMAABw==" />
+        </item>
+        <item>
             <title>Version 1.3.129</title>
             <pubDate>Sun, 27 Dec 2026 10:39:18 +0000</pubDate>
             <sparkle:version>194</sparkle:version>
@@ -1876,6 +1941,6 @@
     </channel>
 </rss>
 <!-- sparkle-signatures:
-edSignature: r0idWDCG5My/Pi8ZlQdg670FQAYpaxFf2Y8WOgYchtVrEoxOh8nz3azVj5M0iFpFObwO8M3noC6ouxEcuQr4Dg==
-length: 106687
+edSignature: +Iy4ArAJe7UorHRepD+MkySnFrLMQN53mzIGlyzu6Mmt3qHLZM+Vrb57Pu+eRR7OJ27Iq2lvK1cpiZXQeGLMCw==
+length: 111015
 -->
