@@ -11,9 +11,8 @@ struct TranscriptProgress: View {
         ZStack {
             if visible {
                 ProgressView()
-                    .controlSize(.small)
+                    .controlSize(.regular)
                     .frame(width: 34, height: 34)
-                    .glassEffect(.regular, in: .circle)
                     .accessibilityLabel(refreshing ? "Updating conversation" : "Loading video preview")
             }
         }
