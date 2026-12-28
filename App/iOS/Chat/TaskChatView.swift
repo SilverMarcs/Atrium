@@ -14,6 +14,7 @@ struct TaskChatView: View {
     @State private var anchorSpace = TimelineAnchorSpace()
     @State private var scrollPolicy = ConversationScrollPolicy()
     @State private var lastTracker: TranscriptTracker?
+    @State private var visibleRefresh: TaskRef?
     /// Counts the tasks the timeline has shown. Each starts a new lazy stack,
     /// which otherwise sizes the rows it hasn't measured from the last task's.
     @State private var timelineID = 0
@@ -21,6 +22,7 @@ struct TaskChatView: View {
     private static let topID = "top"
     private static let bottomID = "bottom"
     private static let footerID = "footer"
+    private static let refreshID = "refresh"
 
     private var task: WireTask { item.task }
     private var host: HostClient { item.host }
@@ -31,6 +33,8 @@ struct TaskChatView: View {
         // A prompt the transcript shows keeps its pending row's ID, so the
         // row stays put and its turn isn't held at the top again.
         let messages = host.conversations.transcripts[task.id].map { _ in host.conversations.displayMessages(for: task.id) }
+        let refresh = messages != nil && host.isRefreshingTranscript(in: task.id) ? item.id : nil
+        let showsRefresh = refresh != nil && refresh == visibleRefresh
         let hasEarlier = host.hasEarlierMessages(in: task.id)
         let loadingEarlier = host.isLoadingEarlierMessages(in: task.id)
         let pendingPrompts = host.conversations.pendingPrompts[task.id] ?? []
@@ -72,8 +76,14 @@ struct TaskChatView: View {
         }
         // The last row that shows anything, which a jump to the end is
         // checked against.
-        let endRowID = showsFooter ? Self.footerID : queuedPrompt.map { PendingPrompt.timelineID($0.id) }
-            ?? sections.historyPendingPrompts.last?.timelineID ?? sections.historyMessages.last?.id
+        let endRowID: String? = if showsRefresh {
+            Self.refreshID
+        } else if showsFooter {
+            Self.footerID
+        } else {
+            queuedPrompt.map { PendingPrompt.timelineID($0.id) }
+                ?? sections.historyPendingPrompts.last?.timelineID ?? sections.historyMessages.last?.id
+        }
 
         ScrollViewReader { proxy in
             ScrollView {
@@ -111,6 +121,7 @@ struct TaskChatView: View {
                                     .padding(.top, ChatMessageSpacing.standard)
                                     .id(Self.footerID)
                             }
+                            if showsRefresh { TranscriptProgress().id(Self.refreshID) }
                             bottomTarget
                         }
                     }
@@ -157,6 +168,7 @@ struct TaskChatView: View {
                                 TaskChatStatusFooter(status: footerStatus)
                                     .padding(.top, ChatMessageSpacing.standard)
                             }
+                            if showsRefresh { TranscriptProgress().id(Self.refreshID) }
                         }
                         .onGeometryChange(for: CGFloat.self) { geometry in
                             geometry.size.height
@@ -207,6 +219,7 @@ struct TaskChatView: View {
             }
             // Resolve media in replies against this task’s host for viewing and saving.
             .modifier(SaveMediaMenu())
+            .transcriptProgress(for: refresh, showing: $visibleRefresh)
             .environment(\.chatMedia, ChatMedia(host: host, taskID: task.id, directory: task.path))
             .environment(\.runningStepIDs, turns.runningStepIDs(for: task.backgroundSessions))
             .environment(\.skillNames, skillNames)
@@ -407,15 +420,11 @@ struct TaskChatView: View {
                 }
             }
             .overlay(alignment: .bottom) {
-                if messages != nil {
-                    if let error = host.transcriptErrors[task.id] {
-                        Button("Retry", systemImage: "arrow.clockwise") { host.reload(.transcript(taskID: task.id)) }
-                            .buttonStyle(.glass)
-                            .accessibilityHint(error)
-                            .padding(.bottom, 8)
-                    } else {
-                        TranscriptProgress(item: item).id(item.id)
-                    }
+                if messages != nil, let error = host.transcriptErrors[task.id] {
+                    Button("Retry", systemImage: "arrow.clockwise") { host.reload(.transcript(taskID: task.id)) }
+                        .buttonStyle(.glass)
+                        .accessibilityHint(error)
+                        .padding(.bottom, 8)
                 }
             }
             .modifier(JumpToLatest(enabled: messages != nil && composer.messageEdit == nil,

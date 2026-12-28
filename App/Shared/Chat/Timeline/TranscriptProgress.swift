@@ -1,29 +1,26 @@
 import SwiftUI
 
-/// A cached chat stays readable while its latest messages and posters arrive.
+/// The last row of a cached chat while the host checks for newer messages.
 struct TranscriptProgress: View {
-    let item: HostTask
-    @State private var visible = false
-
     var body: some View {
-        let refreshing = item.host.isRefreshingTranscript(in: item.task.id)
-        let loading = refreshing || (item.host.loadingPosters[item.task.id] ?? 0) > 0
-        ZStack {
-            if visible {
-                ProgressView()
-                    .controlSize(.regular)
-                    .frame(width: 34, height: 34)
-                    .accessibilityLabel(refreshing ? "Updating conversation" : "Loading video preview")
-            }
-        }
-        .padding(.bottom, 8)
-        .allowsHitTesting(false)
-        .animation(.easeInOut(duration: 0.15), value: visible)
-        .task(id: loading) {
-            guard loading != visible else { return }
-            // Skip quick loads and bridge the handoff to the poster request.
-            try? await Task.sleep(for: .milliseconds(loading ? 300 : 120))
-            if !Task.isCancelled { visible = loading }
+        ProgressView()
+            .controlSize(.regular)
+            .frame(width: 34, height: 34)
+            .padding(.top, ChatMessageSpacing.standard)
+            .frame(maxWidth: .infinity)
+            .allowsHitTesting(false)
+            .accessibilityLabel("Updating conversation")
+    }
+}
+
+extension View {
+    /// Delay inserting the row itself so a quick refresh never becomes a scroll target.
+    func transcriptProgress(for refresh: TaskRef?, showing visible: Binding<TaskRef?>) -> some View {
+        task(id: refresh) {
+            visible.wrappedValue = nil
+            guard let refresh else { return }
+            try? await Task.sleep(for: .milliseconds(300))
+            if !Task.isCancelled { visible.wrappedValue = refresh }
         }
     }
 }

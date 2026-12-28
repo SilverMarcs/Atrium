@@ -12,10 +12,6 @@ enum MediaPoster {
     @MainActor static func data(for source: MediaSource, in media: ChatMedia?, maxPixelSize: Int, displayScale: CGFloat) async -> Data? {
         switch source.playback {
         case .video:
-            // The transcript can arrive before any of its preview frames.
-            // One indicator covers overlapping loads and shared requests.
-            if let media { media.host.loadingPosters[media.taskID, default: 0] += 1 }
-            defer { if let media { media.host.loadingPosters[media.taskID, default: 0] -= 1 } }
             guard let frame = await frame(of: source, in: media, maxPixelSize: maxPixelSize) else { return nil }
             return withPlayButton(frame)
         case .audio:

@@ -82,7 +82,6 @@ final class HostClient: Identifiable {
     var listedSkills: [SkillScope: [AgentSkill]] = [:]
     let conversations = ConversationStore()
     private let transcriptPages = KeyedState<TranscriptPages>()
-    let loadingPosters = KeyedState<Int>()
     /// Why a followed conversation couldn't be loaded, by task.
     private(set) var transcriptErrors: [String: String] = [:]
     /// New tasks opened on this device, by draft ID. One stays after its first
