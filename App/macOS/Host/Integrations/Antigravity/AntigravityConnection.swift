@@ -17,6 +17,7 @@ final class AntigravityConnection {
     private(set) var isRunning = false
 
     private var process: Process?
+    var serverPID: pid_t? { isRunning ? process?.processIdentifier : nil }
     private var input: FileHandle?
     private var starting: Task<Void, Error>?
     private var reading: Task<Void, Never>?

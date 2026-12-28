@@ -10,6 +10,7 @@ final class CodexAgentAdapter: AgentProviderAdapter {
     private let instructions: AgentInstructions
     private let bridge: AgentBridgeServer
     private var connected = false
+    private(set) var serverPID: pid_t?
     private var connectionTask: Task<Void, Error>?
     private var nextID = 0
     private var pending: [Int: CheckedContinuation<Data, Error>] = [:]
@@ -94,6 +95,19 @@ final class CodexAgentAdapter: AgentProviderAdapter {
         try await task.value
     }
 
+    /// The CLI's version response identifies the socket, but only its daemon
+    /// record identifies the process. Reject a stale record after PID reuse.
+    @concurrent private static func daemonPID(home: URL) async -> pid_t? {
+        guard let data = try? Data(contentsOf: home.appending(path: "app-server-daemon/app-server.pid")),
+              let record = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+              let pid = record["pid"] as? pid_t,
+              let identity = record["processIdentity"] as? [String: Any],
+              let process = AgentLoad.Worker.info(pid),
+              process.pbsd.pbi_start_tvsec == identity["startSeconds"] as? UInt64,
+              process.pbsd.pbi_start_tvusec == identity["startMicroseconds"] as? UInt64 else { return nil }
+        return pid
+    }
+
     private func establishConnection() async throws {
         _ = try await IntegrationProcess.run("codex", arguments: ["app-server", "daemon", "start"])
         let version = try await IntegrationProcess.run("codex", arguments: ["app-server", "daemon", "version"])
@@ -101,12 +115,14 @@ final class CodexAgentAdapter: AgentProviderAdapter {
               let path = info["socketPath"] as? String else {
             throw IntegrationError(message: "Codex did not provide its app-server socket. Update the Codex CLI and try again.")
         }
+        let pid = await Self.daemonPID(home: Self.home)
         try await socket.connect(path: path)
         socketPath = path
         do {
             _ = try await request("initialize", params: ["clientInfo": ["name": "diffs", "title": "Diffs", "version": "1.0"], "capabilities": ["experimentalApi": true]])
             socket.send(try JSONSerialization.data(withJSONObject: ["method": "initialized"]))
             connected = true
+            serverPID = pid
             await readDefaults()
         } catch {
             disconnect(error: error)
@@ -1171,6 +1187,7 @@ final class CodexAgentAdapter: AgentProviderAdapter {
     private func disconnect(error: Error) {
         let wasConnected = connected
         connected = false
+        serverPID = nil
         socketPath = nil
         socket.close()
         for response in textResponses.values { response.cancel() }

@@ -13,6 +13,10 @@ final class ClaudeAgentAdapter: AgentProviderAdapter {
     private let globalConfigFile: URL
     private var backgroundIDs: [String: String] = [:]
     private var backgroundSessions: [String: ClaudeBackgroundSession] = [:]
+    var workerPIDs: [pid_t] {
+        guard isEnabled else { return [] }
+        return backgroundSessions.values.compactMap { $0.isRunning ? $0.pid : nil }
+    }
     private var statusRevision = 0
     private var backgroundListTask: Task<[ClaudeBackgroundSession], Error>?
     private let daemon: ClaudeDaemonClient
