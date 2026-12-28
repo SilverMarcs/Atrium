@@ -70,10 +70,17 @@ struct SimulatorChecks {
             let tool = tools.first { $0.name == "simulator_" + name }!
             return try await tool.reply(.init(arguments: args, credential: .localAgent, caller: "test"))
         }
+        // A tool can open by UDID before any listing, racing the tab's first lookup.
+        if UUID(uuidString: id) != nil {
+            async let first = host.session(udid: id)
+            async let second = host.session(udid: id)
+            let (a, b) = await (first, second)
+            precondition(a != nil && a === b && host.sessions[id] === a)
+        }
         let list = try await call("list")
         precondition(list.text.contains(id))
         try await call("open", ["udid": id])
-        let session = host.session(for: "test")!
+        let session = await host.session(for: "test")!
         let app = session.device.isAndroid ? "com.android.settings" : "com.apple.Preferences"
         try await call("act", ["action": "launch", "bundle_id": app, "snapshot": false])
         let result = try await call("snapshot")

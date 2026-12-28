@@ -57,7 +57,7 @@ final class SimulatorTab {
     }
 
     /// The simulator, as Diffs shows and drives it.
-    var session: SimulatorSession? { udid.flatMap { simulators?.session(udid: $0) } }
+    var session: SimulatorSession? { udid.flatMap { simulators?.sessions[$0] } }
 
     /// The simulator as last listed.
     var device: SimulatorDevice? { udid.flatMap { udid in simulators?.devices.first { $0.udid == udid } } }

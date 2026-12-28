@@ -140,10 +140,11 @@ struct SimulatorTools {
     private func open(_ call: ToolCall) async throws -> Reply {
         let caller = try call.requiredCaller()
         let udid = try await resolve(call.required("udid"))
-        try simulators.noteAgentUse(of: udid, by: caller)
-        guard let session = simulators.show(udid, in: caller) else {
+        guard let session = await simulators.session(udid: udid) else {
             throw Failure("No simulator has UDID \(udid); simulator_list lists them.")
         }
+        try simulators.noteAgentUse(of: udid, by: caller)
+        simulators.show(udid, in: caller)
         if session.device.state == .shutdown {
             do { try await session.boot() } catch { throw Failure("\(session.device.name) didn't boot: \(error.localizedDescription)") }
         }
@@ -425,9 +426,9 @@ struct SimulatorTools {
         let session: SimulatorSession
         if let named = call.string("udid") {
             let id = await resolve(named)
-            guard let found = simulators.session(udid: id) else { throw Failure("Unknown simulator. Use simulator_list.") }
+            guard let found = await simulators.session(udid: id) else { throw Failure("Unknown simulator. Use simulator_list.") }
             session = found
-        } else if let current = simulators.session(for: caller) {
+        } else if let current = await simulators.session(for: caller) {
             session = current
         } else { return "Your chat shows no simulator." }
         if call.bool("shutdown") == true { try simulators.noteAgentUse(of: session.udid, by: caller) }
@@ -453,14 +454,14 @@ struct SimulatorTools {
         let session: SimulatorSession
         if let named = call.string("udid") {
             let udid = await resolve(named)
-            guard let found = simulators.session(udid: udid) else { throw Failure("No simulator has UDID \(udid); simulator_list lists them.") }
+            guard let found = await simulators.session(udid: udid) else { throw Failure("No simulator has UDID \(udid); simulator_list lists them.") }
             if let caller = call.caller { try simulators.noteAgentUse(of: udid, by: caller) }
             if found.lastAgentUse == .distantPast { found.appleInput?.prepare() }
             found.lastAgentUse = .now
             session = found
         } else {
             let caller = try call.requiredCaller()
-            guard let found = simulators.session(for: caller) else {
+            guard let found = await simulators.session(for: caller) else {
                 throw Failure("Your chat shows no simulator; open one with simulator_open.")
             }
             try simulators.noteAgentUse(of: found.udid, by: caller)

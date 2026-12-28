@@ -31,26 +31,32 @@ final class AgentSimulators {
     @ObservationIgnored private var working: Set<String> = []
     /// The simulator in each chat that tools naming none act on: the one last shown.
     @ObservationIgnored private var current: [String: String] = [:]
-    @ObservationIgnored private var sessions: [String: SimulatorSession] = [:]
+    private(set) var sessions: [String: SimulatorSession] = [:]
     @ObservationIgnored private var turnEnds: [String: Task<Void, Never>] = [:]
     @ObservationIgnored private var listing: Task<Void, Never>?
 
     /// The simulator a chat's agent acts on when it names none: the one
     /// shown last, by it or the user.
-    func session(for taskID: String) -> SimulatorSession? {
-        current[taskID].flatMap(session(udid:))
+    func session(for taskID: String) async -> SimulatorSession? {
+        guard let udid = current[taskID] else { return nil }
+        let session = await session(udid: udid)
+        // A tab may have closed or changed while CoreSimulator was busy.
+        return current[taskID] == udid ? session : nil
     }
 
     /// The session for a simulator, starting one when none is open.
-    func session(udid: String) -> SimulatorSession? {
+    func session(udid: String) async -> SimulatorSession? {
         if let session = sessions[udid] { return session }
         let session: SimulatorSession
         if udid.hasPrefix("android:") {
             guard let device = devices.first(where: { $0.udid == udid }) else { return nil }
             session = SimulatorSession(android: device)
         } else {
-            guard let apple = SimulatorSession(udid: udid) else { return nil }
-            session = apple
+            let apple = await SimulatorKit.lookup(udid: udid)
+            // A tab and an agent can both open the same device during lookup.
+            if let existing = sessions[udid] { return existing }
+            guard let apple, !Task.isCancelled else { return nil }
+            session = SimulatorSession(apple: apple)
         }
         releaseUnused()
         sessions[udid] = session
@@ -59,12 +65,9 @@ final class AgentSimulators {
 
     /// Shows a simulator in a chat, in a tab of its own, and makes it the one
     /// its agent acts on.
-    @discardableResult
-    func show(_ udid: String, in taskID: String) -> SimulatorSession? {
-        guard let session = session(udid: udid) else { return nil }
+    func show(_ udid: String, in taskID: String) {
         if shown[taskID]?.contains(udid) != true { shown[taskID, default: []].append(udid) }
         current[taskID] = udid
-        return session
     }
 
     /// Makes one of a chat's simulators the one its agent acts on, as the
@@ -123,7 +126,7 @@ final class AgentSimulators {
     func refreshDevices() async {
         if let listing { return await listing.value }
         let task = Task {
-            let apple = Task.detached { (SimulatorKit.isAvailable, SimulatorKit.devices()) }
+            async let apple = SimulatorKit.devices()
             let sdk = AndroidSDK.installed
             var android: [SimulatorDevice] = []
             do {
@@ -134,7 +137,7 @@ final class AgentSimulators {
                 android = devices.filter(\.isAndroid)
                 androidProblem = error.localizedDescription
             }
-            let (available, simulators) = await apple.value
+            let (available, simulators) = await apple
             isAvailable = available || sdk != nil
             let found = simulators + android
             if found != devices { devices = found }
