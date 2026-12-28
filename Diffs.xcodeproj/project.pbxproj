@@ -53,7 +53,6 @@
 		0A7C00000000000000000211 /* NotificationDelivery.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NotificationDelivery.swift; sourceTree = "<group>"; };
 		0A7C00000000000000000212 /* RelayIconDownloader.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RelayIconDownloader.swift; sourceTree = "<group>"; };
 		0A7C00000000000000000213 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>"; };
-		0A7C00000000000000000214 /* DiffsNotificationService.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = DiffsNotificationService.entitlements; sourceTree = "<group>"; };
 		0A7C00000000000000000215 /* ProjectNotificationContent.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = App/Shared/Notifications/ProjectNotificationContent.swift; sourceTree = SOURCE_ROOT; };
 		0A7C00000000000000000801 /* iOSVersion.xcconfig */ = {isa = PBXFileReference; lastKnownFileType = text.xcconfig; path = iOSVersion.xcconfig; sourceTree = "<group>"; };
 /* End PBXFileReference section */
@@ -169,7 +168,6 @@
 				0A7C00000000000000000211 /* NotificationDelivery.swift */,
 				0A7C00000000000000000212 /* RelayIconDownloader.swift */,
 				0A7C00000000000000000213 /* Info.plist */,
-				0A7C00000000000000000214 /* DiffsNotificationService.entitlements */,
 				0A7C00000000000000000215 /* ProjectNotificationContent.swift */,
 			);
 			path = NotificationService;
@@ -677,7 +675,6 @@
 			baseConfigurationReference = 0A7C00000000000000000801 /* iOSVersion.xcconfig */;
 			buildSettings = {
 				APPLICATION_EXTENSION_API_ONLY = YES;
-				CODE_SIGN_ENTITLEMENTS = App/NotificationService/DiffsNotificationService.entitlements;
 				CODE_SIGN_STYLE = Automatic;
 				CURRENT_PROJECT_VERSION = 52;
 				DEVELOPMENT_TEAM = J52QUTREBS;
@@ -708,7 +705,6 @@
 			baseConfigurationReference = 0A7C00000000000000000801 /* iOSVersion.xcconfig */;
 			buildSettings = {
 				APPLICATION_EXTENSION_API_ONLY = YES;
-				CODE_SIGN_ENTITLEMENTS = App/NotificationService/DiffsNotificationService.entitlements;
 				CODE_SIGN_STYLE = Automatic;
 				CURRENT_PROJECT_VERSION = 52;
 				DEVELOPMENT_TEAM = J52QUTREBS;
