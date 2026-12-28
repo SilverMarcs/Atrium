@@ -5,6 +5,7 @@ struct AssistantStepsButton: View {
     var isActivity = false
     var toolStatus: AgentThreadStatus?
     let showSteps: () -> Void
+    @AppStorage(InlineToolCallsToggle.key) private var inline = false
     #if os(iOS)
     @ScaledMetric(relativeTo: .body) private var chatFontSize = ChatFontSize.iOS
     #else
@@ -23,18 +24,25 @@ struct AssistantStepsButton: View {
             HStack(spacing: entering ? 0 : 7) {
                 if isActivity {
                     ActivityCountsLabel(steps: steps)
+                        .font(.system(size: inline ? chatFontSize - 1 : chatFontSize).monospacedDigit())
+                        .foregroundStyle(inline ? .secondary : .primary)
                         .fixedSize(horizontal: entering, vertical: true)
                         .animation(reduceMotion ? nil : .toolIcon) { content in
                             content.opacity(entering ? 0 : 1)
                         }
                         .frame(width: entering ? 0 : nil, alignment: .leading)
                 } else {
-                    Image(systemName: "list.bullet")
-                    Text(steps.count == 1 ? "1 step" : "\(steps.count) steps")
-                        .font(.caption.monospacedDigit())
+                    HStack(spacing: 7) {
+                        Image(systemName: "list.bullet")
+                            .imageScale(inline ? .small : .medium)
+                        Text(steps.count == 1 ? "1 step" : "\(steps.count) steps")
+                            .font(.caption.monospacedDigit())
+                    }
+                    .foregroundStyle(inline ? .secondary : .primary)
                 }
                 if let progress {
                     progress.controlSize(.mini)
+                        .padding(.leading, inline ? 3 : 0)
                 } else {
                     Image(systemName: "chevron.right")
                         .imageScale(.small)
@@ -42,10 +50,11 @@ struct AssistantStepsButton: View {
                 }
             }
             .font(isActivity ? .system(size: chatFontSize).monospacedDigit() : .body)
-            .padding(.horizontal, entering ? 3 : 11)
-            .padding(.vertical, 6)
-            .background(.background.secondary.opacity(entering ? 0 : 1), in: .rect(cornerRadius: 16))
-            .contentShape(.rect)
+            .padding(.horizontal, inline ? 0 : (entering ? 3 : 11))
+            .padding(.vertical, inline ? 2 : 6)
+            .background(.background.secondary.opacity(inline || entering ? 0 : 1), in: .rect(cornerRadius: 16))
+            // Keep the full tap area even with tighter inline spacing.
+            .contentShape(.rect.inset(by: inline ? -4 : 0))
             .clipped()
             .animation(reduceMotion || progress == nil ? nil : .snappy(duration: 0.3), value: progress?.activity)
             .animation(reduceMotion ? nil : .snappy(duration: 0.32), value: entering)
