@@ -88,11 +88,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
         UNUserNotificationCenter.current().add(request)
     }
 
-    func alert(taskID: String, title: String, projectName: String, needsInput: Bool, projectIcon: Data?) {
+    func alert(taskID: String, projectName: String, status: String, chatTitle: String, projectIcon: Data?) {
         let content = UNMutableNotificationContent()
         content.title = projectName
-        content.subtitle = title
-        content.body = needsInput ? "Needs your input" : "Done"
+        content.subtitle = status
+        content.body = chatTitle
         content.sound = .default
         content.userInfo = ["threadID": taskID]
         Task { @MainActor in
