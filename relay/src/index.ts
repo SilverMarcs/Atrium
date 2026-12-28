@@ -40,7 +40,6 @@ interface PushRequest {
   subtitle?: string;
   body: string;
   taskID: string;
-  hostID?: string;
   projectIcon?: string;
 }
 
@@ -229,10 +228,8 @@ export class Room implements DurableObject {
       return;
     }
     if (!isPushRequest(push) || !this.allowPush()) return;
-    // Bind routing to the authenticated control socket. Older live sockets
-    // predate the host tag, so updated Macs also supply their identity.
-    const hostID = this.state.getTags(socket).find(tag => tag.startsWith("host:"))?.slice(5)
-      ?? (typeof push.hostID === "string" && /^[A-Za-z0-9_-]{16,64}$/.test(push.hostID) ? push.hostID : undefined);
+    // Bind routing to the authenticated control socket.
+    const hostID = this.state.getTags(socket).find(tag => tag.startsWith("host:"))?.slice(5);
     const destination = hostID ? `${hostID}:${push.taskID}` : push.taskID;
     const collapseID = base64url(await crypto.subtle.digest("SHA-256", encoder.encode(destination)));
     let projectIconURL: string | undefined;

@@ -4,7 +4,6 @@ import Foundation
 /// It's the only thing on the relay that isn't end-to-end encrypted.
 struct RelayPushAlert: Encodable {
     let type = "push"
-    let hostID = HostIdentity.hostID
     var token: String
     var environment: PushRegistration.Environment
     /// The project name.
