@@ -20,9 +20,12 @@ struct SimulatorTabView: View {
                 Text(problem?.message ?? "")
             }
             // Keeps the picker's list and the simulator's state current while the tab shows.
-            .task {
+            .task(id: tab.udid) {
                 while !Task.isCancelled {
                     await app.simulators.refreshDevices()
+                    if !Task.isCancelled, let udid = tab.udid, tab.session == nil {
+                        _ = await app.simulators.session(udid: udid)
+                    }
                     try? await Task.sleep(for: .seconds(3))
                 }
             }

@@ -49,7 +49,7 @@ final class HostDirectory {
     @ObservationIgnored private var keptUnread: [TaskRef: AgentThreadStatus] = [:]
     /// The draft last opened as the new chat, sent or not.
     private var newChatRef: TaskRef?
-    @ObservationIgnored private var notificationDestination: TaskRef?
+    private(set) var notificationDestination: TaskRef?
     /// What's typed in each task's composer, kept while other tasks are shown.
     @ObservationIgnored private var composers: [TaskRef: TaskComposer] = [:]
 
@@ -184,7 +184,7 @@ final class HostDirectory {
     func releaseComposer(for ref: TaskRef) {
         let key = Self.composerKey(ref)
         guard let composer = composers[key], !composer.hasContent, composer.messageEdit == nil,
-              !composer.dictation.isActive, !composer.isSubmittingDictation else { return }
+              !composer.dictation.hasSession, !composer.isSubmittingDictation else { return }
         composers[key] = nil
     }
 

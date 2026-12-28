@@ -16,6 +16,7 @@ final class AntigravityAgentAdapter: AgentProviderAdapter {
     private(set) var defaultSettings: TaskStartSettings?
 
     private let connection = AntigravityConnection()
+    var serverPID: pid_t? { connection.serverPID }
     private let instructions: AgentInstructions
     private let bridge: AgentBridgeServer
     private let fullAccess = AntigravityFullAccess()

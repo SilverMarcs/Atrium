@@ -57,20 +57,15 @@ extension View {
 }
 
 private struct ChatMarkdownStyle: ViewModifier {
-    /// Matches LynkChat's default iOS body size so replies read identically.
     #if os(iOS)
-    private static let fontSize: CGFloat = 17.5
+    private let fontSize = ChatFontSize.iOS
     #else
     @AppStorage(ChatFontSize.key) private var fontSize = ChatFontSize.default
     #endif
 
     func body(content: Content) -> some View {
         content
-            #if os(iOS)
-            .markdownFontSize(Self.fontSize)
-            #else
             .markdownFontSize(fontSize)
-            #endif
             .markdownCodeTheme(light: "atom-one-light", dark: "atom-one-dark")
     }
 }

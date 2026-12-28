@@ -64,9 +64,8 @@ final class TasksFeed: TopicFeed {
 
     /// Notes where each task works and the pull requests its commands
     /// opened, as of its latest activity. Tasks that haven't changed are skipped.
-    private func recordWork() {
-        let threads = integrations.visibleThreads()
-        let subagents = Dictionary(grouping: threads.filter { $0.parentID != nil }) { $0.parentID ?? "" }
+    private func recordWork(_ threads: [AgentThread], in all: [AgentThread]) {
+        let subagents = Dictionary(grouping: all.filter { $0.parentID != nil }) { $0.parentID ?? "" }
         for thread in threads {
             let edits = mergedEdits(of: thread, subagents: descendants(of: thread.id, in: subagents))
             pullRequests.noteOpened(edits.pullRequests, by: thread.id)
@@ -97,10 +96,11 @@ final class TasksFeed: TopicFeed {
     /// listed in the last minute isn't listed again: its listing is reused.
     func refreshPullRequests(taskID: String? = nil, afterTurn: Bool = false, freshListing: Bool = false) {
         invalidateProjectsIfNeeded()
-        recordWork()
-        let threads = integrations.visibleThreads().filter { thread in
+        let all = integrations.visibleThreads()
+        let threads = all.filter { thread in
             taskID.map { thread.id == $0 } ?? isActive(thread)
         }
+        recordWork(threads, in: all)
         let tasks = Dictionary(threads.map { thread in
             (thread.id, taskWorkspaces.workspaces(of: thread.id, in: project(for: thread).map(repositories(of:)) ?? []))
         }, uniquingKeysWith: { first, _ in first })
@@ -115,9 +115,9 @@ final class TasksFeed: TopicFeed {
     /// The latest state, reading through any change not yet published.
     func snapshot() -> WireTasksSnapshot {
         invalidateProjectsIfNeeded()
-        recordWork()
-        let withWorkingDescendants = orchestrator.sessionsWithWorkingDescendants()
         let threads = integrations.visibleThreads()
+        recordWork(threads, in: threads)
+        let withWorkingDescendants = orchestrator.sessionsWithWorkingDescendants()
         return WireTasksSnapshot(
             tasks: threads.map {
                 wireTask($0, hasWorkingDescendants: withWorkingDescendants.contains($0.id))

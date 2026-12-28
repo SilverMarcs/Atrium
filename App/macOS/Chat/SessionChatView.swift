@@ -99,9 +99,11 @@ struct SessionChatView: View {
             .onDisappear { endCheck.laidOut.remove(row.id) }
             .transition(.identity)
           }
-          TaskChatStatusFooter(status: footerStatus, toolCall: turns.latestToolCall)
-            .padding(.top, footerStatus == .processing || footerStatus == .waiting ? ChatMessageSpacing.standard : 0)
-            .transition(.identity)
+          if footerStatus.isWorking && turns.toolStatus == nil {
+            TaskChatStatusFooter(status: footerStatus)
+              .padding(.top, ChatMessageSpacing.standard)
+              .transition(.identity)
+          }
           if let transcriptError {
             Label(transcriptError, systemImage: "exclamationmark.triangle")
               .padding(.top, ChatMessageSpacing.standard)
@@ -197,6 +199,9 @@ struct SessionChatView: View {
         if transcript == nil, rows.isEmpty, transcriptError == nil {
           ProgressView()
         }
+      }
+      .overlay(alignment: .bottom) {
+        if transcript != nil && !composerOnly { TranscriptProgress(item: item).id(item.id) }
       }
       .modifier(JumpToLatest(enabled: transcript != nil && composer.messageEdit == nil && !composerOnly) {
         scrollToLatest(proxy, holding: nil)

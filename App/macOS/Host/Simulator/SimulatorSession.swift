@@ -57,9 +57,10 @@ final class SimulatorSession {
         if !isBooted, isRecording { Task { await stopRecording() } }
     }
 
-    init?(udid: String) {
-        guard let simDevice = SimulatorKit.simDevice(udid: udid), let device = SimulatorDevice(device: simDevice) else { return nil }
-        self.udid = udid
+    init(apple: SimulatorKit.AppleDevice) {
+        let simDevice = apple.handle
+        let device = apple.device
+        udid = device.udid
         self.device = device
         self.simDevice = simDevice
         screen = SimulatorScreen(device: simDevice)

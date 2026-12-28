@@ -121,11 +121,28 @@ struct ReplyProgressTests {
               "Adjacent notes stay individually visible before a single activity")
         let live = agent("running", Array(message.blocks.dropLast()))
         let history = reply(live, streaming: true).sections.flatMap(\.rows).last!
-        check(history.id == rows[2].id && history.blocks == Array(rows[2].blocks.dropLast()),
-              "The latest call moves from the footer to the existing chip when the next note arrives")
-        let next = agent("running", live.blocks + [.tools(count: 1, latest: .init(name: "Read", argument: "/src/App.swift"), id: "next")])
+        check(history.id == rows[2].id && history.blocks == rows[2].blocks,
+              "A note ends the run without changing the chip or adding the last call twice")
+        let readNext = TranscriptBlock.tools(count: 1, latest: .init(name: "Read", argument: "/src/App.swift"), id: "next")
+        let next = agent("running", live.blocks + [readNext])
         let updated = reply(next, streaming: true).sections.flatMap(\.rows).last!
-        check(updated.id == history.id && updated.blocks == rows[2].blocks, "Switching tools appends the previous call exactly once")
+        check(updated.id == history.id && updated.blocks == history.blocks + [readNext],
+              "The active call joins the existing chip immediately")
+        for status in [AgentThreadStatus.processing, .done] {
+            let turns = ConversationTurns(provider: .codex, messages: [next], pendingPrompts: [], status: status)
+            let selected = AssistantReply.activity(id: history.id, in: next.blocks, outline: turns.outline(of: next))
+            check(selected?.blocks == updated.blocks, "An open Steps sheet keeps its group when the reply folds")
+        }
+        let newRun = agent("running", message.blocks + [readNext])
+        let newChip = reply(newRun, streaming: true).sections.flatMap(\.rows).last!
+        check(newChip.blocks == [readNext] && newChip.id == readNext.id, "The first call after a note starts its own chip")
+        check(AssistantReply.activity(id: history.id, in: newRun.blocks, outline: ReplyOutline())?.blocks == history.blocks,
+              "A later tool group doesn't replace the group being inspected")
+        let folded = agent("folded", [readNext, .text("Checking.", id: "pause", phase: .commentary),
+                                      tools("later"), .text("Done.", id: "done", phase: .finalAnswer)])
+        let outline = ConversationTurns(provider: .codex, messages: [folded], pendingPrompts: [], status: .done).outline(of: folded)
+        check(AssistantReply.activity(id: readNext.id, in: folded.blocks, outline: outline)?.blocks == [readNext],
+              "A folded progress note still separates the inspected run from later calls")
         let reports = agent("reports", [
             message.blocks[0],
             .report(.init(name: "Reviewer", asksQuestion: true, sessionID: "architecture"), id: "question"),
@@ -136,10 +153,10 @@ struct ReplyProgressTests {
         check(reply(reports, streaming: true).sections.flatMap(\.content).filter { $0.reporter != nil }.map(\.id)
               == ["question", "event", "other"], "Only a matching completion folds into its launch")
         let turns = ConversationTurns(provider: .codex, messages: [live], pendingPrompts: [], status: .processing)
-        check(turns.outline(of: live).endsInFooter && TranscriptToolCall.activity(for: turns.latestToolCall, status: .processing) == "git status",
-              "The footer shows the unwrapped command with arguments")
+        check(turns.outline(of: live).toolStatus == .processing && TranscriptToolCall.activity(for: turns.latestToolCall, status: .processing) == "git status",
+              "The full activity label keeps the unwrapped arguments")
         let waiting = ConversationTurns(provider: .codex, messages: [live], pendingPrompts: [], status: .waiting)
-        check(waiting.outline(of: live).endsInFooter && TranscriptToolCall.activity(for: waiting.latestToolCall, status: .waiting) == "Needs input",
+        check(waiting.outline(of: live).toolStatus == .waiting && TranscriptToolCall.activity(for: waiting.latestToolCall, status: .waiting) == "Needs input",
               "A command awaiting approval is neither running nor finished")
         let commands = CodexTranscript.messages(fromTurns: [turn([
             ["id": "first", "type": "commandExecution", "command": "make"],
@@ -162,19 +179,25 @@ struct ReplyProgressTests {
               "A legacy host provides only the last kind in a mixed run")
         let oldRun = agent("old", [.tools(count: 4, latest: legacy, id: "old")])
         let oldSteps = reply(oldRun, streaming: true).sections.flatMap(\.content)
-        check(oldSteps.map(\.title) == ["3 tool calls"], "Reserve only the last call of an old run for the footer")
+        check(oldSteps.map(\.title) == ["4 tool calls"], "Include the active call once in older grouped runs")
         for count in [2, 3] {
             let current = TranscriptToolCall(name: "Bash", argument: "git status")
             let grouped = agent("grouped", [.tools(count: count, latest: current, id: "commands")])
-            let previous = reply(grouped, streaming: true).sections.flatMap(\.content)
-            check(previous.count == 1 && previous.first?.symbolName == "terminal" &&
-                  previous.first?.toolCount == count - 1 && previous.first?.latestToolCall?.argument == nil,
-                  "Keep the known kind of grouped calls without repeating the active command")
+            let run = reply(grouped, streaming: true).sections.flatMap(\.content)
+            check(run == grouped.blocks && run.activityCounts.first?.count == count && run.first?.symbolName == "terminal",
+                  "A grouped run keeps its tool type, count and latest command")
         }
         let bash = TranscriptToolCall(name: "Bash", arguments: ["command": "bash -c 'make test\nsecond line'"])
         check(bash?.summary(count: 1) == "make test", "Multiline wrappers must retain the first line with its arguments")
         let setup = TranscriptToolCall(name: "commandExecution", argument: "/bin/zsh -lc 'LANG=C /usr/bin/git diff --stat'")
         check(setup.summary(count: 1) == "LANG=C /usr/bin/git diff --stat", "Keep inline assignments, paths and options")
+        check(TranscriptToolCall.activity(for: setup, status: .processing, compact: true) == "git",
+              "Progress shows only the executable after shell wrappers and assignments")
+        check(TranscriptToolCall.activity(for: setup, status: .waiting, compact: true) == "Needs input",
+              "An approval replaces the compact command name")
+        let path = TranscriptToolCall(name: "Bash", argument: #"  "/Applications/My Tools/bin/check" --verbose"#)
+        check(TranscriptToolCall.activity(for: path, status: .processing, compact: true) == "check",
+              "Quoted paths keep just the executable name")
         let script = TranscriptToolCall(name: "commandExecution", argument: #"/bin/zsh -lc 'python3 - <<'"'PY'"#)
         check(script.summary(count: 1) == "python3 - <<'PY'", "Preserve quoted arguments when a multiline command is clipped")
         let quoted = TranscriptToolCall(name: "Bash", argument: "echo 'D=/tmp/build; git status'")
@@ -188,6 +211,8 @@ struct ReplyProgressTests {
         }
         let read = TranscriptToolCall(name: "Read", argument: "/src/App.swift")
         check(TranscriptToolCall.activity(for: read, status: .processing) == "Reading /src/App.swift", "Live tools show their paths")
+        check(TranscriptToolCall.activity(for: read, status: .processing, compact: true) == "Reading",
+              "Compact activity omits tool arguments")
         let image = TranscriptToolCall(name: "imageView", arguments: ["path": "/tmp/preview.png"])
         check(image?.summary(count: 1) == "Viewed /tmp/preview.png" && image?.summary(count: 2) == "Viewed 2 images",
               "Image tools have readable single and grouped titles")
@@ -212,8 +237,8 @@ struct ReplyProgressTests {
         check([mixed[1], search].activitySummary == "Read and searched files", "File actions share their object")
         check([search, mixed[1]].activitySummary == "Searched files and read files", "Search-first runs keep icon order")
         let withReports = mixed + [report, unknown]
-        let chips = reply(agent("mixed", withReports + [.tools(count: 1, latest: read, id: "active")]), streaming: true).sections.flatMap(\.rows)
-        check(chips.count == 1 && chips.first?.blocks == withReports, "Reports and older transcripts share the same chip")
+        let chips = reply(agent("mixed", withReports + [readNext]), streaming: true).sections.flatMap(\.rows)
+        check(chips.count == 1 && chips.first?.blocks == withReports + [readNext], "Reports and older transcripts share the same chip")
         let counts = withReports.activityCounts
         check(counts.map(\.symbol) == ["terminal", "doc.text", "pencil", "arrowshape.turn.up.backward", "hammer"]
               && counts.map(\.count) == [3, 1, 1, 1, 4], "Count repeated kinds once, without guessing at legacy calls")
@@ -247,7 +272,7 @@ struct ReplyProgressTests {
         check(live.sections.flatMap(\.content).reduce(0) { $0 + $1.toolCount } == 1, "Live tool count must remain correct")
         check(live.sections.flatMap(\.content).map(\.id) == ["note", "tool", "partial"], "Live tools stay between notes")
         let trailing = reply(agent("a", Array(message.blocks.prefix(2))), streaming: true)
-        check(trailing.sections.flatMap(\.content).map(\.id) == ["note"], "A first call appears only in the footer")
+        check(trailing.sections.flatMap(\.content).map(\.id) == ["note", "tool"], "A first call immediately appears in the reply")
         let finished = reply(message)
         check(finished.text == "The path is valid.\n\nThe fixture is missing.", "Partial answers must remain alongside final answers")
         check(finished.steps.map(\.id) == ["note", "tool", "note2"], "Folded commentary must retain its position among tools")
@@ -430,6 +455,13 @@ struct ReplyProgressTests {
         check(dividers(plain + [woke("w1", .text("All done.", id: "w1-text"))]) == [nil], "A wake whose answer is the only one left splits nothing")
         let reports = [TranscriptBlock.report(.init(name: "Reviewer"), id: "r1"), .report(.init(name: "Tester"), id: "r2")]
         let reporting = plain + [agent("w", reports + [tools("next")], isWake: true)]
+        let resumedTools = ConversationTurns(provider: .claude, messages: reporting, pendingPrompts: [], status: .processing)
+        let resumedReply = resumedTools.messages.last!
+        let resumedOutline = resumedTools.outline(of: resumedReply)
+        check(AssistantReply.activity(id: "t", in: resumedReply.blocks, outline: resumedOutline)?.blocks == [tools("t")],
+              "An open Steps sheet keeps the selected group when a background task wakes the agent")
+        check(AssistantReply.activity(id: "r1", in: resumedReply.blocks, outline: resumedOutline)?.blocks == reports + [tools("next")],
+              "Selecting the wake's group shows only its own reports and tools")
         let liveReports = sections(reporting, status: .processing)
         check(liveReports.flatMap(\.opening).isEmpty && liveReports.flatMap(\.rows).filter(\.isActivity).map(\.blocks) == [reports + [tools("next")]],
               "Reports that wake the agent share the next tool chip without a divider")

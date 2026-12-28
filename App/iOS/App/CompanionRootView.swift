@@ -49,8 +49,8 @@ struct CompanionRootView: View {
             }
         }
         .environment(dictationSettings)
-        .onChange(of: openChat, initial: true) { _, chat in
-            transcript.follow(chat, in: hosts)
+        .onChange(of: followedChats, initial: true) { _, chats in
+            transcript.follow(chats, in: hosts)
         }
         .onOpenURL { url in hosts.handle(url) }
         .onChange(of: selectedTask) { _, ref in
@@ -91,6 +91,19 @@ struct CompanionRootView: View {
         } message: {
             Text(hosts.actionError ?? "")
         }
+    }
+
+    /// Ask for the transcript while the host validates a notification.
+    /// Keep the current visit until navigation succeeds, then reuse the
+    /// new subscription as the destination becomes the selected chat.
+    private var followedChats: Set<TaskRef> {
+        var chats = Set<TaskRef>()
+        if let openChat { chats.insert(openChat) }
+        if let next = hosts.notificationDestination ?? hosts.pendingTask,
+           !TaskDraft.isDraftID(next.taskID), hosts.host(next.hostID) != nil {
+            chats.insert(next)
+        }
+        return chats
     }
 
     /// Navigation determines the lifetime of a visit. Back on iPhone
@@ -144,18 +157,19 @@ struct CompanionRootView: View {
 /// Retained across presentations and cancelled when this scene goes away.
 @MainActor
 private final class TranscriptFollow {
-    private var current: TaskRef?
-    private var subscription: Task<Void, Never>?
+    private var subscriptions: [TaskRef: Task<Void, Never>] = [:]
 
-    func follow(_ chat: TaskRef?, in hosts: HostDirectory) {
-        guard current != chat else { return }
-        current = chat
-        subscription?.cancel()
-        guard let chat, let host = hosts.host(chat.hostID) else { return }
-        subscription = Task { await host.follow(.transcript(taskID: chat.taskID)) }
+    func follow(_ chats: Set<TaskRef>, in hosts: HostDirectory) {
+        for ref in subscriptions.keys where !chats.contains(ref) {
+            subscriptions.removeValue(forKey: ref)?.cancel()
+        }
+        for ref in chats where subscriptions[ref] == nil {
+            guard let host = hosts.host(ref.hostID) else { continue }
+            subscriptions[ref] = Task { await host.follow(.transcript(taskID: ref.taskID)) }
+        }
     }
 
-    deinit { subscription?.cancel() }
+    deinit { for subscription in subscriptions.values { subscription.cancel() } }
 }
 
 /// The task the detail column shows, and whether its host still lists it.

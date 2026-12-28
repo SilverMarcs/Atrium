@@ -24,7 +24,15 @@ final class TranscriptFeed: TopicFeed {
         // Live events for a conversation only flow once it's open. A settled
         // chat has none and shows its saved history, so reading it starts no agent.
         if let thread = integrations.threads.first(where: { $0.id == taskID }), !integrations.settledThreadIDs.contains(thread.id) {
-            Task { try? await integrations.openConversation(thread) }
+            Task { [weak self, integrations] in
+                do {
+                    try await integrations.openConversation(thread)
+                } catch {
+                    // Codex may have already shown saved messages. Read again
+                    // to reattach or surface the failure through the feed.
+                    if thread.provider == .codex, self?.publish != nil { self?.refresh() }
+                }
+            }
         }
         refresh()
     }

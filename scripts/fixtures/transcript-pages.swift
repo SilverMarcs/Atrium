@@ -29,8 +29,74 @@ enum TranscriptPageTests {
         precondition(!policy.observe(from: draft, to: first, preservingTurn: true))
     }
 
+    static func checkPageBudgets() throws {
+        var history = (0..<80).map(message)
+        // Video URLs don't count as the bytes of the videos or impose a media cap.
+        for index in history.indices where history[index].role == .assistant {
+            history[index].blocks = [.text("![Clip](/tmp/clip-\(index).mp4)", id: "video")]
+        }
+        precondition(TranscriptWindow.page(in: history) == Array(history.suffix(60)))
+        history.append(message(80))
+        let odd = TranscriptWindow.page(in: history)
+        precondition(odd.count == 59 && odd.first?.id == "22")
+
+        // Prompt previews consume the same budget as other encoded content.
+        history.removeLast()
+        for index in history.indices where history[index].role == .user {
+            history[index].images = [Data(repeating: UInt8(index), count: 150 * 1024)]
+        }
+        let page = TranscriptWindow.page(in: history)
+        precondition(page == Array(history.suffix(6)))
+        let bytes = try HostCodec.encode(page, binary: true).count
+        precondition(bytes <= 512 * 1024)
+        let older = TranscriptWindow.page(in: history, resuming: .init(page, earlierCount: 74), earlier: true)
+        precondition(older == Array(history.suffix(12)))
+
+        // Even a single giant reply cannot push out either of the last two
+        // pairs, including when a new prompt is still waiting for its reply.
+        history[79].blocks = [.text(String(repeating: "x", count: 600 * 1024), id: "large")]
+        precondition(TranscriptWindow.page(in: history) == Array(history.suffix(4)))
+        history.append(message(80))
+        precondition(TranscriptWindow.page(in: history) == Array(history.suffix(5)))
+        history[80].isSteer = true
+        history.append(message(81))
+        var wake = message(83)
+        wake.isWake = true
+        history.append(wake)
+        precondition(TranscriptWindow.page(in: history) == Array(history.suffix(7)))
+
+        var longTurn = (0..<70).map(message)
+        for index in 4..<70 where longTurn[index].role == .user { longTurn[index].isSteer = true }
+        precondition(TranscriptWindow.page(in: longTurn) == longTurn)
+        precondition(TranscriptWindow.page(in: []).isEmpty)
+
+        // A reconnect keeps the whole visit. A reopen can patch only the
+        // suffix the client actually retained, even with different budgets.
+        let pages = TranscriptPages()
+        let stream = TranscriptStream(taskID: "media", subscription: pages.subscribe())
+        var visible: [TranscriptMessage] = []
+        let latest = stream.update(history)!
+        precondition(pages.apply(latest, to: &visible))
+        let earlier = stream.update(history, earlier: true)!
+        precondition(pages.apply(earlier, to: &visible) && visible.count > 7)
+        stream.close(disconnected: true)
+        visible = pages.close(visible)
+        precondition(visible.count == 7)
+        let encoded = try HostCodec.encode(pages.subscribe(), binary: true)
+        let request = try HostCodec.decode(TranscriptSubscription.self, from: encoded, binary: true)
+        precondition(request.cachedRevision == nil && request.cachedPage?.count == 7)
+        let reopened = TranscriptStream(taskID: "media", subscription: request)
+        let unchanged = reopened.update(history)!
+        guard case .current = unchanged.change else { fatalError("Trimmed cache retransmitted") }
+        precondition(pages.apply(unchanged, to: &visible))
+        // Older clients do not say how much of the closed chat they retained.
+        let legacy = TranscriptStream(taskID: "media", subscription: .init(cachedRevision: earlier.revision))
+        guard case .snapshot = legacy.update(history)?.change else { fatalError("Unknown cache patched") }
+    }
+
     static func main() throws {
         checkScrollPolicy()
+        try checkPageBudgets()
         let pages = TranscriptPages()
         let topic = HostTopic.transcript(taskID: "chat")
         var history = (0..<2000).map(message)
@@ -50,7 +116,12 @@ enum TranscriptPageTests {
         }
         func open() {
             connection.subscribe(topic, transcript: pages.subscribe())
+            precondition(pages.refreshing && !pages.canLoadEarlier)
+            if let stale = updates.last {
+                precondition(pages.apply(stale, to: &visible) && pages.refreshing)
+            }
             publish()
+            precondition(!pages.refreshing)
         }
 
         open()
@@ -132,9 +203,15 @@ enum TranscriptPageTests {
 
         let legacy = TranscriptPages()
         precondition(legacy.legacyPage(history).count == 60)
+        _ = legacy.subscribe()
+        precondition(legacy.hasEarlier && !legacy.canLoadEarlier)
+        precondition(legacy.legacyPage(history).count == 60 && legacy.canLoadEarlier)
         precondition(legacy.legacyPage(history, earlier: true).count == 120)
         precondition(legacy.legacyPage(history + [message(2104)]).count == 121)
         precondition(legacy.legacyPage([]).isEmpty && !legacy.hasEarlier)
+        _ = pages.subscribe()
+        _ = pages.close(visible)
+        precondition(!pages.refreshing && !pages.canLoadEarlier)
         print("Transcript pagination tests passed")
     }
 }

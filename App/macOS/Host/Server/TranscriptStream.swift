@@ -41,6 +41,18 @@ final class TranscriptStream {
         Self.recent.setObject(Recent(taskID: taskID, messages: retained), forKey: revision as NSUUID, cost: retained.count)
     }
 
+    private func cachedBase() -> (UUID, [TranscriptMessage])? {
+        let key = window == nil ? subscription.cachedPage?.revision : subscription.cachedRevision
+        guard let key, let cached = Self.recent.object(forKey: key as NSUUID),
+              cached.taskID == taskID else { return nil }
+        if let window {
+            guard window.count == cached.messages.count else { return nil }
+            return (key, cached.messages)
+        }
+        guard let count = subscription.cachedPage?.count, count >= 0, count <= cached.messages.count else { return nil }
+        return (key, Array(cached.messages.suffix(count)))
+    }
+
     func update(_ messages: [TranscriptMessage], earlier: Bool = false) -> TranscriptUpdate? {
         let page = TranscriptWindow.page(in: messages, resuming: window, earlier: earlier)
         let earlierCount = messages.count - page.count
@@ -48,10 +60,7 @@ final class TranscriptStream {
         if let sent {
             change = .init(from: sent, to: page)
             if case .current = change, window?.earlierCount == earlierCount { return nil }
-        } else if let key = subscription.cachedRevision,
-                  let cached = Self.recent.object(forKey: key as NSUUID),
-                  cached.taskID == taskID, window == nil || window?.count == cached.messages.count {
-            let previous = window == nil ? TranscriptWindow.page(in: cached.messages) : cached.messages
+        } else if let (key, previous) = cachedBase() {
             change = .init(from: previous, to: page)
             revision = key
         } else {

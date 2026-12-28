@@ -12,7 +12,7 @@ struct EarlierMessagesButton: View {
         Button("Load Earlier Messages", action: load)
             .buttonStyle(.borderless)
             .font(.callout)
-            .disabled(loading || !host.isConnected)
+            .disabled(!host.canLoadEarlierMessages(in: taskID))
             .opacity(loading ? 0 : 1)
             .overlay {
                 if loading { ProgressView().controlSize(.small) }
@@ -26,7 +26,7 @@ struct EarlierMessagesButton: View {
     }
 
     private func load() {
-        guard host.isConnected, !host.isLoadingEarlierMessages(in: taskID) else { return }
+        guard host.canLoadEarlierMessages(in: taskID) else { return }
         pin.isPinned = false
         pin.endChecks = 0
         Task { await host.loadEarlierMessages(in: taskID) }

@@ -47,9 +47,14 @@ final class ClaudeDaemonClient {
         return kinds.allSatisfy { ["local_bash", "artifact_watch"].contains($0) || $0.hasPrefix("monitor_") }
     }
 
-    /// Whether the job reports subagents, shells or other work still running, as Claude saves it.
-    nonisolated func hasWorkInFlight(jobID: String) -> Bool {
-        (((try? jobState(jobID: jobID))?["inFlight"] as? [String: Any])?["tasks"] as? Int ?? 0) > 0
+    /// A permission prompt can coexist with an unrelated blocked state (login or quota).
+    /// In that case trust the CLI's explicit dialog but don't present the error as its contents.
+    nonisolated func terminalPrompt(jobID: String, waitingFor: String?) -> String? {
+        guard let state = try? jobState(jobID: jobID), state["tempo"] as? String == "blocked",
+              state["state"] as? String != "blocked",
+              let needs = (state["needs"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines),
+              !needs.isEmpty else { return waitingFor }
+        return needs
     }
 
     /// Changes the options Claude restarts a job with, which `claude respawn` applies.

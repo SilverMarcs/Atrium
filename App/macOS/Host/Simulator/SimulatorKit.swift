@@ -8,9 +8,6 @@ import Foundation
 /// Loading and lookup follow serve-sim (https://github.com/EvanBacon/serve-sim,
 /// Apache-2.0), adapted for Diffs.
 nonisolated enum SimulatorKit {
-    /// Whether the frameworks loaded, which needs Xcode.
-    static var isAvailable: Bool { serviceContext != nil }
-
     /// The selected Xcode's Developer folder, as `xcode-select -p` prints it.
     static let developerDir: String = {
         let fallback = "/Applications/Xcode.app/Contents/Developer"
@@ -55,18 +52,29 @@ nonisolated enum SimulatorKit {
     }
 
     /// Every simulator in Xcode's set, booted ones first, then by name.
-    /// CoreSimulator can hold its lock for seconds while one shuts down, so
-    /// call this off the main thread.
-    static func devices() -> [SimulatorDevice] {
-        simDevices.compactMap(SimulatorDevice.init(device:)).sorted {
+    /// Both first use and enumeration can block on CoreSimulator's locks.
+    @concurrent
+    static func devices() async -> (available: Bool, devices: [SimulatorDevice]) {
+        guard serviceContext != nil else { return (false, []) }
+        let devices = simDevices.compactMap(SimulatorDevice.init(device:)).sorted {
             ($0.state == .booted ? 0 : 1, $0.family.order, $0.name, $0.runtime)
                 < ($1.state == .booted ? 0 : 1, $1.family.order, $1.name, $1.runtime)
         }
+        return (true, devices)
     }
 
-    /// The `SimDevice` with this UDID.
-    static func simDevice(udid: String) -> NSObject? {
-        simDevices.first { ($0.value(forKey: "UDID") as? NSUUID)?.uuidString == udid }
+    /// CoreSimulator owns the live SimDevice. Hand it to the main actor together
+    /// with the metadata read during lookup, even for opens before the first list.
+    struct AppleDevice: @unchecked Sendable {
+        let handle: NSObject
+        let device: SimulatorDevice
+    }
+
+    @concurrent
+    static func lookup(udid: String) async -> AppleDevice? {
+        guard let handle = simDevices.first(where: { ($0.value(forKey: "UDID") as? NSUUID)?.uuidString == udid }),
+              let device = SimulatorDevice(device: handle) else { return nil }
+        return AppleDevice(handle: handle, device: device)
     }
 
     /// `xcrun simctl` with these arguments, for the Xcode the frameworks load from.

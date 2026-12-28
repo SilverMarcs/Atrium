@@ -115,6 +115,7 @@ final class HostServer {
     @ObservationIgnored private let secrets: SecretRequests
     /// What Settings → Integrations turns on, which stays with this Mac's host.
     @ObservationIgnored let integrationSettings = IntegrationSettings()
+    let agentLoad = AgentLoad()
     @ObservationIgnored private let antigravity: AntigravityAgentAdapter
     @ObservationIgnored private let tasksFeed: TasksFeed
     @ObservationIgnored private var feeds: [HostTopic: any TopicFeed] = [:]
@@ -153,10 +154,12 @@ final class HostServer {
         let instructions = AgentInstructions(projectFolders: { directory in store.folders(forDirectory: directory) })
         let antigravity = AntigravityAgentAdapter(bridge: bridge, instructions: instructions)
         self.antigravity = antigravity
-        integrations = AgentIntegrationStore(adapters: [
-            CodexAgentAdapter(bridge: bridge, instructions: instructions), ClaudeAgentAdapter(bridge: bridge, instructions: instructions),
-            antigravity,
-        ], settings: integrationSettings)
+        let codex = CodexAgentAdapter(bridge: bridge, instructions: instructions)
+        let claude = ClaudeAgentAdapter(bridge: bridge, instructions: instructions)
+        integrations = AgentIntegrationStore(adapters: [codex, claude, antigravity], settings: integrationSettings)
+        agentLoad.start {
+            claude.workerPIDs + [codex.serverPID, antigravity.serverPID].compactMap { $0 }
+        }
         sessions = TaskSessionController(integrations: integrations)
         orchestrator = Orchestrator(integrations: integrations, directory: bridge.storage)
         queue = PromptQueue(integrations: integrations, file: bridge.storage.appending(path: "queued-prompts.json"))
@@ -590,14 +593,17 @@ final class HostServer {
     private func subscribe(_ connection: ServerConnection, to topic: HostTopic,
                            transcript: TranscriptSubscription? = nil) -> HostReply {
         guard let feed = feed(for: topic) else { return .failed(message: "That’s no longer available on this host.") }
+        let alreadyFollowing = connection.topics.contains(topic)
         connection.subscribe(topic, transcript: transcript)
         if let current = feed.current { connection.deliver(current, for: topic) }
         feed.refresh()
         switch topic {
-        case .tasks where !isLoadingInitialTasks && connection.device?.kind != .agent:
-            tasksFeed.refreshPullRequests()
+        // A notification can request another snapshot just to validate its
+        // destination. Keep Git discovery off the transcript delivery path.
+        case .tasks where !alreadyFollowing && !isLoadingInitialTasks && connection.device?.kind != .agent:
+            Task(priority: .utility) { [tasksFeed] in tasksFeed.refreshPullRequests() }
         case .transcript(let taskID):
-            tasksFeed.refreshPullRequests(taskID: taskID)
+            Task(priority: .utility) { [tasksFeed] in tasksFeed.refreshPullRequests(taskID: taskID) }
         default:
             break
         }

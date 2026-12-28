@@ -59,6 +59,7 @@ final class AppModel {
 
     @ObservationIgnored private var projects: [WorkspaceRef: Project] = [:]
     @ObservationIgnored private let server: HostServer
+    var throttledAgentProcesses: Int { server.agentLoad.count }
 
     /// The app delegate reaches the app through this for notification taps.
     static private(set) weak var shared: AppModel?

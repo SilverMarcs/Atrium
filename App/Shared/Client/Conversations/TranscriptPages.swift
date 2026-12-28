@@ -8,18 +8,29 @@ import Observation
 final class TranscriptPages {
     var visit: UUID?
     var hasEarlier: Bool { (window?.earlierCount ?? 0) > 0 }
-    var loading = false
+    var canLoadEarlier: Bool { hasEarlier && !refreshing && !loadingEarlier }
+    var loadingEarlier = false
+    /// The subscribe reply only acknowledges the request. The first update
+    /// (including an unchanged revision) finishes the refresh.
+    private(set) var refreshing = false
     @ObservationIgnored private(set) var subscription: UUID?
     @ObservationIgnored private var revision: UUID?
+    @ObservationIgnored private var retainedCount = 0
     private var window: TranscriptWindow?
     /// Only for older hosts which always send their entire transcript.
     @ObservationIgnored private(set) var legacy: [TranscriptMessage]?
 
     func subscribe() -> TranscriptSubscription {
-        let request = TranscriptSubscription(window: window, cachedRevision: revision)
+        var request = TranscriptSubscription(window: window)
+        if window == nil, let revision {
+            request.cachedPage = .init(revision: revision, count: retainedCount)
+        } else {
+            request.cachedRevision = revision
+        }
         subscription = request.id
         legacy = nil
-        loading = false
+        loadingEarlier = false
+        refreshing = true
         return request
     }
 
@@ -28,8 +39,11 @@ final class TranscriptPages {
         subscription = nil
         window = nil
         legacy = nil
-        loading = false
-        return TranscriptWindow.page(in: messages)
+        loadingEarlier = false
+        refreshing = false
+        let page = TranscriptWindow.page(in: messages)
+        retainedCount = page.count
+        return page
     }
 
     func apply(_ update: TranscriptUpdate, to messages: inout [TranscriptMessage]) -> Bool {
@@ -38,12 +52,14 @@ final class TranscriptPages {
             revision = nil
             return false
         }
+        refreshing = false
         revision = update.revision
         window = TranscriptWindow(messages, earlierCount: update.earlierCount)
         return true
     }
 
     func legacyPage(_ messages: [TranscriptMessage], earlier: Bool = false) -> [TranscriptMessage] {
+        refreshing = false
         legacy = messages
         revision = nil
         let page = TranscriptWindow.page(in: messages, resuming: window, earlier: earlier)

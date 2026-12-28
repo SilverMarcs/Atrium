@@ -82,6 +82,7 @@ final class HostClient: Identifiable {
     var listedSkills: [SkillScope: [AgentSkill]] = [:]
     let conversations = ConversationStore()
     private let transcriptPages = KeyedState<TranscriptPages>()
+    let loadingPosters = KeyedState<Int>()
     /// Why a followed conversation couldn't be loaded, by task.
     private(set) var transcriptErrors: [String: String] = [:]
     /// New tasks opened on this device, by draft ID. One stays after its first
@@ -472,36 +473,45 @@ final class HostClient: Identifiable {
     private func subscribe(_ topic: HostTopic) {
         Task {
             guard (topicCounts[topic] ?? 0) > 0 else { return }
-            guard case .transcript(let id) = topic, let pages = transcriptPages[id],
-                  isLocal || (hello?.protocolVersion ?? 0) >= HostProtocol.transcriptPagingVersion else {
+            guard case .transcript(let id) = topic, let pages = transcriptPages[id] else {
                 _ = try? await request(.subscribe(topic))
                 return
             }
             let subscription = pages.subscribe()
+            transcriptErrors[id] = nil
             do {
-                _ = try await request(.followTranscript(taskID: id, subscription: subscription))
-            } catch HostClientError.rejected(let message) where pages.subscription == subscription.id {
-                transcriptErrors[id] = message
+                let paging = isLocal || (hello?.protocolVersion ?? 0) >= HostProtocol.transcriptPagingVersion
+                _ = try await request(paging ? .followTranscript(taskID: id, subscription: subscription) : .subscribe(topic))
             } catch {
-                // Reconnection resubscribes every active view.
+                guard pages.subscription == subscription.id, isConnected else { return }
+                transcriptErrors[id] = error.localizedDescription
             }
         }
     }
 
+    func isRefreshingTranscript(in taskID: String) -> Bool {
+        guard let pages = transcriptPages[taskID], pages.visit != nil, transcriptErrors[taskID] == nil else { return false }
+        return state == .connecting || (isConnected && pages.refreshing)
+    }
+
     func transcriptVisit(in taskID: String) -> UUID? { transcriptPages[taskID]?.visit }
     func hasEarlierMessages(in taskID: String) -> Bool { transcriptPages[taskID]?.hasEarlier == true }
-    func isLoadingEarlierMessages(in taskID: String) -> Bool { transcriptPages[taskID]?.loading == true }
+    func isLoadingEarlierMessages(in taskID: String) -> Bool { transcriptPages[taskID]?.loadingEarlier == true }
+
+    func canLoadEarlierMessages(in taskID: String) -> Bool {
+        isConnected && transcriptPages[taskID]?.canLoadEarlier == true
+    }
 
     func loadEarlierMessages(in taskID: String) async {
-        guard let pages = transcriptPages[taskID], pages.hasEarlier, !pages.loading else { return }
+        guard let pages = transcriptPages[taskID], canLoadEarlierMessages(in: taskID) else { return }
         if let legacy = pages.legacy {
             conversations.transcripts[taskID] = pages.legacyPage(legacy, earlier: true)
             conversations.reconcile(taskID: taskID)
             return
         }
-        guard isConnected, let subscription = pages.subscription else { return }
-        pages.loading = true
-        defer { if pages.subscription == subscription { pages.loading = false } }
+        guard let subscription = pages.subscription else { return }
+        pages.loadingEarlier = true
+        defer { if pages.subscription == subscription { pages.loadingEarlier = false } }
         do {
             _ = try await request(.earlierTranscript(taskID: taskID, subscription: subscription))
         } catch {

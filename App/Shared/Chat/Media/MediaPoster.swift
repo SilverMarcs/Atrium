@@ -9,14 +9,18 @@ import UniformTypeIdentifiers
 enum MediaPoster {
     /// The poster, or nil once the file is gone, which shows its caption as
     /// an image that couldn't load.
-    nonisolated static func data(for source: MediaSource, in media: ChatMedia?, maxPixelSize: Int, displayScale: CGFloat) async -> Data? {
+    @MainActor static func data(for source: MediaSource, in media: ChatMedia?, maxPixelSize: Int, displayScale: CGFloat) async -> Data? {
         switch source.playback {
         case .video:
+            // The transcript can arrive before any of its preview frames.
+            // One indicator covers overlapping loads and shared requests.
+            if let media { media.host.loadingPosters[media.taskID, default: 0] += 1 }
+            defer { if let media { media.host.loadingPosters[media.taskID, default: 0] -= 1 } }
             guard let frame = await frame(of: source, in: media, maxPixelSize: maxPixelSize) else { return nil }
-            return await withPlayButton(frame)
+            return withPlayButton(frame)
         case .audio:
             guard await isAvailable(source, in: media) else { return nil }
-            return await audioCard(named: source.fileName, scale: displayScale)
+            return audioCard(named: source.fileName, scale: displayScale)
         case nil:
             return nil
         }
@@ -42,7 +46,7 @@ enum MediaPoster {
     private nonisolated static let audioCardSize = CGSize(width: 300, height: 68)
 
     /// The host draws a frame of its own files; a video on the web is read here.
-    private nonisolated static func frame(of source: MediaSource, in media: ChatMedia?, maxPixelSize: Int) async -> CGImage? {
+    @concurrent private static func frame(of source: MediaSource, in media: ChatMedia?, maxPixelSize: Int) async -> CGImage? {
         switch source {
         case .host(let path):
             guard let data = await media?.image(atPath: path, maxPixelSize: maxPixelSize),

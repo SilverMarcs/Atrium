@@ -21,6 +21,8 @@ struct ConversationTurns {
     /// The call the running turn's reply ended with, while nothing came after
     /// it: no note since, and no prompt on its way.
     let latestToolCall: TranscriptToolCall?
+    /// A trailing tool run shows progress in the reply itself.
+    let toolStatus: AgentThreadStatus?
     /// Each finished turn's replies. They're judged only once a reply of
     /// theirs shows, so an update of a long chat doesn't judge all its history.
     private let finishedTurns: [[TranscriptMessage]]
@@ -66,8 +68,10 @@ struct ConversationTurns {
         self.replyTurns = replyTurns
         self.replyWakes = replyWakes
         let running = messages[start...]
-        latestToolCall = isRunning && pendingPrompts.isEmpty && running.last?.role == .assistant
-            ? running.last?.blocks.last?.latestToolCall : nil
+        let last = isRunning && pendingPrompts.isEmpty && running.last?.role == .assistant
+            ? running.last?.blocks.last : nil
+        latestToolCall = last?.latestToolCall
+        toolStatus = (last?.toolCount ?? 0) > 0 ? status : nil
     }
 
     /// Antigravity and older hosts lack launch IDs. Only use a whole command
@@ -90,7 +94,7 @@ struct ConversationTurns {
 
     /// What of `reply` sits in its steps, and where the agent woke up again.
     func outline(of reply: TranscriptMessage) -> ReplyOutline {
-        ReplyOutline(endsInFooter: latestToolCall != nil && messages.last?.id == reply.id,
+        ReplyOutline(toolStatus: messages.last?.id == reply.id ? toolStatus : nil,
                      progressIDs: progressIDs(in: reply), wakeIDs: replyWakes[reply.id] ?? [])
     }
 
