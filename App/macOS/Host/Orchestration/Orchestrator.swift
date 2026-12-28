@@ -435,7 +435,12 @@ final class Orchestrator {
     /// back to anything stopped, so a stop never wakes anyone.
     func stop(_ thread: AgentThread) async throws {
         // The session stops first: one that can't carries on as it was.
-        if thread.status.isWorking { try await integrations.interrupt(thread) }
+        if thread.status.isWorking {
+            try await integrations.interrupt(thread)
+        } else if thread.provider == .claude, thread.status == .failed, !thread.isSubagent {
+            // A failed Claude turn (e.g. login expired) can leave shells in its worker.
+            try await integrations.endBackgroundWork(thread)
+        }
         store.turns[thread.id] = nil
         var stopped: Set<String> = [thread.id]
         for below in descendants(of: thread.id) {

@@ -338,9 +338,15 @@ final class ClaudeAgentAdapter: AgentProviderAdapter {
     }
 
     func openConversation(_ thread: AgentThread) async throws {
+        _ = try await connect(to: thread, resumeIfNeeded: false)
+    }
+
+    /// Reading history or stopping a turn may attach to a running job, but must
+    /// never restart one. Check the worker even if the chat still looks active.
+    private func connect(to thread: AgentThread, resumeIfNeeded: Bool) async throws -> String? {
         // A subagent is read from its file and a side chat lives here, so neither has a conversation to open.
-        guard !thread.isSubagent else { return }
-        guard !thread.isSideChat else { _ = try sideChat(thread); return }
+        guard !thread.isSubagent else { return nil }
+        guard !thread.isSideChat else { _ = try sideChat(thread); return nil }
         guard UUID(uuidString: thread.sessionID) != nil else { throw IntegrationError(message: "Invalid Claude session identifier.") }
         _ = try await bridge.start()
         let sessions = try await listBackgroundSessions()
@@ -348,16 +354,19 @@ final class ClaudeAgentAdapter: AgentProviderAdapter {
         if let existing = sessions.first(where: { $0.kind == "background" && $0.sessionID == thread.sessionID && $0.isRunning }) {
             session = existing
         } else {
+            guard resumeIfNeeded else { return nil }
             session = try await startBackgroundSession(directory: thread.directory, instructions: instructions.text(directory: thread.directory), resuming: thread.sessionID)
         }
         guard let id = session.id else { throw IntegrationError(message: "Claude did not provide a background identifier.") }
         backgroundIDs[thread.sessionID] = id
         backgroundSessions[thread.sessionID] = session
+        reconcileTerminalPrompt(session)
         if try await hasHooks(jobID: id) {
             liveStatuses[thread.sessionID] = session.shownStatus
             _ = try await liveTranscript(thread.sessionID)
         }
         subscribe(sessionID: thread.sessionID, jobID: id)
+        return id
     }
 
     func sendPrompt(_ text: String, images: [URL], to thread: AgentThread) async throws {
@@ -366,8 +375,7 @@ final class ClaudeAgentAdapter: AgentProviderAdapter {
             let sideChat = try sideChat(thread)
             return try sideChat.ask(text, options: sideQuestionOptions(about: sessionID, model: sideChat.thread.model))
         }
-        try await openConversation(thread)
-        guard let id = backgroundIDs[thread.sessionID] else { throw IntegrationError(message: "Claude is not connected.") }
+        guard let id = try await connect(to: thread, resumeIfNeeded: true) else { throw IntegrationError(message: "Claude is not connected.") }
         // A chat without hooks still takes the prompt; its turn shows from history once saved.
         // One without Diffs’ tools gets them too, once it isn't busy.
         let missing = try await missingLaunchOptions(jobID: id)
@@ -492,8 +500,14 @@ final class ClaudeAgentAdapter: AgentProviderAdapter {
 
     func interrupt(_ thread: AgentThread) async throws {
         if thread.isSideChat { return try sideChat(thread).cancel() }
-        try await openConversation(thread)
-        guard let id = backgroundIDs[thread.sessionID] else { return }
+        // Escape only dismisses the front dialog. A waiting job can have several
+        // subagents asking at once, and any one of them can wake its parent.
+        if thread.status == .waiting || needsInput(thread.sessionID) {
+            try await stopJob(of: thread.sessionID)
+            onEvent?(.threadUpdated(sessionID: thread.sessionID, update: AgentThreadUpdate(status: .stopped)))
+            return
+        }
+        guard let id = try await connect(to: thread, resumeIfNeeded: false) else { return }
         try await daemon.interrupt(jobID: id)
         // No hook tells of an interruption.
         if liveStatuses[thread.sessionID]?.isWorking == true {
@@ -517,13 +531,12 @@ final class ClaudeAgentAdapter: AgentProviderAdapter {
     }
 
     func changeSettings(_ change: AgentSettingsChange, of thread: AgentThread) async throws {
-        try await openConversation(thread)
+        guard let id = try await connect(to: thread, resumeIfNeeded: true) else { return }
         if case .permissionMode(let mode) = change {
             pendingPermissionModes[thread.sessionID] = mode
             onEvent?(.threadInvalidated(sessionID: thread.sessionID))
             return try await switchPermissionMode(of: thread.sessionID)
         }
-        guard let id = backgroundIDs[thread.sessionID] else { return }
         for command in slashCommands(for: change, of: thread) { try await daemon.reply(command, jobID: id) }
         onEvent?(.threadInvalidated(sessionID: thread.sessionID))
     }
@@ -695,8 +708,7 @@ final class ClaudeAgentAdapter: AgentProviderAdapter {
         guard UUID(uuidString: thread.sessionID) != nil else {
             throw IntegrationError(message: "Invalid Claude session identifier.")
         }
-        try await openConversation(thread)
-        guard let id = backgroundIDs[thread.sessionID] else { throw IntegrationError(message: "Claude is not connected.") }
+        guard let id = try await connect(to: thread, resumeIfNeeded: true) else { throw IntegrationError(message: "Claude is not connected.") }
         return AgentLaunch(executable: "claude", arguments: ["attach", id])
     }
 
@@ -705,17 +717,21 @@ final class ClaudeAgentAdapter: AgentProviderAdapter {
     }
 
     private func stopJob(of sessionID: String) async throws {
+        awaitingHooks[sessionID] = nil
+        pendingPermissionModes[sessionID] = nil
+        let sessions = try await listBackgroundSessions()
+        if let session = sessions.first(where: { $0.kind == "background" && $0.sessionID == sessionID }),
+           let id = session.id, let pid = session.pid {
+            // Keep outstanding decisions alive until the worker has actually stopped.
+            _ = try await IntegrationProcess.run("claude", arguments: ["stop", id])
+            try await AgentProcessExit.wait(for: pid)
+        }
         closeSubscription(sessionID)
         endTurn(sessionID: sessionID)
         live[sessionID] = nil
         unsavedTurns[sessionID] = nil
         outgoing[sessionID] = nil
         liveStatuses[sessionID] = nil
-        let sessions = try await listBackgroundSessions()
-        guard let session = sessions.first(where: { $0.kind == "background" && $0.sessionID == sessionID }),
-              let id = session.id else { return }
-        _ = try await IntegrationProcess.run("claude", arguments: ["stop", id])
-        if let pid = session.pid { try await AgentProcessExit.wait(for: pid) }
         try await refreshBackgroundSessions()
     }
 
@@ -851,10 +867,7 @@ final class ClaudeAgentAdapter: AgentProviderAdapter {
         let data = try await IntegrationProcess.run("claude", arguments: ["agents", "--json", "--all"])
         return try JSONDecoder().decode([ClaudeBackgroundSession].self, from: data).map { session in
             var session = session
-            // Busy outside a working turn is a new turn whose state hasn't caught up, or work the turn left running.
-            if session.status == "busy", session.state != "working", let id = session.id {
-                session.isBusyOnlyWithShells = daemon.runsOnlyShellsBetweenTurns(jobID: id)
-            }
+            session.readJobState(from: daemon)
             return session
         }
     }
@@ -878,22 +891,24 @@ final class ClaudeAgentAdapter: AgentProviderAdapter {
         for (sessionID, id) in expectedIDs where backgroundIDs[sessionID] == id && !presentIDs.contains(sessionID) {
             backgroundSessions[sessionID] = nil
             backgroundIDs[sessionID] = nil
+            setTerminalPrompt(nil, sessionID: sessionID)
             onEvent?(.threadUpdated(sessionID: sessionID, update: AgentThreadUpdate(status: .unknown)))
         }
         for session in sessions where session.kind == "background" {
             guard let sessionID = session.sessionID, let id = session.id else { continue }
             backgroundIDs[sessionID] = id
             let previous = backgroundSessions.updateValue(session, forKey: sessionID)
+            reconcileTerminalPrompt(session)
             // Only a turn seen ending, as a listing can predate the turn a prompt just started.
-            if previous?.threadStatus == .processing, session.threadStatus != .processing, session.threadStatus != .waiting,
-               let thread = awaitingHooks.removeValue(forKey: sessionID) {
-                Task { _ = await connectHooks(to: thread, jobID: id) }
-            }
-            if previous?.threadStatus == .processing, session.threadStatus != .processing, session.threadStatus != .waiting {
-                switchPermissionModeLater(of: sessionID)
+            if previous?.threadStatus.isWorking == true, !session.threadStatus.isWorking {
+                if let thread = awaitingHooks.removeValue(forKey: sessionID), session.isRunning {
+                    Task { _ = await connectHooks(to: thread, jobID: id) }
+                }
+                if session.isRunning { switchPermissionModeLater(of: sessionID) }
             }
             guard previous != session else { continue }
-            onEvent?(.threadUpdated(sessionID: sessionID, update: AgentThreadUpdate(status: session.shownStatus)))
+            let status = conversationStatus(session.shownStatus, sessionID: sessionID)
+            onEvent?(.threadUpdated(sessionID: sessionID, update: AgentThreadUpdate(status: status)))
             onEvent?(.threadInvalidated(sessionID: sessionID))
         }
         await refreshBackgroundShells()
@@ -948,52 +963,49 @@ final class ClaudeAgentAdapter: AgentProviderAdapter {
     }
 
     private func receiveBackground(_ data: Data, sessionID: String) {
-        // The daemon's record can stay "active" after a turn ends, so its snapshot is skipped and
-        // chats without our hooks take their status from `claude agents` instead.
         guard let event = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
-              let type = event["type"] as? String, type != "stream", type != "snapshot" else { return }
-        guard live[sessionID] != nil else { return requestStatusRefresh() }
+              let type = event["type"] as? String, type != "stream" else { return }
         let state = event["record"] as? [String: Any] ?? event["patch"] as? [String: Any] ?? [:]
+        // A blocked patch can omit the dialog, or mean a login or usage limit.
+        // Use the same current listing as on relaunch, even mid-turn without a Start hook.
+        if type != "settled", state["tempo"] as? String == "blocked" {
+            if !hasDecision(sessionID) { requestStatusRefresh() }
+            return
+        }
+        // The daemon's snapshot can stay "active" after a turn ends.
+        guard type != "snapshot" else { return }
+        guard live[sessionID] != nil else { return requestStatusRefresh() }
+        if type == "settled" || state["tempo"] != nil { setTerminalPrompt(nil, sessionID: sessionID) }
         let status: AgentThreadStatus?
-        // A blocked state Claude guesses from the reply's wording, which carries
-        // `state: "blocked"`, asks for nothing more than a reply, so only a dialog's waits.
         if type == "settled" {
+            runningTurns.remove(sessionID)
+            resolveDecisions(sessionID: sessionID)
             status = event["outcome"] as? String == "done" ? .done : .stopped
-        } else if state["tempo"] as? String == "blocked" { status = state["state"] as? String == "blocked" ? nil : .waiting }
-        else if state["state"] as? String == "done" { status = .done }
+        } else if state["state"] as? String == "done" { status = .done }
         else if state["state"] as? String == "failed" { status = .failed }
         else if state["state"] as? String == "stopped" { status = .stopped }
         else if state["tempo"] as? String == "idle" { status = .idle }
         else if state["tempo"] as? String == "active" { status = .processing }
         else { status = nil }
-        if let status {
-            let status = conversationStatus(status, sessionID: sessionID)
-            liveStatuses[sessionID] = status
-            onEvent?(.threadUpdated(sessionID: sessionID, update: AgentThreadUpdate(status: status)))
-        }
-        if type == "settled" {
-            runningTurns.remove(sessionID)
-            resolveDecisions(sessionID: sessionID)
-        }
-        if type == "settled" || state["tempo"] != nil {
-            // Claude reports a dialog no hook carries, such as computer use asking for macOS
-            // permissions, only as being blocked on what it needs, leaving the job's state as
-            // it was. Claude also reads its replies for questions to the user and reports
-            // those as a blocked state, which can come in before the turn's Stop hook does;
-            // the chat answers them with a reply.
-            let needs = (state["needs"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
-            let waitsInTerminal = state["tempo"] as? String == "blocked" && state["state"] as? String != "blocked"
-                && !needs.isEmpty && waitsForTerminal(sessionID)
-            setTerminalPrompt(waitsInTerminal ? needs : nil, sessionID: sessionID)
-        }
+        if let status { reportStatus(status, sessionID: sessionID) }
     }
 
-    /// Whether a blocked session can only be waiting on its terminal: a turn, or work such as
-    /// a background subagent, is running and no request it raised through a hook is waiting here.
-    private func waitsForTerminal(_ sessionID: String) -> Bool {
-        guard !decisions.values.contains(where: { $0.sessionID == sessionID }) else { return false }
-        // The daemon's events don't carry the job's work, so its saved record is read.
-        return runningTurns.contains(sessionID) || backgroundIDs[sessionID].map { daemon.hasWorkInFlight(jobID: $0) } == true
+    private func hasDecision(_ sessionID: String) -> Bool {
+        decisions.values.contains { $0.sessionID == sessionID }
+    }
+
+    private func needsInput(_ sessionID: String) -> Bool {
+        hasDecision(sessionID) || terminalPrompts[sessionID] != nil || pendingTerminalPrompts[sessionID] != nil
+    }
+
+    /// A relaunch misses the original blocked event. Older workers can already
+    /// have fallen back to their terminal and have no native hook left to retry.
+    private func reconcileTerminalPrompt(_ session: ClaudeBackgroundSession) {
+        guard let id = session.sessionID, !hasDecision(id) else { return }
+        // A dialog can appear and close while the live stream is disconnected.
+        // During either transition, defer to the worker's current status.
+        if session.terminalPrompt != nil || liveStatuses[id] == .waiting { liveStatuses[id] = nil }
+        setTerminalPrompt(session.terminalPrompt, sessionID: id)
     }
 
     /// Shows what the session waits for in its terminal as a request Diffs can't answer.
@@ -1012,7 +1024,7 @@ final class ClaudeAgentAdapter: AgentProviderAdapter {
             try? await Task.sleep(for: .seconds(1.5))
             guard let self, !Task.isCancelled else { return }
             self.pendingTerminalPrompts[sessionID] = nil
-            guard self.waitsForTerminal(sessionID) else { return }
+            guard !self.hasDecision(sessionID) else { return }
             self.showTerminalPrompt(prompt, sessionID: sessionID)
         }
         pendingTerminalPrompts[sessionID] = (prompt, task)
@@ -1052,8 +1064,16 @@ final class ClaudeAgentAdapter: AgentProviderAdapter {
             if toolCallSessions.count > 200 { toolCallSessions.removeAll() }
             toolCallSessions[toolUseID] = agentID.map { Self.subagentSessionID(sessionID, agentID: $0) } ?? sessionID
         }
-        // A subagent's approval is asked in its parent's chat, where it can outlast the parent's turn.
-        if let agentID, name == "PermissionRequest" {
+        // Handle decisions independently of transcript loading. After a reconnect
+        // Claude may already have saved the question in the last assistant message.
+        let asksQuestion = name == "PreToolUse" && event["tool_name"] as? String == "AskUserQuestion"
+        if name == "PermissionRequest" || asksQuestion {
+            if asksQuestion, agentID == nil, let transcript = try? await liveTranscript(sessionID),
+               let id = event["tool_use_id"] as? String, transcript.messages.last?.blocks.contains(where: { $0.id == id }) != true {
+                unsavedTurns[sessionID] = nil
+                transcript.tool(event)
+                onEvent?(.transcriptChanged(sessionID: sessionID))
+            }
             return try await requestDecision(event, sessionID: sessionID, eventName: name, agentID: agentID)
         }
         // Subagent messages must not be mistaken for the main conversation's text or questions.
@@ -1063,7 +1083,6 @@ final class ClaudeAgentAdapter: AgentProviderAdapter {
         if ["UserPromptSubmit", "MessageDisplay", "PreToolUse"].contains(name) { unsavedTurns[sessionID] = nil }
         switch name {
         case "UserPromptSubmit":
-            liveStatuses[sessionID] = .processing
             // Claude submits what arrives mid-turn too, such as a background command's notification.
             let isSteer = !runningTurns.insert(sessionID).inserted
             setTerminalPrompt(nil, sessionID: sessionID)
@@ -1076,29 +1095,20 @@ final class ClaudeAgentAdapter: AgentProviderAdapter {
             if let shown = pending.map({ (text: $0.displayText, relay: TranscriptRelay?.none) }) ?? ClaudeTranscript.prompt(text) {
                 transcript.prompt(shown.text, id: event["prompt_id"] as? String ?? UUID().uuidString, images: pending?.images ?? [], isSteer: isSteer, relay: shown.relay)
             }
-            onEvent?(.threadUpdated(sessionID: sessionID, update: AgentThreadUpdate(status: .processing, updatedAt: .now, startsNewTurn: true)))
+            reportStatus(.processing, sessionID: sessionID, startsNewTurn: true)
         case "MessageDisplay": transcript.display(event)
-        case "PreToolUse":
-            transcript.tool(event)
-            if event["tool_name"] as? String == "AskUserQuestion" {
-                onEvent?(.transcriptChanged(sessionID: sessionID))
-                return try await requestDecision(event, sessionID: sessionID, eventName: name)
-            }
-        case "PermissionRequest":
-            return try await requestDecision(event, sessionID: sessionID, eventName: name)
+        case "PreToolUse": transcript.tool(event)
         case "Stop":
-            liveStatuses[sessionID] = .done
             transcript.finish(event["last_assistant_message"] as? String ?? "")
             // This turn's Stop record is saved only after this hook returns, so the latest one saved now is older.
             unsavedTurns[sessionID] = UnsavedTurn(previousStop: try? await history.transcriptWithStop(sessionID)?.stop)
             endTurn(sessionID: sessionID, keepingSubagents: true)
-            onEvent?(.threadUpdated(sessionID: sessionID, update: AgentThreadUpdate(status: .done)))
+            reportStatus(.done, sessionID: sessionID)
             onEvent?(.threadInvalidated(sessionID: sessionID))
         case "StopFailure":
-            liveStatuses[sessionID] = .failed
             transcript.finish(event["last_assistant_message"] as? String ?? event["error_details"] as? String ?? "Claude could not complete this response.")
             endTurn(sessionID: sessionID, keepingSubagents: true)
-            onEvent?(.threadUpdated(sessionID: sessionID, update: AgentThreadUpdate(status: .failed)))
+            reportStatus(.failed, sessionID: sessionID)
         case "PostCompact": transcript.add(.compacted)
         default: break
         }
@@ -1107,7 +1117,7 @@ final class ClaudeAgentAdapter: AgentProviderAdapter {
         return Data("{}".utf8)
     }
 
-    private func requestDecision(_ event: [String: Any], sessionID: String, eventName: String, agentID: String? = nil) async throws -> Data {
+    private func requestDecision(_ event: [String: Any], sessionID: String, eventName: String, agentID: String?) async throws -> Data {
         let input = event["tool_input"] as? [String: Any] ?? [:]
         let tool = event["tool_name"] as? String ?? "Tool"
         let questions = (input["questions"] as? [[String: Any]] ?? []).compactMap { value -> AgentQuestion? in
@@ -1133,7 +1143,6 @@ final class ClaudeAgentAdapter: AgentProviderAdapter {
         return try await withTaskCancellationHandler {
             try await withCheckedThrowingContinuation { continuation in
                 decisions[id] = ClaudePendingDecision(sessionID: sessionID, agentID: agentID, eventName: eventName, input: encoded, continuation: continuation)
-                liveStatuses[sessionID] = .waiting
                 // Claude reports its own dialog for this request too, which this request answers.
                 setTerminalPrompt(nil, sessionID: sessionID)
                 onEvent?(.interactionRequested(request))
@@ -1141,8 +1150,10 @@ final class ClaudeAgentAdapter: AgentProviderAdapter {
             }
         } onCancel: {
             Task { @MainActor [weak self] in
-                self?.decisions.removeValue(forKey: id)?.continuation.resume(throwing: CancellationError())
-                self?.onEvent?(.interactionResolved(id: id))
+                guard let self, let pending = self.decisions.removeValue(forKey: id) else { return }
+                pending.continuation.resume(throwing: CancellationError())
+                self.onEvent?(.interactionResolved(id: id))
+                self.requestStatusRefresh()
             }
         }
     }
@@ -1164,17 +1175,19 @@ final class ClaudeAgentAdapter: AgentProviderAdapter {
         }
         let result = try JSONSerialization.data(withJSONObject: ["hookSpecificOutput": output])
         pending.continuation.resume(returning: result)
-        liveStatuses[pending.sessionID] = .processing
         onEvent?(.interactionResolved(id: interactionID))
-        onEvent?(.threadUpdated(sessionID: pending.sessionID, update: AgentThreadUpdate(status: .processing)))
+        reportStatus(.processing, sessionID: pending.sessionID)
+        // A second, terminal-only dialog may have been hidden by the native one.
+        if !hasDecision(pending.sessionID) { requestStatusRefresh() }
     }
 
     /// Nothing the turn waited for is still asked once it ends or stops. A turn that ends on
     /// its own keeps its background subagents' approvals, since those subagents run on.
     private func endTurn(sessionID: String, keepingSubagents: Bool = false) {
         runningTurns.remove(sessionID)
-        setTerminalPrompt(nil, sessionID: sessionID)
         resolveDecisions(sessionID: sessionID, keepingSubagents: keepingSubagents)
+        if !keepingSubagents { setTerminalPrompt(nil, sessionID: sessionID) }
+        else if needsInput(sessionID) { requestStatusRefresh() }
         switchPermissionModeLater(of: sessionID)
     }
 
@@ -1224,8 +1237,7 @@ final class ClaudeAgentAdapter: AgentProviderAdapter {
     }
 
     private func restartWithHooks(_ thread: AgentThread, jobID: String) async throws -> Bool {
-        guard let session = backgroundSessions[thread.sessionID],
-              session.threadStatus != .processing, session.threadStatus != .waiting else { return false }
+        guard backgroundSessions[thread.sessionID]?.canRestartForHooks == true, !needsInput(thread.sessionID) else { return false }
         var options = try daemon.launchOptions(jobID: jobID) + (try await missingLaunchOptions(jobID: jobID))
         // The chat's instructions as they are now: a job from before Diffs’
         // tools was told about the command-line client they replace.
@@ -1258,7 +1270,7 @@ final class ClaudeAgentAdapter: AgentProviderAdapter {
 
     private func isTurnRunning(_ sessionID: String) -> Bool {
         let status = liveStatuses[sessionID] ?? backgroundSessions[sessionID]?.threadStatus
-        return runningTurns.contains(sessionID) || status == .processing || status == .waiting
+        return runningTurns.contains(sessionID) || needsInput(sessionID) || status?.isWorking == true
     }
 
     /// Switches a session to the mode chosen for it, unless a turn is running,
@@ -1335,9 +1347,7 @@ final class ClaudeAgentAdapter: AgentProviderAdapter {
         if let launchSettings, launchSettings.endpoint == endpoint { return launchSettings.files }
         let events = ["UserPromptSubmit", "MessageDisplay", "Stop", "StopFailure", "SubagentStart", "SubagentStop", "PreCompact", "PostCompact"]
         let hook: [String: Any] = ["type": "http", "url": endpoint.url("claude"), "headers": ["Authorization": endpoint.authorization], "timeout": 600]
-        // Only questions and approvals hold the HTTP request open for a person.
-        var decisionHook = hook
-        decisionHook["timeout"] = 7 * 24 * 60 * 60
+        let decisionHook = try ClaudeDecisionHook.settings(bridge: bridge, endpoint: endpoint)
         var hooks: [String: [[String: Any]]] = Dictionary(uniqueKeysWithValues: events.map { ($0, [["hooks": [hook]]]) })
         hooks["PermissionRequest"] = [["hooks": [decisionHook]]]
         hooks["PreToolUse"] = [
@@ -1365,10 +1375,20 @@ final class ClaudeAgentAdapter: AgentProviderAdapter {
         (meta["claudecode/toolUseId"] as? String).flatMap { toolCallSessions.removeValue(forKey: $0) }
     }
 
+    /// Keep the underlying activity separate from the requests that take precedence over it.
+    private func reportStatus(_ status: AgentThreadStatus, sessionID: String, startsNewTurn: Bool = false) {
+        // A hook can reconnect before anyone opens this chat. Until then the
+        // job listing is the only source of subsequent activity changes.
+        if live[sessionID] != nil { liveStatuses[sessionID] = status }
+        let update = AgentThreadUpdate(status: conversationStatus(status, sessionID: sessionID),
+                                       updatedAt: startsNewTurn ? .now : nil, startsNewTurn: startsNewTurn)
+        onEvent?(.threadUpdated(sessionID: sessionID, update: update))
+    }
+
     /// Starting a worker is not starting a conversation turn, and a question or
     /// approval Diffs is holding outranks the worker's own activity.
     private func conversationStatus(_ status: AgentThreadStatus, sessionID: String) -> AgentThreadStatus {
-        if status == .processing, decisions.values.contains(where: { $0.sessionID == sessionID }) { return .waiting }
+        if needsInput(sessionID) { return .waiting }
         if status == .processing, live[sessionID]?.messages.isEmpty == true,
            outgoing[sessionID]?.isEmpty != false { return .idle }
         return status

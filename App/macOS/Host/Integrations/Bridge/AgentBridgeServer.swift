@@ -134,8 +134,12 @@ final class AgentBridgeServer {
 
     /// Writes a launch file only Diffs’ user can read, since it holds the endpoint's token.
     func writePrivateFile(_ object: [String: Any], named name: String) throws -> URL {
+        try writePrivateFile(JSONSerialization.data(withJSONObject: object, options: [.sortedKeys]), named: name)
+    }
+
+    func writePrivateFile(_ data: Data, named name: String) throws -> URL {
         let file = storage.appending(path: name)
-        try JSONSerialization.data(withJSONObject: object, options: [.sortedKeys]).write(to: file, options: .atomic)
+        try data.write(to: file, options: .atomic)
         try FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: file.path)
         return file
     }
