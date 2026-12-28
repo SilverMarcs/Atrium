@@ -200,6 +200,9 @@ struct SessionChatView: View {
           ProgressView()
         }
       }
+      .overlay(alignment: .bottom) {
+        if transcript != nil && !composerOnly { TranscriptProgress(item: item).id(item.id) }
+      }
       .modifier(JumpToLatest(enabled: transcript != nil && composer.messageEdit == nil && !composerOnly) {
         scrollToLatest(proxy, holding: nil)
       })

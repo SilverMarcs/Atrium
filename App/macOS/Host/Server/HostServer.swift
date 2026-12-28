@@ -593,14 +593,17 @@ final class HostServer {
     private func subscribe(_ connection: ServerConnection, to topic: HostTopic,
                            transcript: TranscriptSubscription? = nil) -> HostReply {
         guard let feed = feed(for: topic) else { return .failed(message: "That’s no longer available on this host.") }
+        let alreadyFollowing = connection.topics.contains(topic)
         connection.subscribe(topic, transcript: transcript)
         if let current = feed.current { connection.deliver(current, for: topic) }
         feed.refresh()
         switch topic {
-        case .tasks where !isLoadingInitialTasks && connection.device?.kind != .agent:
-            tasksFeed.refreshPullRequests()
+        // A notification can request another snapshot just to validate its
+        // destination. Keep Git discovery off the transcript delivery path.
+        case .tasks where !alreadyFollowing && !isLoadingInitialTasks && connection.device?.kind != .agent:
+            Task(priority: .utility) { [tasksFeed] in tasksFeed.refreshPullRequests() }
         case .transcript(let taskID):
-            tasksFeed.refreshPullRequests(taskID: taskID)
+            Task(priority: .utility) { [tasksFeed] in tasksFeed.refreshPullRequests(taskID: taskID) }
         default:
             break
         }

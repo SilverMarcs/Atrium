@@ -642,13 +642,33 @@ final class CodexAgentAdapter: AgentProviderAdapter {
     }
 
     func transcript(for thread: AgentThread) async throws -> [TranscriptMessage] {
-        // Codex may not send a subagent's events here, so its turns are read each time.
-        if thread.isSubagent {
-            try await connect()
-            return CodexTranscript.messages(fromTurns: try await turns(of: thread.sessionID))
+        let id = thread.sessionID
+        if thread.isSideChat {
+            try await openConversation(thread)
+            return conversations[id]?.messages ?? []
         }
-        try await openConversation(thread)
-        return conversations[thread.sessionID]?.messages ?? []
+        try await connect()
+        // Codex may not send a subagent's events here, so always read its turns.
+        if thread.isSubagent { return CodexTranscript.messages(fromTurns: try await turns(of: id)) }
+        // A settled chat only needs its saved history. An active
+        // chat attaches separately, so a short history can appear before
+        // workspace setup and thread/resume finish.
+        if let opening = openingConversations[id] {
+            if conversations[id] == nil,
+               let page = try? await turnPage(of: id, cursor: nil, limit: 10),
+               page.next == nil, !page.turns.isEmpty, openingConversations[id] != nil {
+                return CodexTranscript.messages(fromTurns: page.turns.reversed())
+            }
+            // Don't walk a long history twice or expose partial live state.
+            try await opening.value
+        }
+        // A revert invalidates the live model while the chat remains open.
+        // Reattach it so later deltas still have a conversation to update.
+        if conversations[id] == nil, desiredConversations[id] != nil {
+            try await openConversation(thread)
+        }
+        if let conversation = conversations[id] { return conversation.messages }
+        return CodexTranscript.messages(fromTurns: try await turns(of: id))
     }
 
     func openConversation(_ thread: AgentThread) async throws {
@@ -691,6 +711,8 @@ final class CodexAgentAdapter: AgentProviderAdapter {
         openingConversations[thread.sessionID] = task
         defer { openingConversations[thread.sessionID] = nil }
         try await task.value
+        // Replace any saved history shown during resume with live items.
+        onEvent?(.transcriptChanged(sessionID: thread.sessionID))
     }
 
     /// Starts a turn, or steers the one in progress so the prompt joins it as Codex does mid-turn.
@@ -933,20 +955,24 @@ final class CodexAgentAdapter: AgentProviderAdapter {
     private func forEachTurn(of threadID: String, pageSize: Int = 10, _ body: ([String: Any]) -> Bool) async throws {
         var cursor: String?
         repeat {
-            var params: [String: Any] = ["threadId": threadID, "limit": pageSize, "sortDirection": "desc", "itemsView": "full"]
-            if let cursor { params["cursor"] = cursor }
-            let result: [String: Any]?
-            do {
-                let data = try await request("thread/turns/list", params: params, disconnectOnTimeout: false)
-                result = try JSONSerialization.jsonObject(with: data) as? [String: Any]
-            } catch let error as IntegrationError where error.message.localizedStandardContains("not materialized") {
-                return
-            }
-            for turn in result?["data"] as? [[String: Any]] ?? [] {
+            let page = try await turnPage(of: threadID, cursor: cursor, limit: pageSize)
+            for turn in page.turns {
                 if body(turn) { return }
             }
-            cursor = result?["nextCursor"] as? String
+            cursor = page.next
         } while cursor != nil
+    }
+
+    private func turnPage(of threadID: String, cursor: String?, limit: Int) async throws -> (turns: [[String: Any]], next: String?) {
+        var params: [String: Any] = ["threadId": threadID, "limit": limit, "sortDirection": "desc", "itemsView": "full"]
+        if let cursor { params["cursor"] = cursor }
+        do {
+            let data = try await request("thread/turns/list", params: params, disconnectOnTimeout: false)
+            let result = try JSONSerialization.jsonObject(with: data) as? [String: Any]
+            return (result?["data"] as? [[String: Any]] ?? [], result?["nextCursor"] as? String)
+        } catch let error as IntegrationError where error.message.localizedStandardContains("not materialized") {
+            return ([], nil)
+        }
     }
 
     private func activeTurnID(of threadID: String) async throws -> String? {
@@ -1232,7 +1258,6 @@ final class CodexAgentAdapter: AgentProviderAdapter {
                     for thread in Array(self.desiredConversations.values) {
                         try Task.checkCancellation()
                         try await self.openConversation(thread)
-                        self.onEvent?(.transcriptChanged(sessionID: thread.sessionID))
                     }
                     return
                 } catch {

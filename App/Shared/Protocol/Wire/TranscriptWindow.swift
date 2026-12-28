@@ -4,6 +4,7 @@ import Foundation
 /// onward, even when the connection changes or a turn spans many pages.
 nonisolated struct TranscriptWindow: Codable, Sendable, Equatable {
     private static let pageSize = 60
+    private static let pageBytes = 512 * 1024
     let firstID: String?
     let count: Int
     let earlierCount: Int
@@ -21,12 +22,44 @@ nonisolated struct TranscriptWindow: Codable, Sendable, Equatable {
     }
 
     private static func pageStart(in messages: [TranscriptMessage], before end: Int) -> Int {
-        let start = max(0, end - pageSize)
-        // Keep a reply with its prompt without letting an exceptionally
-        // long turn defeat pagination.
-        return messages[max(0, start - 12)..<min(end, start + 1)].lastIndex {
-            $0.role == .user && !$0.isSteer
-        } ?? start
+        let minimum = minimumStart(in: messages, before: end)
+        guard minimum > 0 else { return 0 }
+        // Charge each whole message in the binary wire format, including
+        // prompt previews. Video references only cost their Markdown here.
+        let encoder = PropertyListEncoder()
+        encoder.outputFormat = .binary
+        var remaining = pageBytes
+        var start = end
+        while start > max(0, end - pageSize) {
+            guard let bytes = try? encoder.encode(messages[start - 1]).count, bytes <= remaining else { break }
+            remaining -= bytes
+            start -= 1
+        }
+        if start == 0 { return 0 }
+        if start >= minimum { return minimum }
+        // Prefer a complete turn inside the budget when the cut splits one.
+        return messages[start...minimum].firstIndex(where: \.startsTurn) ?? start
+    }
+
+    /// Include two answered prompts, plus any newer unfinished turn. Steers
+    /// and replies started by a background event don't form extra pairs.
+    private static func minimumStart(in messages: [TranscriptMessage], before end: Int) -> Int {
+        guard end > 4 else { return 0 }
+        var minimum = end - 4
+        var answered = false
+        var pairs = 0
+        for index in messages[..<end].indices.reversed() {
+            let message = messages[index]
+            if message.role == .assistant {
+                answered = !message.isWake
+            } else if !message.isSteer, answered {
+                minimum = min(minimum, index)
+                pairs += 1
+                if pairs == 2 { break }
+                answered = false
+            }
+        }
+        return minimum
     }
 
     private func start(in messages: [TranscriptMessage]) -> Int {
@@ -34,7 +67,7 @@ nonisolated struct TranscriptWindow: Codable, Sendable, Equatable {
         if let firstID, let index = messages.lastIndex(where: { $0.id == firstID }) { return index }
         // Saving a turn can rename its first prompt and append replies at
         // once. Keep the old start, moving earlier if a rewind removed it.
-        return min(earlierCount, max(0, messages.count - max(Self.pageSize, count)))
+        return min(earlierCount, max(0, messages.count - count), Self.pageStart(in: messages, before: messages.count))
     }
 }
 
@@ -42,7 +75,14 @@ nonisolated struct TranscriptSubscription: Codable, Sendable {
     var id = UUID()
     /// Present when resuming an open view, absent when opening a fresh one.
     var window: TranscriptWindow?
-    /// The revision still held by this view, including across reconnects.
+    /// Reconnects retain the entire open window. A closed chat may have
+    /// trimmed it differently on each device. Older peers ignore cachedPage
+    /// and send a snapshot instead of patching a different suffix.
+    struct CachedPage: Codable, Sendable {
+        let revision: UUID
+        let count: Int
+    }
+    var cachedPage: CachedPage?
     var cachedRevision: UUID?
 }
 

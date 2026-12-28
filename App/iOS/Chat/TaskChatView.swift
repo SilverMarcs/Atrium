@@ -410,6 +410,18 @@ struct TaskChatView: View {
                     ContentUnavailableView("No Messages Yet", systemImage: "bubble.left", description: Text("Send a prompt to start."))
                 }
             }
+            .overlay(alignment: .bottom) {
+                if messages != nil {
+                    if let error = host.transcriptErrors[task.id] {
+                        Button("Retry", systemImage: "arrow.clockwise") { host.reload(.transcript(taskID: task.id)) }
+                            .buttonStyle(.glass)
+                            .accessibilityHint(error)
+                            .padding(.bottom, 8)
+                    } else {
+                        TranscriptProgress(item: item).id(item.id)
+                    }
+                }
+            }
             .modifier(JumpToLatest(enabled: messages != nil && composer.messageEdit == nil,
                                    turn: sections.hasTurn ? anchorSpace : nil) {
                 scrollToLatest(with: proxy, holdingPrompt: sections.hasTurn && anchorSpace.isHolding,
