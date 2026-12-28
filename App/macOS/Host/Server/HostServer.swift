@@ -729,19 +729,22 @@ final class HostServer {
         let workspace = workspaces.workspace(for: thread)
         let projectName = workspace?.name ?? thread.projectName
         let icon = ProjectNotificationIcon.pngData(at: workspace?.customIconURL)
-        let needsInput = thread.status == .waiting
+        let statusText = thread.status.rawValue
+        let title = thread.title.trimmingCharacters(in: .whitespacesAndNewlines)
+        let chatTitle = title.isEmpty ? "Untitled chat" : title
         switch destination {
         case .mac:
             NotificationRouting.shared.mac?.alert(
-                taskID: thread.id, title: thread.title, projectName: projectName, needsInput: needsInput, projectIcon: icon)
+                taskID: thread.id, projectName: projectName, status: statusText, chatTitle: chatTitle, projectIcon: icon)
         case .push(let deviceID, let push):
             guard let listener else { return }
             listener.push(RelayPushAlert(
                 token: push.token,
                 environment: push.environment,
                 title: projectName,
-                subtitle: thread.title,
-                body: needsInput ? "Needs your input" : "Done",
+                subtitle: statusText,
+                // Leave room for routing and status even with a long, multibyte chat title.
+                body: String(chatTitle.unicodeScalars.prefix(256)),
                 taskID: thread.id,
                 projectIcon: icon
             ))

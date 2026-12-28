@@ -51,7 +51,7 @@ nonisolated enum ProjectNotificationContent {
         )
         if !content.subtitle.isEmpty {
             // Include the receiving user in the count. With zero recipients,
-            // the system uses a direct-message layout that hides the chat title.
+            // the system uses a direct-message layout that hides the subtitle.
             let metadata = INSendMessageIntentDonationMetadata()
             metadata.recipientCount = 1
             intent.donationMetadata = metadata
