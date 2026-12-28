@@ -99,9 +99,11 @@ struct SessionChatView: View {
             .onDisappear { endCheck.laidOut.remove(row.id) }
             .transition(.identity)
           }
-          TaskChatStatusFooter(status: footerStatus, toolCall: turns.latestToolCall)
-            .padding(.top, footerStatus == .processing || footerStatus == .waiting ? ChatMessageSpacing.standard : 0)
-            .transition(.identity)
+          if footerStatus.isWorking && turns.toolStatus == nil {
+            TaskChatStatusFooter(status: footerStatus)
+              .padding(.top, ChatMessageSpacing.standard)
+              .transition(.identity)
+          }
           if let transcriptError {
             Label(transcriptError, systemImage: "exclamationmark.triangle")
               .padding(.top, ChatMessageSpacing.standard)

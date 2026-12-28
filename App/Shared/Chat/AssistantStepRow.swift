@@ -31,14 +31,11 @@ struct AssistantStepRow: View {
     }
 }
 
-extension Text {
+private extension Text {
     static func toolLabel(_ step: TranscriptBlock) -> Text {
-        toolLabel(step.title, isCommand: step.toolCount == 1 && step.latestToolCall?.kind == .command)
-    }
-
-    /// Keep one text layout for wrapping in Steps and transitioning in the live row.
-    static func toolLabel(_ title: String, isCommand: Bool) -> Text {
-        guard isCommand, let range = TranscriptToolCall.executableRange(in: title) else {
+        let title = step.title
+        guard step.toolCount == 1, step.latestToolCall?.kind == .command,
+              let range = TranscriptToolCall.executableRange(in: title) else {
             return Text(verbatim: title).foregroundStyle(.secondary)
         }
         let setup = Text(verbatim: String(title[..<range.lowerBound]))

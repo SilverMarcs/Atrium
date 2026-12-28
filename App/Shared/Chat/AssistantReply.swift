@@ -52,6 +52,12 @@ struct AssistantReply {
         return rows
     }
 
+    /// Unfold every turn so a later wake or a folded note can't change the selected group.
+    static func activity(id: String, in blocks: [TranscriptBlock], outline: ReplyOutline) -> Row? {
+        let unfolded = AssistantReply(blocks: blocks, outline: ReplyOutline(wakeIDs: outline.wakeIDs), unfoldedFrom: 0)
+        return unfolded.sections.lazy.flatMap(\.rows).first { $0.id == id && $0.isActivity }
+    }
+
     /// Completed tool calls, reports and progress notes, in order.
     let steps: [TranscriptBlock]
     /// The sections with something to show. The last may have nothing yet while
@@ -67,6 +73,12 @@ struct AssistantReply {
     }
 
     init(blocks: [TranscriptBlock], outline: ReplyOutline, isLive: Bool) {
+        // A wake continues an older reply. Only its newest turn is live.
+        let start = isLive ? (blocks.lastIndex { outline.wakeIDs.contains($0.id) } ?? 0) : nil
+        self.init(blocks: blocks, outline: outline, unfoldedFrom: start)
+    }
+
+    private init(blocks: [TranscriptBlock], outline: ReplyOutline, unfoldedFrom start: Int?) {
         var steps: [TranscriptBlock] = []
         var sections = [Section(id: 0)]
         var openings = 0
@@ -76,8 +88,6 @@ struct AssistantReply {
             if sections[sections.endIndex - 1].isEmpty { sections.removeLast() }
             sections.append(Section(id: openings, opening: Array(opening)))
         }
-        // A wake continues an older reply. Only its newest turn is live.
-        let liveStart = isLive ? (blocks.lastIndex { outline.wakeIDs.contains($0.id) } ?? 0) : blocks.endIndex
         for (index, block) in blocks.enumerated() {
             if outline.wakeIDs.contains(block.id) {
                 agents.removeAll()
@@ -107,27 +117,16 @@ struct AssistantReply {
             if let sender = block.reporter, sender.event == nil, !sender.asksQuestion,
                let id = sender.sessionID, agents.remove(id) != nil { continue }
             if let session = block.latestToolCall?.agentSessionID { agents.insert(session) }
-            if index >= liveStart, block.text == nil {
+            if let start, index >= start, block.text == nil {
                 // A wake only gets a divider when there is an earlier visible section.
                 if section > 0, sections[section].opening.contains(where: { $0.id == block.id }) { continue }
-                if outline.endsInFooter, index == blocks.count - 1 {
-                    // Only the newest call is still active. Older hosts can send
-                    // several calls in one block without their individual labels.
-                    if case .tools(let count, let latest, let id) = block, count > 1 {
-                        let previous = latest.flatMap { call in
-                            call.kind(forCount: count) == .other ? nil : TranscriptToolCall(name: call.name)
-                        }
-                        sections[section].append(.tools(count: count - 1, latest: previous, id: id))
-                    }
-                } else {
-                    sections[section].append(block)
-                }
+                sections[section].append(block)
             } else {
                 steps.append(block)
             }
         }
         self.steps = steps
-        if let last = sections.last, last.isEmpty, !isLive, last.opening.first?.event == nil { sections.removeLast() }
+        if let last = sections.last, last.isEmpty, start == nil, last.opening.first?.event == nil { sections.removeLast() }
         if sections.first?.opening.first?.reporter != nil { sections[0].opening = [] }
         self.sections = sections
     }
@@ -135,7 +134,7 @@ struct AssistantReply {
 
 /// Where a reply's blocks go, from `ConversationTurns.outline(of:)`.
 nonisolated struct ReplyOutline: Equatable {
-    var endsInFooter = false
+    var toolStatus: AgentThreadStatus?
     /// The text blocks that sit in its steps.
     var progressIDs: Set<String> = []
     /// The first block of each turn the agent woke up to, continuing the reply.

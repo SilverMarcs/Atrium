@@ -53,6 +53,7 @@ struct TaskChatView: View {
             return messages?.last { $0.role == .user && !$0.isSteer }?.id
         }
         let turns = ConversationTurns(provider: task.provider, messages: messages ?? [], pendingPrompts: pendingPrompts, status: task.status)
+        let showsFooter = footerStatus.isWorking && turns.toolStatus == nil
         let sections = TimelineSections(messages: turns.messages, pendingPrompts: pendingPrompts, anchorID: anchorID)
         let editEnabled = task.actions.contains(.editMessage) && pendingPrompts.isEmpty
         let forkEnabled = task.actions.contains(.fork)
@@ -61,8 +62,8 @@ struct TaskChatView: View {
             : [:]
         // The last row that shows anything, which a jump to the end is
         // checked against.
-        let endRowID = footerStatus == .processing || footerStatus == .waiting
-            ? Self.footerID : sections.historyPendingPrompts.last?.timelineID ?? sections.historyMessages.last?.id
+        let endRowID = showsFooter ? Self.footerID : queuedPrompt.map { PendingPrompt.timelineID($0.id) }
+            ?? sections.historyPendingPrompts.last?.timelineID ?? sections.historyMessages.last?.id
 
         ScrollViewReader { proxy in
             ScrollView {
@@ -102,9 +103,11 @@ struct TaskChatView: View {
                                     .padding(.top, ChatMessageSpacing.before(
                                         .user, after: sections.historyPendingPrompts.isEmpty ? sections.historyMessages.last?.role : .user))
                             }
-                            TaskChatStatusFooter(status: footerStatus, toolCall: turns.latestToolCall)
-                                .padding(.top, footerStatus == .processing || footerStatus == .waiting ? ChatMessageSpacing.standard : 0)
-                                .id(Self.footerID)
+                            if showsFooter {
+                                TaskChatStatusFooter(status: footerStatus)
+                                    .padding(.top, ChatMessageSpacing.standard)
+                                    .id(Self.footerID)
+                            }
                             bottomTarget
                         }
                     }
@@ -154,8 +157,10 @@ struct TaskChatView: View {
                                     .padding(.top, ChatMessageSpacing.before(
                                         .user, after: sections.turnPendingPrompts.isEmpty ? sections.turnMessages.last?.role : .user))
                             }
-                            TaskChatStatusFooter(status: footerStatus, toolCall: turns.latestToolCall)
-                                .padding(.top, footerStatus == .processing || footerStatus == .waiting ? ChatMessageSpacing.standard : 0)
+                            if showsFooter {
+                                TaskChatStatusFooter(status: footerStatus)
+                                    .padding(.top, ChatMessageSpacing.standard)
+                            }
                         }
                         .onGeometryChange(for: CGFloat.self) { geometry in
                             geometry.size.height

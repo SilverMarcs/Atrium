@@ -55,20 +55,24 @@ extension TranscriptToolCall {
         }
     }
 
-    static func activity(for call: Self?, status: AgentThreadStatus) -> String? {
+    static func activity(for call: Self?, status: AgentThreadStatus, compact: Bool = false) -> String? {
         if status == .waiting { return status.rawValue }
-        return status == .processing ? call?.label(live: true) : nil
+        return status == .processing ? call?.label(live: true, compact: compact) : nil
     }
 
-    private func label(live: Bool) -> String {
+    private func label(live: Bool, compact: Bool = false) -> String {
         func action(_ verb: String, _ detail: String?) -> String {
-            guard let detail, !detail.isEmpty else { return verb }
+            guard !compact, let detail, !detail.isEmpty else { return verb }
             return verb + " " + detail
         }
         switch kind {
         case .command:
             guard let argument else { return "Command" }
-            return Self.unwrapped(argument)
+            let line = Self.unwrapped(argument)
+            guard compact else { return line }
+            guard let range = Self.executableRange(in: line) else { return "Command" }
+            let executable = line[range].trimmingCharacters(in: CharacterSet(charactersIn: "'\""))
+            return (executable as NSString).lastPathComponent
         case .image:
             return action(live ? "Viewing" : "Viewed", argument ?? "an image")
         case .read:
@@ -101,7 +105,7 @@ extension TranscriptToolCall {
 
     /// Locate the first command for emphasis without rewriting its arguments.
     static func executableRange(in line: String) -> Range<String.Index>? {
-        var body = line[...]
+        var body = line.drop(while: \.isWhitespace)
         let assignment = #/^(?:export\s+)?[a-zA-Z_]\w*=(?:[^\s;'"|&]+|'[^']*'|"[^"]*")(?:;\s*|\s+)/#
         while let match = body.prefixMatch(of: assignment) {
             body = body[match.range.upperBound...]

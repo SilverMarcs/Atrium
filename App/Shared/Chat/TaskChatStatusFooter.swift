@@ -1,41 +1,33 @@
 import SwiftUI
 
-/// Keep active-turn geometry stable while questions or approvals wait in a sheet.
-/// Once the agent calls a tool, the latest call shows beside the spinner.
+/// Standalone while the agent thinks, then embedded in the first tool chip.
 struct TaskChatStatusFooter: View {
     let status: AgentThreadStatus
     var toolCall: TranscriptToolCall?
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-
-    #if os(iOS)
-    @Environment(\.horizontalSizeClass) private var sizeClass
+    var entering = false
+    var activity: String? { TranscriptToolCall.activity(for: toolCall, status: status, compact: true) }
+    #if os(macOS)
+    @Environment(\.controlSize) private var controlSize
     #endif
 
     var body: some View {
-        switch status {
-        case .processing, .waiting:
-            HStack(spacing: 8) {
-                ProgressView()
-                    #if os(macOS)
-                    .controlSize(.small)
-                    #endif
-                if let activity = TranscriptToolCall.activity(for: toolCall, status: status) {
-                    Text.toolLabel(clipped(activity), isCommand: status == .processing && toolCall?.kind == .command)
-                        .lineLimit(1)
-                        .contentTransition(.numericText())
-                        .animation(reduceMotion ? nil : .snappy, value: activity)
-                }
+        HStack(spacing: 6) {
+            ProgressView()
+                #if os(macOS)
+                .controlSize(controlSize == .mini ? .mini : .small)
+                #endif
+                .fixedSize()
+                .scaleEffect(entering ? 1.4 : 1)
+                .accessibilityLabel("In progress")
+            if let activity {
+                Text(verbatim: activity)
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
+                    .contentTransition(.numericText())
+                    .clipped()
+                    .opacity(entering ? 0 : 1)
+                    .frame(width: entering ? 0 : nil, alignment: .leading)
             }
-            .frame(maxWidth: .infinity, alignment: .leading)
-        default:
-            EmptyView()
         }
-    }
-
-    private func clipped(_ text: String) -> String {
-        #if os(iOS)
-        if sizeClass == .compact { return text }
-        #endif
-        return text.count > 75 ? String(text.prefix(74)) + "…" : text
     }
 }
