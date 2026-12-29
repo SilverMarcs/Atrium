@@ -3,6 +3,7 @@ import AppKit
 // Stand-ins for the unrelated host services that the registry observes.
 struct ClientDevice {}
 enum AgentAccess { case readOnly }
+enum HostStorage { static let media = URL.temporaryDirectory.appending(path: "Media") }
 struct IntegrationSettings {}
 struct AgentThread {
     struct Status { let isWorking: Bool }

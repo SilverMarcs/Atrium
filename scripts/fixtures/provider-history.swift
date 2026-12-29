@@ -3,7 +3,10 @@ import Foundation
 import ImageIO
 import UniformTypeIdentifiers
 
-nonisolated enum HostStorage { static var directory: URL { URL(fileURLWithPath: CommandLine.arguments[1]).deletingLastPathComponent() } }
+nonisolated enum HostStorage {
+    static var directory: URL { URL(fileURLWithPath: CommandLine.arguments[1]).deletingLastPathComponent() }
+    static var media: URL { directory.appending(path: "Media") }
+}
 nonisolated enum ToolServer { static let name = "diffs" }
 nonisolated enum AntigravityHistory {
     static func decodeArg(_ value: Any?) -> String? { value as? String }

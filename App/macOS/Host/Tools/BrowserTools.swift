@@ -198,7 +198,7 @@ struct BrowserTools {
         // Resolve refs before a fresh outline renumbers them, possibly in a different scope.
         let png = try await browser.screenshot(area)
         let text = try await browser.snapshot(viewportOnly: viewportOnly)
-        let file = try AgentRecordings.save(png, in: "Diffs Browser Screenshots")
+        let file = try AgentRecordings.save(png)
         return Reply(text: text + "\n\nScreenshot saved to \(file.path(percentEncoded: false))", png: png)
     }
 

@@ -2,7 +2,7 @@ import WebKit
 
 extension ScreenRecording {
     convenience init(_ browser: AgentBrowser) throws {
-        let file = try AgentRecordings.temporaryFile(in: "Diffs Browser Recordings", extension: "mp4")
+        let file = try AgentRecordings.newFile(extension: "mp4")
         try self.init(file: file, points: browser.webView.bounds.size, limit: AgentRecordings.limit,
                       active: { [weak browser] in browser != nil }) { [weak browser] size in
             guard let browser else { return nil }

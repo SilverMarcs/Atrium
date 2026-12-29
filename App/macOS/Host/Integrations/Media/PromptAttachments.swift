@@ -1,10 +1,12 @@
 import Foundation
 
 /// Images attached to prompts from clients, written to files the agent can
-/// read. They live in the temporary directory and are pruned after a week.
+/// read. They're kept with the other media chats show, for a week.
 nonisolated enum PromptAttachments {
-    private static let directory = URL.temporaryDirectory.appending(path: "PromptAttachments", directoryHint: .isDirectory)
-    private static let maxAge: TimeInterval = 7 * 24 * 60 * 60
+    private static let directory = HostStorage.media
+    /// Where images were saved before, which older chats still refer to.
+    private static let folders = [directory, URL.temporaryDirectory.appending(path: "PromptAttachments", directoryHint: .isDirectory)]
+        .map { $0.standardizedFileURL.resolvingSymlinksInPath() }
 
     static func reference(to url: URL) -> String {
         "@\"" + url.path.replacing("\\", with: "\\\\").replacing("\"", with: "\\\"") + "\""
@@ -22,8 +24,7 @@ nonisolated enum PromptAttachments {
             let url = URL(fileURLWithPath: path)
             guard path.hasPrefix("/"), url.pathExtension == "jpg",
                   UUID(uuidString: url.deletingPathExtension().lastPathComponent) != nil,
-                  url.deletingLastPathComponent().standardizedFileURL.resolvingSymlinksInPath()
-                    == directory.standardizedFileURL.resolvingSymlinksInPath() else { break }
+                  folders.contains(url.deletingLastPathComponent().standardizedFileURL.resolvingSymlinksInPath()) else { break }
             files.append(url)
             remainder = remainder.dropFirst(line.count)
             if remainder.first == "\n" { remainder = remainder.dropFirst() }
@@ -41,23 +42,10 @@ nonisolated enum PromptAttachments {
             throw IntegrationError(message: "Only JPEG images can be attached.")
         }
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
-        pruneOldFiles()
         return try images.map { data in
             let url = directory.appending(path: "\(UUID().uuidString).jpg")
             try data.write(to: url, options: .atomic)
             return url
-        }
-    }
-
-    private static func pruneOldFiles() {
-        let files = (try? FileManager.default.contentsOfDirectory(
-            at: directory, includingPropertiesForKeys: [.contentModificationDateKey]
-        )) ?? []
-        for file in files {
-            let modified = (try? file.resourceValues(forKeys: [.contentModificationDateKey]))?.contentModificationDate
-            if let modified, Date.now.timeIntervalSince(modified) > maxAge {
-                try? FileManager.default.removeItem(at: file)
-            }
         }
     }
 }
