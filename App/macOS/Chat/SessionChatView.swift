@@ -105,8 +105,8 @@ struct SessionChatView: View {
             .onDisappear { endCheck.laidOut.remove(row.id) }
             .transition(.identity)
           }
-          if footerStatus.isWorking && turns.toolStatus == nil {
-            TaskChatStatusFooter(status: footerStatus)
+          if let footer = turns.footer(status: footerStatus) {
+            TaskChatStatusFooter(footer: footer)
               .padding(.top, ChatMessageSpacing.standard)
               .transition(.identity)
           }
@@ -145,7 +145,6 @@ struct SessionChatView: View {
       .modifier(SaveMediaMenu())
       .transcriptProgress(for: refresh, showing: $visibleRefresh)
       .environment(\.chatMedia, ChatMedia(host: host, taskID: task.id, directory: task.path))
-      .environment(\.runningStepIDs, turns.runningStepIDs(for: task.backgroundSessions))
       .environment(\.skillNames, skillNames)
       .onChange(of: skillNames, initial: true) { flights.skillNames = skillNames }
       .environment(\.promptActions, actions)
@@ -227,7 +226,7 @@ struct SessionChatView: View {
       .safeAreaInset(edge: .bottom) {
         // A subagent answers only to its own agent.
         if !task.isSubagent {
-          ComposerBar(item: item, sendMode: sendMode, prompt: composerPrompt(status: footerStatus, toolCall: turns.latestToolCall)) {
+          ComposerBar(item: item, sendMode: sendMode, prompt: composerPrompt(status: footerStatus)) {
             if let draft = host.newChatDraft(task.id) {
               NewChatPicker(hosts: app.hosts, host: host, draft: draft)
                 .padding(.top, 8)
@@ -371,12 +370,9 @@ struct SessionChatView: View {
     }
   }
 
-  /// The empty field's text. With only the composer showing, it says what
-  /// the agent's doing, as the timeline's footer would.
-  private func composerPrompt(status: AgentThreadStatus, toolCall: TranscriptToolCall?) -> String {
+  private func composerPrompt(status: AgentThreadStatus) -> String {
     guard composerOnly, status.isWorking else { return "Message \(task.provider.name)…" }
-    guard let activity = TranscriptToolCall.activity(for: toolCall, status: status) else { return "\(task.provider.name) is working…" }
-    return activity + "…"
+    return status == .waiting ? "Needs input…" : "\(task.provider.name) is working…"
   }
 
   /// Reads the task's state when a bubble's menu asks, rather than handing

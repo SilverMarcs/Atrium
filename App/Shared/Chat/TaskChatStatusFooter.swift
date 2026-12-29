@@ -1,32 +1,35 @@
 import SwiftUI
 
-/// Standalone while the agent thinks, then embedded in the first tool chip.
 struct TaskChatStatusFooter: View {
-    let status: AgentThreadStatus
-    var toolCall: TranscriptToolCall?
-    var entering = false
-    var activity: String? { TranscriptToolCall.activity(for: toolCall, status: status, compact: true) }
-    #if os(macOS)
-    @Environment(\.controlSize) private var controlSize
-    #endif
+    let footer: ConversationTurns.Footer
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
-        HStack(spacing: 6) {
-            ProgressView()
-                #if os(macOS)
-                .controlSize(controlSize == .mini ? .mini : .small)
-                #endif
-                .fixedSize()
-                .scaleEffect(entering ? 1.4 : 1)
-                .accessibilityLabel("In progress")
-            if let activity {
-                Text(verbatim: activity)
-                    .foregroundStyle(.secondary)
-                    .lineLimit(1)
+        switch footer {
+        case .working(let start):
+            WorkingTime(start: start).font(.callout).foregroundStyle(.secondary)
+        case .waiting:
+            Label("Needs input", systemImage: "questionmark.bubble")
+                .font(.callout)
+                .foregroundStyle(.secondary)
+        case .activity(let name):
+            if reduceMotion {
+                Text(name).foregroundStyle(.secondary)
+            } else {
+                Text(name)
+                    .fontWeight(.medium)
                     .contentTransition(.numericText())
+                    .animation(.snappy(duration: 0.46, extraBounce: 0), value: name)
+                    .mask {
+                        KeyframeAnimator(initialValue: -0.55, repeating: true) { x in
+                            LinearGradient(colors: [.black.opacity(0.52), .black, .black.opacity(0.52)],
+                                           startPoint: UnitPoint(x: x - 0.55, y: 0),
+                                           endPoint: UnitPoint(x: x + 0.55, y: 0))
+                        } keyframes: { _ in
+                            LinearKeyframe(1.55, duration: 1.85)
+                        }
+                    }
                     .clipped()
-                    .opacity(entering ? 0 : 1)
-                    .frame(width: entering ? 0 : nil, alignment: .leading)
             }
         }
     }

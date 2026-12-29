@@ -19,8 +19,8 @@ nonisolated enum TranscriptBlock: Codable, Sendable, Hashable, Identifiable {
 
     /// Markdown written by the user or the agent.
     case text(String, id: String, phase: Phase? = nil)
-    /// One call per block. Older hosts may provide just the count and last call of a run.
-    case tools(count: Int, latest: TranscriptToolCall?, id: String)
+    /// An anonymous work boundary for folding progress notes and counting calls in forks.
+    case tools(count: Int, id: String)
     /// A page the agent showed with the `show_page` tool, or in older chats
     /// wrote in its reply as an `atrium-page` block.
     case page(TranscriptPage, id: String)
@@ -32,7 +32,7 @@ nonisolated enum TranscriptBlock: Codable, Sendable, Hashable, Identifiable {
 
     var id: String {
         switch self {
-        case .text(_, let id, _), .tools(_, _, let id), .page(_, let id), .report(_, let id), .event(_, let id): id
+        case .text(_, let id, _), .tools(_, let id), .page(_, let id), .report(_, let id), .event(_, let id): id
         }
     }
 
@@ -47,12 +47,7 @@ nonisolated enum TranscriptBlock: Codable, Sendable, Hashable, Identifiable {
 
     /// How many calls a tools block stands for.
     var toolCount: Int {
-        if case .tools(let count, _, _) = self { count } else { 0 }
-    }
-
-    /// The latest call a tools block stands for.
-    var latestToolCall: TranscriptToolCall? {
-        if case .tools(_, let latest, _) = self { latest } else { nil }
+        if case .tools(let count, _) = self { count } else { 0 }
     }
 
     /// The page a page block shows.
@@ -88,11 +83,5 @@ nonisolated enum TranscriptBlock: Codable, Sendable, Hashable, Identifiable {
     private enum EventCodingKeys: String, CodingKey {
         case _0 = "event"
         case id
-    }
-}
-
-nonisolated extension [TranscriptBlock] {
-    mutating func appendToolCall(_ call: TranscriptToolCall?, id: String) {
-        append(.tools(count: 1, latest: call, id: id))
     }
 }

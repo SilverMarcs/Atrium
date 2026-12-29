@@ -23,6 +23,13 @@ nonisolated struct AgentBackgroundSession: Identifiable, Sendable, Equatable, Ha
 
     var taskID: String { "\(provider.rawValue):\(sessionID)" }
 
+    /// Keep background shell previews bounded even for multiline scripts.
+    var commandPreview: String {
+        let line = command.prefix(1024).split(whereSeparator: \.isNewline).lazy
+            .map { $0.trimmingCharacters(in: .whitespaces) }.first { !$0.isEmpty } ?? ""
+        return line.count > 200 ? String(line.prefix(200)) + "…" : line
+    }
+
     /// A concise display name when an agent didn't supply a label of its own.
     static func fallbackTitle(forCommand command: String) -> String {
         let firstLine = command

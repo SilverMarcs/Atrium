@@ -21,7 +21,7 @@ final class ClaudeLiveTranscript {
         if !images.isEmpty { files[messageID] = images }
         messages.append(ClaudeTranscript.restoringAttachments(in: TranscriptMessage(
             id: messageID, role: .user, blocks: text.isEmpty ? [] : [.text(text, id: messageID)],
-            imageCount: images.isEmpty ? nil : images.count, isSteer: isSteer, relay: relay)))
+            imageCount: images.isEmpty ? nil : images.count, isSteer: isSteer, relay: relay, turnStartedAt: isSteer ? nil : .now)))
         trim()
     }
 
@@ -44,14 +44,25 @@ final class ClaudeLiveTranscript {
                                               directory: event["cwd"] as? String, id: id) {
             messages[messages.count - 1].blocks.append(block)
         } else {
-            messages[messages.count - 1].blocks.appendToolCall(
-                TranscriptToolCall(name: event["tool_name"] as? String, arguments: event["tool_input"]), id: id)
+            messages[messages.count - 1].blocks.append(.tools(count: 1, id: id))
+            messages[messages.count - 1].activeToolKind = ToolActivity(tool: event["tool_name"] as? String)
         }
     }
 
+    func toolFinished(_ id: String) -> Bool {
+        guard messages.last?.blocks.last?.id == id, messages.last?.activeToolKind != nil else { return false }
+        messages[messages.count - 1].activeToolKind = nil
+        return true
+    }
+
     func finish(_ text: String) {
-        guard !text.isEmpty, messages.last?.blocks.last?.text != text else { return }
-        block(.text(text, id: "claude-result-" + UUID().uuidString))
+        if !text.isEmpty, messages.last?.blocks.last?.text != text {
+            block(.text(text, id: "claude-result-" + UUID().uuidString))
+        }
+        if messages.last?.role == .assistant {
+            messages[messages.count - 1].turnEndedAt = .now
+            messages[messages.count - 1].activeToolKind = nil
+        }
     }
 
     func add(_ event: TranscriptBlock.Event) {

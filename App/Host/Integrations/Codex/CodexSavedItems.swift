@@ -36,14 +36,11 @@ nonisolated enum CodexSavedItems {
                   'text',json_extract(value,'$.text'),'path',json_extract(value,'$.path'),
                   'imageRef',json_extract(value,'$.imageRef')))
                 FROM json_each(i.item_json,'$.content')))
-              WHEN 'commandExecution' THEN json_object('id',i.item_id,'type',i.item_type,
-                'command',substr(json_extract(i.item_json,'$.command'),1,512))
+              WHEN 'commandExecution' THEN json_object('id',i.item_id,'type',i.item_type)
               WHEN 'imageGeneration' THEN json_object('id',i.item_id,'type',i.item_type,
                 'status',json_extract(i.item_json,'$.status'),'savedPath',json_extract(i.item_json,'$.savedPath'))
-              WHEN 'fileChange' THEN json_object('id',i.item_id,'type',i.item_type,
-                'path',json_extract(i.item_json,'$.changes[0].path'))
-              WHEN 'webSearch' THEN json_object('id',i.item_id,'type',i.item_type,
-                'query',json_extract(i.item_json,'$.query'))
+              WHEN 'fileChange' THEN json_object('id',i.item_id,'type',i.item_type)
+              WHEN 'webSearch' THEN json_object('id',i.item_id,'type',i.item_type)
               WHEN 'mcpToolCall' THEN json_remove(i.item_json,'$.result','$.error','$.appContext','$.mcpAppUi')
               ELSE i.item_json END
             FROM thread_items i JOIN thread_history_projection_state s ON s.thread_id = i.thread_id

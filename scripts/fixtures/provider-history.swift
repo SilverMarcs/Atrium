@@ -8,9 +8,6 @@ nonisolated enum HostStorage {
     static var media: URL { directory.appending(path: "Media") }
 }
 nonisolated enum ToolServer { static let name = "diffs" }
-nonisolated enum AntigravityHistory {
-    static func decodeArg(_ value: Any?) -> String? { value as? String }
-}
 
 /// A deterministic source for testing the real feed across separate visits.
 @MainActor
@@ -155,6 +152,21 @@ enum ProviderHistoryTests {
     }
 
     static func claude() async throws {
+        let transcript = ClaudeLiveTranscript(history: HistoryPage(messages: []))
+        transcript.prompt("Review", id: "p")
+        transcript.tool(["tool_name": "Read", "tool_use_id": "r", "tool_input": ["file_path": "private"]])
+        precondition(transcript.messages.last?.activeToolKind == .read)
+        transcript.tool(["tool_name": "Edit", "tool_use_id": "e"])
+        precondition(!transcript.toolFinished("r") && transcript.messages.last?.activeToolKind == .edit)
+        precondition(transcript.toolFinished("e") && transcript.messages.last?.activeToolKind == nil)
+        transcript.finish("Done")
+        precondition(transcript.messages.first?.turnStartedAt != nil && transcript.messages.last?.turnEndedAt != nil)
+        let saved = ClaudeTranscript.messages(fromLines: [
+            #"{"type":"user","uuid":"u","timestamp":"2026-06-07T10:00:00.000Z","message":{"content":"Review"}}"#,
+            #"{"type":"assistant","uuid":"a","message":{"content":[{"type":"text","text":"Done"}]}}"#,
+            #"{"type":"system","uuid":"s","subtype":"stop_hook_summary","timestamp":"2026-06-07T10:00:12.000Z"}"#
+        ].map { Data($0.utf8) })
+        precondition(saved.last?.turnEndedAt?.timeIntervalSince(saved.first!.turnStartedAt!) == 12)
         let root = HostStorage.directory
         let project = root.appending(path: "projects/test")
         try FileManager.default.createDirectory(at: project, withIntermediateDirectories: true)
@@ -194,6 +206,23 @@ enum ProviderHistoryTests {
     }
 
     static func antigravity() throws {
+        var live = AntigravityConversation(sessionID: "live")
+        let start = Date(timeIntervalSince1970: 1_700_000_000)
+        live.send("Review", images: [], isSteer: false, startedAt: start)
+        for (id, name, kind, activity) in [("a", "search_web", "search", ToolActivity.web),
+                                           ("b", "view_image", "read", .image), ("c", "unknown", "edit", .edit)] {
+            precondition(live.apply(["sessionUpdate": "tool_call", "toolCallId": id, "name": name, "kind": kind]))
+            let active = try live.page(before: nil, excluding: 0, activeTools: [id: false])
+            precondition(active.messages.last?.activeToolKind == activity)
+        }
+        live.finish()
+        let settled = try live.page(before: nil, excluding: 0)
+        precondition(settled.messages.first?.turnStartedAt == start && settled.messages.last?.turnEndedAt != nil)
+        precondition(settled.messages.last?.activeToolKind == nil)
+        precondition(live.apply(["sessionUpdate": "agent_message_chunk", "content": ["type": "text", "text": "Awake"]]))
+        let resumed = try live.page(before: nil, excluding: 0)
+        precondition(resumed.messages.first?.turnStartedAt == nil && resumed.messages.last?.turnEndedAt == nil)
+
         var conversation = AntigravityConversation(sessionID: "session")
         for n in 1...213 {
             conversation.send("Prompt \(n)", images: [], isSteer: false)

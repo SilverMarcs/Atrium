@@ -57,7 +57,7 @@ struct TaskChatView: View {
             return messages?.last { $0.role == .user && !$0.isSteer }?.id
         }
         let turns = ConversationTurns(provider: task.provider, messages: messages ?? [], pendingPrompts: pendingPrompts, status: task.status)
-        let showsFooter = footerStatus.isWorking && turns.toolStatus == nil
+        let footer = turns.footer(status: footerStatus)
         let sections = TimelineSections(messages: turns.messages, pendingPrompts: pendingPrompts, anchorID: anchorID)
         let editEnabled = task.actions.contains(.editMessage) && pendingPrompts.isEmpty
         let forkEnabled = task.actions.contains(.fork)
@@ -78,7 +78,7 @@ struct TaskChatView: View {
         // checked against.
         let endRowID: String? = if showsRefresh {
             Self.refreshID
-        } else if showsFooter {
+        } else if footer != nil {
             Self.footerID
         } else {
             queuedPrompt.map { PendingPrompt.timelineID($0.id) }
@@ -116,8 +116,8 @@ struct TaskChatView: View {
                                     .padding(.top, ChatMessageSpacing.before(
                                         .user, after: sections.historyPendingPrompts.isEmpty ? sections.historyMessages.last?.role : .user))
                             }
-                            if showsFooter {
-                                TaskChatStatusFooter(status: footerStatus)
+                            if let footer {
+                                TaskChatStatusFooter(footer: footer)
                                     .padding(.top, ChatMessageSpacing.standard)
                                     .id(Self.footerID)
                             }
@@ -163,8 +163,8 @@ struct TaskChatView: View {
                                     .padding(.top, ChatMessageSpacing.before(
                                         .user, after: sections.turnPendingPrompts.isEmpty ? sections.turnMessages.last?.role : .user))
                             }
-                            if showsFooter {
-                                TaskChatStatusFooter(status: footerStatus)
+                            if let footer {
+                                TaskChatStatusFooter(footer: footer)
                                     .padding(.top, ChatMessageSpacing.standard)
                             }
                             if showsRefresh { TranscriptProgress().id(Self.refreshID) }
@@ -228,7 +228,6 @@ struct TaskChatView: View {
             .modifier(SaveMediaMenu())
             .transcriptProgress(for: refresh, showing: $visibleRefresh)
             .environment(\.chatMedia, ChatMedia(host: host, taskID: task.id, directory: task.path))
-            .environment(\.runningStepIDs, turns.runningStepIDs(for: task.backgroundSessions))
             .environment(\.skillNames, skillNames)
             // Opens at the end. Content shorter than the view rests at its
             // top: aligning it to the bottom gives the scroll view a top inset

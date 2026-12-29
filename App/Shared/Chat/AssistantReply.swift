@@ -1,6 +1,6 @@
 import Foundation
 
-/// Splits a reply into what the timeline shows and the steps behind its chip.
+/// Splits a reply into what the timeline shows and the notes behind its header.
 /// Its progress notes, which `ConversationTurns` picks once their turn has
 /// finished, sit in the steps; every other note stays in the timeline.
 struct AssistantReply {
@@ -22,43 +22,10 @@ struct AssistantReply {
             }
         }
 
-        var rows: [Row] { AssistantReply.rows(in: content) }
-
-        /// Where the agent was stopped.
-        fileprivate(set) var stop: TranscriptBlock?
-
-        fileprivate var isEmpty: Bool { content.isEmpty && stop == nil }
+        fileprivate var isEmpty: Bool { content.isEmpty }
     }
 
-    /// Text and pages stand alone. Each uninterrupted stretch of activity
-    /// has one button that keeps its identity as more steps arrive.
-    struct Row: Identifiable {
-        var blocks: [TranscriptBlock]
-        var id: String { blocks[0].id }
-        var text: String? { blocks[0].text }
-        var page: TranscriptPage? { blocks[0].page }
-        var isActivity: Bool { text == nil && page == nil }
-    }
-
-    static func rows(in blocks: [TranscriptBlock]) -> [Row] {
-        var rows: [Row] = []
-        for block in blocks {
-            if block.text == nil, block.page == nil, rows.last?.isActivity == true {
-                rows[rows.endIndex - 1].blocks.append(block)
-            } else {
-                rows.append(Row(blocks: [block]))
-            }
-        }
-        return rows
-    }
-
-    /// Unfold every turn so a later wake or a folded note can't change the selected group.
-    static func activity(id: String, in blocks: [TranscriptBlock], outline: ReplyOutline) -> Row? {
-        let unfolded = AssistantReply(blocks: blocks, outline: ReplyOutline(wakeIDs: outline.wakeIDs), unfoldedFrom: 0)
-        return unfolded.sections.lazy.flatMap(\.rows).first { $0.id == id && $0.isActivity }
-    }
-
-    /// Completed tool calls, reports and progress notes, in order.
+    /// Folded progress notes in transcript order.
     let steps: [TranscriptBlock]
     /// The sections with something to show. The last may have nothing yet while
     /// the reply is live, or after a compaction.
@@ -73,16 +40,9 @@ struct AssistantReply {
     }
 
     init(blocks: [TranscriptBlock], outline: ReplyOutline, isLive: Bool) {
-        // A wake continues an older reply. Only its newest turn is live.
-        let start = isLive ? (blocks.lastIndex { outline.wakeIDs.contains($0.id) } ?? 0) : nil
-        self.init(blocks: blocks, outline: outline, unfoldedFrom: start)
-    }
-
-    private init(blocks: [TranscriptBlock], outline: ReplyOutline, unfoldedFrom start: Int?) {
         var steps: [TranscriptBlock] = []
         var sections = [Section(id: 0)]
         var openings = 0
-        var agents = Set<String>()
         func open(after opening: some Sequence<TranscriptBlock>) {
             openings += 1
             if sections[sections.endIndex - 1].isEmpty { sections.removeLast() }
@@ -90,43 +50,25 @@ struct AssistantReply {
         }
         for (index, block) in blocks.enumerated() {
             if outline.wakeIDs.contains(block.id) {
-                agents.removeAll()
-                // Subagent reports share the tool activity chip. Only events get a divider.
+                // Only pull-request updates are user-facing. Other events may contain commands.
                 let reports = blocks[index...].prefix { $0.reporter != nil }
-                open(after: reports.filter { $0.reporter?.event != nil })
+                open(after: reports.filter { $0.reporter?.isPullRequestUpdate == true })
             }
             let section = sections.endIndex - 1
-            switch block.event {
-            case .stopped:
-                sections[section].stop = block
-                continue
-            case .compacted:
+            if block.event == .compacted {
                 // What woke the agent is the news when it compacts before it answers.
                 let isAnsweringWake = sections[section].isEmpty && sections[section].opening.first?.reporter != nil
                 if !isAnsweringWake { open(after: [block]) }
                 continue
-            case nil:
-                break
             }
-            if block.page != nil || (block.text != nil && !outline.progressIDs.contains(block.id)) {
-                sections[section].append(block)
-                continue
-            }
-            // The agent already has a row where it started. Folding its report
-            // lets matching tool runs on either side stay together, even live.
-            if let sender = block.reporter, sender.event == nil, !sender.asksQuestion,
-               let id = sender.sessionID, agents.remove(id) != nil { continue }
-            if let session = block.latestToolCall?.agentSessionID { agents.insert(session) }
-            if let start, index >= start, block.text == nil {
-                // A wake only gets a divider when there is an earlier visible section.
-                if section > 0, sections[section].opening.contains(where: { $0.id == block.id }) { continue }
-                sections[section].append(block)
-            } else {
+            if block.text != nil && outline.progressIDs.contains(block.id) {
                 steps.append(block)
+            } else if block.text != nil || block.page != nil {
+                sections[section].append(block)
             }
         }
         self.steps = steps
-        if let last = sections.last, last.isEmpty, start == nil, last.opening.first?.event == nil { sections.removeLast() }
+        if let last = sections.last, last.isEmpty, !isLive, last.opening.first?.event == nil { sections.removeLast() }
         if sections.first?.opening.first?.reporter != nil { sections[0].opening = [] }
         self.sections = sections
     }
@@ -134,7 +76,12 @@ struct AssistantReply {
 
 /// Where a reply's blocks go, from `ConversationTurns.outline(of:)`.
 nonisolated struct ReplyOutline: Equatable {
-    var toolStatus: AgentThreadStatus?
+    enum Timing: Equatable {
+        case working(since: Date?)
+        case worked(seconds: Int)
+    }
+
+    var timing: Timing?
     /// The text blocks that sit in its steps.
     var progressIDs: Set<String> = []
     /// The first block of each turn the agent woke up to, continuing the reply.

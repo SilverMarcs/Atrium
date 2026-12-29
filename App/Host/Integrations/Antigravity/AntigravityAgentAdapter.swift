@@ -628,7 +628,8 @@ final class AntigravityAgentAdapter: AgentProviderAdapter {
             return try await history.subagentPage(thread.sessionID, parentID: thread.parentSessionID, before: end)
         }
         let session = try await session(of: thread)
-        return try session.conversation.page(before: end, excluding: sideChats[thread.sessionID]?.inherited ?? 0)
+        return try session.conversation.page(before: end, excluding: sideChats[thread.sessionID]?.inherited ?? 0,
+                                             activeTools: session.activeToolCalls)
     }
 
     func promptImages(of thread: AgentThread, messageID: String, only index: Int?) async throws -> [Data] {
@@ -660,7 +661,7 @@ final class AntigravityAgentAdapter: AgentProviderAdapter {
         }
         let isSteer = session.isWorking
         if !session.conversation.hasPrompts, session.pendingTitle == nil { session.pendingTitle = Self.title(ofRelayed: text) }
-        session.conversation.send(text, images: images, isSteer: isSteer)
+        session.conversation.send(text, images: images, isSteer: isSteer, startedAt: isSteer ? nil : .now)
         clearBackgroundWork(of: session, keepActiveTools: true)
         session.prompts += 1
         if !isSteer { update(session, id: id, status: .processing) }
@@ -1048,11 +1049,12 @@ final class AntigravityAgentAdapter: AgentProviderAdapter {
         case "tool_call_update":
             guard let callID = update["toolCallId"] as? String else { return }
             if Self.isDaemonToolCall(update) {
-                session.activeToolCalls[callID] = nil
+                if session.activeToolCalls.removeValue(forKey: callID) != nil { onEvent?(.transcriptChanged(sessionID: id)) }
                 return
             }
             guard Self.isTerminalToolStatus(update["status"] as? String) else { return }
             let wasActive = session.activeToolCalls.removeValue(forKey: callID) != nil
+            if wasActive { onEvent?(.transcriptChanged(sessionID: id)) }
             if session.prompts == 0, stoppedAt[id] == nil, wasActive || session.isWorkingInBackground {
                 // Wait briefly for a reactive wakeup before settling, in case the completed
                 // background tool triggers no follow-up turn.
@@ -1237,6 +1239,10 @@ final class AntigravityAgentAdapter: AgentProviderAdapter {
 
     private func update(_ session: Session, id: String, status: AgentThreadStatus) {
         guard session.status != status else { return }
+        if status == .done, session.status.isWorking {
+            session.conversation.finish()
+            onEvent?(.transcriptChanged(sessionID: id))
+        }
         let startsTurn = status == .processing && !session.status.isWorking
         session.status = status
         onEvent?(.threadUpdated(sessionID: id, update: AgentThreadUpdate(status: status, updatedAt: .now, startsNewTurn: startsTurn)))

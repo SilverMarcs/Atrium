@@ -90,7 +90,7 @@ final class CodexLiveConversation {
     func apply(_ method: String, params: [String: Any]) {
         eventGeneration &+= 1
         if let turn = params["turn"] as? [String: Any], let id = turn["id"] as? String {
-            var turn = turn.filter { ["id", "status", "items"].contains($0.key) }
+            var turn = CodexTranscript.displayTurn(turn)
             if let items = turn["items"] as? [[String: Any]] { turn["items"] = items.compactMap(CodexTranscript.displayItem) }
             if let index = turns.firstIndex(where: { $0["id"] as? String == id }) {
                 var updated = turn
@@ -111,6 +111,7 @@ final class CodexLiveConversation {
            // A compaction shows once it's done, which can take most of a minute.
            method != "item/started" || item["type"] as? String != "contextCompaction" {
             if var projected = CodexTranscript.displayItem(item) {
+                projected["running"] = method == "item/started"
                 // An approval may still need the proposed diff while it is pending.
                 if method == "item/started", item["type"] as? String == "fileChange" { projected["changes"] = item["changes"] }
                 else if item["type"] as? String == "fileChange" { projected["changes"] = NSNull() }

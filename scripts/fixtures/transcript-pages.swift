@@ -186,7 +186,7 @@ enum TranscriptPageTests {
         precondition(bytes < 100_000)
         print("100 streaming updates: \(bytes) bytes")
 
-        history[2109].blocks += [.tools(count: 1, latest: nil, id: "tool"), .text("e", id: "next")]
+        history[2109].blocks += [.tools(count: 1, id: "tool"), .text("e", id: "next")]
         publish()
         history[2109].blocks[2] = .text("e\u{301}🙂", id: "next")
         publish()

@@ -1,16 +1,14 @@
 import SwiftUI
 
-/// What happened between two texts of a reply, so they don't read as one, such
-/// as what woke the agent again, or at its end, that it was stopped.
+/// Pull request updates and context compactions separate parts of a reply.
 struct ReplyDivider: View {
     let blocks: [TranscriptBlock]
 
     var body: some View {
-        // Other work can finish along with a pull request's update, which is the news.
-        if let block = blocks.first(where: { $0.reporter?.isPullRequestUpdate == true }) ?? blocks.first {
+        if let block = blocks.first, let title = title(for: block) {
             HStack(spacing: 10) {
                 line
-                Text(blocks.count > 1 ? "\(block.title) + \(blocks.count - 1) more" : block.title)
+                Text(blocks.count > 1 ? "\(title) + \(blocks.count - 1) more" : title)
                     .font(.caption)
                     .foregroundStyle(.secondary)
                     .lineLimit(1)
@@ -21,6 +19,10 @@ struct ReplyDivider: View {
             .padding(.vertical, 6)
             .accessibilityElement(children: .combine)
         }
+    }
+
+    private func title(for block: TranscriptBlock) -> String? {
+        block.event == .compacted ? "Context compacted" : block.reporter?.event
     }
 
     private var line: some View {
