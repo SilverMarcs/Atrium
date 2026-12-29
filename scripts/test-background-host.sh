@@ -44,8 +44,8 @@ open_app() {
 is_new() { local now; now=$(host); [ -n "$now" ] && [ "$now" != "$1" ]; }
 is_gone() { [ -z "$(host)" ]; }
 
-# launchd starts it by a path inside its bundle, so the host says itself which it is.
-is_from() { [ -n "$(host)" ] && [[ "$(defaults read "$id" host.path)" == */"${1#"${scratch%/*}/"}" ]]; }
+# launchd starts it by a path inside its bundle, so this looks at the file that runs.
+is_from() { local pid; pid=$(host); [ -n "$pid" ] && lsof -a -p "$pid" -d txt -Fn | grep -qF "/${1#"${scratch%/*}/"}/Contents/MacOS/"; }
 
 slot=$(command -v xcslot || true)
 for scheme in Diffs StandaloneHost; do
@@ -172,7 +172,7 @@ is_updated() { [ "$(plutil -extract CFBundleVersion raw "$standalone/Contents/In
 # It looked for one as it started, and does again once that was long ago.
 defaults delete "$id.host-updates" SULastCheckTime 2>/dev/null || true
 client restart; await "a host on its own downloads its update" is_updated
-sleep 12; pid=$(host); is_from "$standalone" && client hello >/dev/null || fail "it runs after its update"
+sleep 12; await "it runs after its update" is_from "$standalone"; await "it answers after its update" client hello
 passed "a host on its own updates itself"
 
 mv "$scratch/removed.app" "$app"; open_app

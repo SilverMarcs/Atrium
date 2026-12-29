@@ -155,7 +155,10 @@ private struct InstalledHost {
     private let started: Identity?
 
     init() {
-        started = Self.identity(at: path)
+        // The file that runs, wherever it is by now: an update can take its
+        // place on disk between launchd starting it and this.
+        var running = [CChar](repeating: 0, count: 4 * Int(MAXPATHLEN))
+        started = proc_pidpath(getpid(), &running, UInt32(running.count)) > 0 ? Self.identity(at: String(cString: running)) : nil
     }
 
     func check() -> State {

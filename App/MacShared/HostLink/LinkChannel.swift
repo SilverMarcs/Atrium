@@ -49,9 +49,14 @@ nonisolated final class LinkChannel: @unchecked Sendable {
         xpc_connection_activate(connection)
     }
 
-    /// After what's already on its way.
+    /// Once what's already on its way has left: closing at once can drop it,
+    /// such as the reply of a host that was asked to restart. An end that
+    /// hangs may never take it, so that only waits so long.
     func close() {
-        queue.async { [self] in finish() }
+        queue.async { [self] in
+            xpc_connection_send_barrier(connection) { [self] in finish() }
+            queue.asyncAfter(deadline: .now() + 1) { [self] in finish() }
+        }
     }
 
     /// Call it on `queue`.
