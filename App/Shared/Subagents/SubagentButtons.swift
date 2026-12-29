@@ -1,6 +1,7 @@
 import SwiftUI
 
-/// Subagents in working-first order, opening their own chats.
+/// Subagents opening their own chats, each with its status icon: a progress
+/// indicator while it works.
 struct SubagentButtons: View {
     let subagents: [TaskMenu.Subagent]
     let open: (TaskRef) -> Void
@@ -13,7 +14,7 @@ struct SubagentButtons: View {
                 MenuItemLabel(
                     text: subagent.title,
                     detail: subagent.detail,
-                    icon: Image(systemName: Subagents.systemImage)
+                    icon: Image(systemName: subagent.status.systemImage)
                 )
             }
         }

@@ -7,11 +7,10 @@ import Observation
 final class AgentLoad {
     /// How many processes run at lower priority.
     private(set) var count = 0
-    /// The CPU is saturated, or was within the last few samples: builds dip
-    /// between steps, and what shows this shouldn't blink along.
+    /// Only warn clients about sustained saturation. Short bursts still
+    /// lower command priority to keep the host responsive.
     private(set) var isOverloaded = false
-    @ObservationIgnored private var calmSamples = 0
-    private static let calmSamplesToClear = 5
+    @ObservationIgnored private var consecutiveSamples = 0
     @ObservationIgnored private var lowered: Set<Worker> = []
     @ObservationIgnored private var monitor: Task<Void, Never>?
 
@@ -24,19 +23,17 @@ final class AgentLoad {
                 guard !Task.isCancelled, let self else { return }
                 let cpu = CPU.read()
                 defer { previous = cpu }
-                guard let previous, let cpu, cpu.busy(since: previous, continuing: sample != nil) else {
+                let pressure = cpu?.pressure(since: previous) ?? .normal
+                updateWarning(pressure)
+                guard pressure == .saturated || (pressure == .busy && sample != nil) else {
                     sample = nil
                     restore()
-                    calmSamples += 1
-                    if isOverloaded, calmSamples >= Self.calmSamplesToClear { isOverloaded = false }
                     continue
                 }
                 let next = await Sample.read(roots: roots().filter(Worker.isProvider))
                 guard !Task.isCancelled else { return }
-                calmSamples = 0
                 if let sample {
                     adjust(next, since: sample)
-                    if !isOverloaded { isOverloaded = true }
                 }
                 sample = next
             }
@@ -51,6 +48,17 @@ final class AgentLoad {
     func stop() {
         monitor?.cancel()
         restore()
+    }
+
+    /// At three seconds per sample, warn after 15 seconds of saturation
+    /// and clear after six calm seconds, allowing a dip between build steps.
+    func updateWarning(_ pressure: CPU.Pressure) {
+        let shouldChange = isOverloaded ? pressure == .normal : pressure == .saturated
+        consecutiveSamples = shouldChange ? consecutiveSamples + 1 : 0
+        if consecutiveSamples >= (isOverloaded ? 2 : 5) {
+            isOverloaded.toggle()
+            consecutiveSamples = 0
+        }
     }
 
     private func restore() {
@@ -99,12 +107,17 @@ final class AgentLoad {
                        loadPerCore: load / Double(ProcessInfo.processInfo.activeProcessorCount))
         }
 
+        enum Pressure { case normal, busy, saturated }
+
         // A high load average can linger after a build. Require low idle time too.
-        func busy(since previous: CPU, continuing: Bool) -> Bool {
+        func pressure(since previous: CPU?) -> Pressure {
+            guard let previous else { return .normal }
             let elapsed = total &- previous.total
-            guard elapsed > 0 else { return false }
+            guard elapsed > 0 else { return .normal }
             let free = Double(idle &- previous.idle) / Double(elapsed)
-            return continuing ? free < 0.20 && loadPerCore >= 1 : free < 0.10 && loadPerCore >= 1.5
+            if free < 0.10 && loadPerCore >= 1.5 { return .saturated }
+            if free < 0.20 && loadPerCore >= 1 { return .busy }
+            return .normal
         }
     }
 

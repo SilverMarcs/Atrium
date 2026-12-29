@@ -1,7 +1,6 @@
 import SwiftUI
 
-/// Says in the chat list's toolbar that a listed host's CPU is saturated, and
-/// what that means for its chats.
+/// Explains what a listed host's sustained CPU load means for its chats.
 struct HostLoadButton: View {
     let hosts: [HostClient]
     @State private var isExplaining = false
@@ -17,10 +16,11 @@ struct HostLoadButton: View {
         .help(title)
         .popover(isPresented: $isExplaining) {
             VStack(alignment: .leading, spacing: 8) {
-                Text(title).font(.headline)
+                Text(title).fontWeight(.semibold)
                 Text("Chats may respond slowly. Agents’ commands run at lower priority until CPU usage drops.")
                     .foregroundStyle(.secondary)
             }
+            .font(.callout)
             .fixedSize(horizontal: false, vertical: true)
             .frame(width: 260, alignment: .leading)
             .padding()

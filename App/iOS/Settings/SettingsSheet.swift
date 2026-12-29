@@ -9,6 +9,7 @@ struct SettingsSheet: View {
 
     let page: Page
     @Environment(\.dismiss) private var dismiss
+    @Environment(HostDirectory.self) private var hosts
     @Environment(DictationSettings.self) private var dictation
 
     var body: some View {
@@ -21,6 +22,11 @@ struct SettingsSheet: View {
             }
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
+                if page == .settings, !hosts.overloadedHosts.isEmpty {
+                    ToolbarItem(placement: .topBarLeading) {
+                        HostLoadButton(hosts: hosts.overloadedHosts)
+                    }
+                }
                 ToolbarItem(placement: .topBarTrailing) {
                     Button(role: .close) { dismiss() }
                 }

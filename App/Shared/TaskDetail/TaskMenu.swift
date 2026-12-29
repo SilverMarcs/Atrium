@@ -20,9 +20,12 @@ struct TaskMenu {
     let canStartSideChat: Bool
     let sideChatID: String?
     let sideChatTitle: String?
-    let subagents: [Subagent]
+    /// The subagents still working or waiting for an answer, then the rest,
+    /// each newest first.
+    let workingSubagents: [Subagent]
+    let finishedSubagents: [Subagent]
 
-    var workingSubagents: Int { subagents.count(where: \.status.isWorking) }
+    var subagents: [Subagent] { workingSubagents + finishedSubagents }
 
     init(_ item: HostTask) {
         host = item.host
@@ -35,11 +38,13 @@ struct TaskMenu {
         let sideChat = item.sideChat
         sideChatID = sideChat?.id
         sideChatTitle = sideChat?.title
-        subagents = item.subagents.map { task in
+        let subagents = item.subagents.map { task in
             let agent = HostTask(host: item.host, task: task)
             return Subagent(id: agent.id, title: task.title, status: task.status,
                             detail: "\(task.status.rawValue) · \(agent.subagentDetail)")
         }
+        workingSubagents = subagents.filter(\.status.isWorking)
+        finishedSubagents = subagents.filter { !$0.status.isWorking }
     }
 
     /// Include the repository when the same PR number could occur twice.
