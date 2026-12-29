@@ -30,6 +30,9 @@ final class LocalClients {
         }
     }
 
+    /// Tells every app connected.
+    func publish(_ event: MacEvent) { service.publish(event) }
+
     private func close() {
         listener.close()
         for client in clients.values { client.close() }

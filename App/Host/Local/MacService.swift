@@ -77,7 +77,7 @@ final class MacService {
         case .stopEverything: Task { await lifecycle.stopEverything() }
         case .browser(let request): perform(request, for: client)
         case .simulator(let request): perform(request)
-        case .unknown: return .failed("This version of the background host doesn’t support that yet. Restart it in Settings → General.")
+        case .unknown: return .failed("This version of the background host doesn’t support that yet. Restart it in Settings → Background.")
         case .approveAgent, .readCLI, .latestCLI, .updateCLI: return nil
         }
         return .done

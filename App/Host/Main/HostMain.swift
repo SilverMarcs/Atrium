@@ -3,7 +3,8 @@ import OSLog
 
 /// The background host: the only part of Diffs that runs agents, touches
 /// projects and serves clients. launchd starts it at login, whenever an app
-/// reaches for it and again if it crashes; it has no Dock icon or menu bar.
+/// reaches for it and again if it crashes; it has no Dock icon, only an
+/// item in the menu bar.
 @main
 enum HostMain {
     static let logger = Logger(subsystem: "Diffs", category: "Host")
@@ -47,6 +48,7 @@ final class HostDelegate: NSObject, NSApplicationDelegate {
     private let alerts = AlertCenter()
     private var lifecycle: HostLifecycle?
     private var clients: LocalClients?
+    private var menuBarItem: MenuBarItem?
     /// Held for as long as the process lives.
     private let lock = FileLock(HostStorage.directory.appending(path: "host.lock"))
 
@@ -67,10 +69,13 @@ final class HostDelegate: NSObject, NSApplicationDelegate {
             let server = HostServer()
             let lifecycle = HostLifecycle(server: server)
             let clients = LocalClients(server: server, lifecycle: lifecycle, alerts: alerts)
+            let menuBarItem = MenuBarItem(server: server, lifecycle: lifecycle) { clients.publish(.quit) }
             self.lifecycle = lifecycle
             self.clients = clients
+            self.menuBarItem = menuBarItem
             lifecycle.start()
             clients.start()
+            menuBarItem.start()
             HostMain.logger.notice("Started \(lifecycle.version, privacy: .public)")
         }
     }

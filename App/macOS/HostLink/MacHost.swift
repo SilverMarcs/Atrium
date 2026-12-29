@@ -92,6 +92,7 @@ final class MacHost {
             NSApp.requestUserAttention(.criticalRequest)
             if !NSApp.isActive { NSApp.dockTile.badgeLabel = " " }
         case .clearAttention: NSApp.dockTile.badgeLabel = nil
+        case .quit: AppModel.shared?.quitStopped()
         case .unknown: break
         }
     }

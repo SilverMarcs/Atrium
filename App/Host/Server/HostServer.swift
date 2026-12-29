@@ -763,6 +763,11 @@ final class HostServer {
             || !integrations.renamingThreadIDs.isEmpty || !integrations.rewindingThreadIDs.isEmpty || queue.isSending || answering > 0
     }
 
+    /// The chats at work now, newest first.
+    var workingChats: [AgentThread] {
+        integrations.threads.filter { $0.status.isWorking && !$0.isSubagent && !$0.isSideChat }.sorted(by: AgentThread.newestFirst)
+    }
+
     /// What's under way that a restart would touch, named as in the middle of a sentence.
     var work: HostLifecycle.Work {
         var work = HostLifecycle.Work()

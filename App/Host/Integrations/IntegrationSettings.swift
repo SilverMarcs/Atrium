@@ -2,8 +2,9 @@ import Foundation
 import Observation
 
 /// What Settings → Integrations turns on for the agents this Mac runs, the
-/// permission mode Settings → Agents starts new chats in, and how long
-/// Settings → General snoozes a swiped task, as the host keeps them. Each
+/// permission mode Settings → Agents starts new chats in, how long Settings →
+/// General snoozes a swiped task, and whether the host shows in the menu bar,
+/// as the host keeps them. Each
 /// integration decides which of Diffs’ tools the agents this Mac runs get, at once.
 @MainActor
 @Observable
@@ -26,6 +27,7 @@ final class IntegrationSettings {
         ("integrations.browser.enabled", \.isBrowserEnabled),
         ("integrations.simulator.enabled", \.isSimulatorEnabled),
         ("integrations.secretRequests.enabled", \.isSecretRequestsEnabled),
+        ("host.isShownInMenuBar", \.isShownInMenuBar),
     ]
     private static let textGenerationKey = "agents.textGenerationModel"
     private static let permissionModeKey = "agents.defaultPermissionMode"

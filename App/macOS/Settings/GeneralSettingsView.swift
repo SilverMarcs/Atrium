@@ -9,8 +9,6 @@ struct GeneralSettingsView: View {
     var body: some View {
         @Bindable var settings = app.integrationSettings
         Form {
-            BackgroundSettingsSection()
-
             Section {
                 LabeledContent("Font size") {
                     HStack {

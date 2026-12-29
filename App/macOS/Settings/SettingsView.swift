@@ -3,6 +3,7 @@ import SwiftUI
 
 enum SettingsPane: String, CaseIterable, Identifiable {
     case general
+    case background
     case remote
     case updates
     case agents
@@ -14,6 +15,7 @@ enum SettingsPane: String, CaseIterable, Identifiable {
     var title: String {
         switch self {
         case .general: "General"
+        case .background: "Background"
         case .remote: "Remote"
         case .updates: "Updates"
         case .agents: "Agents"
@@ -25,6 +27,7 @@ enum SettingsPane: String, CaseIterable, Identifiable {
     var symbolName: String {
         switch self {
         case .general: "gearshape.fill"
+        case .background: "bolt.fill"
         case .remote: "network"
         case .updates: "arrow.down.circle.fill"
         case .agents: "puzzlepiece.extension.fill"
@@ -36,6 +39,7 @@ enum SettingsPane: String, CaseIterable, Identifiable {
     var badgeColor: Color {
         switch self {
         case .general: Color(nsColor: .systemGray)
+        case .background: .orange
         case .remote: .blue
         case .updates: .indigo
         case .agents: .teal
@@ -44,7 +48,7 @@ enum SettingsPane: String, CaseIterable, Identifiable {
         }
     }
 
-    static let appPanes: [SettingsPane] = [.general, .remote, .updates]
+    static let appPanes: [SettingsPane] = [.general, .background, .remote, .updates]
     static let agentPanes: [SettingsPane] = [.agents, .globalAgents, .integrations]
 }
 
@@ -81,6 +85,8 @@ struct SettingsView: View {
                 switch selection ?? .general {
                 case .general:
                     GeneralSettingsView()
+                case .background:
+                    BackgroundSettingsView()
                 case .remote:
                     RemoteSettingsView()
                 case .updates:

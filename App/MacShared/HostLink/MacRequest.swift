@@ -40,6 +40,8 @@ nonisolated enum MacEvent: Codable, Sendable {
     /// The Dock icon bounces, and gets a badge while Diffs isn't in front.
     case attention
     case clearAttention
+    /// Everything was stopped from the menu bar, so Diffs quits too.
+    case quit
     case unknown
 }
 
@@ -104,6 +106,8 @@ nonisolated struct HostSettings: Codable, Sendable, Equatable {
     var textGenerationModel = TextGenerationModel.luna
     /// How long swiping a task snoozes it, on this Mac and its companions.
     var defaultSnooze = SnoozeDuration.default
+    /// The host has an item in the menu bar, there with Diffs open or not.
+    var isShownInMenuBar = true
 
     init() {}
 
@@ -118,6 +122,7 @@ nonisolated struct HostSettings: Codable, Sendable, Equatable {
         defaultPermissionMode = container.lenient(.defaultPermissionMode, or: defaults.defaultPermissionMode)
         textGenerationModel = container.lenient(.textGenerationModel, or: defaults.textGenerationModel)
         defaultSnooze = container.lenient(.defaultSnooze, or: defaults.defaultSnooze)
+        isShownInMenuBar = container.lenient(.isShownInMenuBar, or: defaults.isShownInMenuBar)
     }
 }
 

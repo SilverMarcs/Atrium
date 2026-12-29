@@ -1,37 +1,48 @@
 import SwiftUI
 
-/// The background host: how it's doing, and how to restart or stop it.
-struct BackgroundSettingsSection: View {
+/// The background host: how it's doing, how to restart or stop it, and its
+/// item in the menu bar.
+struct BackgroundSettingsView: View {
     @Environment(AppModel.self) private var app
 
     var body: some View {
+        @Bindable var settings = app.integrationSettings
         let launcher = app.mac.launcher
-        Section("Background") {
-            LabeledContent {
-                HStack(spacing: 6) {
-                    Image(systemName: "circle.fill").foregroundStyle(color).imageScale(.small)
-                    Text(title)
-                    HostProblemButton(launcher: launcher).padding(.leading, 6)
+        Form {
+            Section {
+                LabeledContent {
+                    HStack(spacing: 6) {
+                        Image(systemName: "circle.fill").foregroundStyle(color).imageScale(.small)
+                        Text(title)
+                        HostProblemButton(launcher: launcher).padding(.leading, 6)
+                    }
+                } label: {
+                    Text("Status")
+                    if let detail { Text(detail) }
                 }
-            } label: {
-                Text("Status")
-                if let detail { Text(detail) }
+                if let status = app.mac.status {
+                    LabeledContent("Version", value: status.version)
+                }
             }
-            if let status = app.mac.status {
-                LabeledContent("Version", value: status.version)
+            .sectionActions {
+                if launcher.problem == nil {
+                    Menu("Restart") {
+                        Button("Stop Everything and Quit…", role: .destructive, action: app.confirmStopEverything)
+                    } primaryAction: {
+                        app.restartHost()
+                    }
+                    .menuStyle(.button)
+                    .fixedSize()
+                }
+            }
+
+            Section {
+                Toggle("Show in menu bar", isOn: $settings.isShownInMenuBar)
             }
         }
-        .sectionActions {
-            if launcher.problem == nil {
-                Menu("Restart") {
-                    Button("Stop Everything and Quit…", role: .destructive, action: app.confirmStopEverything)
-                } primaryAction: {
-                    app.restartHost()
-                }
-                .menuStyle(.button)
-                .fixedSize()
-            }
-        }
+        .formStyle(.grouped)
+        .navigationTitle("Background")
+        .toolbar { ToolbarHeightPlaceholder() }
     }
 
     private var title: String {
