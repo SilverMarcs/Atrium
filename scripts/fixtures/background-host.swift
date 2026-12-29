@@ -68,7 +68,8 @@ enum BackgroundHostClient {
                 }
             }
             _ = try await link.request(.subscribe(.tasks))
-            try await Task.sleep(for: .seconds(10))
+            // The host itself waits up to 10 seconds for every agent's chats.
+            try await Task.sleep(for: .seconds(20))
             fail("No tasks")
         case "remote":
             _ = try await link.request(.setRemoteAccess(arguments.last == "on"))

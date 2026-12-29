@@ -7,9 +7,12 @@ enum HostQuestion {
     /// Shown with the question instead of the running program's own icon.
     static var icon: NSImage?
 
+    /// What starts the host again, which brings the other devices back.
+    static var opener = "Diffs"
+
     static func stopEverything(_ status: HostStatus?) -> Bool {
         let running = (status?.interruptible ?? []) + (status?.resumable ?? [])
-        let consequence = "Your other devices can’t connect until you open Diffs again."
+        let consequence = "Your other devices can’t connect until you open \(opener) again."
         return ask(
             "Stop everything and quit?",
             detail: running.isEmpty ? consequence : "This stops \(list(running)). \(consequence)",

@@ -77,6 +77,7 @@ final class MacService {
         case .stopEverything: Task { await lifecycle.stopEverything() }
         case .browser(let request): perform(request, for: client)
         case .simulator(let request): perform(request)
+        case .showHostSettings: HostMain.package.showSettings()
         case .unknown: return .failed("This version of the background host doesn’t support that yet. Restart it in Settings → Background.")
         case .approveAgent, .readCLI, .latestCLI, .updateCLI: return nil
         }
@@ -94,7 +95,7 @@ final class MacService {
                 case .updateCLI(let provider):
                     try await AgentCLIInstallation.read(provider).update()
                     return .version(try await AgentCLIInstallation.read(provider).version)
-                case .presence, .setSettings, .restartHost, .stopEverything, .browser, .simulator, .unknown:
+                case .presence, .setSettings, .restartHost, .stopEverything, .browser, .simulator, .showHostSettings, .unknown:
                     return .failed("That was to be done right away.")
                 }
             }

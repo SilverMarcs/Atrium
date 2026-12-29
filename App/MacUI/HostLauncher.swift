@@ -4,15 +4,16 @@ import OSLog
 import ServiceManagement
 
 /// Has launchd run the background host: at login, and whenever Diffs reaches
-/// for it. The host ships inside the app, so there's nothing to install or
-/// pair; macOS lists it under Login Items, where the user can turn it off.
+/// for it. The host ships inside Diffs, so there's nothing to install or pair,
+/// or is the app itself when it was installed on its own. macOS lists it under
+/// Login Items, where the user can turn it off.
 @MainActor
 @Observable
 final class HostLauncher {
     enum Problem: Equatable {
         /// Turned off in System Settings → General → Login Items.
         case needsApproval
-        /// This copy of Diffs has no host in it, and none is running.
+        /// This copy of Diffs has no host in it, and there's none on its own.
         case notInstalled
         case failed(String)
 
@@ -22,16 +23,18 @@ final class HostLauncher {
 
         var advice: String {
             switch self {
-            case .needsApproval: "Turn on Diffs in Login Items & Extensions."
+            case .needsApproval: "Turn on \(HostLauncher.appName) in Login Items & Extensions."
             case .notInstalled: "Download the background host to run agents on this Mac."
             case .failed(let message): message
             }
         }
     }
 
-    /// GitHub's link to the newest release's download, which the host comes in.
-    static let downloadURL = URL(string: "https://github.com/SilverMarcs/Diffs/releases/latest/download/Diffs.dmg")!
-    private static let hostURL = Bundle.main.bundleURL.appending(path: "Contents/Helpers/DiffsHost.app")
+    /// GitHub's link to the newest release's host on its own.
+    static let downloadURL = URL(string: "https://github.com/SilverMarcs/Diffs/releases/latest/download/DiffsHost.dmg")!
+    private static let appName = Bundle.main.object(forInfoDictionaryKey: "CFBundleDisplayName") as? String ?? "Diffs"
+    /// The host this app brings, or is.
+    private static let hostURL = HostProgram.isCurrent ? Bundle.main.bundleURL : Bundle.main.bundleURL.appending(path: HostProgram.embeddedPath)
 
     private(set) var problem: Problem?
     @ObservationIgnored private let service = SMAppService.agent(plistName: HostLink.agentLabel + ".plist")
@@ -46,19 +49,23 @@ final class HostLauncher {
         if HostLink.isStopped { HostLink.isStopped = false }
         await moving?.value
         #if DEBUG
-        if DebugEnvironment.pass(), let host = Self.runningHost {
+        if DebugEnvironment.pass(), let host = HostProgram.running.first {
             host.terminate()
             try? await Task.sleep(for: .seconds(1))
         }
         #endif
         guard FileManager.default.fileExists(atPath: Self.hostURL.path) else {
-            // One installed on its own runs by itself.
-            problem = Self.runningHost == nil ? .notInstalled : nil
+            // launchd knows the one installed on its own already.
+            problem = HostProgram.installed == nil ? .notInstalled : nil
             return problem == nil
         }
         guard !Self.runsFromTemporaryPlace else {
-            problem = .failed("Move Diffs to your Applications folder, then open it again.")
+            problem = .failed("Move \(Self.appName) to your Applications folder, then open it again.")
             return false
+        }
+        // Diffs leaves one that still runs alone, and moves it once it's idle.
+        if service.status == .enabled, HostProgram.isGone, HostProgram.isCurrent || HostProgram.running.isEmpty {
+            await unregister()
         }
         if service.status == .notRegistered || service.status == .notFound {
             do { try service.register() } catch {
@@ -77,27 +84,30 @@ final class HostLauncher {
     /// The host didn't answer. If it isn't running at all, launchd may be
     /// looking for it where Diffs was before it moved: has it look here.
     func repair() async {
-        guard !hasRepaired, service.status == .enabled, Self.runningHost == nil else { return }
+        guard !hasRepaired, service.status == .enabled, HostProgram.running.isEmpty else { return }
         hasRepaired = true
         logger.notice("The host doesn't start; registering it again")
-        try? await service.unregister()
-        // launchd refuses a registration right behind its removal.
-        try? await Task.sleep(for: .seconds(1))
+        await unregister()
         _ = await prepare()
     }
 
     /// The host runs from another copy of Diffs, such as the download this one
-    /// was copied from: has launchd run this one's instead. Once is enough, so
-    /// two copies open together don't take turns. Call it while the host is idle.
+    /// was copied from, or was installed on its own: has launchd run this
+    /// one's instead. Once is enough, so two copies open together don't take
+    /// turns. Call it while the host is idle.
     func moveHostHere() {
-        guard moving == nil, FileManager.default.fileExists(atPath: Self.hostURL.path), let host = Self.runningHost?.bundleURL?.standardizedFileURL.path,
+        guard moving == nil, FileManager.default.fileExists(atPath: Self.hostURL.path),
+              let host = HostProgram.running.first?.bundleURL?.standardizedFileURL.path,
               !host.hasPrefix(Bundle.main.bundleURL.standardizedFileURL.path + "/") else { return }
         logger.notice("The host runs from \(host, privacy: .public); moving it to this copy")
-        moving = Task {
-            try? await service.unregister()
-            // launchd refuses a registration right behind its removal.
-            try? await Task.sleep(for: .seconds(1))
-        }
+        moving = Task { await unregister() }
+    }
+
+    private func unregister() async {
+        try? await service.unregister()
+        HostProgram.forget()
+        // launchd refuses a registration right behind its removal.
+        try? await Task.sleep(for: .seconds(1))
     }
 
     /// The host is up, which clears whatever was wrong.
@@ -108,14 +118,9 @@ final class HostLauncher {
 
     func openSystemSettings() { SMAppService.openSystemSettingsLoginItems() }
 
-    static var runningHost: NSRunningApplication? {
-        NSRunningApplication.runningApplications(withBundleIdentifier: HostLink.bundleIdentifier)
-            .first { $0.bundleURL?.lastPathComponent == "DiffsHost.app" && !$0.isTerminated }
-    }
-
     /// Ends a host that doesn't answer. `forceTerminate` leaves one that's stuck.
     static func killHost() {
-        if let host = runningHost { kill(host.processIdentifier, SIGKILL) }
+        for host in HostProgram.running { kill(host.processIdentifier, SIGKILL) }
     }
 
     /// A disk image or a quarantined download, whose path is gone later.

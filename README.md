@@ -41,6 +41,7 @@ The host is a program of its own, `Diffs.app/Contents/Helpers/DiffsHost.app`, wh
 - **It shows in the menu bar**, with the chats at work and Check for Updates, unless that's off in Settings → Background.
 - **Stop Everything**, in the Diffs menu, the menu bar item and Settings → Background, ends every agent, command and the host. It stays stopped, also at login, until Diffs is opened again. Plain Quit leaves the host running.
 - **Only Diffs reaches it.** Both ends have the system check that the other is Diffs, signed by the same team, so there's nothing to pair.
+- **It also comes on its own**, as `Diffs Host.app` (`DiffsHost.dmg`), for a Mac only used from other devices. Opening it sets it up, and its window has remote access and pairing. It updates itself. A Diffs installed later takes over with the host it brings.
 - **The Mac stays awake** while remote access is on, with Diffs open or not.
 - **Browser tabs** are pages in the host, which the app shows as a live picture and sends input to. **Simulator tabs** are drawn and driven by the app and the host alike.
 
@@ -80,6 +81,7 @@ Agents use the same `simulator_list`, `simulator_open`, `simulator_snapshot`, `s
 - `App/Host`, the background host: projects, Git, files, the agent integrations, the tools agents use, and the server clients reach it through.
 - `App/macOS`, the Mac app, a client of the hosts. `App/macOS/HostLink` starts and reaches the one on its own Mac.
 - `App/MacShared`, compiled into the Mac app and the host: the link between them, and simulators.
+- `App/StandaloneHost`, what the host has on top when it's an app of its own: its window and updates. `App/MacUI` is what that shares with the Mac app: setting the host up with launchd, remote access settings and Sparkle.
 - `App/iOS`, the iPhone and iPad app, a client of the hosts it pairs with; `App/NotificationService` is its push extension.
 - `relay`, the Cloudflare Worker: relay rooms, APNs pushes and ChatGPT's MCP gateway. `npm run check` type-checks it.
 - `scripts`, for running, checking and releasing the apps. `scripts/test-background-host.sh` checks the host's life under launchd with a copy of Diffs of its own.

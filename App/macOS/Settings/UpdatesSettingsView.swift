@@ -69,5 +69,5 @@ struct UpdatesSettingsView: View {
 
 #Preview {
     UpdatesSettingsView()
-        .environment(UpdaterManager())
+        .environment(UpdaterManager(delegate: AppUpdateDelegate()))
 }

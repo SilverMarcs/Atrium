@@ -49,12 +49,11 @@ final class UpdaterManager {
     @ObservationIgnored private let channelDelegate: UpdateChannelDelegate
     @ObservationIgnored private var canCheckObservation: NSKeyValueObservation?
 
-    init() {
+    init(delegate channelDelegate: UpdateChannelDelegate) {
         let feedURL = Bundle.main.object(forInfoDictionaryKey: "SUFeedURL") as? String
         let signingKey = Bundle.main.object(forInfoDictionaryKey: "SUPublicEDKey") as? String
         isConfigured = feedURL?.isEmpty == false && signingKey?.isEmpty == false
 
-        let channelDelegate = UpdateChannelDelegate()
         self.channelDelegate = channelDelegate
         controller = SPUStandardUpdaterController(
             startingUpdater: isConfigured,

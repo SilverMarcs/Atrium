@@ -7,6 +7,9 @@
 	objects = {
 
 /* Begin PBXBuildFile section */
+		0A7C0000000000000000B00F /* Sparkle in Frameworks */ = {isa = PBXBuildFile; productRef = 0A7C0000000000000000B00E /* Sparkle */; };
+		0A7C0000000000000000B011 /* AppIcon.icon in Resources */ = {isa = PBXBuildFile; fileRef = 0A7C0000000000000000B010 /* AppIcon.icon */; };
+		0A7C0000000000000000B012 /* ProjectNotificationContent.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0A7C00000000000000000215 /* ProjectNotificationContent.swift */; };
 		0A7C0000000000000000A013 /* ProjectNotificationContent.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0A7C00000000000000000215 /* ProjectNotificationContent.swift */; };
 		0A7C0000000000000000A00C /* DiffsHost.app in Embed Background Host */ = {isa = PBXBuildFile; fileRef = 0A7C0000000000000000A002 /* DiffsHost.app */; settings = {ATTRIBUTES = (CodeSignOnCopy, RemoveHeadersOnCopy, ); }; };
         AACC00000000000000000001 /* SwiftMarkdownView in Frameworks */ = {isa = PBXBuildFile; productRef = 0A7C00000000000000000103 /* SwiftMarkdownView */; };
@@ -66,6 +69,8 @@
 /* End PBXCopyFilesBuildPhase section */
 
 /* Begin PBXFileReference section */
+		0A7C0000000000000000B002 /* Diffs Host.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = "Diffs Host.app"; sourceTree = BUILT_PRODUCTS_DIR; };
+		0A7C0000000000000000B010 /* AppIcon.icon */ = {isa = PBXFileReference; lastKnownFileType = folder.iconcomposer.icon; name = AppIcon.icon; path = App/Shared/Assets/AppIcon.icon; sourceTree = SOURCE_ROOT; };
 		0A7C0000000000000000A002 /* DiffsHost.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = DiffsHost.app; sourceTree = BUILT_PRODUCTS_DIR; };
 		08D10C4A2F64897100754649 /* Diffs.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = Diffs.app; sourceTree = BUILT_PRODUCTS_DIR; };
 		0A7C00000000000000000001 /* Diffs.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = Diffs.app; sourceTree = BUILT_PRODUCTS_DIR; };
@@ -79,6 +84,22 @@
 /* End PBXFileReference section */
 
 /* Begin PBXFileSystemSynchronizedBuildFileExceptionSet section */
+		0A7C0000000000000000B00A /* Exceptions for "Host" folder in "StandaloneHost" target */ = {
+			isa = PBXFileSystemSynchronizedBuildFileExceptionSet;
+			membershipExceptions = (
+				Main/EmbeddedHost.swift,
+				Main/Info.plist,
+				Main/LaunchAgent.plist,
+			);
+			target = 0A7C0000000000000000B001 /* StandaloneHost */;
+		};
+		0A7C0000000000000000B00B /* Exceptions for "StandaloneHost" folder in "StandaloneHost" target */ = {
+			isa = PBXFileSystemSynchronizedBuildFileExceptionSet;
+			membershipExceptions = (
+				Info.plist,
+			);
+			target = 0A7C0000000000000000B001 /* StandaloneHost */;
+		};
 		0A7C00000000000000000004 /* Exceptions for "iOS" folder in "DiffsiOS" target */ = {
 			isa = PBXFileSystemSynchronizedBuildFileExceptionSet;
 			membershipExceptions = (
@@ -106,10 +127,24 @@
 /* End PBXFileSystemSynchronizedBuildFileExceptionSet section */
 
 /* Begin PBXFileSystemSynchronizedRootGroup section */
+		0A7C0000000000000000B00C /* MacUI */ = {
+			isa = PBXFileSystemSynchronizedRootGroup;
+			path = MacUI;
+			sourceTree = "<group>";
+		};
+		0A7C0000000000000000B00D /* StandaloneHost */ = {
+			isa = PBXFileSystemSynchronizedRootGroup;
+			exceptions = (
+				0A7C0000000000000000B00B /* Exceptions for "StandaloneHost" folder in "StandaloneHost" target */,
+			);
+			path = StandaloneHost;
+			sourceTree = "<group>";
+		};
 		0A7C0000000000000000A010 /* Host */ = {
 			isa = PBXFileSystemSynchronizedRootGroup;
 			exceptions = (
 				0A7C0000000000000000A00D /* Exceptions for "Host" folder in "DiffsHost" target */,
+				0A7C0000000000000000B00A /* Exceptions for "Host" folder in "StandaloneHost" target */,
 			);
 			path = Host;
 			sourceTree = "<group>";
@@ -152,6 +187,14 @@
 			isa = PBXFrameworksBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		0A7C0000000000000000B004 /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				0A7C0000000000000000B00F /* Sparkle in Frameworks */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -198,6 +241,8 @@
 			isa = PBXGroup;
 			children = (
 				0A7C00000000000000000002 /* Shared */,
+				0A7C0000000000000000B00D /* StandaloneHost */,
+				0A7C0000000000000000B00C /* MacUI */,
 				0A7C0000000000000000A010 /* Host */,
 				0A7C0000000000000000A011 /* MacShared */,
 				0A7C0000000000000000A012 /* Protocol */,
@@ -212,6 +257,7 @@
 			isa = PBXGroup;
 			children = (
 				0A7C0000000000000000A002 /* DiffsHost.app */,
+				0A7C0000000000000000B002 /* Diffs Host.app */,
 				08D10C4A2F64897100754649 /* Diffs.app */,
 				0A7C00000000000000000001 /* Diffs.app */,
 				0A7C00000000000000000201 /* DiffsNotificationService.appex */,
@@ -234,6 +280,34 @@
 /* End PBXGroup section */
 
 /* Begin PBXNativeTarget section */
+		0A7C0000000000000000B001 /* StandaloneHost */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = 0A7C0000000000000000B006 /* Build configuration list for PBXNativeTarget "StandaloneHost" */;
+			buildPhases = (
+				0A7C0000000000000000B003 /* Sources */,
+				0A7C0000000000000000B004 /* Frameworks */,
+				0A7C0000000000000000B005 /* Resources */,
+				0A7C0000000000000000B009 /* Write Launch Agent */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+			);
+			fileSystemSynchronizedGroups = (
+				0A7C0000000000000000B00D /* StandaloneHost */,
+				0A7C0000000000000000B00C /* MacUI */,
+				0A7C0000000000000000A010 /* Host */,
+				0A7C0000000000000000A011 /* MacShared */,
+				0A7C0000000000000000A012 /* Protocol */,
+			);
+			name = StandaloneHost;
+			packageProductDependencies = (
+				0A7C0000000000000000B00E /* Sparkle */,
+			);
+			productName = StandaloneHost;
+			productReference = 0A7C0000000000000000B002 /* Diffs Host.app */;
+			productType = "com.apple.product-type.application";
+		};
 		0A7C0000000000000000A001 /* DiffsHost */ = {
 			isa = PBXNativeTarget;
 			buildConfigurationList = 0A7C0000000000000000A006 /* Build configuration list for PBXNativeTarget "DiffsHost" */;
@@ -274,6 +348,7 @@
 			fileSystemSynchronizedGroups = (
 				08D10C4C2F64897100754649 /* macOS */,
 				0A7C00000000000000000002 /* Shared */,
+				0A7C0000000000000000B00C /* MacUI */,
 				0A7C0000000000000000A011 /* MacShared */,
 				0A7C0000000000000000A012 /* Protocol */,
 			);
@@ -348,6 +423,12 @@
 							com.apple.CommunicationNotifications = { enabled = 1; };
 						};
 					};
+					0A7C0000000000000000B001 = {
+						CreatedOnToolsVersion = 27.3;
+						SystemCapabilities = {
+							com.apple.CommunicationNotifications = { enabled = 1; };
+						};
+					};
 					0A7C00000000000000000200 = {
 						CreatedOnToolsVersion = 27.1;
 						SystemCapabilities = {
@@ -392,6 +473,7 @@
 				0A7C00000000000000000005 /* DiffsiOS */,
 				0A7C00000000000000000200 /* DiffsNotificationService */,
 				0A7C0000000000000000A001 /* DiffsHost */,
+				0A7C0000000000000000B001 /* StandaloneHost */,
 			);
 		};
 /* End PBXProject section */
@@ -401,6 +483,14 @@
 			isa = PBXResourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		0A7C0000000000000000B005 /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				0A7C0000000000000000B011 /* AppIcon.icon in Resources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -441,7 +531,23 @@
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 			shellPath = /bin/sh;
-			shellScript = "set -e\nsed -e \"s/@BUNDLE_ID@/$PRODUCT_BUNDLE_IDENTIFIER/g\" -e \"s/@TEAM_ID@/$DEVELOPMENT_TEAM/g\" \"$SCRIPT_INPUT_FILE_0\" > \"$SCRIPT_OUTPUT_FILE_0\"\n";
+			shellScript = "set -e\nsed -e \"s/@BUNDLE_ID@/$PRODUCT_BUNDLE_IDENTIFIER/g\" -e \"s/@TEAM_ID@/$DEVELOPMENT_TEAM/g\" -e \"s#@PROGRAM@#Contents/Helpers/DiffsHost.app/Contents/MacOS/DiffsHost#\" \"$SCRIPT_INPUT_FILE_0\" > \"$SCRIPT_OUTPUT_FILE_0\"\n";
+		};
+		0A7C0000000000000000B009 /* Write Launch Agent */ = {
+			isa = PBXShellScriptBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			inputPaths = (
+				"$(SRCROOT)/App/Host/Main/LaunchAgent.plist",
+			);
+			name = "Write Launch Agent";
+			outputPaths = (
+				"$(TARGET_BUILD_DIR)/$(CONTENTS_FOLDER_PATH)/Library/LaunchAgents/$(PRODUCT_BUNDLE_IDENTIFIER).host.plist",
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+			shellPath = /bin/sh;
+			shellScript = "set -e\nsed -e \"s/@BUNDLE_ID@/$PRODUCT_BUNDLE_IDENTIFIER/g\" -e \"s/@TEAM_ID@/$DEVELOPMENT_TEAM/g\" -e \"s#@PROGRAM@#Contents/MacOS/$EXECUTABLE_NAME#\" \"$SCRIPT_INPUT_FILE_0\" > \"$SCRIPT_OUTPUT_FILE_0\"\n";
 		};
 /* End PBXShellScriptBuildPhase section */
 
@@ -451,6 +557,14 @@
 			buildActionMask = 2147483647;
 			files = (
 				0A7C0000000000000000A013 /* ProjectNotificationContent.swift in Sources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		0A7C0000000000000000B003 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				0A7C0000000000000000B012 /* ProjectNotificationContent.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -717,6 +831,52 @@
 			};
 			name = Debug;
 		};
+		0A7C0000000000000000B007 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				AUTOMATION_APPLE_EVENTS = NO;
+				CODE_SIGN_ENTITLEMENTS = App/macOS/Diffs.entitlements;
+				CODE_SIGN_IDENTITY = "Apple Development";
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 1003;
+				DEVELOPMENT_TEAM = J52QUTREBS;
+				ENABLE_APP_SANDBOX = NO;
+				ENABLE_HARDENED_RUNTIME = YES;
+				ENABLE_RESOURCE_ACCESS_AUDIO_INPUT = YES;
+				ENABLE_RESOURCE_ACCESS_CALENDARS = NO;
+				ENABLE_RESOURCE_ACCESS_CAMERA = NO;
+				ENABLE_RESOURCE_ACCESS_CONTACTS = NO;
+				ENABLE_RESOURCE_ACCESS_LOCATION = NO;
+				ENABLE_RESOURCE_ACCESS_PHOTO_LIBRARY = NO;
+				EXECUTABLE_NAME = DiffsHost;
+				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_FILE = App/StandaloneHost/Info.plist;
+				INFOPLIST_KEY_CFBundleDisplayName = "Diffs Host";
+				INFOPLIST_KEY_LSApplicationCategoryType = "public.app-category.developer-tools";
+				LD_RUNPATH_SEARCH_PATHS = "@executable_path/Frameworks";
+				"LD_RUNPATH_SEARCH_PATHS[sdk=macosx*]" = "@executable_path/../Frameworks";
+				LIBRARY_SEARCH_PATHS = "$(inherited)";
+				MACOSX_DEPLOYMENT_TARGET = 26.0;
+				MARKETING_VERSION = 1.4.3;
+				PRODUCT_BUNDLE_IDENTIFIER = com.SilverMarcs.Atrium.hostA;
+				PRODUCT_NAME = "Diffs Host";
+				PROVISIONING_PROFILE_SPECIFIER = "";
+				RUNTIME_EXCEPTION_ALLOW_DYLD_ENVIRONMENT_VARIABLES = NO;
+				RUNTIME_EXCEPTION_ALLOW_JIT = NO;
+				RUNTIME_EXCEPTION_ALLOW_UNSIGNED_EXECUTABLE_MEMORY = NO;
+				RUNTIME_EXCEPTION_DEBUGGING_TOOL = NO;
+				RUNTIME_EXCEPTION_DISABLE_EXECUTABLE_PAGE_PROTECTION = NO;
+				RUNTIME_EXCEPTION_DISABLE_LIBRARY_VALIDATION = NO;
+				SDKROOT = auto;
+				SUPPORTED_PLATFORMS = macosx;
+				SWIFT_APPROACHABLE_CONCURRENCY = YES;
+				SWIFT_DEFAULT_ACTOR_ISOLATION = MainActor;
+				SWIFT_UPCOMING_FEATURE_MEMBER_IMPORT_VISIBILITY = YES;
+				SWIFT_VERSION = 5.0;
+			};
+			name = Debug;
+		};
 		08D10C572F64897300754649 /* Release */ = {
 			isa = XCBuildConfiguration;
 			buildSettings = {
@@ -808,6 +968,52 @@
 				MARKETING_VERSION = 1.4.3;
 				PRODUCT_BUNDLE_IDENTIFIER = com.SilverMarcs.Atrium;
 				PRODUCT_NAME = DiffsHost;
+				PROVISIONING_PROFILE_SPECIFIER = "";
+				RUNTIME_EXCEPTION_ALLOW_DYLD_ENVIRONMENT_VARIABLES = NO;
+				RUNTIME_EXCEPTION_ALLOW_JIT = NO;
+				RUNTIME_EXCEPTION_ALLOW_UNSIGNED_EXECUTABLE_MEMORY = NO;
+				RUNTIME_EXCEPTION_DEBUGGING_TOOL = NO;
+				RUNTIME_EXCEPTION_DISABLE_EXECUTABLE_PAGE_PROTECTION = NO;
+				RUNTIME_EXCEPTION_DISABLE_LIBRARY_VALIDATION = NO;
+				SDKROOT = auto;
+				SUPPORTED_PLATFORMS = macosx;
+				SWIFT_APPROACHABLE_CONCURRENCY = YES;
+				SWIFT_DEFAULT_ACTOR_ISOLATION = MainActor;
+				SWIFT_UPCOMING_FEATURE_MEMBER_IMPORT_VISIBILITY = YES;
+				SWIFT_VERSION = 5.0;
+			};
+			name = Release;
+		};
+		0A7C0000000000000000B008 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				AUTOMATION_APPLE_EVENTS = NO;
+				CODE_SIGN_ENTITLEMENTS = App/macOS/Diffs.entitlements;
+				CODE_SIGN_IDENTITY = "Apple Development";
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 1003;
+				DEVELOPMENT_TEAM = J52QUTREBS;
+				ENABLE_APP_SANDBOX = NO;
+				ENABLE_HARDENED_RUNTIME = YES;
+				ENABLE_RESOURCE_ACCESS_AUDIO_INPUT = YES;
+				ENABLE_RESOURCE_ACCESS_CALENDARS = NO;
+				ENABLE_RESOURCE_ACCESS_CAMERA = NO;
+				ENABLE_RESOURCE_ACCESS_CONTACTS = NO;
+				ENABLE_RESOURCE_ACCESS_LOCATION = NO;
+				ENABLE_RESOURCE_ACCESS_PHOTO_LIBRARY = NO;
+				EXECUTABLE_NAME = DiffsHost;
+				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_FILE = App/StandaloneHost/Info.plist;
+				INFOPLIST_KEY_CFBundleDisplayName = "Diffs Host";
+				INFOPLIST_KEY_LSApplicationCategoryType = "public.app-category.developer-tools";
+				LD_RUNPATH_SEARCH_PATHS = "@executable_path/Frameworks";
+				"LD_RUNPATH_SEARCH_PATHS[sdk=macosx*]" = "@executable_path/../Frameworks";
+				LIBRARY_SEARCH_PATHS = "$(inherited)";
+				MACOSX_DEPLOYMENT_TARGET = 26.0;
+				MARKETING_VERSION = 1.4.3;
+				PRODUCT_BUNDLE_IDENTIFIER = com.SilverMarcs.Atrium;
+				PRODUCT_NAME = "Diffs Host";
 				PROVISIONING_PROFILE_SPECIFIER = "";
 				RUNTIME_EXCEPTION_ALLOW_DYLD_ENVIRONMENT_VARIABLES = NO;
 				RUNTIME_EXCEPTION_ALLOW_JIT = NO;
@@ -962,6 +1168,15 @@
 			defaultConfigurationIsVisible = 0;
 			defaultConfigurationName = Release;
 		};
+		0A7C0000000000000000B006 /* Build configuration list for PBXNativeTarget "StandaloneHost" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				0A7C0000000000000000B007 /* Debug */,
+				0A7C0000000000000000B008 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
 		08D10C452F64897100754649 /* Build configuration list for PBXProject "Diffs" */ = {
 			isa = XCConfigurationList;
 			buildConfigurations = (
@@ -1036,6 +1251,11 @@
 /* End XCRemoteSwiftPackageReference section */
 
 /* Begin XCSwiftPackageProductDependency section */
+		0A7C0000000000000000B00E /* Sparkle */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = 08BEFC2B2F74722D009C370E /* XCRemoteSwiftPackageReference "Sparkle" */;
+			productName = Sparkle;
+		};
 		08BEFC292F74722D009C370E /* Sparkle */ = {
 			isa = XCSwiftPackageProductDependency;
 			package = 08BEFC2B2F74722D009C370E /* XCRemoteSwiftPackageReference "Sparkle" */;

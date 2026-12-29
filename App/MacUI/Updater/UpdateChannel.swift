@@ -31,15 +31,10 @@ enum UpdateChannel: String, CaseIterable, Identifiable {
     }
 }
 
-/// Tells Sparkle which feed channels to read, from the channel picked in Settings.
-nonisolated final class UpdateChannelDelegate: NSObject, SPUUpdaterDelegate {
+/// Tells Sparkle which feed channels to read, from the channel picked in
+/// Settings. Diffs and the host on its own each add how they make way for an update.
+nonisolated class UpdateChannelDelegate: NSObject, SPUUpdaterDelegate {
     func allowedChannels(for updater: SPUUpdater) -> Set<String> {
         UpdateChannel.current.feedChannels
-    }
-
-    /// The user already chose to install and relaunch. The background host
-    /// carries on meanwhile, and moves to the new version once it's free.
-    func updaterWillRelaunchApplication(_ updater: SPUUpdater) {
-        MainActor.assumeIsolated { AppDelegate.quitsAtOnce = true }
     }
 }

@@ -29,17 +29,20 @@
 #
 # Releases whatever is on origin/main (or --branch), whatever this checkout's
 # branch or uncommitted changes: it builds in its own worktree under
-# .asc/release. A release carries the notarized macOS app. The build number always increments
+# .asc/release. A release carries the notarized macOS app, and its host on its
+# own for Macs without the app, each with a feed. The build number always increments
 # by 1; without --branch, the version bump and the feed are committed onto main.
 # GitHub Actions uses its job token for that push to avoid another release run.
 set -euo pipefail
 
 # ----- Config -----
-SCHEME="Diffs"
 PROJECT="Diffs.xcodeproj"
 PBXPROJ="$PROJECT/project.pbxproj"
-APP_NAME="Diffs"
-DMG_NAME="Diffs.dmg"
+# What a release carries: the app, and its host as an app of its own. The first is the main one.
+SCHEMES=(Diffs StandaloneHost)
+DMG_NAMES=(Diffs.dmg DiffsHost.dmg)
+APPCASTS=(appcast.xml appcast-host.xml)
+INFO_PLISTS=(App/macOS/Info.plist App/StandaloneHost/Info.plist)
 TEAM_ID="J52QUTREBS"
 REPO="SilverMarcs/Diffs"
 GH_ACCOUNT="${GH_ACCOUNT:-SilverMarcs}"
@@ -47,7 +50,6 @@ NOTARY_PROFILE="${NOTARY_PROFILE:-swiftterminal-notary}"
 SPARKLE_ACCOUNT="com.SilverMarcs.Atrium.sparkle"
 # Optional private-key file for unattended signing without a Keychain prompt.
 SPARKLE_KEY_FILE="${SPARKLE_KEY_FILE:-}"
-APPCAST="appcast.xml"
 EXPORT_PLIST="ExportOptions.plist"
 APPCAST_BASE_URL="https://github.com/${REPO}/releases/download"
 # What stable releases check: the App Store iPhone app.
@@ -95,9 +97,12 @@ for slot in json.load(sys.stdin)["data"]["slots"]:
   done
 }
 
-sign_feed() {
-  "$SIGN_UPDATE" "${SPARKLE_SIGNING[@]}" "$APPCAST" --disable-signing-warning
-  "$SIGN_UPDATE" "${SPARKLE_SIGNING[@]}" --verify "$APPCAST"
+sign_feeds() {
+  local feed
+  for feed in "${APPCASTS[@]}"; do
+    "$SIGN_UPDATE" "${SPARKLE_SIGNING[@]}" "$feed" --disable-signing-warning
+    "$SIGN_UPDATE" "${SPARKLE_SIGNING[@]}" --verify "$feed"
+  done
 }
 
 # Pushes this checkout's HEAD to BRANCH, replaying it on top if the branch moved.
@@ -110,20 +115,19 @@ push_to_branch() {
   fi
 }
 
-# Adds NEW_ITEM to this checkout's feed, with notes on what changed since the last stable release.
-add_feed_item() {
-  python3 - "$APPCAST" "$NEW_ITEM" "$BASE" <<'PY'
+# Adds NEW_ITEMS to this checkout's feeds, with notes on what changed since the last stable release.
+add_feed_items() {
+  python3 - "$BASE" "${#APPCASTS[@]}" "${APPCASTS[@]}" "${NEW_ITEMS[@]}" <<'PY'
 from html import escape
 from pathlib import Path
 from subprocess import check_output
 import sys
 from xml.etree import ElementTree
 
-appcast, new_item, base = sys.argv[1:]
-path = Path(appcast)
-text = path.read_text()
+base, count = sys.argv[1], int(sys.argv[2])
+feeds, new_items = sys.argv[3:3 + count], sys.argv[3 + count:]
 sparkle = "{http://www.andymatuschak.org/xml-namespaces/sparkle}"
-items = ElementTree.fromstring(text).findall("channel/item")
+items = ElementTree.fromstring(Path(feeds[0]).read_text()).findall("channel/item")
 
 # Both channels use the stable baseline so a promoted nightly has complete notes.
 previous_version = next(
@@ -131,6 +135,7 @@ previous_version = next(
      if item.find(sparkle + "channel") is None),
     None,
 )
+description = ""
 if previous_version:
     subjects = check_output(
         ["git", "log", "--no-merges", "--format=%s", "--extended-regexp", "--invert-grep",
@@ -141,31 +146,37 @@ if previous_version:
     bullets = "\n".join(f"<li>{escape(subject)}</li>" for subject in subjects if subject)
     if bullets:
         description = f"            <description><![CDATA[<ul>\n{bullets}\n</ul>]]></description>\n"
-        new_item = new_item.replace("            <enclosure", description + "            <enclosure", 1)
 
-marker = "<item>"
-i = text.find(marker)
-if i < 0:
-    i = text.find("</channel>")
+for feed, new_item in zip(feeds, new_items):
+    path = Path(feed)
+    text = path.read_text()
+    new_item = new_item.replace("            <enclosure", description + "            <enclosure", 1)
+    i = text.find("<item>")
     if i < 0:
-        sys.exit("No channel found in appcast")
-# back up to start of line containing the marker
-line_start = text.rfind("\n", 0, i) + 1
-path.write_text(text[:line_start] + new_item + "\n" + text[line_start:])
+        i = text.find("</channel>")
+        if i < 0:
+            sys.exit(f"No channel found in {feed}")
+    # back up to start of line containing the marker
+    line_start = text.rfind("\n", 0, i) + 1
+    path.write_text(text[:line_start] + new_item + "\n" + text[line_start:])
 PY
-  sign_feed
+  sign_feeds
 }
 
-# Adds a branch release to main's feed and nothing else. The branch's commits
+# Adds a branch release to main's feeds and nothing else. The branch's commits
 # stay off main, and [skip ci] keeps the push from starting a stable release.
 publish_branch_feed() {
-  local attempt
+  local attempt feed
   for attempt in 1 2 3; do
     # The notes start at the newest stable tag, which may have landed since.
     git fetch --quiet origin main --tags
     git checkout --quiet --detach origin/main
-    add_feed_item
-    git add "$APPCAST"
+    for feed in "${APPCASTS[@]}"; do
+      # The branch may be what introduces it.
+      [[ -e "$feed" ]] || git show "$BASE:$feed" > "$feed"
+    done
+    add_feed_items
+    git add "${APPCASTS[@]}"
     git commit --quiet -m "Release $TAG to the nightly feed [skip ci]"
     if git push --quiet origin HEAD:main; then return; fi
     warn "main moved; adding $TAG to its newer feed"
@@ -238,25 +249,26 @@ promote() {
 
   check_app_store_iphone "$tag" "$tag"
 
-  log "Updating $APPCAST"
-  python3 - "$APPCAST" "$version" <<'PYPROMOTE'
+  log "Updating the feeds"
+  python3 - "$version" "${APPCASTS[@]}" <<'PYPROMOTE'
 import pathlib, re, sys
-path = pathlib.Path(sys.argv[1])
-version = sys.argv[2]
-text = path.read_text()
-items = list(re.finditer(r"[ \t]*<item>.*?</item>", text, flags=re.S))
-item = next((m for m in items if f"<sparkle:shortVersionString>{version}</sparkle:shortVersionString>" in m[0]), None)
-if item is None:
-    sys.exit(f"{version} isn't in the feed.")
-if "<sparkle:channel>nightly</sparkle:channel>" not in item[0]:
-    sys.exit(f"{version} is already stable.")
-promoted = re.sub(r"\n[ \t]*<sparkle:channel>nightly</sparkle:channel>", "", item[0])
-path.write_text(text[:item.start()] + promoted + text[item.end():])
+version, *feeds = sys.argv[1:]
+for feed in feeds:
+    path = pathlib.Path(feed)
+    text = path.read_text()
+    items = list(re.finditer(r"[ \t]*<item>.*?</item>", text, flags=re.S))
+    item = next((m for m in items if f"<sparkle:shortVersionString>{version}</sparkle:shortVersionString>" in m[0]), None)
+    if item is None:
+        sys.exit(f"{version} isn't in {feed}.")
+    if "<sparkle:channel>nightly</sparkle:channel>" not in item[0]:
+        sys.exit(f"{version} is already stable.")
+    promoted = re.sub(r"\n[ \t]*<sparkle:channel>nightly</sparkle:channel>", "", item[0])
+    path.write_text(text[:item.start()] + promoted + text[item.end():])
 PYPROMOTE
-  sign_feed
+  sign_feeds
 
   log "Committing the promotion"
-  git add "$APPCAST"
+  git add "${APPCASTS[@]}"
   git commit --quiet -m "Promote ${tag} to stable"
 
   log "Marking GitHub release $tag as latest"
@@ -369,8 +381,10 @@ else
   GENERATE_KEYS="$(dirname "$SIGN_UPDATE")/generate_keys"
   PUBLIC_KEY="$("$GENERATE_KEYS" --account "$SPARKLE_ACCOUNT" -p)"
 fi
-APP_KEY=$(/usr/libexec/PlistBuddy -c 'Print :SUPublicEDKey' App/macOS/Info.plist)
-[[ "$PUBLIC_KEY" == "$APP_KEY" ]] || fatal "Diffs Sparkle signing key does not match SUPublicEDKey."
+for plist in "${INFO_PLISTS[@]}"; do
+  [[ "$PUBLIC_KEY" == "$(/usr/libexec/PlistBuddy -c 'Print :SUPublicEDKey' "$plist")" ]] \
+    || fatal "Diffs Sparkle signing key does not match SUPublicEDKey in $plist."
+done
 
 if [[ -n "$PROMOTE_TAG" ]]; then
   promote "$PROMOTE_TAG"
@@ -383,18 +397,21 @@ if [[ "$CI_RELEASE" == true ]]; then
   if git log -1 --format=%B "refs/tags/$LATEST_TAG" | grep -q '^Diffs-CI-Source: '; then
     # Publication happens before the feed lands. A retry can finish that push
     # from the immutable release tag without rebuilding or publishing again.
-    if ! grep -Fq "<sparkle:shortVersionString>${LATEST_TAG#v}</sparkle:shortVersionString>" "$APPCAST"; then
-      git show "refs/tags/$LATEST_TAG:$APPCAST" > .recovery-appcast.xml
-      "$SIGN_UPDATE" "${SPARKLE_SIGNING[@]}" --verify .recovery-appcast.xml
-      unlink .recovery-appcast.xml
-      log "Restoring appcast and version from $LATEST_TAG"
+    if ! grep -Fq "<sparkle:shortVersionString>${LATEST_TAG#v}</sparkle:shortVersionString>" "${APPCASTS[0]}"; then
+      for feed in "${APPCASTS[@]}"; do
+        git cat-file -e "refs/tags/$LATEST_TAG:$feed" 2>/dev/null || continue
+        git show "refs/tags/$LATEST_TAG:$feed" > .recovery-appcast.xml
+        "$SIGN_UPDATE" "${SPARKLE_SIGNING[@]}" --verify .recovery-appcast.xml
+        unlink .recovery-appcast.xml
+      done
+      log "Restoring feeds and version from $LATEST_TAG"
       git cherry-pick "refs/tags/$LATEST_TAG"
       push_to_branch
       BASE="$(git rev-parse HEAD)"
     fi
   fi
   # Neither an iOS bump nor a branch nightly's feed entry changes the Mac app.
-  if git diff --quiet "refs/tags/$LATEST_TAG" "$BASE" -- . ':(exclude)iOSVersion.xcconfig' ":(exclude)$APPCAST"; then
+  if git diff --quiet "refs/tags/$LATEST_TAG" "$BASE" -- . ':(exclude)iOSVersion.xcconfig' "${APPCASTS[@]/#/:(exclude)}"; then
     log "Main is already published as $LATEST_TAG"
     remove_release_worktree
     exit 0
@@ -477,24 +494,19 @@ import pathlib, sys, re
 path = pathlib.Path(sys.argv[1])
 new_version, new_build = sys.argv[2:]
 text = path.read_text()
-# The app's configurations, and its background host's.
-pattern = r'((?:08D10C5[67]2F64897300754649|0A7C0000000000000000A00[78]) /\* (?:Debug|Release) \*/ = \{.*?\n\t\t\};)'
+# The app's configurations, its background host's, and those of the host on its own.
+pattern = r'((?:08D10C5[67]2F64897300754649|0A7C0000000000000000[AB]00[78]) /\* (?:Debug|Release) \*/ = \{.*?\n\t\t\};)'
 def update(match):
     # Whatever they had: a merge can leave the host's behind the app's.
     config = re.sub(r'(MARKETING_VERSION = )[^;]*;', rf'\g<1>{new_version};', match[0])
     return re.sub(r'(CURRENT_PROJECT_VERSION = )[^;]*;', rf'\g<1>{new_build};', config)
 text, count = re.subn(pattern, update, text, flags=re.S)
-assert count == 4, 'Expected two macOS build configurations for the app and two for its host'
-assert text.count(f'MARKETING_VERSION = {new_version};') == 4, 'The app and its host need the same version'
+assert count == 6, 'Expected two macOS build configurations each for the app, its host and the host on its own'
+assert text.count(f'MARKETING_VERSION = {new_version};') == 6, 'The app and its hosts need the same version'
 path.write_text(text)
 PYVERSION
 
 # ----- Build dirs -----
-ARCHIVE_PATH="$OUT_DIR/${APP_NAME}.xcarchive"
-EXPORT_DIR="$OUT_DIR/export"
-DMG_PATH="$OUT_DIR/$DMG_NAME"
-DMG_STAGE="$OUT_DIR/dmg-stage"
-
 rm -rf "$OUT_DIR"
 mkdir -p "$OUT_DIR"
 
@@ -507,7 +519,7 @@ if [[ "$CI_RELEASE" == true ]]; then
   ARCHIVE_OPTIONS=(-onlyUsePackageVersionsFromResolvedFile)
   EXPORT_OPTIONS=()
   EXPORT_PLIST="$DIFFS_CI_EXPORT_OPTIONS"
-  # Apply manual signing to the app's and its host's Release configurations
+  # Apply manual signing to the app's and its hosts' Release configurations
   # only. They share an identifier, and so a profile. Overriding signing on
   # the command line also changes Swift package resource targets.
   cp "$PBXPROJ" "$OUT_DIR/versioned.pbxproj"
@@ -518,7 +530,7 @@ import sys
 
 path = Path(sys.argv[1])
 profile = sys.argv[2]
-pattern = r'((?:08D10C572F64897300754649|0A7C0000000000000000A008) /\* Release \*/ = \{.*?\n\t\t\};)'
+pattern = r'((?:08D10C572F64897300754649|0A7C0000000000000000[AB]008) /\* Release \*/ = \{.*?\n\t\t\};)'
 
 def manual_signing(match):
     config = match[0]
@@ -532,68 +544,77 @@ def manual_signing(match):
     return config
 
 text, count = re.subn(pattern, manual_signing, path.read_text(), flags=re.S)
-assert count == 2, "Expected the Release build configurations of the app and its host"
+assert count == 3, "Expected the Release build configurations of the app and its hosts"
 path.write_text(text)
 PYSIGNING
 fi
-log "Archiving $APP_NAME"
-"${ARCHIVE_COMMAND[@]}" \
-  -project "$PROJECT" \
-  -scheme "$SCHEME" \
-  -configuration Release \
-  -destination 'generic/platform=macOS' \
-  -archivePath "$ARCHIVE_PATH" \
-  COMPILATION_CACHE_ENABLE_CACHING=YES \
-  COMPILER_INDEX_STORE_ENABLE=NO \
-  "${ARCHIVE_OPTIONS[@]}" \
-  -quiet \
-  archive
-if [[ "$CI_RELEASE" == true ]]; then
-  mv "$OUT_DIR/versioned.pbxproj" "$PBXPROJ"
-fi
+# Only Macs on the nightly channel read entries tagged with it.
+CHANNEL_TAG=""
+[[ "$NIGHTLY" == false ]] || CHANNEL_TAG=$'\n            <sparkle:channel>nightly</sparkle:channel>'
 
-# ----- Export -----
-log "xcodebuild -exportArchive"
-xcodebuild -exportArchive \
-  -archivePath "$ARCHIVE_PATH" \
-  -exportPath "$EXPORT_DIR" \
-  -exportOptionsPlist "$EXPORT_PLIST" \
-  COMPILATION_CACHE_ENABLE_CACHING=YES \
-  COMPILER_INDEX_STORE_ENABLE=NO \
-  ${EXPORT_OPTIONS[@]+"${EXPORT_OPTIONS[@]}"} \
-  -quiet
+# Builds, notarizes and signs product $1, and adds to DMG_PATHS, ED_SIGS and NEW_ITEMS.
+DMG_PATHS=()
+ED_SIGS=()
+NEW_ITEMS=()
+package() {
+  local scheme="${SCHEMES[$1]}" dmg_name="${DMG_NAMES[$1]}" feed="${APPCASTS[$1]}"
+  local dir="$OUT_DIR/$scheme" dmg_path="$OUT_DIR/$dmg_name"
+  local app_path app_name sig_out ed_sig len
+  mkdir -p "$dir/dmg-stage"
 
-# The bundle is named after PRODUCT_NAME (Diffs), not the scheme.
-APP_PATH="$(find "$EXPORT_DIR" -maxdepth 1 -name '*.app' | head -1)"
-[[ -d "$APP_PATH" ]] || fatal "Exported app missing from $EXPORT_DIR"
+  # ----- Archive -----
+  log "Archiving $scheme"
+  "${ARCHIVE_COMMAND[@]}" \
+    -project "$PROJECT" \
+    -scheme "$scheme" \
+    -configuration Release \
+    -destination 'generic/platform=macOS' \
+    -archivePath "$dir/$scheme.xcarchive" \
+    COMPILATION_CACHE_ENABLE_CACHING=YES \
+    COMPILER_INDEX_STORE_ENABLE=NO \
+    "${ARCHIVE_OPTIONS[@]}" \
+    -quiet \
+    archive
 
-# The app is only an interface: without a host launchd can run, nothing works.
-HOST_PATH="$APP_PATH/Contents/Helpers/DiffsHost.app"
-codesign --verify --deep --strict "$APP_PATH"
-for binary in "$APP_PATH/Contents/MacOS/$APP_NAME" "$HOST_PATH/Contents/MacOS/DiffsHost"; do
-  ARCHITECTURES="$(lipo -archs "$binary")"
-  [[ " $ARCHITECTURES " == *" arm64 "* && " $ARCHITECTURES " == *" x86_64 "* ]] \
-    || fatal "$(basename "$binary") is not universal: $ARCHITECTURES"
-done
-python3 - "$APP_PATH" "$HOST_PATH" "$NEW_VER" "$NEW_BUILD" "${DIFFS_CI_PROFILE:-}" <<'PYVERIFY'
+  # ----- Export -----
+  log "xcodebuild -exportArchive"
+  xcodebuild -exportArchive \
+    -archivePath "$dir/$scheme.xcarchive" \
+    -exportPath "$dir/export" \
+    -exportOptionsPlist "$EXPORT_PLIST" \
+    COMPILATION_CACHE_ENABLE_CACHING=YES \
+    COMPILER_INDEX_STORE_ENABLE=NO \
+    ${EXPORT_OPTIONS[@]+"${EXPORT_OPTIONS[@]}"} \
+    -quiet
+
+  # The bundle is named after PRODUCT_NAME, not the scheme.
+  app_path="$(find "$dir/export" -maxdepth 1 -name '*.app' | head -1)"
+  [[ -d "$app_path" ]] || fatal "Exported app missing from $dir/export"
+  app_name="$(basename "$app_path" .app)"
+
+  codesign --verify --deep --strict "$app_path"
+  python3 - "$app_path" "$feed" "$NEW_VER" "$NEW_BUILD" "${DIFFS_CI_PROFILE:-}" <<'PYVERIFY'
 from pathlib import Path
 import plistlib
 import subprocess
 import sys
 
-app, host, version, build, profile_id = sys.argv[1:]
+app, (feed, version, build, profile_id) = Path(sys.argv[1]), sys.argv[2:]
 identifier, team = "com.SilverMarcs.Atrium", "J52QUTREBS"
 
 def read(path):
-    return plistlib.loads(Path(path).read_bytes())
+    return plistlib.loads(path.read_bytes())
 
-for bundle in (app, host):
-    contents = Path(bundle) / "Contents"
+for bundle in (app, *app.glob("Contents/Helpers/*.app")):
+    contents = bundle / "Contents"
     info = read(contents / "Info.plist")
+    architectures = subprocess.check_output(
+        ["lipo", "-archs", contents / "MacOS" / info["CFBundleExecutable"]], encoding="utf-8").split()
     profile = plistlib.loads(subprocess.check_output(
         ["security", "cms", "-D", "-i", contents / "embedded.provisionprofile"], stderr=subprocess.DEVNULL))
     entitlements = plistlib.loads(subprocess.check_output(
         ["codesign", "-d", "--entitlements", "-", "--xml", bundle], stderr=subprocess.DEVNULL))
+    assert {"arm64", "x86_64"} <= set(architectures), (bundle, architectures)
     assert info["CFBundleShortVersionString"] == version and info["CFBundleVersion"] == build, bundle
     # The host shares the app's identity, and with it its data, permissions and keychain.
     assert info["CFBundleIdentifier"] == identifier, bundle
@@ -602,95 +623,92 @@ for bundle in (app, host):
     assert entitlements["com.apple.developer.usernotifications.communication"], bundle
     # The data protection keychain, which holds every secret, needs the app identifier.
     assert entitlements["com.apple.application-identifier"] == f"{team}.{identifier}", bundle
-assert read(Path(app) / "Contents/Info.plist")["SUFeedURL"] == "https://raw.githubusercontent.com/SilverMarcs/Diffs/main/appcast.xml"
-agent = read(Path(app) / f"Contents/Library/LaunchAgents/{identifier}.host.plist")
+assert read(app / "Contents/Info.plist")["SUFeedURL"] == f"https://raw.githubusercontent.com/SilverMarcs/Diffs/main/{feed}"
+# Without a host launchd can run, nothing works.
+agent = read(app / f"Contents/Library/LaunchAgents/{identifier}.host.plist")
 assert agent["Label"] == f"{identifier}.host" and agent["MachServices"] == {f"{team}.{identifier}.host": True}
-assert (Path(app) / agent["BundleProgram"]).is_file()
+assert (app / agent["BundleProgram"]).is_file()
 PYVERIFY
-if [[ "$CI_RELEASE" == true ]]; then
-  log "Notarizing the app"
-  ditto -c -k --keepParent "$APP_PATH" "$OUT_DIR/Diffs.zip"
-  xcrun notarytool submit "$OUT_DIR/Diffs.zip" --keychain-profile "$NOTARY_PROFILE" --wait
-  xcrun stapler staple "$APP_PATH"
-  xcrun stapler validate "$APP_PATH"
-  spctl --assess --type execute "$APP_PATH"
-fi
+  if [[ "$CI_RELEASE" == true ]]; then
+    log "Notarizing $app_name"
+    ditto -c -k --keepParent "$app_path" "$dir/app.zip"
+    xcrun notarytool submit "$dir/app.zip" --keychain-profile "$NOTARY_PROFILE" --wait
+    xcrun stapler staple "$app_path"
+    xcrun stapler validate "$app_path"
+    spctl --assess --type execute "$app_path"
+  fi
 
-# ----- Build DMG (hdiutil; no create-dmg dependency) -----
-# LZFSE compresses smaller than zlib and mounts faster, for downloads and Sparkle updates alike.
-log "Building DMG"
-mkdir -p "$DMG_STAGE"
-cp -R "$APP_PATH" "$DMG_STAGE/"
-ln -s /Applications "$DMG_STAGE/Applications"
-hdiutil create \
-  -volname "$APP_NAME" \
-  -srcfolder "$DMG_STAGE" \
-  -ov -format ULFO \
-  "$DMG_PATH" >/dev/null
+  # ----- Build DMG (hdiutil; no create-dmg dependency) -----
+  # LZFSE compresses smaller than zlib and mounts faster, for downloads and Sparkle updates alike.
+  log "Building $dmg_name"
+  cp -R "$app_path" "$dir/dmg-stage/"
+  ln -s /Applications "$dir/dmg-stage/Applications"
+  hdiutil create \
+    -volname "$app_name" \
+    -srcfolder "$dir/dmg-stage" \
+    -ov -format ULFO \
+    "$dmg_path" >/dev/null
+  codesign --force --sign "Developer ID Application: Zabir Raihan ($TEAM_ID)" "$dmg_path"
 
-# ----- Sign DMG -----
-log "Signing DMG"
-codesign --force --sign "Developer ID Application: Zabir Raihan ($TEAM_ID)" "$DMG_PATH"
+  # ----- Notarize + staple DMG -----
+  # One submission covers the DMG and the app inside it. The app itself isn't
+  # stapled, so a copy dragged out of the DMG is checked online on first launch;
+  # Sparkle updates aren't quarantined, so Gatekeeper doesn't check them at all.
+  log "Notarizing $dmg_name (this may take several minutes)"
+  xcrun notarytool submit "$dmg_path" --keychain-profile "$NOTARY_PROFILE" --wait
+  xcrun stapler staple "$dmg_path"
 
-# ----- Notarize + staple DMG -----
-# One submission covers the DMG and the app inside it. The app itself isn't
-# stapled, so a copy dragged out of the DMG is checked online on first launch;
-# Sparkle updates aren't quarantined, so Gatekeeper doesn't check them at all.
-log "Notarizing DMG (this may take several minutes)"
-xcrun notarytool submit "$DMG_PATH" --keychain-profile "$NOTARY_PROFILE" --wait
-xcrun stapler staple "$DMG_PATH"
+  # ----- Sparkle EdDSA sign -----
+  log "Sparkle sign_update"
+  # Found again, as the release build has resolved packages of its own by now.
+  SIGN_UPDATE="$(find_sign_update)"
+  [[ -x "$SIGN_UPDATE" ]] || fatal "Sparkle sign_update not found."
+  sig_out="$("$SIGN_UPDATE" "${SPARKLE_SIGNING[@]}" "$dmg_path")"
+  # sign_update prints e.g.: sparkle:edSignature="…" length="123"
+  ed_sig=$(printf '%s\n' "$sig_out" | sed -nE 's/.*sparkle:edSignature="([^"]+)".*/\1/p')
+  len=$(printf '%s\n' "$sig_out" | sed -nE 's/.*length="([0-9]+)".*/\1/p')
+  [[ -n "$ed_sig" && -n "$len" ]] || fatal "Failed to parse sign_update output: $sig_out"
+  "$SIGN_UPDATE" "${SPARKLE_SIGNING[@]}" --verify "$dmg_path" "$ed_sig"
 
-# ----- Sparkle EdDSA sign -----
-log "Sparkle sign_update"
-# Found again, as the release build has resolved packages of its own by now.
-SIGN_UPDATE="$(find_sign_update)"
-[[ -x "$SIGN_UPDATE" ]] || fatal "Sparkle sign_update not found."
-SIG_OUT="$("$SIGN_UPDATE" "${SPARKLE_SIGNING[@]}" "$DMG_PATH")"
-# sign_update prints e.g.: sparkle:edSignature="…" length="123"
-ED_SIG=$(printf '%s\n' "$SIG_OUT" | sed -nE 's/.*sparkle:edSignature="([^"]+)".*/\1/p')
-LEN=$(printf '%s\n' "$SIG_OUT" | sed -nE 's/.*length="([0-9]+)".*/\1/p')
-[[ -n "$ED_SIG" && -n "$LEN" ]] || fatal "Failed to parse sign_update output: $SIG_OUT"
-"$SIGN_UPDATE" "${SPARKLE_SIGNING[@]}" --verify "$DMG_PATH" "$ED_SIG"
-
-# ----- Insert appcast item -----
-log "Preparing the feed entry"
-PUB_DATE=$(LC_ALL=C date -u +"%a, %d %b %Y %H:%M:%S +0000")
-DOWNLOAD_URL="${APPCAST_BASE_URL}/${TAG}/${DMG_NAME}"
-# Only Macs on the nightly channel read entries tagged with it.
-CHANNEL_TAG=""
-[[ "$NIGHTLY" == false ]] || CHANNEL_TAG=$'\n            <sparkle:channel>nightly</sparkle:channel>'
-
-NEW_ITEM=$(cat <<EOF
+  DMG_PATHS+=("$dmg_path")
+  ED_SIGS+=("$ed_sig")
+  NEW_ITEMS+=("$(cat <<EOF
         <item>
             <title>Version ${NEW_VER}</title>
-            <pubDate>${PUB_DATE}</pubDate>${CHANNEL_TAG}
+            <pubDate>$(LC_ALL=C date -u +"%a, %d %b %Y %H:%M:%S +0000")</pubDate>${CHANNEL_TAG}
             <sparkle:version>${NEW_BUILD}</sparkle:version>
             <sparkle:shortVersionString>${NEW_VER}</sparkle:shortVersionString>
             <sparkle:minimumSystemVersion>${MIN_OS}</sparkle:minimumSystemVersion>
             <enclosure
-                url="${DOWNLOAD_URL}"
-                length="${LEN}"
+                url="${APPCAST_BASE_URL}/${TAG}/${dmg_name}"
+                length="${len}"
                 type="application/x-apple-diskimage"
-                sparkle:edSignature="${ED_SIG}" />
+                sparkle:edSignature="${ed_sig}" />
         </item>
 EOF
-)
+)")
+}
 
-[[ "$BRANCH" != main ]] || add_feed_item
+for product in "${!SCHEMES[@]}"; do package "$product"; done
+if [[ "$CI_RELEASE" == true ]]; then
+  mv "$OUT_DIR/versioned.pbxproj" "$PBXPROJ"
+fi
+
+[[ "$BRANCH" != main ]] || add_feed_items
 
 if [[ "$CI_RELEASE" == true ]]; then
   # Never base a public release on a superseded feed or overwrite another draft.
   git fetch --quiet origin main
   git merge-base --is-ancestor "$BASE" origin/main
-  git diff --quiet "$BASE" origin/main -- "$APPCAST" "$PBXPROJ" \
+  git diff --quiet "$BASE" origin/main -- "${APPCASTS[@]}" "$PBXPROJ" \
     || fatal "Release metadata changed during the build. Retry from current main."
-  git add "$PBXPROJ" "$APPCAST"
+  git add "$PBXPROJ" "${APPCASTS[@]}"
   git commit --quiet -m "Release $TAG" -m "Diffs-CI-Source: $BASE"
   RELEASE_COMMIT="$(git rev-parse HEAD)"
 
-  cp "$APPCAST" "$OUT_DIR/$APPCAST"
-  (cd "$OUT_DIR" && shasum -a 256 "$DMG_NAME" "$APPCAST" > SHA256SUMS.txt)
-  RELEASE_ASSETS=("$DMG_PATH" "$OUT_DIR/$APPCAST" "$OUT_DIR/SHA256SUMS.txt")
+  cp "${APPCASTS[@]}" "$OUT_DIR/"
+  (cd "$OUT_DIR" && shasum -a 256 "${DMG_NAMES[@]}" "${APPCASTS[@]}" > SHA256SUMS.txt)
+  RELEASE_ASSETS=("${DMG_PATHS[@]}" "${APPCASTS[@]/#/$OUT_DIR/}" "$OUT_DIR/SHA256SUMS.txt")
   if [[ -n "$CI_DRAFT" ]]; then
     gh release view "$TAG" --repo "$REPO" --json isDraft,targetCommitish,body |
       jq -e --arg base "$BASE" --arg marker "$CI_MARKER" \
@@ -707,18 +725,23 @@ if [[ "$CI_RELEASE" == true ]]; then
   gh release download "$TAG" --repo "$REPO" --dir "$DOWNLOADED"
   cmp "$OUT_DIR/SHA256SUMS.txt" "$DOWNLOADED/SHA256SUMS.txt"
   (cd "$DOWNLOADED" && shasum -a 256 -c SHA256SUMS.txt)
-  xcrun stapler validate "$DOWNLOADED/$DMG_NAME"
-  spctl --assess --type open --context context:primary-signature "$DOWNLOADED/$DMG_NAME"
-  "$SIGN_UPDATE" "${SPARKLE_SIGNING[@]}" --verify "$DOWNLOADED/$DMG_NAME" "$ED_SIG"
-  "$SIGN_UPDATE" "${SPARKLE_SIGNING[@]}" --verify "$DOWNLOADED/$APPCAST"
+  for product in "${!SCHEMES[@]}"; do
+    DOWNLOADED_DMG="$DOWNLOADED/${DMG_NAMES[$product]}"
+    xcrun stapler validate "$DOWNLOADED_DMG"
+    spctl --assess --type open --context context:primary-signature "$DOWNLOADED_DMG"
+    "$SIGN_UPDATE" "${SPARKLE_SIGNING[@]}" --verify "$DOWNLOADED_DMG" "${ED_SIGS[$product]}"
+    "$SIGN_UPDATE" "${SPARKLE_SIGNING[@]}" --verify "$DOWNLOADED/${APPCASTS[$product]}"
+  done
 
   git push --quiet origin "$RELEASE_COMMIT:refs/tags/$TAG"
   gh release edit "$TAG" --repo "$REPO" --draft=false --latest
   push_to_branch
   FEED_COMMIT="$(git rev-parse HEAD)"
-  curl --fail --silent --show-error --retry 3 \
-    "https://raw.githubusercontent.com/$REPO/$FEED_COMMIT/$APPCAST" -o "$OUT_DIR/published-appcast.xml"
-  cmp "$OUT_DIR/$APPCAST" "$OUT_DIR/published-appcast.xml"
+  for feed in "${APPCASTS[@]}"; do
+    curl --fail --silent --show-error --retry 3 \
+      "https://raw.githubusercontent.com/$REPO/$FEED_COMMIT/$feed" -o "$OUT_DIR/published-appcast.xml"
+    cmp "$OUT_DIR/$feed" "$OUT_DIR/published-appcast.xml"
+  done
   remove_release_worktree
   log "Published stable $TAG: https://github.com/$REPO/releases/tag/$TAG"
   exit 0
@@ -727,7 +750,7 @@ fi
 # ----- Release commit, tagged before the feed reaches main -----
 # A branch leaves the feed alone, which main changes with every release.
 log "Committing ${TAG}"
-git add "$PBXPROJ" "$APPCAST"
+git add "$PBXPROJ" "${APPCASTS[@]}"
 git commit --quiet -m "Release ${TAG}"
 RELEASE_COMMIT=$(git rev-parse HEAD)
 git push --quiet origin "$RELEASE_COMMIT:refs/tags/$TAG"
@@ -743,7 +766,7 @@ if [[ "$NIGHTLY" == true ]]; then
   RELEASE_FLAGS=(--prerelease --latest=false)
   TITLE="Diffs $NEW_VER (Nightly)"
 fi
-gh release create "$TAG" "$DMG_PATH" \
+gh release create "$TAG" "${DMG_PATHS[@]}" \
   --repo "$REPO" \
   --verify-tag \
   "${RELEASE_FLAGS[@]}" \
@@ -752,7 +775,7 @@ gh release create "$TAG" "$DMG_PATH" \
   --generate-notes \
   || { git push --quiet origin ":refs/tags/$TAG"; fatal "Couldn't create the release; removed tag $TAG."; }
 
-# ----- Push the version bump and the feed -----
+# ----- Push the version bump and the feeds -----
 # If someone pushed while the release built, they replay on top.
 push_to_branch
 [[ "$BRANCH" == main ]] || publish_branch_feed

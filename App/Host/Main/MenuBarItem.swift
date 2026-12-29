@@ -9,6 +9,7 @@ final class MenuBarItem: NSObject, NSMenuDelegate {
     private let lifecycle: HostLifecycle
     /// Has the app quit along with the host.
     private let quitApp: () -> Void
+    private var package: any HostPackage { HostMain.package }
     private var item: NSStatusItem?
     private var watch: Task<Void, Never>?
 
@@ -53,11 +54,15 @@ final class MenuBarItem: NSObject, NSMenuDelegate {
         for chat in chats.prefix(Self.shownChats) {
             let title = chat.title.isEmpty ? "Untitled chat" : chat.title
             let shown = title.count > Self.titleLength ? title.prefix(Self.titleLength).trimmingCharacters(in: .whitespaces) + "…" : title
-            add(shown, #selector(openChat), to: menu).representedObject = chat.id
+            // Only Diffs can show it.
+            add(shown, package.diffsURL == nil ? nil : #selector(openChat), to: menu).representedObject = chat.id
         }
-        if chats.count > Self.shownChats { add("\(chats.count - Self.shownChats) More…", #selector(openDiffs), to: menu) }
+        if chats.count > Self.shownChats {
+            add("\(chats.count - Self.shownChats) More…", package.diffsURL == nil ? nil : #selector(openDiffs), to: menu)
+        }
         menu.addItem(.separator())
-        add("Open Diffs", #selector(openDiffs), to: menu)
+        if package.diffsURL != nil { add("Open Diffs", #selector(openDiffs), to: menu) }
+        if package.hasSettings { add("Settings…", #selector(showSettings), to: menu) }
         add("Check for Updates…", #selector(checkForUpdates), to: menu)
         menu.addItem(.separator())
         let restart = add("Restart", #selector(restart), to: menu)
@@ -66,7 +71,7 @@ final class MenuBarItem: NSObject, NSMenuDelegate {
     }
 
     @discardableResult
-    private func add(_ title: String, _ action: Selector, to menu: NSMenu) -> NSMenuItem {
+    private func add(_ title: String, _ action: Selector?, to menu: NSMenu) -> NSMenuItem {
         let item = menu.addItem(withTitle: title, action: action, keyEquivalent: "")
         item.target = self
         return item
@@ -74,7 +79,9 @@ final class MenuBarItem: NSObject, NSMenuDelegate {
 
     @objc private func openDiffs() { Task { await HostMain.openDiffs() } }
 
-    @objc private func checkForUpdates() { Task { await HostMain.openDiffs(at: HostLink.checkForUpdatesURL) } }
+    @objc private func showSettings() { package.showSettings() }
+
+    @objc private func checkForUpdates() { package.checkForUpdates() }
 
     @objc private func openChat(_ sender: NSMenuItem) {
         guard let id = sender.representedObject as? String else { return }
@@ -96,7 +103,7 @@ final class MenuBarItem: NSObject, NSMenuDelegate {
 
     /// For a question to show in front, and as Diffs: the host has no icon of its own.
     private func comeForward() {
-        HostQuestion.icon = NSWorkspace.shared.icon(forFile: HostMain.appURL.path)
+        HostQuestion.icon = NSWorkspace.shared.icon(forFile: (package.diffsURL ?? Bundle.main.bundleURL).path)
         NSApp.activate()
     }
 }

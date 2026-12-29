@@ -7,6 +7,8 @@ It uses Xcode 27.2 on GitHub's `xcode-27` runner. The release script runs with
 The workflow builds the current `main`, increments the macOS patch version and
 build number, and signs and notarizes the universal app and DMG. It publishes
 `Diffs.dmg`, a signed `appcast.xml` with release notes, and `SHA256SUMS.txt`.
+The background host is also released on its own, as `DiffsHost.dmg` with
+`appcast-host.xml`, always at the same version.
 The draft's downloaded assets must match the local hashes and signatures
 before the release becomes public.
 
@@ -42,8 +44,8 @@ Sparkle key and Developer ID identity so installed copies can verify updates.
 | `DIFFS_SPARKLE_PRIVATE_KEY` | Exported Sparkle key for `com.SilverMarcs.Atrium.sparkle` |
 
 Use a manual `MAC_APP_DIRECT` profile for `com.SilverMarcs.Atrium` with the
-communication notifications entitlement. The app and the background host inside
-it share the identifier, the profile and the version. Runner credentials live in a
+communication notifications entitlement. The app, the background host inside
+it and the host on its own share the identifier, the profile and the version. Runner credentials live in a
 temporary Keychain and protected files. The cleanup step removes both.
 
 ## Monitor and retry

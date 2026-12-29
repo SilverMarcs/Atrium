@@ -19,6 +19,8 @@ nonisolated enum MacRequest: Codable, Sendable {
     case stopEverything
     case browser(BrowserRequest)
     case simulator(SimulatorRequest)
+    /// Shows the window of a host installed on its own, which was opened again.
+    case showHostSettings
     /// A request this host doesn't know, from a newer app.
     case unknown
 }

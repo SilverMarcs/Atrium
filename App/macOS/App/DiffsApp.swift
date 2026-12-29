@@ -4,7 +4,7 @@ import SwiftUI
 struct DiffsApp: App {
     @NSApplicationDelegateAdaptor(AppDelegate.self) var appDelegate
     @State private var app = AppModel()
-    @State private var updater = UpdaterManager()
+    @State private var updater = UpdaterManager(delegate: AppUpdateDelegate())
     @State private var dictationSettings = DictationSettings()
 
     var body: some Scene {

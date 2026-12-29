@@ -5,15 +5,15 @@ import OSLog
 /// projects and serves clients. launchd starts it at login, whenever an app
 /// reaches for it and again if it crashes; it has no Dock icon, only an
 /// item in the menu bar.
-@main
 enum HostMain {
     static let logger = Logger(subsystem: "Diffs", category: "Host")
+    /// Set before anything runs.
+    @MainActor private(set) static var package: (any HostPackage)!
 
-    /// Diffs itself, which the host ships inside.
-    static var appURL: URL { Bundle.main.bundleURL.appending(path: "../../..").standardizedFileURL }
-
-    /// Opens Diffs, at a `diffs://` link if there's one.
-    static func openDiffs(at url: URL? = nil) async {
+    /// Opens Diffs, at a `diffs://` link if there's one. Without Diffs, the
+    /// host's own window is all there is to show.
+    @MainActor static func openDiffs(at url: URL? = nil) async {
+        guard let appURL = package.diffsURL else { return package.showSettings() }
         let isOpen = NSRunningApplication.runningApplications(withBundleIdentifier: HostLink.bundleIdentifier)
             .contains { $0.bundleURL?.standardizedFileURL == appURL && !$0.isTerminated }
         let configuration = NSWorkspace.OpenConfiguration()
@@ -30,7 +30,8 @@ enum HostMain {
         }
     }
 
-    @MainActor static func main() {
+    @MainActor static func run(_ package: any HostPackage) {
+        self.package = package
         #if DEBUG
         DebugEnvironment.adopt()
         #endif
@@ -57,7 +58,13 @@ final class HostDelegate: NSObject, NSApplicationDelegate {
     }
 
     func applicationDidFinishLaunching(_ notification: Notification) {
-        guard ProcessInfo.processInfo.environment["XPC_SERVICE_NAME"] == HostLink.agentLabel else { return openDiffs() }
+        guard ProcessInfo.processInfo.environment["XPC_SERVICE_NAME"] == HostLink.agentLabel else {
+            Task {
+                await HostMain.package.open()
+                exit(EXIT_SUCCESS)
+            }
+            return
+        }
         Self.exitIfStopped()
         Self.raiseOpenFileLimit()
         Task {
@@ -74,8 +81,16 @@ final class HostDelegate: NSObject, NSApplicationDelegate {
             lifecycle.start()
             clients.start()
             menuBarItem.start()
+            HostProgram.recordCurrent()
+            HostMain.package.started(server, lifecycle)
             HostMain.logger.notice("Started \(lifecycle.version, privacy: .public)")
         }
+    }
+
+    /// Opened again while it runs.
+    func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows: Bool) -> Bool {
+        HostMain.package.showSettings()
+        return false
     }
 
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
@@ -90,16 +105,6 @@ final class HostDelegate: NSObject, NSApplicationDelegate {
         guard HostLink.isStopped else { return }
         HostMain.logger.notice("Stopped by the user; not starting")
         exit(EXIT_SUCCESS)
-    }
-
-    /// Opened like an app, as macOS may for a click on an alert: only the
-    /// host launchd runs can be reached, and what's meant is Diffs.
-    private func openDiffs() {
-        HostMain.logger.notice("Not started by launchd; opening Diffs instead")
-        Task {
-            await HostMain.openDiffs()
-            exit(EXIT_SUCCESS)
-        }
     }
 
     /// Two hosts would answer the same phones, send the same queued prompts
@@ -120,9 +125,8 @@ final class HostDelegate: NSObject, NSApplicationDelegate {
     /// from the App Store, would need telling apart.
     static var isOlderDiffsRunning: Bool {
         NSRunningApplication.runningApplications(withBundleIdentifier: HostLink.bundleIdentifier).contains { app in
-            guard app.processIdentifier != getpid(), !app.isTerminated, let bundle = app.bundleURL,
-                  bundle.lastPathComponent != "DiffsHost.app" else { return false }
-            return !FileManager.default.fileExists(atPath: bundle.appending(path: "Contents/Helpers/DiffsHost.app").path)
+            guard !HostProgram.isHost(app), !app.isTerminated, let bundle = app.bundleURL else { return false }
+            return !FileManager.default.fileExists(atPath: bundle.appending(path: HostProgram.embeddedPath).path)
         }
     }
 

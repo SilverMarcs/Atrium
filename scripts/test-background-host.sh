@@ -1,27 +1,30 @@
 #!/bin/bash
-# Checks the background host's life with launchd, in a copy of Diffs with an
-# identity, data and launch agent of its own: installed copies aren't touched.
-# Opens that copy's window for a moment. Needs the team's signing certificate.
+# Checks the background host's life with launchd, inside Diffs and on its own,
+# in copies with an identity, data and launch agent of their own: installed
+# ones aren't touched. Opens those copies' windows for a moment. Needs the team's signing certificate.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 id=com.SilverMarcs.Atrium.lifecycle
 team=J52QUTREBS
 scratch=$(mktemp -d "${TMPDIR:-/tmp}/diffs-background-host.XXXXXXXX")
-app="$scratch/Build/Products/Debug/Diffs.app"
+products="$scratch/Build/Products/Debug"
+app="$products/Diffs.app"
+standalone="$scratch/Diffs Host.app"
 service="gui/$(id -u)/$id.host"
 data="$HOME/Library/Application Support/$id"
 
 finish() {
   pkill -KILL -f "$app/Contents/MacOS/Diffs" || true
   kill -KILL "${second:-}" 2>/dev/null || true
-  kill "${awake:-}" 2>/dev/null || true
+  kill "${awake:-}" "${feed:-}" 2>/dev/null || true
   wait 2>/dev/null || true
   launchctl bootout "$service" 2>/dev/null || true
   # What it was writing.
   sleep 2
   pkill -KILL -f "${scratch##*/}" || true
-  /System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister -u "$app" 2>/dev/null || true
+  /System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister -u "$app" "$standalone" 2>/dev/null || true
   defaults delete "$id" 2>/dev/null || true
+  defaults delete "$id.host-updates" 2>/dev/null || true
   rm -rf "$scratch" "$data" 2>/dev/null || { sleep 3; rm -rf "$scratch" "$data"; }
   rm -rf "$HOME/Library/Caches/$id" "$HOME/Library/WebKit/$id" "$HOME/Library/HTTPStorages/$id"
 }
@@ -41,10 +44,15 @@ open_app() {
 is_new() { local now; now=$(host); [ -n "$now" ] && [ "$now" != "$1" ]; }
 is_gone() { [ -z "$(host)" ]; }
 
+# launchd starts it by a path inside its bundle, so the host says itself which it is.
+is_from() { [ -n "$(host)" ] && [[ "$(defaults read "$id" host.path)" == */"${1#"${scratch%/*}/"}" ]]; }
+
 slot=$(command -v xcslot || true)
-$slot xcodebuild -scheme Diffs -configuration Debug -destination 'platform=macOS,arch=arm64' -derivedDataPath "$scratch" \
-  PRODUCT_BUNDLE_IDENTIFIER=$id CODE_SIGN_ENTITLEMENTS= PROVISIONING_PROFILE_SPECIFIER= build > "$scratch/build.log" 2>&1 \
-  || { grep -E 'error:' "$scratch/build.log"; fail "build"; }
+for scheme in Diffs StandaloneHost; do
+  $slot xcodebuild -scheme $scheme -configuration Debug -destination 'platform=macOS,arch=arm64' -derivedDataPath "$scratch" \
+    PRODUCT_BUNDLE_IDENTIFIER=$id CODE_SIGN_ENTITLEMENTS= PROVISIONING_PROFILE_SPECIFIER= build > "$scratch/build.log" 2>&1 \
+    || { grep -E 'error:' "$scratch/build.log"; fail "build"; }
+done
 
 # The client passes for the app, which the host only answers.
 printf '<plist version="1.0"><dict><key>CFBundleIdentifier</key><string>%s</string></dict></plist>' $id > "$scratch/client.plist"
@@ -57,7 +65,7 @@ cp "$scratch/client" "$scratch/stranger"
 certificate=$(codesign -dvv "$app" 2>&1 | sed -n 's/^Authority=\(Apple Development.*\)/\1/p' | head -1)
 codesign -f -s "$certificate" -i $id "$scratch/client" 2>/dev/null
 codesign -f -s - -i $id "$scratch/stranger" 2>/dev/null
-codesign -dv "$app" 2>&1 | grep -q "TeamIdentifier=$team" || fail "The build isn't signed by the team"
+codesign -dv "$app" 2>&1 | grep "TeamIdentifier=$team" >/dev/null || fail "The build isn't signed by the team"
 
 open_app
 await "opening Diffs starts the host" client hello
@@ -116,4 +124,59 @@ passed "stops everything, and stays stopped at login"
 
 open_app; await "opening Diffs undoes the stop" client hello
 passed "opening Diffs undoes the stop"
+
+# The host on its own, with an update of it to download. Sparkle's key is made up here.
+open_standalone() { CLAUDE_CONFIG_DIR="$scratch/claude" CODEX_HOME="$scratch/codex" "$1/Contents/MacOS/DiffsHost" >/dev/null 2>&1 & second=$!; }
+port=$((20000 + RANDOM % 20000))
+public_key=$(swift -e 'import CryptoKit; import Foundation
+let key = Curve25519.Signing.PrivateKey()
+try key.rawRepresentation.base64EncodedString().write(toFile: CommandLine.arguments[1], atomically: true, encoding: .utf8)
+print(key.publicKey.rawRepresentation.base64EncodedString())' "$scratch/sparkle-key")
+standalone_copy() { # folder, build
+  local info="$1/Diffs Host.app/Contents/Info.plist"
+  mkdir -p "$1"; cp -R "$products/Diffs Host.app" "$1/"
+  plutil -replace SUPublicEDKey -string "$public_key" "$info"
+  plutil -replace SUFeedURL -string "http://127.0.0.1:$port/feed.xml" "$info"
+  plutil -replace NSAppTransportSecurity -json '{"NSAllowsArbitraryLoads":true}' "$info"
+  plutil -replace CFBundleVersion -string "$2" "$info"
+  codesign -f -s "$certificate" --preserve-metadata=identifier,entitlements,flags "$1/Diffs Host.app" 2>/dev/null
+}
+standalone_copy "$scratch" 1; standalone_copy "$scratch/update" 999999
+mkdir "$scratch/feed"
+(cd "$scratch/feed" && exec python3 -m http.server "$port" --bind 127.0.0.1) >/dev/null 2>&1 & feed=$!
+
+pid=$(host); open_standalone "$standalone"; sleep 4
+[ "$(host)" = "$pid" ] || fail "a host on its own leaves Diffs' alone"
+kill -KILL $second; wait $second 2>/dev/null || true
+passed "a host on its own leaves Diffs' alone"
+
+kill -KILL $gui; wait $gui 2>/dev/null || true
+mv "$app" "$scratch/removed.app"
+open_standalone "$standalone"
+await "a host on its own takes over once Diffs is gone" is_from "$standalone"; await "it answers" client hello
+[ "$(client hello)" = "$identity" ] || fail "it keeps the identity"
+wait $second || fail "the one opened ends"
+passed "a host on its own takes over once Diffs is gone, with its identity"
+
+ditto -c -k --keepParent "$scratch/update/Diffs Host.app" "$scratch/feed/update.zip"
+signature=$(swift -e 'import CryptoKit; import Foundation
+let key = try Curve25519.Signing.PrivateKey(rawRepresentation: Data(base64Encoded: String(contentsOfFile: CommandLine.arguments[1], encoding: .utf8))!)
+print(try key.signature(for: Data(contentsOf: URL(filePath: CommandLine.arguments[2]))).base64EncodedString())' "$scratch/sparkle-key" "$scratch/feed/update.zip")
+cat > "$scratch/feed/feed.xml" <<XML
+<rss version="2.0" xmlns:sparkle="http://www.andymatuschak.org/xml-namespaces/sparkle"><channel><item>
+<sparkle:version>999999</sparkle:version><enclosure url="http://127.0.0.1:$port/update.zip" type="application/octet-stream"
+  length="$(stat -f %z "$scratch/feed/update.zip")" sparkle:edSignature="$signature" />
+</item></channel></rss>
+XML
+is_updated() { [ "$(plutil -extract CFBundleVersion raw "$standalone/Contents/Info.plist")" = 999999 ]; }
+# It looked for one as it started, and does again once that was long ago.
+defaults delete "$id.host-updates" SULastCheckTime 2>/dev/null || true
+client restart; await "a host on its own downloads its update" is_updated
+sleep 12; pid=$(host); is_from "$standalone" && client hello >/dev/null || fail "it runs after its update"
+passed "a host on its own updates itself"
+
+mv "$scratch/removed.app" "$app"; open_app
+await "a Diffs installed later takes over" is_from "$app/Contents/Helpers/DiffsHost.app"; await "it answers" client hello
+[ "$(client hello)" = "$identity" ] || fail "it keeps the identity"
+passed "a Diffs installed later takes over, with its identity"
 echo "Background host checks passed"

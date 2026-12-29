@@ -25,6 +25,8 @@ final class HostLifecycle {
     @ObservationIgnored private var watch: Task<Void, Never>?
     @ObservationIgnored private var signals: [any DispatchSourceSignal] = []
     @ObservationIgnored private var isExiting = false
+    /// An update is downloaded, and goes in place as soon as this host ends.
+    @ObservationIgnored private var hasDownloadedUpdate = false
     /// Drops every client, so what they send next waits for the next host.
     @ObservationIgnored var onExit: () -> Void = {}
 
@@ -69,12 +71,14 @@ final class HostLifecycle {
             switch installed.check() {
             case .same:
                 (changedSince, missingSince) = (nil, nil)
-                if isUpdatePending { isUpdatePending = false }
+                if isUpdatePending != hasDownloadedUpdate { isUpdatePending = hasDownloadedUpdate }
+                // The next host may start before the update is in place, and then moves to it itself.
+                if hasDownloadedUpdate, isFree { return restart() }
                 continue
             case .missing:
                 // An update leaves a gap for a moment. Longer, and Diffs was removed.
                 missingSince = missingSince ?? now
-                if let missingSince, now - missingSince > .seconds(60), !server.isBusy, server.work.interruptible.isEmpty {
+                if let missingSince, now - missingSince > .seconds(60), isFree {
                     HostMain.logger.notice("Diffs was removed; stopping")
                     return exit(EXIT_SUCCESS)
                 }
@@ -86,9 +90,17 @@ final class HostLifecycle {
             // The copy may still be arriving.
             guard let changedSince, now - changedSince >= Self.checkInterval else { continue }
             if !isUpdatePending { isUpdatePending = true }
-            // Agents that carry on by themselves don't hold it back.
-            if !server.isBusy, server.work.interruptible.isEmpty { return restart() }
+            if isFree { return restart() }
         }
+    }
+
+    /// A restart would cut nothing off. Agents that carry on by themselves don't count.
+    private var isFree: Bool { !server.isBusy && server.work.interruptible.isEmpty }
+
+    /// An update downloaded by the host itself waits for it to end.
+    func updateWhenFree() {
+        hasDownloadedUpdate = true
+        isUpdatePending = true
     }
 
     /// Ends this host for launchd to start again, on the version on disk now.

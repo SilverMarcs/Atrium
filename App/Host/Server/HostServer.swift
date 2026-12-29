@@ -103,6 +103,11 @@ final class HostServer {
         )
     }
 
+    /// The agents Diffs works with, and whether this Mac has them.
+    var agents: [(provider: AgentProvider, isInstalled: Bool)] {
+        integrations.providers.map { ($0, integrations.availableProviders.contains($0)) }
+    }
+
     @ObservationIgnored private let integrations: AgentIntegrationStore
     @ObservationIgnored private let workspaces: WorkspaceStore
     @ObservationIgnored private let sessions: TaskSessionController
