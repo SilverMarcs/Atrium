@@ -29,8 +29,8 @@ final class AlertCenter: NSObject, MacAlerts, UNUserNotificationCenterDelegate {
     func alert(taskID: String, projectName: String, status: String, chatTitle: String, projectIcon: Data?) {
         let content = UNMutableNotificationContent()
         content.title = projectName
-        content.subtitle = status
-        content.body = chatTitle
+        content.subtitle = chatTitle
+        content.body = status
         content.sound = .default
         content.userInfo = AlertTarget.task(id: taskID).userInfo
         Task {

@@ -897,9 +897,9 @@ final class HostServer {
                 token: push.token,
                 environment: push.environment,
                 title: projectName,
-                subtitle: statusText,
                 // Leave room for routing and status even with a long, multibyte chat title.
-                body: String(chatTitle.unicodeScalars.prefix(256)),
+                subtitle: String(chatTitle.unicodeScalars.prefix(256)),
+                body: statusText,
                 taskID: thread.id,
                 projectIcon: icon
             ))

@@ -8,9 +8,9 @@ struct RelayPushAlert: Encodable {
     var environment: PushRegistration.Environment
     /// The project name.
     var title: String
-    /// The task status.
-    var subtitle: String
     /// The chat title.
+    var subtitle: String
+    /// The task status.
     var body: String
     var taskID: String
     /// Only a manually selected project icon, resized for native notifications.
