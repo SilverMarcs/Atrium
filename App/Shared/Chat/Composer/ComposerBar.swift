@@ -154,14 +154,12 @@ struct ComposerBar<Accessory: View>: View {
                         .hiddenWhileComposerCollapsed()
                 }
             }
-            #if os(iOS)
             // The flying prompt takes over the images as soon as the draft clears.
             .transaction { transaction in
                 if flights.isSending && !composer.hasAttachments {
                     transaction.animation = nil
                 }
             }
-            #endif
             ZStack {
                 // The container lets the attachment button's circle melt into
                 // the field's glass as it grows.
@@ -169,7 +167,6 @@ struct ComposerBar<Accessory: View>: View {
                     ComposerBarLayout(isExpanded: isExpanded, draft: composer.draft, collapsedEdge: collapsedEdge) {
                         Color.clear
                             .glassEffect(.regular, in: .rect(cornerRadius: isExpanded && !isCollapsed ? ComposerBarLayout.cornerRadius : ComposerBarLayout.restingRowHeight / 2))
-                            .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { flights.panelFrame = $0 }
                             .composerBarPart(.panel)
 
                         if showsAttach {
@@ -272,10 +269,15 @@ struct ComposerBar<Accessory: View>: View {
                         }
                     )
                     #else
+                    // Keep the space above and below the text fixed as the draft scrolls.
+                    .padding(.top, isExpanded ? ComposerEditor.expandedInsets.top : 0)
+                    .padding(.bottom, isExpanded ? ComposerEditor.expandedInsets.bottom : 0)
                     .environment(\.addToScratchpad, item.flatMap { item in
                         item.task.workspaceID == nil || composer.messageEdit != nil ? nil : { composer.addToScratchpad(of: item) }
                     })
                     #endif
+                    // Only the draft lifts away. The glass and buttons stay live.
+                    .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { flights.editorFrame = $0 }
                     .composerBarPart(.editor)
 
                     if let item, item.offersComposerMenus {
@@ -440,15 +442,8 @@ struct ComposerBar<Accessory: View>: View {
     /// closes its keyboard. A draft that couldn't be sent stays open.
     private func send() {
         guard let item else { return }
-        #if os(macOS)
-        // Only the outgoing copy moves while the Mac composer resets.
-        var transaction = Transaction(animation: nil)
-        transaction.disablesAnimations = true
-        withTransaction(transaction) {
-            _ = composer.submit(to: item, animator: flights, mode: sendMode)
-        }
-        #else
         guard composer.submit(to: item, animator: flights, mode: sendMode) else { return }
+        #if os(iOS)
         guard isExpanded else {
             composer.isFocused = false
             return

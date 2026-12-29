@@ -93,8 +93,12 @@ struct SessionChatView: View {
             // The first message has the usual gap above it too, so held at
             // the top it sits as far below the toolbar as a later prompt.
             .padding(.top, index == 0 ? ChatMessageSpacing.standard : ChatMessageSpacing.before(row.message.role, after: rows[index - 1].message.role))
+            .promptAnchor(row.id == anchorID ? anchorSpace : nil)
             .background {
-              if row.id == anchorID { TurnTopReporter(fill: turnFill) }
+              if row.id == anchorID {
+                TurnTopReporter(fill: turnFill)
+                  .padding(.top, anchorSpace.promptOffset)
+              }
             }
             .historyAnchor(row.id, in: history, enabled: loadingEarlier || (hasEarlier && index == 0))
             .onAppear { endCheck.laidOut.insert(row.id) }
@@ -167,6 +171,14 @@ struct SessionChatView: View {
       .onScrollGeometryChange(for: CGSize.self, of: \.containerSize) { _, size in
         history.viewport = size.height
         anchorSpace.noteViewport(size)
+      }
+      // The bottom aligns with the held lines only while there is filler.
+      // Once a reply outgrows the viewport, reflow mustn't jump to its end.
+      .onChange(of: turnFill.turnTop) { _, top in
+        guard top != nil, anchorSpace.promptOffset > 0, let anchorID, pin.isPinned,
+              !pin.isReaderScrolling, composer.messageEdit == nil,
+              turnFill.height(minimum: anchorSpace.restingViewportHeight - Self.bottomGap) > 0 else { return }
+        scrollToLatest(proxy, holding: anchorID, animated: false)
       }
       .onChange(of: rows.first?.id) { old, _ in
         guard !pin.isPinned, let old, rows.contains(where: { $0.id == old }) else { return }
@@ -444,7 +456,11 @@ struct SessionChatView: View {
     transaction.disablesAnimations = !animates
     withTransaction(transaction) {
       if let promptID {
-        proxy.scrollTo(promptID, anchor: .top)
+        if anchorSpace.promptOffset > 0 {
+          proxy.scrollTo(Self.bottomID, anchor: .bottom)
+        } else {
+          proxy.scrollTo(promptID, anchor: .top)
+        }
       } else {
         // SwiftUI takes a short chat asked to show its end past its top, by
         // as much as the top inset, as the composer resizes.

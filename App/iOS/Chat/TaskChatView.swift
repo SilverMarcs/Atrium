@@ -127,22 +127,19 @@ struct TaskChatView: View {
                     }
                     .id(timelineID)
                     .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { flights.rowWidth = $0 }
-                    // Only a change above the prompt can move it. Wait for
-                    // the new frames before correcting a late history resize.
+                    // A lazy history resize moves the entire turn. Correct it
+                    // in this layout update, before the old offset is drawn.
                     .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { _ in
-                        guard sections.hasTurn, let id = anchorSpace.anchorID else { return }
-                        Task { @MainActor in
-                            guard anchorSpace.anchorID == id, pin.isPinned, !pin.isReaderScrolling,
-                                  composer.messageEdit == nil else { return }
-                            scrollToPin(with: proxy, animated: false)
-                        }
+                        guard sections.hasTurn, anchorID == anchorSpace.anchorID,
+                              pin.isPinned, !pin.isReaderScrolling, composer.messageEdit == nil else { return }
+                        scrollToPin(with: proxy, animated: false)
                     }
                     // Keep the latest turn mounted even when the lazy stack's
                     // estimate puts it far outside the viewport.
                     if sections.hasTurn {
                         // Keep the gap outside the scroll target.
                         Color.clear
-                            .frame(height: ChatMessageSpacing.before(
+                            .frame(height: anchorSpace.promptOffset + ChatMessageSpacing.before(
                                 sections.turnMessages.first?.role ?? .user,
                                 after: sections.historyPendingPrompts.isEmpty ? sections.historyMessages.last?.role : .user
                             ))
@@ -152,10 +149,12 @@ struct TaskChatView: View {
                         VStack(alignment: .leading, spacing: 0) {
                             ForEach(sections.turnMessages.enumerated(), id: \.element.id) { index, message in
                                 messageRow(message)
-                                .padding(.top, ChatMessageSpacing.before(message.role, after: index > 0 ? sections.turnMessages[index - 1].role : nil))
+                                    .promptAnchor(message.id == anchorID ? anchorSpace : nil)
+                                    .padding(.top, ChatMessageSpacing.before(message.role, after: index > 0 ? sections.turnMessages[index - 1].role : nil))
                             }
                             ForEach(sections.turnPendingPrompts.enumerated(), id: \.element.id) { index, prompt in
                                 UserMessageView(text: prompt.text, images: prompt.images, flightRowID: prompt.timelineID)
+                                    .promptAnchor(prompt.timelineID == anchorID ? anchorSpace : nil)
                                     .padding(.top, ChatMessageSpacing.before(.user, after: index > 0 ? .user : sections.turnMessages.last?.role))
                             }
                             if let queuedPrompt {
@@ -170,6 +169,9 @@ struct TaskChatView: View {
                             }
                             if showsRefresh { TranscriptProgress().id(Self.refreshID) }
                         }
+                        // The scroll target starts at the held lines. Keep the rest of
+                        // the prompt in the scrollable area above it.
+                        .padding(.top, -anchorSpace.promptOffset)
                         .onGeometryChange(for: CGFloat.self) { geometry in
                             geometry.size.height
                         } action: { height in
@@ -178,6 +180,11 @@ struct TaskChatView: View {
                         .frame(minHeight: anchorSpace.turnMinimumHeight, alignment: .top)
                         .historyAnchor(TimelineAnchorSpace.turnID, in: history, enabled: loadingEarlier || (hasEarlier && sections.historyMessages.isEmpty))
                         .id(TimelineAnchorSpace.turnID)
+                        .onChange(of: anchorSpace.promptOffset) {
+                            guard pin.isPinned, !pin.isReaderScrolling, pin.turnAnchor != nil,
+                                  composer.messageEdit == nil else { return }
+                            scrollToPin(with: proxy, animated: false)
+                        }
                         bottomTarget
                     }
                 }
@@ -228,7 +235,7 @@ struct TaskChatView: View {
             // that SwiftUI moves the offset by whenever it changes, as the
             // keyboard and composer come and go, past where it can rest.
             .defaultScrollAnchor(.bottom, for: .initialOffset)
-            .contentMargins(.top, 10, for: .scrollContent)
+            .contentMargins(.top, TimelineAnchorSpace.topMargin, for: .scrollContent)
             .contentMargins(.horizontal, 15, for: .scrollContent)
             // Three times the gap between messages, so the last one reads as
             // the end of the timeline rather than running into the composer.

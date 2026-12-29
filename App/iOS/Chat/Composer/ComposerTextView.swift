@@ -14,7 +14,7 @@ struct ComposerTextView: UIViewRepresentable {
     /// focus, after the keyboard's own announcements.
     @Binding var isEditing: Bool
     let placeholder: String
-    /// Whether the editor shows the whole draft, rather than its first line.
+    /// Whether the editor wraps and scrolls the draft.
     let isExpanded: Bool
     let isEditable: Bool
     let pasteDelegate: ComposerPasteDelegate
@@ -24,7 +24,7 @@ struct ComposerTextView: UIViewRepresentable {
     let onReturn: () -> Void
 
     /// The tallest the editor grows before it scrolls.
-    static let maximumLines = 8
+    static let maximumLines = 4
 
     func makeCoordinator() -> Coordinator {
         Coordinator(text: $text, isFocused: $isFocused, isEditing: $isEditing)
@@ -259,7 +259,7 @@ final class ComposerEditor: UITextView, ComposerTextInserting {
         placeholderLabel.isHidden = !text.isEmpty
         styleSkills()
         if isExpanded, bounds.width > 0 {
-            let height = Self.expandedHeight(of: text, width: bounds.width, maximumLines: ComposerTextView.maximumLines)
+            let height = Self.textHeight(of: text, width: bounds.width, maximumLines: ComposerTextView.maximumLines)
             if height != targetHeight {
                 targetHeight = height
                 NotificationCenter.default.post(name: Self.willResizeNotification, object: self)
@@ -284,7 +284,11 @@ final class ComposerEditor: UITextView, ComposerTextInserting {
             Task { @MainActor [weak self] in
                 guard let self, self.isExpanded else { return }
                 self.layoutIfNeeded()
-                self.scrollRangeToVisible(self.selectedRange)
+                if self.selectedRange.location == self.textStorage.length {
+                    self.contentOffset.y = max(0, self.contentSize.height - self.bounds.height)
+                } else {
+                    self.scrollRangeToVisible(self.selectedRange)
+                }
             }
         }
     }
@@ -293,17 +297,21 @@ final class ComposerEditor: UITextView, ComposerTextInserting {
     /// lines, from one up to `maximumLines`, measured as the editor lays
     /// them out.
     static func expandedHeight(of text: String, width: CGFloat, maximumLines: Int) -> CGFloat {
+        expandedInsets.top + textHeight(of: text, width: width, maximumLines: maximumLines) + expandedInsets.bottom
+    }
+
+    private static let textInsets = UIEdgeInsets(top: 0, left: horizontalInset, bottom: 0, right: horizontalInset)
+
+    private static func textHeight(of text: String, width: CGFloat, maximumLines: Int) -> CGFloat {
         let editor = measuringEditor
         editor.font = .preferredFont(forTextStyle: .body)
-        editor.textContainerInset = UIEdgeInsets(top: expandedInsets.top, left: horizontalInset,
-                                                 bottom: expandedInsets.bottom, right: horizontalInset)
+        editor.textContainerInset = textInsets
         let fitting = CGSize(width: max(width, horizontalInset * 2 + 1), height: .greatestFiniteMagnitude)
         editor.text = " "
         let oneLine = editor.sizeThatFits(fitting).height
         editor.text = text
         let height = text.isEmpty ? oneLine : editor.sizeThatFits(fitting).height
-        let insets = expandedInsets.top + expandedInsets.bottom
-        let maximum = insets + (oneLine - insets) * CGFloat(maximumLines)
+        let maximum = oneLine * CGFloat(maximumLines)
         return ceil(min(max(height, oneLine), maximum))
     }
 
@@ -317,11 +325,23 @@ final class ComposerEditor: UITextView, ComposerTextInserting {
         (font ?? .preferredFont(forTextStyle: .body)).lineHeight
     }
 
+    // The scroll view can receive a shorter estimate after the editor
+    // expands. Keep every line TextKit has laid out reachable.
+    override var contentSize: CGSize {
+        get { super.contentSize }
+        set {
+            var size = newValue
+            if isExpanded, let layout = textLayoutManager {
+                size.height = max(size.height, ceil(layout.usageBoundsForTextContainer.height))
+            }
+            super.contentSize = size
+        }
+    }
+
     override func layoutSubviews() {
         let insets: UIEdgeInsets
         if isExpanded {
-            insets = UIEdgeInsets(top: Self.expandedInsets.top, left: Self.horizontalInset,
-                                  bottom: Self.expandedInsets.bottom, right: Self.horizontalInset)
+            insets = Self.textInsets
         } else {
             let vertical = max((bounds.height - lineHeight) / 2, 0)
             insets = UIEdgeInsets(top: vertical, left: Self.horizontalInset, bottom: vertical, right: Self.horizontalInset)

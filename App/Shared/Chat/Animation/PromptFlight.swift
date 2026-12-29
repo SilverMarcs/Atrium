@@ -3,14 +3,14 @@ import SwiftUI
 
 /// One copy of each outgoing prompt moves independently of the live composer.
 /// The render server runs the animation while the app lays out the new rows.
-/// UIKit and AppKit supply the snapshots, scroll handling and window overlay.
+/// UIKit and AppKit supply the snapshots, scroll handling and timeline overlay.
 @MainActor
 @Observable
 final class PromptFlights {
     private(set) var flights: [PromptFlight] = []
     /// A send can wait for dictation or an edit while the screen changes chats.
     @ObservationIgnored var visibleTask: TaskRef?
-    @ObservationIgnored var panelFrame = CGRect.zero
+    @ObservationIgnored var editorFrame = CGRect.zero
     /// The composer's thumbnails in send order, including originals when editing.
     @ObservationIgnored var imageFrames: [Int: CGRect] = [:]
     @ObservationIgnored var reduceMotion = false
@@ -44,6 +44,18 @@ final class PromptFlights {
         snapshot = reduceMotion ? nil : snapshotTimeline()
     }
 
+    /// The timeline slides out ahead of the prompt's slower spring.
+    func slide(from offset: CGFloat) -> CABasicAnimation {
+        let slide = CABasicAnimation(keyPath: "transform.translation.y")
+        slide.isAdditive = true
+        slide.fromValue = offset
+        slide.toValue = 0
+        slide.duration = 0.25
+        slide.timingFunction = CAMediaTimingFunction(name: .easeOut)
+        slide.speed = Self.speed
+        return slide
+    }
+
     /// Matches the spring the bubble flew with before (response 0.36, damping 0.8).
     static let response: CGFloat = 0.36
     static let bounce: CGFloat = 0.2
@@ -52,7 +64,7 @@ final class PromptFlights {
     /// text start at their own positions and share one landing and handoff.
     func begin(_ promptID: PendingPrompt.ID, text: String, images: [Data]) {
         defer { imageFrames.removeAll() }
-        let source = panelFrame
+        let source = editorFrame
         guard !reduceMotion, rowWidth > 0, !source.isEmpty, let overlay = overlayView(),
               let destination = heldDestination() else { return }
         // Even hardware-keyboard repeats keep only a few copies.
@@ -61,9 +73,14 @@ final class PromptFlights {
         // which needs to know it's already flying to stay hidden.
         let flight = PromptFlight(rowID: PendingPrompt.timelineID(promptID), destination: destination)
         flights.append(flight)
-        // Capture the filled glass before rendering the row can update the composer.
+        // Capture the visible draft before rendering the row can clear it.
         if !text.isEmpty { flight.panel = snapshotPanel(source, in: overlay) }
         let layer = flight.layer
+        #if os(iOS)
+        let timelineTopEdge = destination.y - TimelineAnchorSpace.topMargin
+        #else
+        let timelineTopEdge = timelineTop
+        #endif
 
         // All parts share the same start time and hand off in one frame.
         CATransaction.begin()
@@ -79,17 +96,29 @@ final class PromptFlights {
         let spacing = PromptImageThumbnail.spacing
         let available = rowWidth - CGFloat(images.count - 1) * spacing
         let side = images.isEmpty ? 0 : min(PromptImageThumbnail.defaultSize, available / CGFloat(images.count))
+        if !text.isEmpty {
+            let bubble = PromptBubble(text: text, accent: Color("AccentColor"), showsBackground: flight.panel == nil)
+            let width = rowWidth - UserMessageView.bubbleInset
+            let top = images.isEmpty ? 0 : side + UserMessageView.imageGap
+            guard let (image, anchoredBottom) = renderBubble(
+                bubble, width: width, editorHeight: source.height, timelineTop: timelineTopEdge
+            ) else {
+                return land(flight)
+            }
+            // Aim both parts at the held lines before either starts moving.
+            if let anchoredBottom {
+                let height = top + image.size.height
+                flight.copyHeight = height
+                layer.position.y = anchoredBottom - height
+                layer.speed = 0.75
+            }
+            fly(image, in: layer, from: source, to: CGPoint(x: 0, y: top), panel: flight.panel?.layer)
+        }
         for (index, data) in images.enumerated() {
             let distance = CGFloat(images.count - index - 1) * (side + spacing)
             let frame = imageFrames[index] ?? CGRect(origin: source.origin, size: CGSize(width: side, height: side))
             guard let image = render(PromptImageThumbnail(data: data), width: side) else { return land(flight) }
             fly(image, in: layer, from: frame, to: CGPoint(x: -distance, y: 0))
-        }
-        if !text.isEmpty {
-            let bubble = PromptBubble(text: text, accent: Color("AccentColor"), showsBackground: flight.panel == nil)
-            guard let image = render(bubble, width: rowWidth - UserMessageView.bubbleInset) else { return land(flight) }
-            let top = images.isEmpty ? 0 : side + UserMessageView.imageGap
-            fly(image, in: layer, from: source, to: CGPoint(x: 0, y: top), panel: flight.panel?.layer)
         }
         show(flight, in: overlay)
         // A row that never lays out shows anyway.
@@ -100,33 +129,24 @@ final class PromptFlights {
         }
     }
 
-    func follow(_ flight: PromptFlight) {
-        guard flight.awaitsRoom else { return }
-        flight.awaitsRoom = false
-        if let frame = flight.laidOut { noteDestination(flight, frame: frame) }
-    }
-
     func flight(for rowID: String) -> PromptFlight? {
         flights.first { $0.rowID == rowID }
     }
 
-    /// Follow the top trailing corner of the whole row, once the timeline
-    /// has scrolled for it. A confirmation can replace the row mid-flight.
+    /// Keep the initial target until the scroll lands. A frame measured
+    /// before that can pull the copy back down to the old scroll position.
+    /// A clipped copy shares the row's bottom edge.
     func noteDestination(_ flight: PromptFlight, frame: CGRect) {
-        guard flights.contains(where: { $0 === flight }), frame.width > 0 else { return }
-        if flight.awaitsRoom {
-            flight.laidOut = frame
-            return
-        }
-        let target = CGPoint(x: frame.maxX, y: frame.minY)
+        guard !flight.awaitsRoom, flights.contains(where: { $0 === flight }), frame.width > 0 else { return }
+        let y = flight.copyHeight.map { frame.maxY - $0 } ?? frame.minY
+        let target = CGPoint(x: frame.maxX, y: y)
         let previous = flight.layer.position
         if target != previous {
             retarget(flight, by: CGPoint(x: target.x - previous.x, y: target.y - previous.y))
         }
     }
 
-    /// Move the whole composer up before narrowing it, so its buttons
-    /// stay intact until the draft gives way to the message.
+    /// Lift the visible draft before narrowing it to the message width.
     private func fly(_ image: RenderedPart, in container: CALayer, from source: CGRect, to target: CGPoint, panel: CALayer? = nil) {
         let layer = CALayer()
         layer.bounds = CGRect(origin: .zero, size: image.size)
@@ -177,11 +197,12 @@ final class PromptFlights {
         text.contentsScale = image.scale
         text.frame = layer.bounds
         layer.addSublayer(text)
-        let inset = textOffset(for: panel.bounds.size)
-        let adjust = spring("position", from: inset, to: CGPoint.zero)
+        // Reveal any extra lines above the editor as the panel grows. Keep
+        // the last line in step with the spring changing the panel's bounds.
+        var inset = textOffset(for: panel.bounds.size)
+        inset.y += min(0, panel.bounds.height - image.size.height)
+        let adjust = spring("position", from: inset, to: CGPoint.zero, delay: delay)
         adjust.isAdditive = true
-        adjust.speed = Self.speed
-        text.add(adjust, forKey: "inset")
 
         panel.frame.origin = .zero
         layer.addSublayer(panel)
@@ -189,13 +210,18 @@ final class PromptFlights {
         // Swap on one frame. A crossfade doubles the letters when text rewraps.
         let hold = CABasicAnimation(keyPath: "opacity")
         hold.duration = delay
-        hold.speed = Self.speed
         hold.fromValue = 1
         hold.toValue = 1
+        hold.speed = Self.speed
         panel.add(hold, forKey: "panel")
+        hold.speed = 1
         hold.fromValue = 0
         hold.toValue = 0
-        text.add(hold, forKey: "text")
+        let reveal = CAAnimationGroup()
+        reveal.animations = [hold, adjust]
+        reveal.duration = delay + adjust.duration
+        reveal.speed = Self.speed
+        text.add(reveal, forKey: "text")
     }
 
     private func spring(_ keyPath: String, from: Any, to: Any, delay: CFTimeInterval = 0) -> CASpringAnimation {
@@ -230,6 +256,8 @@ final class PromptFlights {
         guard let index = flights.firstIndex(where: { $0 === flight }) else { return }
         flight.expiry?.cancel()
         flights.remove(at: index)
+        // A send that needed no scroll never consumed its timeline snapshot.
+        if flights.isEmpty { snapshot = nil }
         // The real bubble and its copy swap in one frame. Shown together, their
         // translucent tints stack into a flash of brighter colour; with the copy
         // gone first, the bubble would blink out. Laying out now draws the real
@@ -240,11 +268,37 @@ final class PromptFlights {
 
     private typealias RenderedPart = (image: CGImage, size: CGSize, scale: CGFloat)
 
-    private func render(_ part: some View, width: CGFloat) -> RenderedPart? {
+    /// Bound the bitmap even for a very tall paste. Use the same bottom edge
+    /// for sizing and positioning so the copy matches the row at handoff.
+    private func renderBubble(
+        _ bubble: PromptBubble, width: CGFloat, editorHeight: CGFloat, timelineTop: CGFloat
+    ) -> (RenderedPart, CGFloat?)? {
         guard width > 0 else { return nil }
+        let limited = renderer(for: bubble.lineLimit(TimelineAnchorSpace.heldLines), width: width)
+        var heldHeight: CGFloat = 0
+        limited.render { size, _ in heldHeight = size.height }
+        guard heldHeight > 0 else { return nil }
+        let bottom = timelineTop + heldHeight - PromptBubble.verticalInset
+        let limit = TimelineAnchorSpace.flightHeightLimit(
+            editorHeight: editorHeight, bubbleBottom: bottom, cornerRadius: PromptBubble.cornerRadius
+        )
+        let copy = bubble.fixedSize(horizontal: false, vertical: true)
+            .frame(maxHeight: limit, alignment: .bottom)
+            .clipped()
+        guard let image = render(copy, width: width) else { return nil }
+        return (image, image.size.height > heldHeight + 0.5 ? bottom : nil)
+    }
+
+    private func renderer(for part: some View, width: CGFloat) -> ImageRenderer<some View> {
         let renderer = ImageRenderer(content: styled(part).environment(\.skillNames, skillNames))
         renderer.proposedSize = ProposedViewSize(width: width, height: nil)
         renderer.scale = displayScale
+        return renderer
+    }
+
+    private func render(_ part: some View, width: CGFloat) -> RenderedPart? {
+        guard width > 0 else { return nil }
+        let renderer = renderer(for: part, width: width)
         guard let image = renderer.cgImage else { return nil }
         let size = CGSize(width: CGFloat(image.width) / renderer.scale, height: CGFloat(image.height) / renderer.scale)
         return (image, size, renderer.scale)
@@ -277,8 +331,8 @@ final class PromptFlight {
     #else
     var panel: NSView?
     #endif
+    var copyHeight: CGFloat?
     var awaitsRoom = true
-    var laidOut: CGRect?
     var expiry: Task<Void, Never>?
 
     init(rowID: String, destination: CGPoint) {

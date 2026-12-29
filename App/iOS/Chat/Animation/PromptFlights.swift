@@ -8,8 +8,8 @@ extension PromptFlights {
     }
 
     func show(_ flight: PromptFlight, in overlay: FlightOverlayView) {
+        if let viewport = snapshot?.viewport { overlay.hold(viewport) }
         overlay.layer.addSublayer(flight.layer)
-        overlay.superview?.bringSubviewToFront(overlay)
         if room == nil {
             awaitsRoomScroll = true
             settleRoom(after: .milliseconds(250))
@@ -52,63 +52,56 @@ extension PromptFlights {
             guard !Task.isCancelled, let self else { return }
             room = nil
             awaitsRoomScroll = false
-            for flight in flights { follow(flight) }
+            overlay?.releaseViewport()
+            for flight in flights { flight.awaitsRoom = false }
         }
     }
 
-    /// Slides the timeline's content, and the chrome UIKit pins to its
-    /// viewport, from where they were before a jump of `delta` points.
-    ///
-    /// A lazy stack only keeps rows near its scroll view's visible rect, and
-    /// the jump has already moved that rect, so the rows leaving the screen
-    /// are gone by the time they'd slide out. A picture of the timeline taken
-    /// just before the send covers them, sliding with the content.
+    /// Only the conversation and any rows leaving the lazy stack slide.
+    /// The scroll view's glass stays put and the prompt flies independently.
     private func slide(by delta: CGFloat) {
-        guard let scrollView else { return }
+        guard let scrollView, let content = contentView(of: scrollView) else { return }
+        // SwiftUI can report a positive correction while UIKit is still
+        // resting at the top. Only uncover the rows once the glass is back.
+        if delta > 0, scrollView.contentOffset.y > -scrollView.adjustedContentInset.top {
+            overlay?.releaseViewport()
+        }
         let key = "diffs.sendSlide-\(CACurrentMediaTime())"
+        let slide = slide(from: delta)
         CATransaction.begin()
-        if let cover = cover(leaving: delta, in: scrollView) {
+        if let cover = cover(in: scrollView, above: content) {
             CATransaction.setCompletionBlock { cover.removeFromSuperview() }
         }
-        scrollView.layer.add(slide(from: -delta), forKey: key)
-        // Offsetting the bounds moves the scroll edge effects and indicators
-        // with the content; their own offset takes it back out.
-        for view in scrollView.pinnedSubviews {
-            let pinned = slide(from: -delta)
-            pinned.keyPath = "position"
-            view.layer.add(pinned, forKey: key)
+        for view in scrollView.subviews where view === content || view is SlideCoverView {
+            view.layer.add(slide, forKey: key)
         }
         CATransaction.commit()
     }
 
-    /// The part of the picture taken before the send that a jump of `delta`
-    /// points takes off screen, placed where those rows are in the content
-    /// so it slides out with it, above the content and below the chrome.
-    private func cover(leaving delta: CGFloat, in scrollView: UIScrollView) -> UIView? {
-        guard let snapshot = snapshot.take(), let content = contentView(of: scrollView) else { return nil }
-        let visible = snapshot.visibleRect
-        let height = min(abs(delta), visible.height)
-        // Moving down through the conversation, the top of what was on
-        // screen leaves; moving back, the bottom.
-        let strip = CGRect(x: visible.minX, y: delta > 0 ? visible.minY : visible.maxY - height, width: visible.width, height: height)
-        let cover = SlideCoverView(frame: strip)
+    /// Rows the lazy stack has already discarded still need to slide out.
+    private func cover(in scrollView: UIScrollView, above content: UIView) -> UIView? {
+        guard let snapshot = snapshot.take() else { return nil }
+        let cover = SlideCoverView(frame: snapshot.visibleRect)
         cover.clipsToBounds = true
         cover.backgroundColor = scrollView.backgroundColor ?? .systemBackground
-        snapshot.view.frame = CGRect(origin: CGPoint(x: 0, y: visible.minY - strip.minY), size: visible.size)
+        snapshot.view.frame = cover.bounds
         cover.addSubview(snapshot.view)
         scrollView.insertSubview(cover, aboveSubview: content)
         return cover
     }
 
-    /// The timeline's visible content as it is, before a send changes it:
-    /// drawn by the render server, without the chrome pinned over it.
+    /// Capture just the rows. A snapshot of the scroll view would bake a
+    /// second copy of the toolbar blur into the moving content.
     func snapshotTimeline() -> TimelineSnapshot? {
         guard let scrollView, let content = contentView(of: scrollView) else { return nil }
         let visible = scrollView.bounds
+        let atTop = visible.minY <= -scrollView.adjustedContentInset.top
+        let viewport = atTop ? nil : scrollView.snapshotView(afterScreenUpdates: false)
+        viewport?.backgroundColor = scrollView.backgroundColor ?? .systemBackground
         guard let view = content.resizableSnapshotView(
             from: content.convert(visible, from: scrollView), afterScreenUpdates: false, withCapInsets: .zero
         ) else { return nil }
-        return TimelineSnapshot(view: view, visibleRect: visible)
+        return TimelineSnapshot(view: view, visibleRect: visible, viewport: viewport)
     }
 
     /// The top trailing corner of a prompt held below the bars.
@@ -121,26 +114,15 @@ extension PromptFlights {
 
     /// The SwiftUI content of the timeline's scroll view.
     private func contentView(of scrollView: UIScrollView) -> UIView? {
-        scrollView.subviews.first { !($0 is SlideCoverView) && !NSStringFromClass(type(of: $0)).hasPrefix("_UI") }
-    }
-
-    /// The conversation moves up as quickly as the scroll it replaces did, so
-    /// the sent bubble, on its slower spring, visibly flies in after it.
-    private func slide(from offset: CGFloat) -> CABasicAnimation {
-        let slide = CABasicAnimation(keyPath: "bounds.origin")
-        slide.isAdditive = true
-        slide.fromValue = NSValue(cgPoint: CGPoint(x: 0, y: offset))
-        slide.toValue = NSValue(cgPoint: .zero)
-        slide.duration = 0.25
-        slide.timingFunction = CAMediaTimingFunction(name: .easeOut)
-        slide.speed = Self.speed
-        return slide
+        scrollView.subviews.first { !($0 is SlideCoverView) && !$0.isPinnedToTimelineViewport }
     }
 
     func cancelAll() {
+        snapshot = nil
         room?.cancel()
         room = nil
         awaitsRoomScroll = false
+        overlay?.releaseViewport()
         for flight in flights { land(flight, drawingNow: false) }
     }
 
@@ -157,16 +139,24 @@ extension PromptFlights {
         part.environment(\.dynamicTypeSize, dynamicTypeSize).environment(\.colorScheme, colorScheme)
     }
 
-    /// A view over the window's content, in its coordinates, which UIKit
-    /// leaves out of hit testing.
+    /// Pin the copy above the conversation and below the scroll edge glass.
     func overlayView() -> FlightOverlayView? {
-        guard let window = scrollView?.window else { return nil }
-        if let overlay, overlay.window === window { return overlay }
-        overlay?.removeFromSuperview()
-        let view = FlightOverlayView(frame: window.bounds)
-        view.autoresizingMask = [.flexibleWidth, .flexibleHeight]
-        window.addSubview(view)
-        overlay = view
+        guard let scrollView, let window = scrollView.window, let content = contentView(of: scrollView) else { return nil }
+        let view = overlay ?? FlightOverlayView(frame: scrollView.bounds)
+        if view.superview !== scrollView {
+            scrollView.insertSubview(view, aboveSubview: content)
+            view.translatesAutoresizingMaskIntoConstraints = false
+            let viewport = scrollView.frameLayoutGuide
+            NSLayoutConstraint.activate([
+                view.leadingAnchor.constraint(equalTo: viewport.leadingAnchor),
+                view.topAnchor.constraint(equalTo: viewport.topAnchor),
+                view.widthAnchor.constraint(equalTo: viewport.widthAnchor),
+                view.heightAnchor.constraint(equalTo: viewport.heightAnchor)
+            ])
+            overlay = view
+        }
+        // Keep window coordinates when the chat moves between columns on iPad.
+        view.bounds.origin = scrollView.convert(scrollView.bounds, to: window).origin
         return view
     }
 }
@@ -175,6 +165,7 @@ extension PromptFlights {
 struct TimelineSnapshot {
     let view: UIView
     let visibleRect: CGRect
+    let viewport: UIView?
 }
 
 /// Covers rows leaving the timeline while its content slides.
@@ -188,16 +179,24 @@ private final class SlideCoverView: UIView {
     required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
 }
 
-private extension Optional {
-    /// The value, leaving nil behind.
-    mutating func take() -> Wrapped? {
-        defer { self = nil }
-        return self
-    }
-}
-
-/// Holds flying copies above the window's content; touches pass through.
+/// Holds flying copies above the messages in window coordinates; touches pass through.
 final class FlightOverlayView: UIView {
+    private weak var viewport: UIView?
+
+    /// The shrinking composer can briefly return a short conversation to
+    /// its top, where UIKit drops the blur. Hold the old viewport still
+    /// until the scroll to the new prompt restores the live effect.
+    func hold(_ view: UIView) {
+        releaseViewport()
+        view.frame = bounds
+        addSubview(view)
+        viewport = view
+    }
+
+    func releaseViewport() {
+        viewport?.removeFromSuperview()
+    }
+
     override init(frame: CGRect) {
         super.init(frame: frame)
         isUserInteractionEnabled = false

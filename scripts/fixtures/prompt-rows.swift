@@ -35,6 +35,29 @@ struct PromptRowTests {
 
     @MainActor
     static func checkTurnSpace() {
+        // With the software keyboard up, the editor can be shorter than the
+        // distance from the top of the screen to the held bubble's bottom.
+        let limit = TimelineAnchorSpace.flightHeightLimit(editorHeight: 242, bubbleBottom: 260, cornerRadius: 20)
+        for height: CGFloat in [180, 262, 312, 10_000] {
+            let copyTop = 260 - min(height, limit)
+            let rowTop = 260 - height
+            check(copyTop == rowTop || copyTop + 20 <= 0, "A cropped top corner must never appear at handoff")
+        }
+        check(limit < 312, "Very tall pastes should only render the visible end and its corner allowance")
+        let tallEditor = TimelineAnchorSpace.flightHeightLimit(editorHeight: 320, bubbleBottom: 240, cornerRadius: 20)
+        check(tallEditor >= 320, "The copy must cover the text already visible in the editor")
+
+        let space = TimelineAnchorSpace()
+        space.anchorID = "first"
+        space.promptOffset = 180
+        space.anchorID = "first"
+        check(space.promptOffset == 180, "Confirming a prompt must keep its scroll position")
+        space.anchorID = "second"
+        check(space.promptOffset == 0, "A short prompt must not inherit the preceding prompt's offset")
+        space.promptOffset = 50
+        space.reset()
+        check(space.promptOffset == 0, "Reopening a chat must clear its prompt offset")
+
         let fill = TurnFill()
         fill.noteTurnEnd(400)
         fill.reset()
