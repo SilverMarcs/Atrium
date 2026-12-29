@@ -45,6 +45,12 @@ final class AntigravityAgentAdapter: AgentProviderAdapter {
     private var backgroundShellsBySession: [String: [AgentBackgroundSession]] = [:]
     private var backgroundExpiryTask: Task<Void, Never>?
     private var isEnabled = true
+    /// Whether the last listing of chats succeeded.
+    private var hasListed = false
+    /// The models last listed, which hold while the server rests.
+    private var listedModels: [AgentModel] = []
+    /// When Antigravity last wrote to a conversation, in Diffs or elsewhere.
+    private var lastWritten = Date.distantPast
 
     private let log = Logger(subsystem: "Diffs", category: "Antigravity")
 
@@ -63,6 +69,9 @@ final class AntigravityAgentAdapter: AgentProviderAdapter {
         var prompts = 0
         /// True while `session/load` is replaying saved history updates.
         var isLoading = false
+        /// True once the server that had the session open was stopped for going unused. It still
+        /// shows the chat, and is loaded again to prompt it.
+        var isResting = false
         /// Non-daemon tool calls still in progress (including background commands
         /// that outlive the initial `session/prompt` response), each marked true when it runs a shell command.
         var activeToolCalls: [String: Bool] = [:]
@@ -96,22 +105,29 @@ final class AntigravityAgentAdapter: AgentProviderAdapter {
         connection.onNotification = { [weak self] method, params in self?.receive(method, params) }
         connection.onRequest = { [weak self] request in self?.receive(request) }
         connection.onClose = { [weak self] in self?.closed() }
+        connection.canRest = { [weak self] in await self?.isUnused() ?? true }
     }
 
     // MARK: - Listing
 
     func listThreads() async throws -> [AgentThread] {
-        try await start()
-        watchBrain()
         var rawThreads: [AgentThread] = []
-        var cursor: String?
-        repeat {
-            var params: [String: Any] = [:]
-            if let cursor { params["cursor"] = cursor }
-            let page = try await connection.request("session/list", params)
-            rawThreads += (page["sessions"] as? [[String: Any]] ?? []).compactMap(baseThread)
-            cursor = page["nextCursor"] as? String
-        } while cursor != nil
+        if isListCurrent {
+            rawThreads = Array(listedThreads.values)
+        } else {
+            hasListed = false
+            try await start()
+            watchBrain()
+            var cursor: String?
+            repeat {
+                var params: [String: Any] = [:]
+                if let cursor { params["cursor"] = cursor }
+                let page = try await connection.request("session/list", params)
+                rawThreads += (page["sessions"] as? [[String: Any]] ?? []).compactMap(baseThread)
+                cursor = page["nextCursor"] as? String
+            } while cursor != nil
+            hasListed = true
+        }
 
         var newListed: [String: AgentThread] = [:]
         var enrichedThreads: [AgentThread] = []
@@ -321,15 +337,25 @@ final class AntigravityAgentAdapter: AgentProviderAdapter {
     }
 
     /// The thread's session, loaded in the server, which replays its conversation first.
-    private func session(of thread: AgentThread) async throws -> Session {
+    /// One left from before the server rested will do to show the chat, but not to work in it.
+    private func session(of thread: AgentThread, toWork: Bool = false) async throws -> Session {
+        if toWork { try await start() }
         if let task = opening[thread.sessionID] { return try await task.value }
-        if let session = sessions[thread.sessionID] { return session }
+        let rested = sessions[thread.sessionID]
+        if let rested, !(toWork && rested.isResting) { return rested }
         let id = thread.sessionID
         let task = Task { () throws -> Session in
             try await start()
             watchBrain()
             let session = Session(id: id, directory: thread.directory)
             session.isLoading = true
+            if let rested {
+                session.status = rested.status
+                session.settings = rested.settings
+                session.contextUsage = rested.contextUsage
+                session.title = rested.title
+                session.pendingTitle = rested.pendingTitle
+            }
             // The replay arrives before the reply, as updates for the session.
             sessions[id] = session
             do {
@@ -341,9 +367,10 @@ final class AntigravityAgentAdapter: AgentProviderAdapter {
                 session.settings = AntigravitySettings(configOptions: reply["configOptions"] as? [[String: Any]] ?? [])
                 let counts = await history.mediaCounts(of: id)
                 session.conversation.restoreMediaCounts(counts)
+                if let rested { try await restore(rested.settings, to: id, in: session) }
             } catch {
                 session.isLoading = false
-                if sessions[id] === session { sessions[id] = nil }
+                if sessions[id] === session { sessions[id] = rested }
                 throw error
             }
             return session
@@ -355,6 +382,21 @@ final class AntigravityAgentAdapter: AgentProviderAdapter {
         onEvent?(.transcriptChanged(sessionID: id))
         onEvent?(.threadInvalidated(sessionID: id))
         return session
+    }
+
+    /// Puts back the settings a session had before the server rested, where loading it changed them.
+    private func restore(_ settings: AntigravitySettings, to id: String, in session: Session) async throws {
+        // A model Antigravity no longer offers leaves the one it chose instead.
+        if let model = settings.model, model != session.settings.model {
+            try? await setOption("model", to: model, of: id, in: session)
+        }
+        if let level = settings.thinkingLevel, session.settings.model == settings.model, level != session.settings.thinkingLevel {
+            try? await setOption("thought_level", to: level, of: id, in: session)
+        }
+        // The chat must never go on asking for less than it was set to.
+        if let mode = settings.mode, mode != session.settings.mode {
+            try await setOption("mode", to: mode, of: id, in: session)
+        }
     }
 
     /// Diffs’ tools, as a session's MCP servers.
@@ -604,7 +646,7 @@ final class AntigravityAgentAdapter: AgentProviderAdapter {
     /// Starts a turn, or joins the one in progress as a steer, which the
     /// server takes as a prompt sent while it works.
     func sendPrompt(_ text: String, images: [URL], to thread: AgentThread) async throws {
-        let session = try await session(of: thread)
+        let session = try await session(of: thread, toWork: true)
         let id = thread.sessionID
         stoppedAt[id] = nil
         var content: [[String: Any]] = text.isEmpty ? [] : [["type": "text", "text": text]]
@@ -731,8 +773,10 @@ final class AntigravityAgentAdapter: AgentProviderAdapter {
     }
 
     func models() async throws -> [AgentModel] {
+        if isListCurrent, !listedModels.isEmpty { return listedModels }
         try await start()
-        let reply = try await connection.setup(avoiding: Set(sessions.keys).union(opening.keys).union(textOutputs.keys))
+        let open = sessions.filter { !$0.value.isResting }.keys
+        let reply = try await connection.setup(avoiding: Set(open).union(opening.keys).union(textOutputs.keys))
         let configOptions = reply["configOptions"] as? [[String: Any]] ?? []
         let modes = (reply["modes"] as? [String: Any])?["availableModes"] as? [[String: Any]] ?? []
         let models = AntigravitySettings.models(
@@ -740,11 +784,12 @@ final class AntigravityAgentAdapter: AgentProviderAdapter {
             permissionModes: AntigravitySettings.permissionModes(availableModes: modes))
         let current = AntigravitySettings(configOptions: configOptions)
         defaultSettings = TaskStartSettings(model: current.model, reasoningEffort: current.thinkingLevel, isFastMode: false)
+        listedModels = models
         return models
     }
 
     func changeSettings(_ change: AgentSettingsChange, of thread: AgentThread) async throws {
-        let session = try await session(of: thread)
+        let session = try await session(of: thread, toWork: true)
         try await apply(change, to: thread.sessionID, in: session)
     }
 
@@ -802,6 +847,31 @@ final class AntigravityAgentAdapter: AgentProviderAdapter {
         try await connection.start()
     }
 
+    /// Whether the chats and models last listed still hold, so listing them needn't start a resting
+    /// server. A day on they're listed again, for what the logs don't tell, such as a new model.
+    private var isListCurrent: Bool {
+        guard isEnabled, hasListed, let restingSince = connection.restingSince else { return false }
+        return restingSince > lastWritten && restingSince.timeIntervalSinceNow > -24 * 60 * 60
+    }
+
+    /// Whether stopping the server would end nothing: no turn, question, side chat, or
+    /// subagent, command or timer left running in the background.
+    private func isUnused() async -> Bool {
+        func isQuiet() -> Bool {
+            opening.isEmpty && decisions.isEmpty && textOutputs.isEmpty && sideChats.isEmpty
+                && !sessions.values.contains(where: \.isWorking)
+                && !backgroundShellsBySession.keys.contains { sessions[rootAncestorID(of: $0) ?? $0]?.isResting == false }
+        }
+        guard isQuiet() else { return false }
+        for (id, session) in sessions where !session.isResting {
+            guard let base = listedThreads[id] else { continue }
+            let subagents = await history.subagents(
+                of: base, sessionOpenedAt: session.openedAt, parentIsWorking: false, stoppedAt: stoppedAt[id], waitingIDs: [])
+            if subagents.contains(where: \.status.isWorking) { return false }
+        }
+        return isQuiet()
+    }
+
     /// Watches Antigravity's on-disk brain logs so subagents, edits and external turns appear live.
     private func watchBrain() {
         guard brainWatcher == nil, isEnabled else { return }
@@ -823,6 +893,7 @@ final class AntigravityAgentAdapter: AgentProviderAdapter {
     }
 
     private func brainTranscriptChanged(_ id: String) {
+        lastWritten = .now
         if subagentParents[id] != nil {
             let rootDirectory = rootAncestorID(of: id).flatMap { listedThreads[$0]?.directory ?? sessions[$0]?.directory }
             Task { [weak self] in
@@ -872,8 +943,13 @@ final class AntigravityAgentAdapter: AgentProviderAdapter {
         }
     }
 
-    /// Every open session and pending decision went with the server.
+    /// Every open session and pending decision went with the server. One
+    /// that rests had nothing under way, so its chats show as they did.
     private func closed() {
+        if connection.restingSince != nil {
+            for session in sessions.values { session.isResting = true }
+            return
+        }
         let ids = Array(sessions.keys)
         for session in sessions.values { session.settleTask?.cancel() }
         sessions.removeAll()
