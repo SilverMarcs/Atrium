@@ -529,12 +529,16 @@ private final class FrameTickTarget: NSObject {
     @objc func tick() {}
 }
 
+extension UIView {
+    /// The outgoing prompt, scroll edge effects and indicators stay in
+    /// place while the timeline slides or follows the keyboard.
+    var isPinnedToTimelineViewport: Bool {
+        self is FlightOverlayView || NSStringFromClass(type(of: self)).hasPrefix("_UI")
+    }
+}
+
 extension UIScrollView {
-    /// UIKit's chrome inside the scroll view, which it keeps fixed to the
-    /// viewport: the scroll edge effects behind the bars, and the scroll
-    /// indicators. Offsetting the scroll view's bounds moves them with the
-    /// content, so they're held in place too.
     var pinnedSubviews: [UIView] {
-        subviews.filter { NSStringFromClass(type(of: $0)).hasPrefix("_UI") }
+        subviews.filter(\.isPinnedToTimelineViewport)
     }
 }

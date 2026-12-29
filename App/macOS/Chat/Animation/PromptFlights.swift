@@ -36,7 +36,7 @@ extension PromptFlights {
     Task { [weak self, weak flight] in
       try? await Task.sleep(for: .milliseconds(250))
       guard let self, let flight, room == nil else { return }
-      follow(flight)
+      flight.awaitsRoom = false
     }
   }
 
@@ -76,9 +76,9 @@ extension PromptFlights {
     roomDeadline = nil
     // Wait for the update that landed the scroll to lay out the row.
     for flight in flights where flight.awaitsRoom {
-      Task { [weak self, weak flight] in
+      Task { [weak flight] in
         await Task.yield()
-        if let flight { self?.follow(flight) }
+        flight?.awaitsRoom = false
       }
     }
   }
@@ -108,13 +108,12 @@ extension PromptFlights {
     let frame = CALayer()
     frame.frame = clip.frame
     frame.masksToBounds = true
+    // Keep the gaps between rows transparent so the window's material stays put.
     let cover = CALayer()
     cover.contents = piece
     cover.contentsScale = snapshot.scale
     cover.contentsGravity = .resize
-    cover.backgroundColor = snapshot.background
-    // Where the rows it shows are now, `delta` above where they were: the
-    // slide starts it at the top of the visible rect.
+    // The slide starts at the top of the viewport and moves up by `delta`.
     let hostFlipped = host.contentsAreFlipped()
     cover.frame = CGRect(
       x: 0, y: hostFlipped ? -delta : clip.bounds.height - height + delta,
@@ -129,19 +128,6 @@ extension PromptFlights {
     CATransaction.commit()
   }
 
-  /// The conversation moves up as quickly as the scroll it replaces did, so
-  /// the sent bubble, on its slower spring, visibly flies in after it.
-  private func slide(from offset: CGFloat) -> CABasicAnimation {
-    let slide = CABasicAnimation(keyPath: "transform.translation.y")
-    slide.isAdditive = true
-    slide.fromValue = offset
-    slide.toValue = 0
-    slide.duration = 0.25
-    slide.timingFunction = CAMediaTimingFunction(name: .easeOut)
-    slide.speed = Self.speed
-    return slide
-  }
-
   /// The timeline's visible content as it is, before a send changes it.
   func snapshotTimeline() -> TimelineSnapshot? {
     guard let scrollView, let window = scrollView.window else { return nil }
@@ -149,15 +135,12 @@ extension PromptFlights {
     guard let rep = clip.bitmapImageRepForCachingDisplay(in: clip.bounds) else { return nil }
     clip.cacheDisplay(in: clip.bounds, to: rep)
     guard let image = rep.cgImage else { return nil }
-    var background: CGColor?
-    scrollView.effectiveAppearance.performAsCurrentDrawingAppearance {
-      background = NSColor.windowBackgroundColor.cgColor
-    }
-    return TimelineSnapshot(image: image, scale: window.backingScaleFactor, background: background)
+    return TimelineSnapshot(image: image, scale: window.backingScaleFactor)
   }
 
   func cancelAll() {
     // Called as the timeline goes away, mid-update: nothing to swap in place.
+    snapshot = nil
     room = nil
     roomDeadline?.cancel()
     roomDeadline = nil
@@ -187,15 +170,14 @@ extension PromptFlights {
       .environment(\.colorScheme, dark ? .dark : .light)
   }
 
-  /// A view over the window's content, in its coordinates. It's a sibling of
-  /// the content view rather than a subview: SwiftUI's hosting view draws its
-  /// own content over views added to it, so a copy there never showed.
+  /// Keep the moving prompt below the native scroll edge and toolbar.
   func overlayView() -> FlightOverlayView? {
-    if let overlay, overlay.window != nil { return overlay }
-    guard let content = scrollView?.window?.contentView, let frame = content.superview else { return nil }
-    let view = FlightOverlayView(frame: content.frame)
-    view.autoresizingMask = [.width, .height]
-    frame.addSubview(view, positioned: .above, relativeTo: content)
+    guard let scrollView, let content = scrollView.window?.contentView else { return nil }
+    let view = overlay ?? FlightOverlayView(frame: .zero)
+    if view.superview !== scrollView {
+      scrollView.addSubview(view, positioned: .above, relativeTo: scrollView.contentView)
+    }
+    view.frame = scrollView.convert(content.bounds, from: content)
     overlay = view
     return view
   }
@@ -205,18 +187,9 @@ extension PromptFlights {
 struct TimelineSnapshot {
   let image: CGImage
   let scale: CGFloat
-  let background: CGColor?
 }
 
-private extension Optional {
-  /// The value, leaving nil behind.
-  mutating func take() -> Wrapped? {
-    defer { self = nil }
-    return self
-  }
-}
-
-/// Holds flying copies above the window's content; clicks pass through.
+/// Holds flying copies above the messages in window coordinates; clicks pass through.
 final class FlightOverlayView: NSView {
   override init(frame: NSRect) {
     super.init(frame: frame)

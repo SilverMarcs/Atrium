@@ -1,10 +1,8 @@
 import SwiftUI
 
-/// Holds the newest prompt sent from this device at the top of the timeline,
-/// as chat apps do. The prompt and everything after it form the latest turn,
-/// which is at least as tall as the viewport with the keyboard hidden, so
-/// there's always room to scroll the prompt to the top; the reply fills the
-/// blank space below it as it arrives.
+/// Holds the final lines of a sent prompt at the top of the timeline.
+/// The turn from those lines down is at least as tall as the viewport
+/// with the keyboard hidden. The reply fills the space below the prompt.
 ///
 /// Sizing the turn for the viewport without the keyboard keeps the prompt
 /// still as the keyboard comes and goes: the keyboard only covers or
@@ -17,9 +15,31 @@ final class TimelineAnchorSpace {
     /// The timeline's bottom scroll target, which follows the turn.
     static let bottomTargetHeight: CGFloat = 1
 
+    nonisolated enum Space: Hashable { case row, text }
+    #if os(macOS)
+    nonisolated static let heldLines = 10
+    nonisolated static let topMargin: CGFloat = 0
+    #else
+    nonisolated static let heldLines = 6
+    nonisolated static let topMargin: CGFloat = 10
+    #endif
+
+    /// Keep the editor's visible text and everything that will show through the
+    /// toolbar. A cropped copy must land with its continuous corners offscreen.
+    static func flightHeightLimit(editorHeight: CGFloat, bubbleBottom: CGFloat, cornerRadius: CGFloat) -> CGFloat {
+        max(editorHeight, bubbleBottom + 2 * cornerRadius)
+    }
+
     /// The row that starts the latest turn once sent: a pending prompt's
     /// timeline ID, or a transcript message's ID.
-    var anchorID: String?
+    var anchorID: String? {
+        didSet {
+            if anchorID != oldValue { promptOffset = 0 }
+        }
+    }
+    /// The part of the prompt above the held lines still scrolls with the history.
+    var promptOffset: CGFloat = 0
+
     /// The height the timeline shows its content in with the keyboard
     /// hidden: the tallest it has been at this width, since the keyboard only
     /// ever takes from it.
@@ -85,5 +105,13 @@ final class TimelineAnchorSpace {
 
     private func setRestingHeight(_ height: CGFloat) {
         if restingViewportHeight != height { restingViewportHeight = height }
+    }
+}
+
+extension View {
+    /// Measure only the row starting the latest turn, including its images and spacing.
+    func promptAnchor(_ space: TimelineAnchorSpace?) -> some View {
+        coordinateSpace(.named(TimelineAnchorSpace.Space.row))
+            .environment(space)
     }
 }
