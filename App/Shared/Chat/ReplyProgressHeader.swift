@@ -36,7 +36,9 @@ struct ReplyProgressHeader: View {
             WorkingTime(start: start)
                 .transition(.replyStatus(reduceMotion: reduceMotion))
         case .worked(let seconds):
-            Text("Worked for \(Duration.seconds(seconds).formatted(.elapsed))").monospacedDigit()
+            Text("Worked for \(Duration.seconds(seconds).formatted(.elapsed))")
+                .fontWeight(.medium)
+                .monospacedDigit()
                 .transition(.replyStatus(reduceMotion: reduceMotion))
         case nil:
             Text(noteCount == 1 ? "1 step" : "\(noteCount) steps")
@@ -50,7 +52,9 @@ private struct WorkingTime: View {
     var body: some View {
         if let start, start <= .now {
             // Counts up by itself.
-            Text("Working for \(TimeDataSource<Duration>.durationOffset(to: start), format: .elapsed)").monospacedDigit()
+            Text("Working for \(TimeDataSource<Duration>.durationOffset(to: start), format: .elapsed)")
+                .fontWeight(.medium)
+                .monospacedDigit()
         } else {
             Text("Working")
         }
