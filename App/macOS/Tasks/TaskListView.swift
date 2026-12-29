@@ -71,6 +71,9 @@ struct TaskListView: View {
             // the copy at the leading edge: it goes while the sidebar's away.
             if app.sidebarVisibility != .detailOnly {
                 ToolbarSpacer(.flexible)
+                if !hosts.overloadedHosts.isEmpty {
+                    ToolbarItem { HostLoadButton(hosts: hosts.overloadedHosts) }
+                }
                 ToolbarItem {
                     SidebarMenu()
                 }

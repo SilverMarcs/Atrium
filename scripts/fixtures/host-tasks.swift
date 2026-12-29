@@ -33,6 +33,10 @@ enum HostTasksTests {
         let list = observe { _ = store.tasks }
         change { $0.isRefreshing = true }
         precondition(store.isRefreshing && !list())
+        change { $0.isOverloaded = true }
+        precondition(store.isOverloaded && !list())
+        change { $0.isOverloaded = false }
+        precondition(!store.isOverloaded)
         change { $0.tasks[2].updatedAt = .now }
         store.update(snapshot, delta: nil)
         precondition(list() && !presence() && !chat() && !tree() && !side() && !projects())

@@ -122,6 +122,11 @@ struct TasksScreen: View {
                     Button("Settings", systemImage: "gear") { onShowSettings(.settings) }
                 }
             }
+            if !editMode.isEditing, !hosts.overloadedHosts.isEmpty {
+                ToolbarItem(placement: .topBarLeading) {
+                    HostLoadButton(hosts: hosts.overloadedHosts)
+                }
+            }
             if editMode.isEditing {
                 ToolbarItem(placement: .topBarTrailing) {
                     Button("Done", systemImage: "checkmark", role: .confirm) {

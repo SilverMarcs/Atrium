@@ -15,10 +15,13 @@ nonisolated struct WireTasksDelta: Codable, Sendable {
     var isRefreshing: Bool?
     /// Present only when it changed.
     var snoozeDuration: SnoozeDuration?
+    /// Present only when it changed.
+    var isOverloaded: Bool?
 
     var isEmpty: Bool {
         upsertedTasks.isEmpty && removedTaskIDs.isEmpty && upsertedWorkspaces.isEmpty
             && removedWorkspaceIDs.isEmpty && workspaceOrder == nil && providers == nil && isRefreshing == nil && snoozeDuration == nil
+            && isOverloaded == nil
     }
 
     init(from old: WireTasksSnapshot, to new: WireTasksSnapshot) {
@@ -29,10 +32,11 @@ nonisolated struct WireTasksDelta: Codable, Sendable {
         if old.providers != new.providers { providers = new.providers }
         if old.isRefreshing != new.isRefreshing { isRefreshing = new.isRefreshing }
         if old.snoozeDuration != new.snoozeDuration { snoozeDuration = new.snoozeDuration }
+        if old.isOverloaded != new.isOverloaded { isOverloaded = new.isOverloaded }
     }
 
     private enum CodingKeys: String, CodingKey {
-        case upsertedTasks, removedTaskIDs, upsertedWorkspaces, removedWorkspaceIDs, workspaceOrder, providers, isRefreshing, snoozeDuration, snoozeIndefinitely
+        case upsertedTasks, removedTaskIDs, upsertedWorkspaces, removedWorkspaceIDs, workspaceOrder, providers, isRefreshing, snoozeDuration, snoozeIndefinitely, isOverloaded
     }
 
     // Empty lists are left out: most deltas touch a single task.
@@ -45,6 +49,7 @@ nonisolated struct WireTasksDelta: Codable, Sendable {
         workspaceOrder = try container.decodeIfPresent([UUID].self, forKey: .workspaceOrder)
         providers = try container.decodeIfPresent(LossyRows<WireProvider>.self, forKey: .providers)?.values
         isRefreshing = try container.decodeIfPresent(Bool.self, forKey: .isRefreshing)
+        isOverloaded = try container.decodeIfPresent(Bool.self, forKey: .isOverloaded)
         if container.lenient(.snoozeIndefinitely, or: false) {
             snoozeDuration = .indefinite
         } else if container.contains(.snoozeDuration) {
@@ -61,6 +66,7 @@ nonisolated struct WireTasksDelta: Codable, Sendable {
         try container.encodeIfPresent(workspaceOrder, forKey: .workspaceOrder)
         try container.encodeIfPresent(providers, forKey: .providers)
         try container.encodeIfPresent(isRefreshing, forKey: .isRefreshing)
+        try container.encodeIfPresent(isOverloaded, forKey: .isOverloaded)
         if snoozeDuration == .indefinite {
             // Older clients keep the previous duration for a missing key.
             // Give them the same fallback they get from a fresh snapshot.

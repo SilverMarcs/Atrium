@@ -11,6 +11,7 @@ final class HostTasks {
     private(set) var providers: [WireProvider] = []
     private(set) var isRefreshing = false
     private(set) var snoozeDuration = SnoozeDuration.default
+    private(set) var isOverloaded = false
 
     private let byID = KeyedState<WireTask>()
     private let childIDs = KeyedState<[String]>()
@@ -21,6 +22,7 @@ final class HostTasks {
         providers = snapshot.providers
         isRefreshing = snapshot.isRefreshing
         snoozeDuration = snapshot.snoozeDuration
+        isOverloaded = snapshot.isOverloaded
 
         // Most events update one existing task. Only rebuild relationships
         // when a task joins, leaves or moves, or on a full reconciliation.
