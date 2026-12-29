@@ -35,7 +35,7 @@ enum HostMain {
         DebugEnvironment.adopt()
         #endif
         let app = NSApplication.shared
-        // Not `.prohibited`: browser pages need windows, and popups show them.
+        // Not `.prohibited`: browser pages need windows.
         app.setActivationPolicy(.accessory)
         let delegate = HostDelegate()
         app.delegate = delegate
@@ -53,8 +53,6 @@ final class HostDelegate: NSObject, NSApplicationDelegate {
     private let lock = FileLock(HostStorage.directory.appending(path: "host.lock"))
 
     func applicationWillFinishLaunching(_ notification: Notification) {
-        NSWindow.allowsAutomaticWindowTabbing = false
-        NSApp.mainMenu = Self.editMenu
         alerts.start()
     }
 
@@ -149,22 +147,5 @@ final class HostDelegate: NSObject, NSApplicationDelegate {
         guard limit.rlim_cur < target else { return }
         limit.rlim_cur = target
         setrlimit(RLIMIT_NOFILE, &limit)
-    }
-
-    /// Never shown, but it's what gives a popup window ⌘C, ⌘V and ⌘W.
-    private static var editMenu: NSMenu {
-        let menu = NSMenu()
-        for (title, action, key) in [
-            ("Undo", Selector(("undo:")), "z"), ("Redo", Selector(("redo:")), "Z"), ("Cut", #selector(NSText.cut(_:)), "x"),
-            ("Copy", #selector(NSText.copy(_:)), "c"), ("Paste", #selector(NSText.paste(_:)), "v"),
-            ("Select All", #selector(NSText.selectAll(_:)), "a"), ("Close", #selector(NSWindow.performClose(_:)), "w"),
-        ] {
-            menu.addItem(withTitle: title, action: action, keyEquivalent: key)
-        }
-        let item = NSMenuItem()
-        item.submenu = menu
-        let main = NSMenu()
-        main.addItem(item)
-        return main
     }
 }

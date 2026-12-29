@@ -45,6 +45,83 @@ struct BrowserChecks {
             do { try await call("act", action) } catch is ToolServer.Failure { return }
             throw ToolServer.Failure("Accepted \(action)")
         }
+        // A pretend sign-in, in a popup that hands its result back and closes.
+        func checkPopups() async throws {
+            func page(_ name: String, _ html: String) throws -> String {
+                let file = FileManager.default.temporaryDirectory.appendingPathComponent(name)
+                try ("<!doctype html>" + html).write(to: file, atomically: true, encoding: .utf8)
+                return file.path
+            }
+            _ = try page("popup.html", """
+                <title>Pretend sign-in</title><input id=name>
+                <button id=done onclick="opener.postMessage(document.getElementById('name').value,'*');window.close()">Continue</button>
+                <button id=later onclick="setTimeout(()=>{opener.postMessage('later','*');window.close()},700)">Later</button>
+                """)
+            let opener = try page("opener.html", """
+                <button id=signin onclick="window.open('popup.html','signin','width=480,height=600')">Sign in</button><p id=who></p>
+                <script>onmessage=e=>{who.textContent='Hello '+e.data;if(e.data==='alerts')alert('Welcome')}</script>
+                """)
+            try await call("open", ["url": opener])
+            let page = browsers.agentBrowser(for: "test")!
+            let tabs = browsers.tabs(for: "test")!
+            let count = tabs.tabs.count
+            let signIn: [String: Any] = ["action": "click", "selector": "#signin"]
+
+            let opened = try await call("act", signIn)
+            try check(opened.text.contains("Pretend sign-in") && opened.text.contains("Popup opened by"), "popup snapshot: \(opened.text)")
+            let popup = tabs.agentTab!
+            try check(popup !== page && popup.opener === page && tabs.tabs.count == count + 1, "popup is a tab")
+            try check(popup.isAgentUsing && page.isAgentUsing, "agent uses popup and page")
+            try check(popup.cssSize == CGSize(width: 480, height: 600), "popup size \(popup.cssSize)")
+            try check(popup.state.opener == page.id, "popup names its page")
+            let back = try await call("act", ["steps": [
+                ["action": "type", "selector": "#name", "text": "Ada"], ["action": "click", "selector": "#done"],
+                ["action": "hover", "selector": "#who"],
+            ]])
+            try check(back.text.contains("Hello Ada") && back.text.contains("The popup closed"), "popup result: \(back.text)")
+            try check(tabs.agentTab === page && tabs.tabs.count == count, "back on the page")
+
+            // Waiting goes on across the popup closing itself.
+            try await call("act", signIn)
+            try await call("act", ["action": "click", "selector": "#later", "snapshot": "none"])
+            let waited = try await call("wait_for", ["text": "Hello later", "timeout_seconds": 5])
+            try check(waited.text.contains("Hello later"), "wait across popup")
+
+            // A dialog the page shows for its popup is answered for the agent.
+            try await call("act", signIn)
+            try await call("act", ["action": "type", "selector": "#name", "text": "alerts"])
+            let alerted = try await call("act", ["action": "click", "selector": "#done"])
+            try check(alerted.text.contains("“Welcome” was accepted"), "dialog across popup: \(alerted.text)")
+
+            // The agent closes one it doesn't want, and only a popup.
+            try await call("act", signIn)
+            try await call("act", ["action": "close"])
+            try check(tabs.agentTab === page && tabs.tabs.count == count, "close popup")
+            try await rejected(["action": "close"])
+
+            // Opening a page leaves the popup for the chat's own tab.
+            try await call("act", signIn)
+            try await call("open", ["url": opener])
+            try check(tabs.agentTab === page && !tabs.tabs.last!.isAgentUsing, "open returns to the page")
+            tabs.close(tabs.tabs.last!)
+
+            // The user keeps control in a popup, and both marks end with the turn.
+            try await call("act", signIn)
+            try check(tabs.agentTab !== page, "popup reopened")
+            browsers.observe(.init(id: "test", status: .init(isWorking: false)))
+            try check(!tabs.agentTab!.asksBeforeUserInput && !page.asksBeforeUserInput, "turn end reaches both")
+            tabs.close(tabs.agentTab!)
+            try await call("snapshot", [:])
+            page.takeControl()
+            _ = try? await page.webView.evaluateJavaScript("document.getElementById('signin').click()")
+            try await Task.sleep(for: .milliseconds(500))
+            try check(tabs.agentTab !== page && tabs.agentTab!.userTookControl, "control carries over")
+            try await rejected(signIn)
+            tabs.close(tabs.agentTab!)
+            browsers.observe(.init(id: "test", status: .init(isWorking: false)))
+            try await call("open", ["url": url.path])
+            print("Popup checks passed")
+        }
         let url = FileManager.default.temporaryDirectory.appendingPathComponent("index.html")
         try """
             <!doctype html><style>
@@ -133,6 +210,7 @@ struct BrowserChecks {
         try await expect("getComputedStyle(a).color === 'rgb(1, 2, 3)'")
         try await call("act", ["action": "scroll", "selector": "#pane", "delta_y": 80])
         try await expect("pane.scrollTop > 0")
+        try await checkPopups()
         try await call("network", ["action": "fail", "url_contains": "check"])
         try await call("act", ["action": "reload"])
         try await expect("(await \(request)).ok")

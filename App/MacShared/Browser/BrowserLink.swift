@@ -35,8 +35,10 @@ nonisolated struct BrowserTabState: Codable, Sendable, Equatable, Identifiable {
     var asksBeforeUserInput = false
     var fetchSimulation: String?
     var dialog: Dialog?
-    /// Popup windows the page has open, which the host shows itself.
+    /// Always 0: popups are tabs. Apps up to 1.4.2 can't read a tab without it.
     var popups = 0
+    /// The tab whose page opened this one as a popup.
+    var opener: UUID?
 }
 
 nonisolated enum BrowserRequest: Codable, Sendable {

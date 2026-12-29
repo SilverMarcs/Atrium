@@ -96,7 +96,7 @@ passed "a second host leaves the first alone"
 # macOS takes no pictures of windows while the display sleeps.
 caffeinate -u -t 120 & awake=$!
 client page "$scratch" || fail "what a user does to a page reaches it"
-passed "a page takes clicks, text, drops and swipes, and its picture pauses out of sight"
+passed "a page takes clicks, text, drops, swipes and popups, and its picture pauses out of sight"
 
 client restart; await "restarts when asked" is_new "$pid"; client hello >/dev/null
 passed "restarts when asked"

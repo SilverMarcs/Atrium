@@ -418,7 +418,7 @@ final class ChatStage {
     /// Takes in the chat's browser tabs as they open and close: a new one
     /// goes after the tab shown and, in the inspector, shows, as the agent's
     /// pages do while it works. Expanded, it waits in the strip, leaving the
-    /// tab in the chat's place as it is.
+    /// tab in the chat's place as it is, unless it's a popup of that one.
     func sync(_ browsers: BrowserTabs?) {
         self.browsers = browsers
         let open = browsers?.tabs ?? []
@@ -426,11 +426,13 @@ final class ChatStage {
             remove(.browser(browser))
         }
         var anchor = selected
+        var opensPopup = false
         for browser in open where !tabs.contains(.browser(browser)) {
+            if case .browser(let shown) = selected, browser.opener == shown.id { opensPopup = true }
             insert(.browser(browser), after: anchor)
             anchor = .browser(browser)
         }
-        if !isExpanded, anchor != selected { select(anchor) }
+        if !isExpanded || opensPopup, anchor != selected { select(anchor) }
     }
 
     /// Takes in the chat's simulators as they join and leave it, as its

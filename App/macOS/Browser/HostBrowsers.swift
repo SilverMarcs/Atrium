@@ -131,12 +131,6 @@ final class BrowserTab: Identifiable {
         let old = state
         state = new
         if new.favicon != old.favicon { favicon = new.favicon.flatMap(NSImage.init(data:)) }
-        // The page opened a window of its own, which the host can only bring
-        // to the front with this app's leave.
-        if new.popups > old.popups, NSApp.isActive, let host = HostLauncher.runningHost {
-            NSApp.yieldActivation(to: host)
-            host.activate(from: .current)
-        }
     }
 
     func open(typed: String) { browsers.send(.open(tab: id, typed: typed)) }

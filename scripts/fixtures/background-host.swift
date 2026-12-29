@@ -217,6 +217,28 @@ enum BackgroundHostClient {
         guard link.pictures == pictures else { fail("Pictures of a page nobody can see") }
         try await send(.view(tab: tab, frame))
         try await wait("a picture again") { link.pictures > pictures }
+
+        // A click that opens a popup, whose own click hands its result back and closes it.
+        let popup = folder.appending(path: "popup.html"), shop = folder.appending(path: "shop.html")
+        try Data("<style>body { margin: 0 } button { width: 600px; height: 400px }</style><button onclick=\"opener.postMessage('signed in', '*'); window.close()\">OK</button>".utf8).write(to: popup)
+        try Data("<title>shop</title><button style='position: fixed; inset: 0' onclick=\"open('popup.html', 'signin', 'width=500,height=600')\">Sign in</button><script>onmessage = event => document.title = event.data</script>".utf8).write(to: shop)
+        try await send(.open(tab: tab, typed: shop.absoluteString))
+        try await title("shop")
+        func click(_ tab: UUID) async throws {
+            for type in [NSEvent.EventType.leftMouseDown, .leftMouseUp] {
+                try await send(.input(tab: tab, .mouse(.init(type: type.rawValue, location: CGPoint(x: 100, y: 100), modifiers: 0, clicks: 1, button: 0, pressure: 0))))
+            }
+        }
+        try await click(tab)
+        func opened() -> BrowserTabState? { link.browsers[task]?.tabs.first { $0.opener == tab } }
+        try await wait("the popup's tab") { opened()?.url?.lastPathComponent == "popup.html" && opened()?.isLoading == false }
+        try await send(.view(tab: tab, nil))
+        try await send(.view(tab: opened()!.id, frame))
+        try await Task.sleep(for: .milliseconds(500))
+        try await click(opened()!.id)
+        try await wait("the popup to close") { opened() == nil }
+        try await title("signed in")
+
         try await send(.close(tab: tab))
         try await wait("the tab to close") { state() == nil }
         print("ok")
