@@ -9,9 +9,10 @@ import WebKit
 final class MacService {
     private let server: HostServer
     private let lifecycle: HostLifecycle
+    private let agentFiles = AgentFilesStore()
     /// Tells every app connected.
     var publish: (MacEvent) -> Void = { _ in }
-    /// Takes a page's picture to the app showing it.
+    /// Takes a page's or simulator's picture to the app showing it, in a tab or view of an ID.
     var showFrame: (IOSurface, _ tab: UUID, _ viewer: UUID, _ taken: @escaping @Sendable () -> Void) -> Void = { $3() }
     /// Apps with Diffs in front.
     private var inFront: Set<UUID> = []
@@ -58,6 +59,7 @@ final class MacService {
     func left(_ client: UUID) {
         setInFront(false, client)
         server.browsers.viewerLeft(client)
+        server.simulators.appLeft(client)
     }
 
     private func setInFront(_ isInFront: Bool, _ client: UUID) {
@@ -76,15 +78,15 @@ final class MacService {
         case .restartHost: Task { lifecycle.restart() }
         case .stopEverything: Task { await lifecycle.stopEverything() }
         case .browser(let request): perform(request, for: client)
-        case .simulator(let request): perform(request)
+        case .simulator(let request): return performNow(request, for: client)
         case .showHostSettings: HostMain.package.showSettings()
         case .unknown: return .failed("This version of the background host doesn’t support that yet. Restart it in Settings → Background.")
-        case .approveAgent, .readCLI, .latestCLI, .updateCLI: return nil
+        case .approveAgent, .readCLI, .latestCLI, .updateCLI, .agentFiles, .openFile: return nil
         }
         return .done
     }
 
-    func perform(_ request: MacRequest) async -> MacReply {
+    func perform(_ request: MacRequest, for client: UUID) async -> MacReply {
         do {
             // The host doesn't move to a new version halfway through an install.
             return try await server.whileAnswering {
@@ -95,6 +97,18 @@ final class MacService {
                 case .updateCLI(let provider):
                     try await AgentCLIInstallation.read(provider).update()
                     return .version(try await AgentCLIInstallation.read(provider).version)
+                case .simulator(.act(let udid, let action)):
+                    try await server.simulators.perform(action, on: udid, for: client)
+                    return .done
+                case .simulator(.chrome(let udid)): return .simulator(await server.simulators.chrome(of: udid))
+                case .simulator(.appearance(let udid)):
+                    return .simulator(.appearance(await server.simulators.session(udid: udid)?.appearance()))
+                case .simulator(.hasApp(let folders)):
+                    return .simulator(.hasApp(await Task.detached { SimulatorProjects.runInSimulator(folders: folders) }.value))
+                case .agentFiles(let request): return .agentFiles(try await agentFiles.perform(request))
+                case .openFile(let path):
+                    try await NSWorkspace.shared.open(URL(filePath: path), configuration: NSWorkspace.OpenConfiguration())
+                    return .done
                 case .presence, .setSettings, .restartHost, .stopEverything, .browser, .simulator, .showHostSettings, .unknown:
                     return .failed("That was to be done right away.")
                 }
@@ -154,7 +168,7 @@ final class MacService {
         }
     }
 
-    private func perform(_ request: SimulatorRequest) {
+    private func performNow(_ request: SimulatorRequest, for client: UUID) -> MacReply? {
         let simulators = server.simulators
         switch request {
         case .show(let udid, let taskID): simulators.show(udid, in: taskID)
@@ -163,6 +177,20 @@ final class MacService {
         case .takeControl(let use): simulators.takeControl(use)
         case .turned(let udid, let quarterTurns): simulators.turned(udid, to: quarterTurns)
         case .stopRecording(let udid): simulators.stopRecording(of: udid)
+        case .refresh(let udid):
+            Task {
+                await simulators.refreshDevices()
+                if let udid { _ = await simulators.session(udid: udid) }
+            }
+        case .watch(let udid, let view):
+            simulators.watch(udid, in: view, for: client) { [weak self] picture, taken in
+                guard let self else { return taken() }
+                showFrame(picture, view, client, taken)
+            }
+        case .unwatch(let view): simulators.unwatch(view)
+        case .input(let use, let event): simulators.take(event, for: use, from: client)
+        case .act, .chrome, .appearance, .hasApp: return nil
         }
+        return .done
     }
 }

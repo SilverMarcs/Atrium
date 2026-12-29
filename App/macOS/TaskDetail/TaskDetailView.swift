@@ -71,7 +71,7 @@ struct TaskDetailView: View {
             app.syncStageSimulators()
         }
         // Whether the project has an app that runs in a simulator, for the +.
-        .task(id: project?.workspace?.folders) {
+        .task(id: app.simulators.isReady ? project?.workspace?.folders : nil) {
             if let project { await app.detectSimulatorApp(in: project) }
         }
         .task(id: chatVisible ? TaskReadTrigger(item) : nil) {

@@ -179,13 +179,8 @@ extension SimulatorSession {
                 try Task.checkCancellation()
                 await SimulatorKeys.press(stroke.usage, modifiers: stroke.shift ? [SimulatorKeys.shift] : [], on: input)
             }
-        } else if let android {
-            try android.paste(text)
-            await input.flush()
         } else {
-            try await SimulatorKit.simctl(["pbcopy", udid], input: Data(text.utf8))
-            try Task.checkCancellation()
-            await SimulatorKeys.press(SimulatorKeys.v, modifiers: [SimulatorKeys.command], on: input)
+            try await paste(text)
         }
         try Task.checkCancellation()
         if submit { await SimulatorKeys.press(SimulatorKeys.returnKey, on: input) }

@@ -32,9 +32,7 @@ extension AndroidEmulator {
         stream?.send(message)
     }
 
-    enum Navigation: UInt32 { case back = 4, recents = 187 }
-
-    func navigate(_ key: Navigation) {
+    func navigate(_ key: SimulatorAction.Navigation) {
         sendKey(key.rawValue, down: true)
         sendKey(key.rawValue, down: false)
     }

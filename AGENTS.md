@@ -10,3 +10,7 @@
 - Don't rebuild when no source file changed since the last successful build of that scheme.
 - When both schemes need a build, run them as separate commands, so the first failure shows without waiting on the second.
 - Keep xcslot's own `xcslot:` lines visible (don't filter them out with `tail` or `grep`): they say when a build waited for a slot.
+
+## To do
+
+- Stream browser and simulator tabs to iPhone and iPad. The host already runs both, so it encodes their pictures as H.264, only when they change, and takes touches and typing back. Use a connection of its own so video never holds up chat, and drop to the newest picture when the viewer falls behind. Connect directly on the same network, else through the relay. The relay's free Cloudflare plan is shared by every user and is limited by messages, not data: move it to the paid plan and cap streaming before releasing this. Later, let a phone load the Mac's `localhost` sites itself through a tunnel.

@@ -33,6 +33,12 @@ enum BackgroundHostClient {
                 for (task, tabs) in link.browsers { for tab in tabs.tabs { print("page", task, tab.url?.absoluteString ?? "blank") } }
                 for (task, udids) in link.simulators.shown { print("simulators", task, udids) }
             case "page": try await page(rest, on: link)
+            case "agents":
+                // `~/.agents` as Settings shows it.
+                guard case .agentFiles(let files) = try await link.perform(.agentFiles(.read)) else { fail("No agent files") }
+                print(files.folderURL.path, files.instructions?.text ?? "no instructions", files.skills.map(\.folderName))
+                for link in files.links { print(link.displayProviderPath, link.status) }
+            case "open": print(try await link.perform(.openFile(path: rest[0])))
             case "simulator":
                 // Gives a task a simulator, as the user picking one does, or takes it out.
                 guard rest.count >= 2 else { fail("simulator <udid> <task> [close]") }

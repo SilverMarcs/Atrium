@@ -122,88 +122,29 @@ nonisolated struct SimulatorError: LocalizedError {
     var errorDescription: String? { message }
 }
 
-/// A simulator as CoreSimulator lists it.
-nonisolated struct SimulatorDevice: Identifiable, Hashable, Sendable {
-    enum State: Int, Sendable {
-        case creating, shutdown, booting, booted, shuttingDown
-
-        var title: String {
-            switch self {
-            case .creating: "Creating"
-            case .shutdown: "Shut Down"
-            case .booting: "Booting"
-            case .booted: "Booted"
-            case .shuttingDown: "Shutting Down"
-            }
-        }
-    }
-
-    enum Family: Int, Sendable {
-        case iPhone = 1, iPad = 2, tv = 3, watch = 4, vision = 7, other = 0
-
-        var order: Int {
-            switch self {
-            case .iPhone: 0
-            case .iPad: 1
-            case .watch: 2
-            case .vision: 3
-            case .tv: 4
-            case .other: 5
-            }
-        }
-
-        var symbol: String {
-            switch self {
-            case .iPhone: "iphone"
-            case .iPad: "ipad"
-            case .tv: "appletv"
-            case .watch: "applewatch"
-            case .vision: "visionpro"
-            case .other: "rectangle.portrait"
-            }
-        }
-    }
-
-    let udid: String
-    let name: String
-    /// Such as "iOS 27.0".
-    let runtime: String
-    var state: State
-    var connection: AndroidConnection?
-    var isAndroid: Bool { udid.hasPrefix("android:") }
-
-    init(avd: String, connection: AndroidConnection?) {
-        udid = "android:" + avd
-        name = avd
-        runtime = "Android"
-        state = connection == nil ? .shutdown : .booted
-        family = .other
-        isFoldable = false
-        self.connection = connection
-    }
-
-    let family: Family
-    /// Folds, like iPhone Duo, with a screen inside and one on its cover.
-    let isFoldable: Bool
-
-    var id: String { udid }
-
-    /// Whether a `SimDeviceType` folds, like iPhone Duo.
-    static func isFoldable(_ type: NSObject?) -> Bool {
-        (type?.value(forKey: "identifier") as? String)?.hasSuffix(".iPhone-Duo") == true
-    }
-
-    /// Its family's symbol, or a foldable's own.
-    var symbol: String { isFoldable ? "iphone.duo" : family.symbol }
-
-    init?(device: NSObject) {
+extension SimulatorDevice {
+    /// A simulator as CoreSimulator lists it.
+    nonisolated init?(device: NSObject) {
         guard let uuid = device.value(forKey: "UDID") as? NSUUID else { return nil }
         let type = device.value(forKey: "deviceType") as? NSObject
-        udid = uuid.uuidString
-        name = device.value(forKey: "name") as? String ?? "Simulator"
-        runtime = (device.value(forKey: "runtime") as? NSObject)?.value(forKey: "name") as? String ?? ""
-        state = (device.value(forKey: "state") as? NSNumber).flatMap { State(rawValue: $0.intValue) } ?? .shutdown
-        family = (type?.value(forKey: "productFamilyID") as? NSNumber).flatMap { Family(rawValue: $0.intValue) } ?? .other
-        isFoldable = Self.isFoldable(type)
+        self.init(
+            udid: uuid.uuidString,
+            name: device.value(forKey: "name") as? String ?? "Simulator",
+            runtime: (device.value(forKey: "runtime") as? NSObject)?.value(forKey: "name") as? String ?? "",
+            state: (device.value(forKey: "state") as? NSNumber).flatMap { State(rawValue: $0.intValue) } ?? .shutdown,
+            family: (type?.value(forKey: "productFamilyID") as? NSNumber).flatMap { Family(rawValue: $0.intValue) } ?? .other,
+            isFoldable: Self.isFoldable(type)
+        )
+    }
+
+    /// A configured Android virtual device, which runs while ADB is connected to it.
+    nonisolated init(avd: String, isRunning: Bool) {
+        self.init(udid: "android:" + avd, name: avd, runtime: "Android", state: isRunning ? .booted : .shutdown,
+                  family: .other, isFoldable: false)
+    }
+
+    /// Whether a `SimDeviceType` folds, like iPhone Duo.
+    nonisolated static func isFoldable(_ type: NSObject?) -> Bool {
+        (type?.value(forKey: "identifier") as? String)?.hasSuffix(".iPhone-Duo") == true
     }
 }

@@ -17,13 +17,14 @@ struct AndroidSDK {
         }
     }
 
-    func devices() async throws -> [SimulatorDevice] {
+    /// Every configured virtual device, with its connection while it runs.
+    func devices() async throws -> [(device: SimulatorDevice, connection: AndroidConnection?)] {
         let output = try await IntegrationProcess.run(emulator, arguments: ["-list-avds"])
         let names = String(decoding: output, as: UTF8.self).split(whereSeparator: \.isNewline)
             .map(String.init).filter { $0.wholeMatch(of: #/[a-zA-Z0-9_.-]+/#) != nil }
         guard !names.isEmpty else { return [] }
         let running = try await runningDevices()
-        return names.map { SimulatorDevice(avd: $0, connection: running[$0]) }
+        return names.map { (SimulatorDevice(avd: $0, isRunning: running[$0] != nil), running[$0]) }
     }
 
     func runningDevices() async throws -> [String: AndroidConnection] {

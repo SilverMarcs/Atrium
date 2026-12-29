@@ -7,6 +7,7 @@ struct FileEditorPanel: View {
     let fileURL: URL
     let tab: EditorTab
     @State private var gutterDiff: GutterDiffResult = .empty
+    @Environment(AppModel.self) private var app
     @Environment(\.editorFontSize) private var editorFontSize
 
     private var project: Project { tab.project }
@@ -84,7 +85,7 @@ struct FileEditorPanel: View {
             if project.isLocal {
                 HStack {
                     Button("Reveal in Finder") { NSWorkspace.shared.activateFileViewerSelecting([fileURL]) }
-                    Button("Open in Default App") { NSWorkspace.shared.open(fileURL) }
+                    Button("Open in Default App") { app.mac.openInDefaultApp(fileURL) }
                 }
             }
         }

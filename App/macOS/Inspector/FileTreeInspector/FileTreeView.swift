@@ -8,6 +8,7 @@ struct FileTreeView: View {
     let project: Project
     let tab: FilesTab
     @AppStorage("showHiddenFiles") private var showHiddenFiles = false
+    @Environment(AppModel.self) private var app
     @Environment(\.isStageExpanded) private var isExpanded
     @State private var pendingTrash: FileEntry?
     @State private var revealScrollTask: Task<Void, Never>?
@@ -180,7 +181,7 @@ struct FileTreeView: View {
         case .open(let entry):
             project.editor.openFile(entry.url)
         case .openInDefaultApp(let entry):
-            NSWorkspace.shared.open(entry.url)
+            app.mac.openInDefaultApp(entry.url)
         case .revealInFinder(let entry):
             NSWorkspace.shared.activateFileViewerSelecting([entry.url])
         case .rename(let entry):

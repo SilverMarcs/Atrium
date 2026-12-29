@@ -13,7 +13,7 @@ struct GlobalInstructionsEditorView: View {
     @State private var draft = ""
     @State private var mode: DocumentEditorMode = .edit
 
-    private var isDirty: Bool { draft != store.agentsMDContent }
+    private var isDirty: Bool { draft != store.instructions }
 
     var body: some View {
         Group {
@@ -36,7 +36,7 @@ struct GlobalInstructionsEditorView: View {
 
             ToolbarItem(placement: .primaryAction) {
                 Button {
-                    store.revealInFinder(store.agentsMDURL)
+                    if let files = store.files { store.revealInFinder(files.instructionsURL) }
                 } label: {
                     Label("Reveal in Finder", systemImage: "folder")
                 }
@@ -47,15 +47,15 @@ struct GlobalInstructionsEditorView: View {
 
             ToolbarItem(placement: .primaryAction) {
                 Button("Save") {
-                    store.saveAgentsMD(draft)
+                    Task { await store.make(.saveInstructions(draft)) }
                 }
                 .buttonStyle(.borderedProminent)
                 .keyboardShortcut("s", modifiers: .command)
                 .disabled(!isDirty)
             }
         }
-        .onAppear { draft = store.agentsMDContent }
-        .onChange(of: store.agentsMDContent) { _, updated in
+        .onAppear { draft = store.instructions }
+        .onChange(of: store.instructions) { _, updated in
             if !isDirty { draft = updated }
         }
     }
@@ -64,7 +64,7 @@ struct GlobalInstructionsEditorView: View {
 /// Detail editor & Markdown preview for a skill in `~/.agents/skills/<name>`.
 struct GlobalSkillDetailView: View {
     let store: GlobalAgentsStore
-    let skill: GlobalAgentsStore.GlobalSkill
+    let skill: AgentFiles.Skill
     let onDeleted: () -> Void
 
     @State private var selectedFilePath = "SKILL.md"
@@ -72,7 +72,7 @@ struct GlobalSkillDetailView: View {
     @State private var mode: DocumentEditorMode = .edit
     @State private var confirmingDelete = false
 
-    private var selectedFile: GlobalAgentsStore.SkillFile? {
+    private var selectedFile: AgentFiles.SkillFile? {
         skill.files.first(where: { $0.relativePath == selectedFilePath }) ?? skill.files.first
     }
 
@@ -144,7 +144,9 @@ struct GlobalSkillDetailView: View {
             ToolbarItem(placement: .primaryAction) {
                 Button("Save") {
                     if let selectedFile {
-                        store.saveSkillFile(selectedFile, content: draft)
+                        Task {
+                            await store.make(.saveSkillFile(skill: skill.folderName, relativePath: selectedFile.relativePath, content: draft))
+                        }
                     }
                 }
                 .buttonStyle(.borderedProminent)
@@ -162,7 +164,7 @@ struct GlobalSkillDetailView: View {
         }
         .alert("Move “\(skill.name)” to Trash?", isPresented: $confirmingDelete) {
             Button("Move to Trash", role: .destructive) {
-                store.deleteSkill(skill)
+                Task { await store.make(.trashSkill(skill.folderName)) }
                 onDeleted()
             }
             Button("Cancel", role: .cancel) {}
@@ -312,16 +314,16 @@ struct ProviderLinkConflictSheet: View {
                     .padding(.top, 2)
 
                 VStack(alignment: .leading, spacing: 4) {
-                    Text("\(conflict.target.displayProviderPath) already exists")
+                    Text("\(conflict.link.displayProviderPath) already exists")
                         .font(.headline)
-                    Text("\(conflict.provider.name) currently has its own \(conflict.target.kind == .instructions ? "instructions file" : "skills folder"). Choose how to link it to \(conflict.target.displaySourcePath).")
+                    Text("\(conflict.link.target.provider.name) currently has its own \(conflict.link.target.kind == .instructions ? "instructions file" : "skills folder"). Choose how to link it to \(conflict.link.displaySourcePath).")
                         .font(.subheadline)
                         .foregroundStyle(.secondary)
                         .fixedSize(horizontal: false, vertical: true)
                 }
             }
 
-            switch conflict.target.status {
+            switch conflict.link.status {
             case .existingFile(let lines, let preview):
                 VStack(alignment: .leading, spacing: 6) {
                     HStack {
@@ -347,7 +349,7 @@ struct ProviderLinkConflictSheet: View {
 
             case .existingFolder(let itemNames):
                 VStack(alignment: .leading, spacing: 6) {
-                    Text("Existing items in \(conflict.target.displayProviderPath)")
+                    Text("Existing items in \(conflict.link.displayProviderPath)")
                         .font(.caption.weight(.medium))
                         .foregroundStyle(.secondary)
                     ScrollView {
@@ -390,7 +392,7 @@ struct ProviderLinkConflictSheet: View {
 
             HStack {
                 Button("Copy ln -s") {
-                    store.copySymlinkCommand(for: conflict.target)
+                    store.copySymlinkCommand(for: conflict.link)
                     dismiss()
                 }
 
@@ -405,10 +407,10 @@ struct ProviderLinkConflictSheet: View {
                     dismiss()
                 }
 
-                if case .otherSymlink = conflict.target.status {
+                if case .otherSymlink = conflict.link.status {
                     // Only backup & link applies for foreign symlinks.
                 } else {
-                    Button(conflict.target.kind == .instructions ? "Merge & Link" : "Move Skills & Link") {
+                    Button(conflict.link.target.kind == .instructions ? "Merge & Link" : "Move Skills & Link") {
                         store.resolveConflict(conflict, strategy: .mergeAndLink)
                         dismiss()
                     }
@@ -425,14 +427,14 @@ struct ProviderLinkConflictSheet: View {
 /// Modal to scaffold a new skill folder in `~/.agents/skills/`.
 struct NewGlobalSkillSheet: View {
     let store: GlobalAgentsStore
-    let onCreated: (GlobalAgentsStore.GlobalSkill) -> Void
+    let onCreated: (AgentFiles.Skill) -> Void
     @Environment(\.dismiss) private var dismiss
 
     @State private var name = ""
     @State private var description = ""
 
     private var previewSlug: String {
-        let slug = GlobalAgentsStore.skillFolderName(for: name)
+        let slug = AgentFiles.skillFolderName(for: name)
         return slug.isEmpty ? "skill-name" : slug
     }
 
@@ -457,7 +459,9 @@ struct NewGlobalSkillSheet: View {
                 Spacer()
                 Button("Cancel", role: .cancel) { dismiss() }
                 Button("Create") {
-                    if let created = store.createSkill(name: name, description: description) {
+                    Task {
+                        guard await store.make(.createSkill(name: name, description: description)),
+                              let created = store.skills.first(where: { $0.folderName == previewSlug }) else { return }
                         onCreated(created)
                         dismiss()
                     }

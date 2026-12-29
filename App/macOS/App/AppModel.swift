@@ -32,7 +32,7 @@ final class AppModel {
     var showingProjects = false
     var sidebarVisibility: NavigationSplitViewVisibility = .automatic
     /// Whether each of this Mac's projects holds an app that runs in a
-    /// simulator, by its folders, once looked at: see `SimulatorProjects`.
+    /// simulator, by its folders, once the host has looked.
     var simulatorProjects: [[String]: Bool] = [:]
     /// What each chat shows beside itself, in its inspector or expanded in
     /// its place, once it has shown anything.

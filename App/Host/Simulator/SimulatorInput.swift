@@ -23,8 +23,7 @@ extension DeviceInput {
 }
 
 /// Touches, keys and hardware buttons for one simulator, in the order they're
-/// sent. Points are fractions of the screen as the simulator draws it, upright
-/// (0,0 top left, 1,1 bottom right), whichever way the device is turned.
+/// sent, with points as in `SimulatorInputEvent`.
 ///
 /// Xcode 27 simulators take input through `dtuhidd`, the CoreDevice HID
 /// service inside the simulator, reached over XPC; while it runs, iOS ignores
@@ -32,31 +31,12 @@ extension DeviceInput {
 /// messages through SimulatorKit's legacy HID client, as serve-sim
 /// (https://github.com/EvanBacon/serve-sim, Apache-2.0) sends them.
 nonisolated final class SimulatorInput: DeviceInput, @unchecked Sendable {
-    enum Phase: UInt64 { case began = 0, moved = 1, ended = 2 }
+    typealias Phase = SimulatorInputEvent.Phase
+    typealias Button = SimulatorInputEvent.Button
 
     /// Which screen edge a touch starts at, for system gestures such as
     /// swiping up from the bottom to go home.
     enum Edge: UInt64 { case none = 0, left = 1, top = 2, bottom = 3, right = 4 }
-
-    /// Hardware buttons as HID usages on the consumer page.
-    enum Button {
-        case home, lock, siri, volumeUp, volumeDown
-        case usage(page: UInt32, usage: UInt32)
-
-        /// The named buttons, as agents name them.
-        static let named: [String: Button] = ["home": .home, "lock": .lock, "siri": .siri, "volume_up": .volumeUp, "volume_down": .volumeDown]
-
-        var usage: (page: UInt32, usage: UInt32) {
-            switch self {
-            case .home: (0x0C, 0x40)
-            case .lock: (0x0C, 0x30)
-            case .siri: (0x0C, 0xCF)
-            case .volumeUp: (0x0C, 0xE9)
-            case .volumeDown: (0x0C, 0xEA)
-            case .usage(let page, let usage): (page, usage)
-            }
-        }
-    }
 
     /// The device's rotation as GraphicsServices names it.
     enum Orientation: UInt32 { case portrait = 1, upsideDown = 2, landscapeRight = 3, landscapeLeft = 4 }
@@ -213,6 +193,23 @@ nonisolated final class SimulatorInput: DeviceInput, @unchecked Sendable {
             base.storeBytes(of: UInt32(4), toByteOffset: 0x48, as: UInt32.self)
             base.storeBytes(of: orientation, toByteOffset: 0x4C, as: UInt32.self)
             _ = mach_msg_send(header)
+        }
+    }
+}
+
+extension SimulatorInputEvent.Button {
+    /// The named buttons, as agents name them.
+    nonisolated static let named: [String: Self] = ["home": .home, "lock": .lock, "siri": .siri, "volume_up": .volumeUp, "volume_down": .volumeDown]
+
+    /// As HID usages, on the consumer page.
+    nonisolated var usage: (page: UInt32, usage: UInt32) {
+        switch self {
+        case .home: (0x0C, 0x40)
+        case .lock: (0x0C, 0x30)
+        case .siri: (0x0C, 0xCF)
+        case .volumeUp: (0x0C, 0xE9)
+        case .volumeDown: (0x0C, 0xEA)
+        case .usage(let page, let usage): (page, usage)
         }
     }
 }

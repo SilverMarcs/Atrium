@@ -66,9 +66,7 @@ struct IntegrationsSettingsView: View {
         .toolbar {
             ToolbarHeightPlaceholder()
         }
-        .task {
-            await app.simulators.refreshDevices()
-        }
+        .task(id: app.simulators.isReady) { app.simulators.refresh() }
     }
 
     private var hasSimulatorTools: Bool { app.simulators.isAvailable }

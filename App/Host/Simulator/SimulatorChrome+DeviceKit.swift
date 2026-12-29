@@ -1,92 +1,34 @@
 import AppKit
 
-/// The device around a simulator's screen, drawn from the bezels Xcode
-/// installs in /Library/Developer/DeviceKit/Chrome: the case, the screen's
-/// rounded shape, and the side buttons, which press the device's own.
-/// Everything is in the device's points, upright, with the buttons' room
-/// around the case.
+/// Reads the bezels Xcode installs in /Library/Developer/DeviceKit/Chrome.
 ///
 /// Placement follows serve-sim's DeviceKit chrome reader
 /// (https://github.com/EvanBacon/serve-sim, Apache-2.0).
-struct SimulatorChrome {
-    struct Button {
-        let frame: CGRect
-        let image: NSImage
-        let imageDown: NSImage?
-        let usagePage: UInt32
-        let usage: UInt32
-        let onTop: Bool
-    }
-
-    /// The whole drawing, buttons included.
-    let size: CGSize
-    let body: CGRect
-    let screen: CGRect
-    let bodyImage: NSImage?
-    /// The screen's shape, rounded corners and all, to mask it with.
-    let screenMask: NSImage?
-    let screenCornerRadius: CGFloat
-    let buttons: [Button]
-
+extension SimulatorChrome {
     private static let chromeRoot = URL(filePath: "/Library/Developer/DeviceKit/Chrome")
 
-    /// The simulator's own bezel, or a plain one when Xcode has none for it.
-    @MainActor
-    static func load(for device: NSObject, screen screenSize: CGSize) -> SimulatorChrome {
-        let key = screenKey(device, screenSize)
-        if let chrome = cache[key] { return chrome }
-        let chrome = read(device: device, screen: screenSize) ?? plain(screen: screenSize)
-        cache[key] = chrome
-        return chrome
+    /// The simulator's own bezel, or nil when Xcode has none for it.
+    static func read(for device: NSObject, screen screenSize: CGSize) -> SimulatorChrome? {
+        guard let resources = resources(of: device),
+              let profile = NSDictionary(contentsOf: resources.appending(path: "profile.plist")),
+              let chromeID = profile["chromeIdentifier"] as? String else { return nil }
+        return read(resources: resources, chromeID: chromeID, maskID: profile["framebufferMask"] as? String,
+                    screen: screenSize, withButtons: true)
     }
 
     /// A foldable's bezel around its inner screen, which Xcode names for that
-    /// screen alone, or a plain one; nil when the device lists no inner
-    /// screen. It has no side buttons: they're drawn for another phone, not
-    /// where the foldable has them.
-    @MainActor
-    static func loadInner(for device: NSObject) -> SimulatorChrome? {
-        let key = "\(typeID(device)) inner"
-        if let chrome = cache[key] { return chrome }
+    /// screen alone. It has no side buttons: they're drawn for another phone,
+    /// not where the foldable has them.
+    static func readInner(for device: NSObject) -> SimulatorChrome? {
         guard let resources = resources(of: device),
               let capabilities = NSDictionary(contentsOf: resources.appending(path: "capabilities.plist"))?["capabilities"] as? [String: Any],
               let displays = capabilities["displays"] as? [[String: Any]],
               let inner = displays.first(where: { $0["deviceName"] as? String == SimulatorScreen.innerName }) else { return nil }
         let scale = max(number(inner["scale"]), 1)
         let screen = CGSize(width: number(inner["width"]) / scale, height: number(inner["height"]) / scale)
-        guard screen.width > 0, screen.height > 0 else { return nil }
-        let chrome = (inner["chromeIdentifier"] as? String).flatMap {
-            read(resources: resources, chromeID: $0, maskID: inner["framebufferMaskIdentifier"] as? String,
-                 screen: screen, withButtons: false)
-        } ?? plain(screen: screen)
-        cache[key] = chrome
-        return chrome
-    }
-
-    @MainActor private static var cache: [String: SimulatorChrome] = [:]
-
-    private static func screenKey(_ device: NSObject, _ screen: CGSize) -> String {
-        "\(typeID(device)) \(screen.width)x\(screen.height)"
-    }
-
-    private static func typeID(_ device: NSObject) -> String {
-        (device.value(forKey: "deviceType") as? NSObject)?.value(forKey: "identifier") as? String ?? ""
-    }
-
-    /// A black case with rounded corners, for devices without a bezel.
-    static func plain(screen: CGSize) -> SimulatorChrome {
-        let inset: CGFloat = 14
-        let body = CGRect(x: 0, y: 0, width: screen.width + inset * 2, height: screen.height + inset * 2)
-        let radius = min(screen.width, screen.height) * 0.12
-        let image = NSImage(size: body.size, flipped: true) { rect in
-            NSColor(white: 0.08, alpha: 1).setFill()
-            NSBezierPath(roundedRect: rect, xRadius: radius + inset, yRadius: radius + inset).fill()
-            return true
-        }
-        return SimulatorChrome(
-            size: body.size, body: body, screen: body.insetBy(dx: inset, dy: inset), bodyImage: image,
-            screenMask: nil, screenCornerRadius: radius, buttons: []
-        )
+        guard screen.width > 0, screen.height > 0, let chromeID = inner["chromeIdentifier"] as? String else { return nil }
+        return read(resources: resources, chromeID: chromeID, maskID: inner["framebufferMaskIdentifier"] as? String,
+                    screen: screen, withButtons: false)
     }
 
     /// The device type's resources, where its profile and screen masks are.
@@ -94,14 +36,6 @@ struct SimulatorChrome {
         guard let type = device.value(forKey: "deviceType") as? NSObject,
               let typePath = type.value(forKey: "bundlePath") as? String else { return nil }
         return URL(filePath: typePath).appending(path: "Contents/Resources")
-    }
-
-    private static func read(device: NSObject, screen screenSize: CGSize) -> SimulatorChrome? {
-        guard let resources = resources(of: device),
-              let profile = NSDictionary(contentsOf: resources.appending(path: "profile.plist")),
-              let chromeID = profile["chromeIdentifier"] as? String else { return nil }
-        return read(resources: resources, chromeID: chromeID, maskID: profile["framebufferMask"] as? String,
-                    screen: screenSize, withButtons: true)
     }
 
     private static func read(resources: URL, chromeID: String, maskID: String?, screen screenSize: CGSize,
@@ -112,8 +46,8 @@ struct SimulatorChrome {
         guard let data = try? Data(contentsOf: chromeResources.appending(path: "chrome.json")),
               let json = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any],
               let images = json["images"] as? [String: Any] else { return nil }
-        func pdf(_ name: Any?) -> NSImage? {
-            (name as? String).flatMap { NSImage(contentsOf: chromeResources.appending(path: "\($0).pdf")) }
+        func pdf(_ name: Any?) -> Drawing? {
+            (name as? String).flatMap { Drawing(chromeResources.appending(path: "\($0).pdf")) }
         }
 
         let sizing = images["sizing"] as? [String: Any] ?? [:]
@@ -129,13 +63,14 @@ struct SimulatorChrome {
         // to the screen and the case's edges around it.
         let fittedSize = CGSize(width: screenSize.width + insets.left + insets.right,
                                 height: screenSize.height + insets.top + insets.bottom)
-        let bodyImage: NSImage
+        let bodyImage: Data
         let bodySize: CGSize
         if let composite = pdf(images["composite"]) {
-            bodyImage = composite
-            let holdsScreen = composite.size.width >= screenSize.width && composite.size.height >= screenSize.height
-            bodySize = holdsScreen ? composite.size : fittedSize
-        } else if let sliced = nineSlice(images: images, pdf: pdf, size: fittedSize) {
+            bodyImage = composite.data
+            let size = composite.image.size
+            let holdsScreen = size.width >= screenSize.width && size.height >= screenSize.height
+            bodySize = holdsScreen ? size : fittedSize
+        } else if let sliced = nineSlice(images: images, pdf: { pdf($0)?.image }, size: fittedSize) {
             bodyImage = sliced
             bodySize = fittedSize
         } else {
@@ -145,7 +80,7 @@ struct SimulatorChrome {
         let screen = CGRect(x: body.minX + (body.width - screenSize.width) / 2,
                             y: body.minY + (body.height - screenSize.height) / 2,
                             width: screenSize.width, height: screenSize.height)
-        let mask = maskID.flatMap { NSImage(contentsOf: resources.appending(path: "\($0).pdf")) }
+        let mask = maskID.flatMap { Drawing(resources.appending(path: "\($0).pdf"))?.data }
 
         let inputs = withButtons ? json["inputs"] as? [[String: Any]] ?? [] : []
         let buttons = inputs.compactMap { input -> Button? in
@@ -155,10 +90,10 @@ struct SimulatorChrome {
             let normal = point(offsets["normal"]) ?? point(offsets["rollover"]) ?? .zero
             let rollover = point(offsets["rollover"]) ?? normal
             let origin = buttonOrigin(anchor: input["anchor"] as? String ?? "left", trailing: input["align"] as? String == "trailing",
-                                      normal: normal, rollover: rollover, image: image.size, body: body)
+                                      normal: normal, rollover: rollover, image: image.image.size, body: body)
             return Button(
-                frame: CGRect(origin: origin, size: image.size),
-                image: image, imageDown: pdf(input["imageDown"]), usagePage: UInt32(page), usage: UInt32(usage),
+                frame: CGRect(origin: origin, size: image.image.size), image: image.data, imageDown: pdf(input["imageDown"])?.data,
+                press: .usage(page: UInt32(page), usage: UInt32(usage)),
                 onTop: input["onTop"] as? Bool ?? false
             )
         }
@@ -182,11 +117,23 @@ struct SimulatorChrome {
         }
     }
 
-    private static func nineSlice(images: [String: Any], pdf: (Any?) -> NSImage?, size: CGSize) -> NSImage? {
+    /// One of Xcode's PDFs.
+    private struct Drawing {
+        let data: Data
+        let image: NSImage
+
+        init?(_ file: URL) {
+            guard let data = try? Data(contentsOf: file), let image = NSImage(data: data) else { return nil }
+            (self.data, self.image) = (data, image)
+        }
+    }
+
+    /// The case as a PDF, put together from its corners and edges.
+    private static func nineSlice(images: [String: Any], pdf: (Any?) -> NSImage?, size: CGSize) -> Data? {
         guard let topLeft = pdf(images["topLeft"]), let top = pdf(images["top"]), let topRight = pdf(images["topRight"]),
               let right = pdf(images["right"]), let bottomRight = pdf(images["bottomRight"]), let bottom = pdf(images["bottom"]),
               let bottomLeft = pdf(images["bottomLeft"]), let left = pdf(images["left"]) else { return nil }
-        return NSImage(size: size, flipped: true) { rect in
+        let drawing = NSImage(size: size, flipped: true) { rect in
             let corner = topLeft.size
             let w = rect.width, h = rect.height
             topLeft.draw(in: CGRect(x: 0, y: 0, width: corner.width, height: corner.height))
@@ -206,6 +153,17 @@ struct SimulatorChrome {
                    height: h - top.size.height - bottom.size.height).fill()
             return true
         }
+        let data = NSMutableData()
+        var page = CGRect(origin: .zero, size: size)
+        guard let consumer = CGDataConsumer(data: data), let context = CGContext(consumer: consumer, mediaBox: &page, nil) else { return nil }
+        context.beginPDFPage(nil)
+        NSGraphicsContext.saveGraphicsState()
+        NSGraphicsContext.current = NSGraphicsContext(cgContext: context, flipped: false)
+        drawing.draw(in: page)
+        NSGraphicsContext.restoreGraphicsState()
+        context.endPDFPage()
+        context.closePDF()
+        return data as Data
     }
 
     private static func number(_ value: Any?) -> CGFloat {

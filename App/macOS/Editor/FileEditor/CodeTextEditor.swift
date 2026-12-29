@@ -113,15 +113,6 @@ struct CodeTextEditor: NSViewRepresentable {
         scrollView.autoresizingMask = [.width, .height]
         // Inset by `topInset`, set as it lays out.
         scrollView.automaticallyAdjustsContentInsets = false
-        // The soft edge the chat's timeline has under the toolbar, rather
-        // than AppKit's hard line there. NSScrollView has no public setting
-        // for it yet, so through its own method, while it has it.
-        let setPocketStyle = NSSelectorFromString("setScrollPocketStyle:onEdge:")
-        if scrollView.responds(to: setPocketStyle) {
-            typealias SetPocketStyle = @convention(c) (AnyObject, Selector, Int, Int) -> Void
-            // Style 1 on edge 0: what the chat's scroll view reports for its top.
-            unsafeBitCast(scrollView.method(for: setPocketStyle), to: SetPocketStyle.self)(scrollView, setPocketStyle, 1, 0)
-        }
 
         let textContainer = NSTextContainer(
             containerSize: NSSize(width: CGFloat.greatestFiniteMagnitude, height: CGFloat.greatestFiniteMagnitude)

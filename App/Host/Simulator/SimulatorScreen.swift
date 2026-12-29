@@ -3,8 +3,9 @@ import CoreImage
 import CoreVideo
 import IOSurface
 
-/// Each view displays an IOSurface directly. Apple simulators share their
-/// framebuffer through SimulatorKit. Android supplies decoded video frames.
+/// A simulator's picture, as surfaces the app displays directly. Apple
+/// simulators share their framebuffer through SimulatorKit. Android supplies
+/// decoded video frames.
 ///
 /// Framebuffer discovery and selection follow serve-sim's FrameCapture
 /// (https://github.com/EvanBacon/serve-sim, Apache-2.0), without its encoders.
@@ -27,7 +28,8 @@ final class SimulatorScreen {
     /// Points per pixel row, such as 3 on most iPhones.
     private let scale: CGFloat
     private let android: AndroidEmulator?
-    private var frameBuffer: CVPixelBuffer?
+    /// Android's latest frame, whose surface the decoder reuses once nothing holds it.
+    private(set) var frameBuffer: CVPixelBuffer?
 
     private let device: NSObject?
     private var descriptors: [NSObject] = []
@@ -80,6 +82,9 @@ final class SimulatorScreen {
 
     /// The screen's size in points, upright.
     var pointSize: CGSize { android?.pointSize ?? CGSize(width: nativeSize.width / scale, height: nativeSize.height / scale) }
+
+    /// The same of a foldable's cover, whichever of its screens shows.
+    var mainPointSize: CGSize { CGSize(width: mainSize.width / scale, height: mainSize.height / scale) }
 
     var isRunning: Bool { android?.stream != nil || !descriptors.isEmpty }
 

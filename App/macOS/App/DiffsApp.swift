@@ -33,7 +33,7 @@ struct DiffsApp: App {
         .restorationBehavior(.disabled)
 
         Settings {
-            SettingsView()
+            SettingsView(mac: app.mac)
                 .environment(updater)
                 .environment(app)
                 .environment(dictationSettings)

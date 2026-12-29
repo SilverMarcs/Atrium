@@ -56,7 +56,11 @@ struct SettingsView: View {
     @Environment(AppModel.self) private var app
     @State private var columnVisibility: NavigationSplitViewVisibility = .all
     @State private var selection: SettingsPane? = .general
-    @State private var globalAgents = GlobalAgentsStore()
+    @State private var globalAgents: GlobalAgentsStore
+
+    init(mac: MacHost) {
+        _globalAgents = State(initialValue: GlobalAgentsStore(mac: mac))
+    }
 
     private var installedProviders: [AgentProvider] {
         (app.localHost?.tasks?.providers ?? []).filter(\.isAvailable).map(\.provider)
@@ -120,6 +124,8 @@ struct SettingsView: View {
         }
         .onChange(of: installedProviders, initial: true) { _, providers in
             globalAgents.installedProviders = providers
+            // The host may only have come up now.
+            if globalAgents.files == nil { globalAgents.refresh() }
         }
     }
 

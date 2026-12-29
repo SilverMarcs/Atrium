@@ -1,4 +1,5 @@
 import AppKit
+import IOSurface
 
 // Stand-ins for the unrelated host services that the registry observes.
 struct ClientDevice {}
@@ -59,8 +60,78 @@ struct SimulatorChecks {
         }
         print("Android project and accessibility checks passed")
 
+        try checkLink()
+        print("Held input and older host checks passed")
+
         // Optional smoke test on a caller-supplied test simulator, leaving it running.
         for id in CommandLine.arguments.dropFirst(2) { try await exercise(id) }
+    }
+
+    static func checkLink() throws {
+        // What an app holds down is let go in full, and only what it holds.
+        let point = CGPoint(x: 0.5, y: 0.5), command: UInt16 = 0x37
+        var held = HeldInput()
+        for event in [SimulatorInputEvent.key(command, down: true), .key(0x09, down: true), .key(0x09, down: false),
+                      .touch(.began, at: .zero, second: nil), .touch(.moved, at: point, second: nil), .button(.lock, down: true), .press(.home)] {
+            held = held.after(event)
+        }
+        precondition(held.holdsCommand && held.releases.count == 3)
+        for event in [SimulatorInputEvent.touch(.ended, at: point, second: nil), .key(command, down: false), .button(.lock, down: false)] {
+            precondition(held.releases.contains(event) && held.isReleased(by: event))
+        }
+        precondition(!held.isReleased(by: .key(0x09, down: false)) && !held.isReleased(by: .key(command, down: true)))
+        for event in held.releases { held = held.after(event) }
+        precondition(held.releases.isEmpty && !held.holdsCommand)
+
+        // A host up to 1.4.3 says nothing of the simulators there are.
+        let older = #"{"shown":{"task":["A"]},"agentUsing":[],"asksBeforeUserInput":[],"quarterTurns":{},"recording":[]}"#
+        let state = try JSONDecoder().decode(SimulatorsState.self, from: Data(older.utf8))
+        precondition(state.library == nil && state.shown == ["task": ["A"]])
+    }
+
+    /// What the app does with a simulator: its pictures, input and actions.
+    static func use(_ host: AgentSimulators, _ session: SimulatorSession) async throws {
+        let (id, view, client) = (session.udid, UUID(), UUID())
+        let use = SimulatorsState.Use(taskID: "test", udid: id)
+        var pictures = 0, waiting: [@Sendable () -> Void] = [], takes = false
+        host.watch(id, in: view, for: client) { _, taken in
+            pictures += 1
+            if takes { taken() } else { waiting.append(taken) }
+        }
+        func swipe() async throws {
+            for step in 0...20 {
+                let point = CGPoint(x: 0.8 - Double(step) * 0.03, y: 0.5)
+                host.take(.touch(step == 0 ? .began : .moved, at: point, second: nil), for: use, from: client)
+                try await Task.sleep(for: .milliseconds(20))
+            }
+        }
+        try await swipe()
+        precondition((1...3).contains(pictures), "\(pictures) pictures went to an app that took none")
+        takes = true
+        for taken in waiting { taken() }
+        try await swipe()
+        precondition(pictures > 6, "Only \(pictures) pictures came of a swipe")
+        precondition(host.held[client]?[id]?.releases.count == 1)
+
+        guard case .chrome(let chrome, _) = await host.chrome(of: id) else { fatalError() }
+        if let chrome {
+            precondition(NSImage(data: chrome.bodyImage)?.size == chrome.body.size && chrome.screen.size == session.screen.mainPointSize)
+        }
+        let size = session.state.pointSize
+        try await host.perform(.rotate(clockwise: true), on: id, for: client)
+        if !session.device.isAndroid {
+            precondition(host.state.library?.open[id]?.screenTurns == 1 && size == session.state.pointSize)
+        }
+        try await host.perform(.rotate(clockwise: false), on: id, for: client)
+        try await host.perform(.setClipboard("Diffs check"), on: id, for: client)
+
+        host.appLeft(client)
+        precondition(host.watches.isEmpty && host.held[client] == nil)
+        let last = pictures
+        host.take(.press(.home), for: use, from: client)
+        try await Task.sleep(for: .seconds(1))
+        precondition(pictures == last, "Pictures went on to an app that left")
+        host.appLeft(client)
     }
 
     static func exercise(_ id: String) async throws {
@@ -90,7 +161,11 @@ struct SimulatorChecks {
         let png = try await session.screenshot(points: true)
         precondition(NSImage(data: png) != nil)
         try await call("act", ["action": "button", "button": "home", "snapshot": false])
+        // The agent's turn is under way, so the user's input waits until they take control.
+        host.take(.key(0, down: true), for: .init(taskID: "test", udid: id), from: UUID())
+        precondition(host.held.isEmpty)
         host.takeControl(.init(taskID: "test", udid: id))
+        try await use(host, session)
         do {
             try await call("act", ["action": "button", "button": "home"])
             fatalError("An agent acted after user takeover")

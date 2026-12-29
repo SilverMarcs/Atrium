@@ -160,7 +160,7 @@ struct SimulatorTools {
         let size = session.turnedPointSize
         return Reply(text: """
             Your chat shows \(session.device.name) in a tab (\(session.device.runtime), \(session.device.state.title.lowercased()), \
-            UDID \(udid)\(session.device.connection.map { ", ADB " + $0.serial } ?? "")). Its screen is \(Int(size.width))×\(Int(size.height)) points. Read it with simulator_snapshot.
+            UDID \(udid)\(session.connection.map { ", ADB " + $0.serial } ?? "")). Its screen is \(Int(size.width))×\(Int(size.height)) points. Read it with simulator_snapshot.
             """)
     }
 
@@ -447,7 +447,7 @@ struct SimulatorTools {
     private func resolve(_ id: String) async -> String {
         if let uuid = UUID(uuidString: id) { return uuid.uuidString }
         await simulators.refreshDevices()
-        return simulators.devices.first { $0.connection?.serial == id }?.udid ?? id
+        return simulators.udid(ofADB: id) ?? id
     }
 
     /// The booted simulator the call names, or else the one its chat shows.

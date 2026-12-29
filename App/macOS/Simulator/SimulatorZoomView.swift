@@ -6,24 +6,19 @@ import SwiftUI
 /// Zooming animates when the change does.
 struct SimulatorZoomView: NSViewRepresentable {
     let tab: SimulatorTab
-    let session: SimulatorSession
+    let simulator: SimulatorState
+    let drawing: SimulatorDrawing
     let showsBezel: Bool
-    // What the view's size depends on, as values, so SwiftUI sizes it again when they change.
+    /// As a value, so SwiftUI sizes the view again when it changes.
     private let zoom: SimulatorTab.Zoom
-    private let showsInnerScreen: Bool
-    private let screenTurns: Int
-    private let isBooted: Bool
-    private let androidSize: CGSize?
+    @Environment(AppModel.self) private var app
 
-    init(tab: SimulatorTab, session: SimulatorSession, showsBezel: Bool) {
+    init(tab: SimulatorTab, simulator: SimulatorState, drawing: SimulatorDrawing, showsBezel: Bool) {
         self.tab = tab
-        self.session = session
+        self.simulator = simulator
+        self.drawing = drawing
         self.showsBezel = showsBezel
         zoom = tab.zoom
-        showsInnerScreen = session.showsInnerScreen
-        screenTurns = session.screenTurns
-        isBooted = session.isBooted
-        androidSize = session.android?.pointSize
     }
 
     func makeNSView(context: Context) -> SimulatorScrollView {
@@ -35,13 +30,13 @@ struct SimulatorZoomView: NSViewRepresentable {
 
     func updateNSView(_ view: SimulatorScrollView, context: Context) {
         let display = view.display
+        display.simulators = app.simulators
         display.tab = tab
-        display.session = session
+        display.udid = simulator.device.udid
         display.showsBezel = showsBezel
-        display.showsInnerScreen = showsInnerScreen
-        display.androidSize = androidSize
-        display.isBooted = isBooted
-        display.quarterTurns = screenTurns
+        display.drawing = drawing
+        display.isBooted = simulator.isBooted
+        display.quarterTurns = simulator.screenTurns
         view.update(deviceSize: display.deviceSize, zoom: zoom, animated: context.transaction.animation != nil)
     }
 

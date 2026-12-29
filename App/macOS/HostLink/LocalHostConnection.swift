@@ -54,11 +54,12 @@ final class LocalHostConnection: HostConnection {
                 taken()
             }
         }
-        channel.onSurface = { [weak mac] surface, tab, taken in
+        channel.onSurface = { [weak mac] surface, id, taken in
             DispatchQueue.main.async {
                 MainActor.assumeIsolated {
                     guard let mac else { return taken() }
-                    mac.browsers.show(surface, ofTab: tab, taken: taken)
+                    if let view = mac.simulators.view(id) { return view.show(surface, taken: taken) }
+                    mac.browsers.show(surface, ofTab: id, taken: taken)
                 }
             }
         }

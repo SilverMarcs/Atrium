@@ -190,9 +190,8 @@ extension AppModel {
     /// chats offer simulators.
     func detectSimulatorApp(in project: Project) async {
         guard project.isLocal, let folders = project.workspace?.folders, simulatorProjects[folders] == nil else { return }
-        simulatorProjects[folders] = await Task.detached(priority: .utility) {
-            SimulatorProjects.runInSimulator(folders: folders)
-        }.value
+        guard let hasApp = await simulators.hasApp(in: folders) else { return }
+        simulatorProjects[folders] = hasApp
     }
 
     /// Opens an empty page after the tab shown, with the cursor in its address.
@@ -248,7 +247,8 @@ extension AppModel {
         guard let chat = item.flatMap(browsingChat) else { return nil }
         return { [weak self] url in
             guard let self else { return }
-            if openInNewTab(url, of: chat) == nil { NSWorkspace.shared.open(url) }
+            guard openInNewTab(url, of: chat) == nil else { return }
+            if url.isFileURL { mac.openInDefaultApp(url) } else { NSWorkspace.shared.open(url) }
         }
     }
 

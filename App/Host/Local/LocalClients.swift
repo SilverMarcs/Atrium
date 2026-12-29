@@ -56,7 +56,7 @@ final class LocalClients {
             case .mac(let requestID, let request):
                 if let reply = service.performNow(request, for: id) { return link.send(.reply(id: requestID, reply)) }
                 Task {
-                    let reply = await self.service.perform(request)
+                    let reply = await self.service.perform(request, for: id)
                     link.send(.reply(id: requestID, reply))
                 }
             case .unknown:

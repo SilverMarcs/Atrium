@@ -246,7 +246,7 @@ struct StageToolbar: ToolbarContent {
             .help("Show in File Tree")
             // Only this Mac's files have a default app to open them here, and can be saved.
             if project.isLocal {
-                Button("Open in Default App", systemImage: "macwindow") { NSWorkspace.shared.open(url) }
+                Button("Open in Default App", systemImage: "macwindow") { app.mac.openInDefaultApp(url) }
                     .help("Open in Default App")
             }
         }

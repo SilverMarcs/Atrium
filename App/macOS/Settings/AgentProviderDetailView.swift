@@ -82,10 +82,10 @@ struct AgentProviderDetailView: View {
 
     @ViewBuilder
     private var sharedLinksSection: some View {
-        if let group = globalAgents.linkGroup(for: provider) {
+        let links = globalAgents.installedProviders.contains(provider) ? globalAgents.links(of: provider) : []
+        if !links.isEmpty {
             Section {
-                ProviderLinkRow(store: globalAgents, provider: provider, target: group.instructions)
-                ProviderLinkRow(store: globalAgents, provider: provider, target: group.skills)
+                ForEach(links) { ProviderLinkRow(store: globalAgents, link: $0) }
             } header: {
                 Text("Shared Rules & Skills")
             } footer: {

@@ -2,6 +2,10 @@ import Foundation
 
 /// Links to files in what agents and commands print.
 nonisolated enum FileLink {
+    /// The user's own, where a sandboxed app has one inside its container.
+    private static let home = getpwuid(getuid()).map { URL(filePath: String(cString: $0.pointee.pw_dir), directoryHint: .isDirectory) }
+        ?? .homeDirectory
+
     /// Resolves a clicked link to a file inside the project, or nil if it isn't
     /// one. Handles `file:` URLs, absolute, `~/`, and relative paths (against
     /// the given folders in order), plus a trailing `:line[:column]` suffix
@@ -26,7 +30,7 @@ nonisolated enum FileLink {
             if path.hasPrefix("/") {
                 resolved = [URL(filePath: path)]
             } else if path == "~" || path.hasPrefix("~/") {
-                resolved = [URL(filePath: (path as NSString).expandingTildeInPath)]
+                resolved = [home.appending(path: String(path.dropFirst(2)))]
             } else {
                 resolved = roots.map { URL(filePath: $0, directoryHint: .isDirectory).appending(path: path) }
             }

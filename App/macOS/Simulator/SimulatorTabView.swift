@@ -20,12 +20,10 @@ struct SimulatorTabView: View {
                 Text(problem?.message ?? "")
             }
             // Keeps the picker's list and the simulator's state current while the tab shows.
-            .task(id: tab.udid) {
-                while !Task.isCancelled {
-                    await app.simulators.refreshDevices()
-                    if !Task.isCancelled, let udid = tab.udid, tab.session == nil {
-                        _ = await app.simulators.session(udid: udid)
-                    }
+            .task(id: SimulatorNeeded(udid: tab.udid, isReady: app.simulators.isReady, isOpen: tab.simulator != nil)) {
+                while app.simulators.isReady, !Task.isCancelled {
+                    app.simulators.refresh(opening: tab.udid)
+                    if let udid = tab.udid { await app.simulators.loadDrawing(of: udid) }
                     try? await Task.sleep(for: .seconds(3))
                 }
             }
@@ -33,22 +31,33 @@ struct SimulatorTabView: View {
 
     @ViewBuilder
     private var content: some View {
-        if !app.simulators.isAvailable {
+        if app.simulators.needsNewerHost {
+            ContentUnavailableView {
+                Label("Restart the Background Host", systemImage: "arrow.clockwise.circle")
+            } description: {
+                Text("Simulators need the version of the background host that came with this update.")
+            } actions: {
+                Button("Restart…") { app.restartHost() }
+            }
+        } else if !app.simulators.isAvailable {
             ContentUnavailableView("No Simulator Tools", systemImage: "xmark.octagon",
                                    description: Text("Install Xcode or the Android SDK to use simulators here."))
-        } else if let session = tab.session {
+        } else if let simulator = tab.simulator, let drawing = app.simulators.drawing(of: simulator) {
             // The controls sit right below the device, the two kept together in the middle.
             VStack(spacing: 0) {
-                screen(session)
-                SimulatorControls(tab: tab, session: session) { problem = SimulatorProblem($0, $1) }
+                screen(simulator, in: drawing)
+                SimulatorControls(tab: tab, simulator: simulator) { problem = SimulatorProblem($0, $1) }
             }
+        } else if !app.simulators.isReady || tab.device != nil {
+            // On its way from the host.
+            ProgressView().controlSize(.small)
         } else {
             ContentUnavailableView {
                 Label("No Simulator", systemImage: NewTabKind.simulator.systemImage)
             } description: {
                 if let problem = app.simulators.androidProblem {
                     Text(problem)
-                } else if AndroidSDK.installed != nil, !app.simulators.devices.contains(where: \.isAndroid) {
+                } else if app.simulators.hasAndroidSDK, !app.simulators.devices.contains(where: \.isAndroid) {
                     Text("For Android, create a virtual device in Android Studio’s Device Manager.")
                 }
             } actions: {
@@ -60,13 +69,13 @@ struct SimulatorTabView: View {
         }
     }
 
-    private func screen(_ session: SimulatorSession) -> some View {
-        SimulatorZoomView(tab: tab, session: session, showsBezel: showsBezel)
-            .opacity(session.isBooted ? 1 : 0.35)
+    private func screen(_ simulator: SimulatorState, in drawing: SimulatorDrawing) -> some View {
+        SimulatorZoomView(tab: tab, simulator: simulator, drawing: drawing, showsBezel: showsBezel)
+            .opacity(simulator.isBooted ? 1 : 0.35)
             .overlay(alignment: .bottom) {
-                if session.isBooted, session.isStarting || session.isOpening || session.android?.connecting == true {
+                if simulator.isBooted, simulator.isStarting || simulator.isOpening || simulator.isConnecting {
                     Label {
-                        Text(session.android?.connecting == true ? "Connecting to Android…" : session.isStarting ? "iOS is starting…" : "Opening app…")
+                        Text(simulator.isConnecting ? "Connecting to Android…" : simulator.isStarting ? "iOS is starting…" : "Opening app…")
                     } icon: {
                         ProgressView().controlSize(.mini)
                     }
@@ -79,34 +88,31 @@ struct SimulatorTabView: View {
                     .transition(.opacity)
                 }
             }
-            .animation(.easeOut(duration: 0.2), value: session.isStarting || session.isOpening)
+            .animation(.easeOut(duration: 0.2), value: simulator.isStarting || simulator.isOpening)
             // Over the device, so it takes no more room than the device does.
             .overlay {
-                if let android = session.android, let error = android.problem {
+                if let error = simulator.problem {
                     ContentUnavailableView {
                         Label("Android Connection", systemImage: "exclamationmark.triangle")
                     } description: {
                         Text(error)
                     } actions: {
-                        Button("Retry") {
-                            android.disconnect()
-                            android.prepare()
-                        }
+                        Button("Retry") { Task { try? await tab.perform(.reconnect) } }
                     }
-                } else if !session.isBooted {
+                } else if !simulator.isBooted {
                     ContentUnavailableView {
-                        Label(session.device.name, systemImage: session.device.symbol)
+                        Label(simulator.device.name, systemImage: simulator.device.symbol)
                     } description: {
-                        Text(session.device.state == .booting || session.isChangingPower
-                             ? "Starting…" : "\(session.device.runtime) · \(session.device.state.title)")
+                        Text(simulator.device.state == .booting || simulator.isChangingPower
+                             ? "Starting…" : "\(simulator.device.runtime) · \(simulator.device.state.title)")
                     } actions: {
-                        if session.device.state == .shutdown {
+                        if simulator.device.state == .shutdown {
                             Button("Boot") {
                                 Task {
-                                    do { try await session.boot() } catch { problem = SimulatorProblem("Couldn't Boot", error) }
+                                    do { try await tab.perform(.boot) } catch { problem = SimulatorProblem("Couldn't Boot", error) }
                                 }
                             }
-                            .disabled(session.isChangingPower)
+                            .disabled(simulator.isChangingPower)
                         } else {
                             ProgressView().controlSize(.small)
                         }
@@ -114,6 +120,13 @@ struct SimulatorTabView: View {
                 }
             }
     }
+}
+
+/// What the tab still needs from the host, to ask again as soon as it changes.
+private struct SimulatorNeeded: Equatable {
+    let udid: String?
+    let isReady: Bool
+    let isOpen: Bool
 }
 
 // MARK: - Problems
@@ -137,48 +150,47 @@ struct SimulatorProblem {
 /// the toolbar.
 struct SimulatorControls: View {
     let tab: SimulatorTab
-    let session: SimulatorSession
+    let simulator: SimulatorState
     let report: (String, any Error) -> Void
     @Environment(AppModel.self) private var app
 
-    /// The chat's agent records in the host, and the user here.
-    private var isAgentRecording: Bool { app.simulators.isAgentRecording(session.udid) }
-    private var isRecording: Bool { session.isRecording || isAgentRecording }
+    private var isRecording: Bool { simulator.isRecording }
+    private var isAgentRecording: Bool { app.simulators.isAgentRecording(simulator.device.udid) }
 
     var body: some View {
         GlassEffectContainer {
             HStack(spacing: 8) {
                 group {
-                    if let android = session.android {
-                        control("Back", "chevron.left") { tab.userActs { android.navigate(.back) } }
+                    if simulator.device.isAndroid {
+                        control("Back", "chevron.left") { perform(.navigate(.back)) }
                     }
-                    control("Home (⇧⌘H)", "house") { tab.userActs { session.input.press(.home) } }
-                    if let android = session.android {
-                        control("Recents", "square.on.square") { tab.userActs { android.navigate(.recents) } }
+                    control("Home (⇧⌘H)", "house") { tab.userActs { tab.send(.press(.home)) } }
+                    if simulator.device.isAndroid {
+                        control("Recents", "square.on.square") { perform(.navigate(.recents)) }
                         divider
                     }
-                    control("Save Screenshot to Desktop", "camera.viewfinder") { saveScreenshot() }
+                    control("Save Screenshot to Desktop", "camera.viewfinder") { run("Couldn't Save the Screenshot", .saveScreenshot) }
                     control(!isRecording ? "Record Screen" : isAgentRecording ? "Stop the Agent's Recording" : "Stop Recording and Save to Desktop",
                             isRecording ? "stop.circle.fill" : "record.circle", tint: isRecording ? .red : nil) {
                         toggleRecording()
                     }
                 }
-                .disabled(!session.isBooted)
+                .disabled(!simulator.isBooted)
                 group {
                     // Device Hub's rotate symbol turns clockwise: this one mirrored.
                     control("Rotate (⌘→)", "rectangle.portrait.rotate", mirrored: true) {
-                        tab.userActs { session.rotate(clockwise: true) }
+                        perform(.rotate(clockwise: true))
                     }
-                    if session.device.isFoldable {
+                    if simulator.device.isFoldable {
                         divider
-                        ForEach(SimulatorSession.FoldPose.allCases, id: \.self) { pose in
-                            control(pose.title, pose.symbol, tint: session.foldPose == pose ? .accentColor : nil) {
-                                tab.userActs { session.fold(to: pose) }
+                        ForEach(SimulatorFoldPose.allCases, id: \.self) { pose in
+                            control(pose.title, pose.symbol, tint: simulator.foldPose == pose ? .accentColor : nil) {
+                                perform(.fold(pose))
                             }
                         }
                     }
                 }
-                .disabled(!session.isBooted)
+                .disabled(!simulator.isBooted)
                 // Boots it, among the rest, so it's there while it's shut down too.
                 group {
                     SimulatorMoreMenu(tab: tab, report: report)
@@ -211,24 +223,23 @@ struct SimulatorControls: View {
         .help(title)
     }
 
-    private func saveScreenshot() {
-        Task {
-            do {
-                let png = try await session.screenshot()
-                try png.write(to: SimulatorSession.desktopFile("Simulator Screenshot", device: session.device.name, extension: "png"))
-            } catch {
-                report("Couldn't Save the Screenshot", error)
-            }
+    private func toggleRecording() {
+        if isRecording {
+            app.simulators.send(.stopRecording(udid: simulator.device.udid))
+        } else {
+            run("Couldn't Record", .startRecording)
         }
     }
 
-    private func toggleRecording() {
-        if isAgentRecording { return app.simulators.stopAgentRecording(session.udid) }
-        guard !session.isRecording else {
-            Task { await session.stopRecording() }
-            return
+    /// Does what the user asked of the simulator, once they take it from the agent if it's using it.
+    private func perform(_ action: SimulatorAction) {
+        tab.userActs { Task { try? await tab.perform(action) } }
+    }
+
+    private func run(_ title: String, _ action: SimulatorAction) {
+        Task {
+            do { try await tab.perform(action) } catch { report(title, error) }
         }
-        do { try session.startRecording() } catch { report("Couldn't Record", error) }
     }
 }
 
@@ -340,8 +351,10 @@ struct SimulatorMoreMenu: View {
     @State private var askingForURL = false
     @State private var url = ""
 
-    private var session: SimulatorSession? { tab.session }
-    private var booted: Bool { session?.isBooted == true }
+    @Environment(AppModel.self) private var app
+
+    private var simulator: SimulatorState? { tab.simulator }
+    private var booted: Bool { simulator?.isBooted == true }
 
     var body: some View {
         Menu {
@@ -353,13 +366,13 @@ struct SimulatorMoreMenu: View {
         .buttonStyle(.plain)
         .menuIndicator(.hidden)
         .help("More")
-        .disabled(session == nil)
-        .task(id: session.map { "\($0.udid)\($0.isBooted)" }) {
-            appearance = booted ? await session?.appearance() : nil
+        .disabled(simulator == nil)
+        .task(id: simulator.map { "\($0.device.udid)\($0.isBooted)" }) {
+            appearance = if booted, let udid = tab.udid { await app.simulators.appearance(of: udid) } else { nil }
         }
         .alert("Open URL", isPresented: $askingForURL) {
             TextField("https://… or myapp://", text: $url)
-            Button("Open") { act("Couldn't Open the URL") { try await session?.open(url: url) } }
+            Button("Open") { act("Couldn't Open the URL", .open(url: url)) }
             Button("Cancel", role: .cancel) {}
         }
     }
@@ -372,7 +385,7 @@ struct SimulatorMoreMenu: View {
             } set: { value in
                 tab.userActs {
                     appearance = value
-                    run("Couldn't Change the Appearance") { try await session?.setAppearance(value) }
+                    run("Couldn't Change the Appearance", .setAppearance(value))
                 }
             }) {
                 Label("Light", systemImage: "sun.max").tag("light")
@@ -380,20 +393,20 @@ struct SimulatorMoreMenu: View {
             }
             .pickerStyle(.inline)
 
-            Button("Rotate Left", systemImage: "rotate.left") { tab.userActs { session?.rotate(clockwise: false) } }
-            Button("Rotate Right", systemImage: "rotate.right") { tab.userActs { session?.rotate(clockwise: true) } }
+            Button("Rotate Left", systemImage: "rotate.left") { act("Couldn't Rotate", .rotate(clockwise: false)) }
+            Button("Rotate Right", systemImage: "rotate.right") { act("Couldn't Rotate", .rotate(clockwise: true)) }
             Button("Open URL…", systemImage: "link") { askingForURL = true }
             Button("Paste Mac Clipboard", systemImage: "doc.on.clipboard") {
-                tab.userActs { Task { await session?.pasteMacClipboard() } }
+                if let text = NSPasteboard.general.string(forType: .string) { act("Couldn't Paste", .setClipboard(text)) }
             }
 
             Section("Buttons") {
-                Button("Side Button", systemImage: "lock") { tab.userActs { session?.input.press(.lock) } }
-                if session?.android == nil {
-                    Button("Siri", systemImage: "waveform") { tab.userActs { session?.input.press(.siri) } }
+                Button("Side Button", systemImage: "lock") { tab.userActs { tab.send(.press(.lock)) } }
+                if simulator?.device.isAndroid == false {
+                    Button("Siri", systemImage: "waveform") { tab.userActs { tab.send(.press(.siri)) } }
                 }
-                Button("Volume Up", systemImage: "speaker.plus") { tab.userActs { session?.input.press(.volumeUp) } }
-                Button("Volume Down", systemImage: "speaker.minus") { tab.userActs { session?.input.press(.volumeDown) } }
+                Button("Volume Up", systemImage: "speaker.plus") { tab.userActs { tab.send(.press(.volumeUp)) } }
+                Button("Volume Down", systemImage: "speaker.minus") { tab.userActs { tab.send(.press(.volumeDown)) } }
             }
         }
         .disabled(!booted)
@@ -401,25 +414,25 @@ struct SimulatorMoreMenu: View {
 
         Section {
             Toggle("Show Bezel", systemImage: "iphone", isOn: $showsBezel)
-            if let session {
-                if session.isBooted {
-                    Button("Shut Down", systemImage: "power") { act("Couldn't Shut Down") { try await session.shutDown() } }
-                } else if session.device.state == .shutdown {
-                    Button("Boot", systemImage: "power") { run("Couldn't Boot") { try await session.boot() } }
+            if let simulator {
+                if simulator.isBooted {
+                    Button("Shut Down", systemImage: "power") { act("Couldn't Shut Down", .shutDown) }
+                } else if simulator.device.state == .shutdown {
+                    Button("Boot", systemImage: "power") { run("Couldn't Boot", .boot) }
                 }
             }
         }
         .labelStyle(.titleAndIcon)
     }
 
-    private func run(_ title: String, _ work: @escaping () async throws -> Void) {
+    private func run(_ title: String, _ action: SimulatorAction) {
         Task {
-            do { try await work() } catch { report(title, error) }
+            do { try await tab.perform(action) } catch { report(title, error) }
         }
     }
 
     /// Runs what the user asked of the simulator, once they take it from the agent if it's using it.
-    private func act(_ title: String, _ work: @escaping () async throws -> Void) {
-        tab.userActs { run(title, work) }
+    private func act(_ title: String, _ action: SimulatorAction) {
+        tab.userActs { run(title, action) }
     }
 }

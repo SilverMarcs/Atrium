@@ -56,15 +56,15 @@ final class SimulatorTab {
         simulators?.show(udid, in: taskID)
     }
 
-    /// The simulator, as Diffs shows and drives it.
-    var session: SimulatorSession? { udid.flatMap { simulators?.sessions[$0] } }
+    /// The simulator, once the host has it open.
+    var simulator: SimulatorState? { udid.flatMap { simulators?.simulator($0) } }
 
     /// The simulator as last listed.
     var device: SimulatorDevice? { udid.flatMap { udid in simulators?.devices.first { $0.udid == udid } } }
 
     /// Whether the chat's agent has used it in its current turn.
     var isAgentUsing: Bool {
-        use.map { simulators?.agentUsing.contains($0) == true } ?? false
+        use.map { simulators?.isAgentUsing($0) == true } ?? false
     }
 
     /// Whether the user's touches and keys ask first, while the agent uses it.
@@ -75,6 +75,15 @@ final class SimulatorTab {
     /// The user takes it from the chat's agent for the rest of its turn.
     func takeControl() {
         if let use { simulators?.takeControl(use) }
+    }
+
+    /// Sends the user's touch, key or button press.
+    func send(_ event: SimulatorInputEvent) {
+        if let use { simulators?.send(.input(use, event)) }
+    }
+
+    func perform(_ action: SimulatorAction) async throws {
+        if let udid { try await simulators?.perform(action, on: udid) }
     }
 
     /// Does what the user asked of the simulator, such as going home or

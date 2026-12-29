@@ -1,4 +1,5 @@
 import AppKit
+import IOSurface
 import QuartzCore
 
 /// A simulator's screen inside its bezel, live, which takes the Mac's mouse,
@@ -13,21 +14,15 @@ import QuartzCore
 /// While the chat's agent uses the simulator, the user's touches and keys
 /// ask whether they take control first, and go nowhere.
 ///
-/// The screen is the simulator's own framebuffer as the screen layer's
-/// contents, redrawn whenever the simulator draws.
+/// The host sends the screen's pictures while the view shows, and takes the
+/// input to the simulator.
 final class SimulatorDisplayView: NSView {
-    var session: SimulatorSession? {
-        willSet {
-            guard session !== newValue else { return }
-            releaseInput()
-            stopViewing()
-        }
-        didSet {
-            guard session !== oldValue else { return }
-            rebuild()
-            updateViewing()
-            session?.appleInput?.prepare()
-        }
+    weak var simulators: HostSimulators?
+
+    /// The simulator it shows.
+    var udid: String? {
+        willSet { if udid != newValue { stopWatching() } }
+        didSet { if udid != oldValue { updateWatching() } }
     }
 
     /// The tab it shows in, which says whether the agent is using it.
@@ -40,24 +35,15 @@ final class SimulatorDisplayView: NSView {
         }
     }
 
-    /// A foldable's inner screen shows: redraws the device for the screen
-    /// that shows, which brings its own bezel.
-    var showsInnerScreen = false {
-        didSet {
-            guard showsInnerScreen != oldValue else { return }
-            rebuild()
-        }
-    }
-
-    var androidSize: CGSize? {
-        didSet { if androidSize != oldValue { rebuild() } }
+    /// The device around the screen that shows; each of a foldable's has its own.
+    var drawing: SimulatorDrawing? {
+        didSet { if drawing !== oldValue { rebuild() } }
     }
 
     var isBooted = false {
         didSet {
             guard isBooted != oldValue else { return }
-            updateViewing()
-            if isBooted { session?.appleInput?.prepare() }
+            updateWatching()
         }
     }
 
@@ -72,7 +58,7 @@ final class SimulatorDisplayView: NSView {
     /// The device as drawn, turned as it is, with the margin around it: its
     /// size at actual size, which the view that zooms it sizes it to.
     var deviceSize: CGSize {
-        let turned = quarterTurns % 2 == 0 ? drawing.size : CGSize(width: drawing.height, height: drawing.width)
+        let turned = quarterTurns % 2 == 0 ? drawn.size : CGSize(width: drawn.height, height: drawn.width)
         return CGSize(width: turned.width + Self.margin * 2, height: turned.height + Self.margin * 2)
     }
 
@@ -81,11 +67,14 @@ final class SimulatorDisplayView: NSView {
 
     private let deviceLayer = CALayer()
     private let screenLayer = CALayer()
-    private var buttonLayers: [(button: SimulatorChrome.Button, layer: CALayer)] = []
-    /// The device's drawing: its size and where its screen sits.
-    private var drawing = CGRect.zero
+    private var buttonLayers: [(button: SimulatorDrawing.Button, layer: CALayer)] = []
+    /// What's drawn of the device, and where its screen sits.
+    private var drawn = CGRect.zero
     private var screenRect = CGRect.zero
-    private var viewer: UUID?
+    /// The ID its pictures come under, while it's on screen.
+    private var watch: UUID?
+    /// Tells the host the picture shown isn't any more, once another takes its place.
+    private var taken: (@Sendable () -> Void)?
 
     private enum Gesture {
         case touch(pinch: Bool)
@@ -98,10 +87,11 @@ final class SimulatorDisplayView: NSView {
     /// A scroll that started off the screen, which moves the view, not a finger.
     private var isPanning = false
     private var pinch: (center: CGPoint, spread: CGFloat)?
-    private var heldKeys: Set<UInt32> = []
+    /// Mac key codes.
+    private var heldKeys: Set<UInt16> = []
 
     override var isFlipped: Bool { true }
-    override var acceptsFirstResponder: Bool { session != nil }
+    override var acceptsFirstResponder: Bool { udid != nil }
     override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
 
     override init(frame: NSRect) {
@@ -123,50 +113,48 @@ final class SimulatorDisplayView: NSView {
     private func rebuild() {
         deviceLayer.sublayers = nil
         buttonLayers = []
-        guard let session else { return }
-        let chrome = session.shownChrome
+        guard let drawing else { return }
         let contentsScale = window?.backingScaleFactor ?? 2
         if showsBezel {
-            drawing = CGRect(origin: .zero, size: chrome.size)
-            screenRect = chrome.screen
-            for button in chrome.buttons where !button.onTop {
+            drawn = CGRect(origin: .zero, size: drawing.size)
+            screenRect = drawing.screen
+            for button in drawing.buttons where !button.onTop {
                 addButton(button, scale: contentsScale)
             }
-            if let image = chrome.bodyImage {
+            if let image = drawing.bodyImage {
                 let body = CALayer()
-                body.frame = chrome.body
+                body.frame = drawing.body
                 body.contents = image.layerContents(forContentsScale: contentsScale * 2)
                 body.contentsGravity = .resize
                 deviceLayer.addSublayer(body)
             }
         } else {
-            drawing = CGRect(origin: .zero, size: chrome.screen.size)
-            screenRect = drawing
+            drawn = CGRect(origin: .zero, size: drawing.screen.size)
+            screenRect = drawn
         }
         screenLayer.frame = screenRect
         screenLayer.mask = nil
         screenLayer.cornerRadius = 0
-        if let mask = chrome.screenMask {
+        if let mask = drawing.screenMask {
             let maskLayer = CALayer()
             maskLayer.frame = CGRect(origin: .zero, size: screenRect.size)
             maskLayer.contents = mask.layerContents(forContentsScale: contentsScale * 2)
             maskLayer.contentsGravity = .resize
             screenLayer.mask = maskLayer
         } else {
-            screenLayer.cornerRadius = chrome.screenCornerRadius
+            screenLayer.cornerRadius = drawing.screenCornerRadius
         }
         deviceLayer.addSublayer(screenLayer)
         if showsBezel {
-            for button in chrome.buttons where button.onTop {
+            for button in drawing.buttons where button.onTop {
                 addButton(button, scale: contentsScale)
             }
         }
-        deviceLayer.bounds = drawing
+        deviceLayer.bounds = drawn
         needsLayout = true
-        showFrame()
     }
 
-    private func addButton(_ button: SimulatorChrome.Button, scale: CGFloat) {
+    private func addButton(_ button: SimulatorDrawing.Button, scale: CGFloat) {
         let layer = CALayer()
         layer.frame = button.frame
         layer.contents = button.image.layerContents(forContentsScale: scale * 2)
@@ -178,7 +166,7 @@ final class SimulatorDisplayView: NSView {
 
     override func layout() {
         super.layout()
-        guard drawing.width > 0 else { return }
+        guard drawn.width > 0 else { return }
         CATransaction.begin()
         CATransaction.setDisableActions(true)
         deviceLayer.position = CGPoint(x: bounds.midX, y: bounds.midY)
@@ -194,49 +182,42 @@ final class SimulatorDisplayView: NSView {
 
     override func viewDidMoveToWindow() {
         super.viewDidMoveToWindow()
-        if window == nil { releaseInput() }
-        updateViewing()
+        updateWatching()
     }
 
     override func viewDidHide() {
         super.viewDidHide()
-        updateViewing()
+        updateWatching()
     }
 
     override func viewDidUnhide() {
         super.viewDidUnhide()
-        updateViewing()
+        updateWatching()
     }
 
-    // MARK: - Frames
+    // MARK: - Pictures
 
-    /// Reads the screen only while it's on screen and booted.
-    private func updateViewing() {
-        let shouldView = session != nil && isBooted && window != nil && !isHiddenOrHasHiddenAncestor
-        if shouldView, viewer == nil, let session {
-            viewer = session.screen.addViewer { [weak self] in self?.showFrame() }
-        } else if !shouldView {
-            stopViewing()
-        }
+    /// Gets pictures only while it's on screen and the simulator runs.
+    private func updateWatching() {
+        guard isBooted, window != nil, !isHiddenOrHasHiddenAncestor, let udid else { return stopWatching() }
+        if watch == nil { watch = simulators?.watch(udid, in: self) }
     }
 
-    private func stopViewing() {
-        if let viewer, let session { session.screen.removeViewer(viewer) }
-        viewer = nil
+    private func stopWatching() {
+        releaseInput()
+        if let watch { simulators?.stopWatching(watch) }
+        watch = nil
         screenLayer.contents = nil
+        taken?()
+        taken = nil
     }
 
-    private func showFrame() {
-        guard viewer != nil, let surface = session?.screen.surface else {
-            if viewer == nil { screenLayer.contents = nil }
-            return
-        }
-        if let current = screenLayer.contents as AnyObject?, current === surface {
-            // The same surface with new pixels: Core Animation only rereads it when told.
-            screenLayer.perform(NSSelectorFromString("setContentsChanged"))
-        } else {
-            screenLayer.contents = surface
-        }
+    func show(_ picture: IOSurface, taken: @escaping @Sendable () -> Void) {
+        // The simulator redraws the same picture in place, but it comes as a
+        // new object each time, which has Core Animation read it again.
+        screenLayer.contents = picture
+        self.taken?()
+        self.taken = taken
     }
 
     // MARK: - Geometry
@@ -252,7 +233,7 @@ final class SimulatorDisplayView: NSView {
         let y = point.y - bounds.midY
         // Undo the clockwise turn.
         let upright = CGPoint(x: x * cos(angle) + y * sin(angle), y: -x * sin(angle) + y * cos(angle))
-        return CGPoint(x: upright.x + drawing.width / 2, y: upright.y + drawing.height / 2)
+        return CGPoint(x: upright.x + drawn.width / 2, y: upright.y + drawn.height / 2)
     }
 
     /// A point of the drawing as a fraction of the upright screen.
@@ -268,17 +249,17 @@ final class SimulatorDisplayView: NSView {
         return CGPoint(x: upright.x / screenRect.width, y: upright.y / screenRect.height)
     }
 
-    private func edge(at fraction: CGPoint) -> SimulatorInput.Edge {
-        guard let session else { return .none }
-        let margin: CGFloat = 0.03
-        let edge = session.bottomEdge
-        switch edge {
-        case .bottom: return fraction.y > 1 - margin ? edge : .none
-        case .top: return fraction.y < margin ? edge : .none
-        case .right: return fraction.x > 1 - margin ? edge : .none
-        case .left: return fraction.x < margin ? edge : .none
-        case .none: return .none
-        }
+    // MARK: - Input
+
+    /// To the simulator it shows, which the tab may have changed already.
+    private func send(_ event: SimulatorInputEvent) {
+        guard let udid, let tab else { return }
+        simulators?.send(.input(.init(taskID: tab.taskID, udid: udid), event))
+    }
+
+    private func perform(_ action: SimulatorAction) {
+        guard let udid else { return }
+        simulators?.send(.act(udid: udid, action))
     }
 
     // MARK: - Asking before the user takes the simulator
@@ -297,7 +278,7 @@ final class SimulatorDisplayView: NSView {
 
     override func mouseDown(with event: NSEvent) {
         window?.makeFirstResponder(self)
-        guard let session, isBooted else { return }
+        guard isBooted else { return }
         let point = devicePoint(event)
         if showsBezel, let index = buttonLayers.firstIndex(where: { $0.button.frame.contains(point) }) {
             guard !asksFirst() else { return }
@@ -305,34 +286,33 @@ final class SimulatorDisplayView: NSView {
             if let down = entry.button.imageDown {
                 entry.layer.contents = down.layerContents(forContentsScale: (window?.backingScaleFactor ?? 2) * 2)
             }
-            session.input.press(.usage(page: entry.button.usagePage, usage: entry.button.usage), down: true)
+            send(.button(entry.button.press, down: true))
             gesture = .button(index)
             return
         }
         guard screenRect.contains(point), !asksFirst() else { return }
         let fraction = screenFraction(point)
         let pinch = event.modifierFlags.contains(.option)
-        session.input.touch(.began, at: fraction, second: pinch ? mirrored(fraction) : nil, edge: pinch ? .none : edge(at: fraction))
+        send(.touch(.began, at: fraction, second: pinch ? mirrored(fraction) : nil))
         gesture = .touch(pinch: pinch)
     }
 
     override func mouseDragged(with event: NSEvent) {
-        guard case .touch(let pinch) = gesture, let session else { return }
+        guard case .touch(let pinch) = gesture else { return }
         let fraction = screenFraction(devicePoint(event))
-        session.input.touch(.moved, at: fraction, second: pinch ? mirrored(fraction) : nil)
+        send(.touch(.moved, at: fraction, second: pinch ? mirrored(fraction) : nil))
     }
 
     override func mouseUp(with event: NSEvent) {
         defer { gesture = nil }
-        guard let session else { return }
         switch gesture {
         case .touch(let pinch):
             let fraction = screenFraction(devicePoint(event))
-            session.input.touch(.ended, at: fraction, second: pinch ? mirrored(fraction) : nil)
+            send(.touch(.ended, at: fraction, second: pinch ? mirrored(fraction) : nil))
         case .button(let index):
             let entry = buttonLayers[index]
             entry.layer.contents = entry.button.image.layerContents(forContentsScale: (window?.backingScaleFactor ?? 2) * 2)
-            session.input.press(.usage(page: entry.button.usagePage, usage: entry.button.usage), down: false)
+            send(.button(entry.button.press, down: false))
         case nil:
             break
         }
@@ -347,7 +327,7 @@ final class SimulatorDisplayView: NSView {
     /// Scrolling that starts off the screen, such as on the bezel, scrolls
     /// the zoomed view instead.
     override func scrollWheel(with event: NSEvent) {
-        guard let session, isBooted, gesture == nil else { return super.scrollWheel(with: event) }
+        guard isBooted, gesture == nil else { return super.scrollWheel(with: event) }
         // A mouse wheel has no phases: each turn starts afresh.
         if event.phase == .began || (event.phase.isEmpty && event.momentumPhase.isEmpty) { isPanning = false }
         if isPanning { return super.scrollWheel(with: event) }
@@ -361,7 +341,7 @@ final class SimulatorDisplayView: NSView {
             guard !asksFirst() else { return }
             let fraction = screenFraction(start)
             scrollFinger = fraction
-            session.input.touch(.began, at: fraction)
+            send(.touch(.began, at: fraction, second: nil))
         }
         guard var finger = scrollFinger else { return }
         // Momentum after the fingers leave is iOS's to add.
@@ -373,7 +353,7 @@ final class SimulatorDisplayView: NSView {
         let delta = screenFractionDelta(dx: dx, dy: dy)
         finger = CGPoint(x: min(max(finger.x + delta.x, 0.02), 0.98), y: min(max(finger.y + delta.y, 0.02), 0.98))
         scrollFinger = finger
-        session.input.touch(.moved, at: finger)
+        send(.touch(.moved, at: finger, second: nil))
         if event.phase == .ended || event.phase == .cancelled {
             endScroll()
         } else {
@@ -391,13 +371,13 @@ final class SimulatorDisplayView: NSView {
         scrollEnd = nil
         guard let finger = scrollFinger else { return }
         scrollFinger = nil
-        session?.input.touch(.ended, at: finger)
+        send(.touch(.ended, at: finger, second: nil))
     }
 
     /// Pinching on the trackpad spreads two fingers around the pointer.
     /// Pinching off the screen zooms the view instead.
     override func magnify(with event: NSEvent) {
-        guard let session, isBooted, gesture == nil else { return super.magnify(with: event) }
+        guard isBooted, gesture == nil else { return super.magnify(with: event) }
         if event.phase != .began, pinch == nil { return super.magnify(with: event) }
         switch event.phase {
         case .began:
@@ -405,16 +385,16 @@ final class SimulatorDisplayView: NSView {
             guard screenRect.contains(point) else { return super.magnify(with: event) }
             guard !asksFirst() else { return }
             pinch = (screenFraction(point), 0.08)
-            if let pinch { session.input.touch(.began, at: finger(pinch, -1), second: finger(pinch, 1)) }
+            if let pinch { send(.touch(.began, at: finger(pinch, -1), second: finger(pinch, 1))) }
         case .changed:
             guard var current = pinch else { return }
             current.spread = min(max(current.spread * (1 + event.magnification), 0.01), 0.45)
             pinch = current
-            session.input.touch(.moved, at: finger(current, -1), second: finger(current, 1))
+            send(.touch(.moved, at: finger(current, -1), second: finger(current, 1)))
         default:
             guard let current = pinch else { return }
             pinch = nil
-            session.input.touch(.ended, at: finger(current, -1), second: finger(current, 1))
+            send(.touch(.ended, at: finger(current, -1), second: finger(current, 1)))
         }
     }
 
@@ -425,73 +405,68 @@ final class SimulatorDisplayView: NSView {
     // MARK: - Keyboard
 
     override func keyDown(with event: NSEvent) {
-        guard let session, isBooted else { return super.keyDown(with: event) }
+        guard isBooted else { return super.keyDown(with: event) }
         // iOS repeats a held key itself.
-        guard !event.isARepeat, let usage = SimulatorKeys.usage(forMacKey: event.keyCode), !asksFirst() else { return }
-        heldKeys.insert(usage)
-        session.input.key(usage, down: true)
+        guard !event.isARepeat, !asksFirst() else { return }
+        heldKeys.insert(event.keyCode)
+        send(.key(event.keyCode, down: true))
     }
 
     override func keyUp(with event: NSEvent) {
         // Only keys it pressed: one asked about never went down.
-        guard let session, let usage = SimulatorKeys.usage(forMacKey: event.keyCode), heldKeys.remove(usage) != nil else { return }
-        session.input.key(usage, down: false)
+        guard heldKeys.remove(event.keyCode) != nil else { return }
+        send(.key(event.keyCode, down: false))
     }
 
     override func flagsChanged(with event: NSEvent) {
-        guard let session, isBooted, let usage = SimulatorKeys.usage(forMacKey: event.keyCode) else { return }
-        if event.keyCode == 0x39 {
-            // Caps Lock reports its state, not the key: press and release it.
-            session.input.key(usage, down: true)
-            session.input.key(usage, down: false)
-            return
+        guard isBooted else { return }
+        let key = event.keyCode
+        let flag: NSEvent.ModifierFlags
+        switch key {
+        case 0x37, 0x36: flag = .command
+        case 0x38, 0x3C: flag = .shift
+        case 0x3A, 0x3D: flag = .option
+        case 0x3B, 0x3E: flag = .control
+        // Caps Lock reports its state, not the key.
+        case 0x39: return tap(key)
+        default: return
         }
-        let flag: NSEvent.ModifierFlags = switch event.keyCode {
-        case 0x37, 0x36: .command
-        case 0x38, 0x3C: .shift
-        case 0x3A, 0x3D: .option
-        default: .control
-        }
-        let down = event.modifierFlags.contains(flag) && !heldKeys.contains(usage)
-        if down { heldKeys.insert(usage) } else { heldKeys.remove(usage) }
-        session.input.key(usage, down: down)
+        let down = event.modifierFlags.contains(flag) && !heldKeys.contains(key)
+        if down { heldKeys.insert(key) } else { heldKeys.remove(key) }
+        send(.key(key, down: down))
+    }
+
+    private func tap(_ key: UInt16) {
+        send(.key(key, down: true))
+        send(.key(key, down: false))
     }
 
     /// ⌘ shortcuts the simulator handles, rather than Diffs’ menus.
     override func performKeyEquivalent(with event: NSEvent) -> Bool {
-        guard window?.firstResponder === self, let session, isBooted,
+        guard window?.firstResponder === self, isBooted,
               event.type == .keyDown, event.modifierFlags.contains(.command) else { return super.performKeyEquivalent(with: event) }
         let key = event.charactersIgnoringModifiers?.lowercased() ?? ""
         let shift = event.modifierFlags.contains(.shift)
         switch (key, event.keyCode) {
         case ("h", _) where shift:
             guard !asksFirst() else { return true }
-            session.input.press(.home)
+            send(.press(.home))
             return true
         case (_, 0x7B):
             guard !asksFirst() else { return true }
-            session.rotate(clockwise: false)
+            perform(.rotate(clockwise: false))
             return true
         case (_, 0x7C):
             guard !asksFirst() else { return true }
-            session.rotate(clockwise: true)
+            perform(.rotate(clockwise: true))
             return true
         case ("v", _):
             guard !asksFirst() else { return true }
-            // ⌘ is already down in the simulator; the V goes once its clipboard has the text.
-            Task {
-                await session.pasteMacClipboard()
-                guard session.android == nil else { return }
-                session.input.key(SimulatorKeys.v, down: true)
-                session.input.key(SimulatorKeys.v, down: false)
-            }
+            if let text = NSPasteboard.general.string(forType: .string) { perform(.paste(text)) }
             return true
         case ("a", _), ("c", _), ("x", _), ("z", _), ("f", _), ("b", _), ("i", _), ("u", _), (_, 0x24), (_, 0x33), (_, 0x7D), (_, 0x7E):
             guard !asksFirst() else { return true }
-            if let usage = SimulatorKeys.usage(forMacKey: event.keyCode) {
-                session.input.key(usage, down: true)
-                session.input.key(usage, down: false)
-            }
+            tap(event.keyCode)
             return true
         default:
             return super.performKeyEquivalent(with: event)
@@ -505,17 +480,16 @@ final class SimulatorDisplayView: NSView {
 
     /// Lets go of every key, finger and button, so none stays down in the simulator.
     private func releaseInput() {
-        guard let session else { return }
-        for usage in heldKeys { session.input.key(usage, down: false) }
+        for key in heldKeys { send(.key(key, down: false)) }
         heldKeys = []
         endScroll()
         if let current = pinch {
             pinch = nil
-            session.input.touch(.ended, at: finger(current, -1), second: finger(current, 1))
+            send(.touch(.ended, at: finger(current, -1), second: finger(current, 1)))
         }
         if case .button(let index) = gesture, index < buttonLayers.count {
             let button = buttonLayers[index].button
-            session.input.press(.usage(page: button.usagePage, usage: button.usage), down: false)
+            send(.button(button.press, down: false))
         }
         gesture = nil
     }

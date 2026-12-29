@@ -13,6 +13,10 @@ nonisolated enum MacRequest: Codable, Sendable {
     case readCLI(AgentProvider)
     case latestCLI(AgentProvider)
     case updateCLI(AgentProvider)
+    /// Reads or changes `~/.agents` and its links, and replies `.agentFiles`.
+    case agentFiles(AgentFilesRequest)
+    /// Opens a file in its default app, which macOS lets only an app that can read it do.
+    case openFile(path: String)
     /// Restarts the host, with work under way or not.
     case restartHost
     /// Stops every agent, command and recording, then the host.
@@ -30,6 +34,8 @@ nonisolated enum MacReply: Codable, Sendable {
     case failed(String)
     case url(URL)
     case version(String)
+    case simulator(SimulatorReply)
+    case agentFiles(AgentFiles)
     case unknown
 }
 

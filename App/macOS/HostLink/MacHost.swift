@@ -18,7 +18,7 @@ final class MacHost {
     init() {
         settings.send = { [weak self] in try await self?.perform(.setSettings($0)) }
         browsers.host = self
-        simulators.send = { [weak self] in _ = self?.send(.simulator($0)) }
+        simulators.host = self
     }
 
     /// Whether Diffs is in front, which decides where alerts go.
@@ -42,6 +42,18 @@ final class MacHost {
     func perform(_ request: MacRequest) async throws -> MacReply {
         try await withCheckedThrowingContinuation { continuation in
             send(request) { continuation.resume(with: $0) }
+        }
+    }
+
+    /// Opens a file of a project in its default app.
+    func openInDefaultApp(_ file: URL) {
+        Task {
+            do {
+                try await perform(.openFile(path: file.path(percentEncoded: false)))
+            } catch {
+                // An older host can't, and what else goes wrong macOS explains.
+                NSWorkspace.shared.open(file)
+            }
         }
     }
 
@@ -70,6 +82,7 @@ final class MacHost {
         self.connection = connection
         send(.presence(isInFront: isInFront))
         browsers.hostConnected()
+        simulators.hostConnected()
     }
 
     func disconnect(_ connection: LocalHostConnection) {

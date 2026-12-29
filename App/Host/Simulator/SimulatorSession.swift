@@ -3,9 +3,9 @@ import AVFoundation
 import CoreImage
 import UniformTypeIdentifiers
 
-/// One simulator as Diffs shows and drives it: its screen, its input, its
-/// bezel and which way it's turned. Every chat showing the same simulator
-/// shares one session.
+/// One simulator as Diffs shows and drives it: its screen, its input and
+/// which way it's turned. Every chat showing the same simulator shares one
+/// session, the user's and the agents' alike.
 @MainActor
 @Observable
 final class SimulatorSession {
@@ -15,10 +15,9 @@ final class SimulatorSession {
     private(set) var quarterTurns = 0 {
         didSet { if quarterTurns != oldValue, !isAdoptingTurns { onTurn?(quarterTurns) } }
     }
-    /// Diffs turned it, which its other half needs to know: the device doesn't say.
+    /// Diffs turned it: the device doesn't say.
     @ObservationIgnored var onTurn: ((Int) -> Void)?
     @ObservationIgnored private var isAdoptingTurns = false
-    @ObservationIgnored var straightens = false
     /// A foldable shows its inner screen, lit while it's open, rather than its cover.
     private(set) var showsInnerScreen = false
     /// Whether Diffs is booting or shutting it down.
@@ -32,9 +31,8 @@ final class SimulatorSession {
     @ObservationIgnored let input: any DeviceInput
     var appleInput: SimulatorInput? { input as? SimulatorInput }
     var android: AndroidEmulator? { input as? AndroidEmulator }
-    @ObservationIgnored let chrome: SimulatorChrome
-    /// A foldable's bezel around its inner screen, when Xcode has one.
-    @ObservationIgnored let innerChrome: SimulatorChrome?
+    /// ADB's connection to it, while Android runs.
+    @ObservationIgnored private(set) var connection: AndroidConnection?
     /// CoreSimulator's `SimDevice`, which the screen, input and accessibility reads go through.
     @ObservationIgnored nonisolated(unsafe) let simDevice: NSObject?
     @ObservationIgnored private var notificationID: UInt?
@@ -43,24 +41,28 @@ final class SimulatorSession {
     /// When an agent last used it, which keeps it open for a while when no chat shows it.
     @ObservationIgnored var lastAgentUse = Date.distantPast
 
-    init(android device: SimulatorDevice) {
+    init(android device: SimulatorDevice, connection: AndroidConnection?) {
         udid = device.udid
         self.device = device
+        self.connection = connection
         simDevice = nil
         let emulator = AndroidEmulator()
         input = emulator
         screen = SimulatorScreen(android: emulator)
-        chrome = .plain(screen: screen.pointSize)
-        innerChrome = nil
-        screen.attach(device.connection)
+        screen.attach(connection)
     }
 
-    func updateAndroid(_ updated: SimulatorDevice) {
-        guard !isChangingPower, updated != device else { return }
-        device = updated
-        lastOutline = nil
-        screen.attach(device.connection)
+    func updateAndroid(_ connection: AndroidConnection?) {
+        guard !isChangingPower, connection != self.connection else { return }
+        attach(connection)
         if !isBooted, isRecording { Task { await stopRecording() } }
+    }
+
+    private func attach(_ connection: AndroidConnection?) {
+        self.connection = connection
+        device = SimulatorDevice(avd: device.name, isRunning: connection != nil)
+        lastOutline = nil
+        screen.attach(connection)
     }
 
     init(apple: SimulatorKit.AppleDevice) {
@@ -72,8 +74,6 @@ final class SimulatorSession {
         screen = SimulatorScreen(device: simDevice)
         let appleInput = SimulatorInput(device: simDevice)
         input = appleInput
-        chrome = SimulatorChrome.load(for: simDevice, screen: screen.pointSize)
-        innerChrome = device.isFoldable ? SimulatorChrome.loadInner(for: simDevice) : nil
         screen.onInnerScreenChange = { [weak self] inner in
             guard let self else { return }
             lastOutline = nil
@@ -88,7 +88,7 @@ final class SimulatorSession {
         unwatchState()
         recording?.interrupt()
         // Whatever uses the simulator next expects it upright.
-        if quarterTurns != 0, straightens {
+        if quarterTurns != 0 {
             appleInput?.rotate(to: .portrait)
             onTurn?(0)
         }
@@ -106,9 +106,7 @@ final class SimulatorSession {
             guard let sdk = AndroidSDK.installed else { throw SimulatorError("Install the Android SDK first.") }
             device.state = .booting
             do {
-                let connection = try await sdk.boot(device.name)
-                device = SimulatorDevice(avd: device.name, connection: connection)
-                screen.attach(connection)
+                attach(try await sdk.boot(device.name))
             } catch {
                 device.state = .shutdown
                 throw error
@@ -123,14 +121,11 @@ final class SimulatorSession {
         guard device.state == .booted else { return }
         isChangingPower = true
         defer { isChangingPower = false }
-        if let connection = device.connection {
+        if let connection {
             if isRecording { await stopRecording() }
             await android?.restoreAutoRotation()?.value
             try await connection.shutdown(avd: device.name)
-            screen.attach(nil)
-            device = SimulatorDevice(avd: device.name, connection: nil)
-            lastOutline = nil
-            return
+            return attach(nil)
         }
         try await SimulatorKit.simctl(["shutdown", udid])
         refreshState()
@@ -169,7 +164,9 @@ final class SimulatorSession {
             starting?.cancel()
             isStarting = false
         }
+        let hasBooted = updated.state == .booted && device.state != .booted
         device = updated
+        if hasBooted { appleInput?.prepare() }
     }
 
     /// Marks the simulator as starting until its screen has drawn the home
@@ -177,7 +174,6 @@ final class SimulatorSession {
     private func followStartUp() {
         guard starting == nil else { return }
         isStarting = true
-        appleInput?.prepare()
         starting = Task { [weak self] in
             let deadline = ContinuousClock.now + .seconds(30)
             while let self, !Task.isCancelled, ContinuousClock.now < deadline {
@@ -223,32 +219,11 @@ final class SimulatorSession {
         }
     }
 
-    /// How a foldable device is folded, as Device Hub's poses set its hinge.
-    enum FoldPose: CaseIterable {
-        case closed, open
-
-        var degrees: Double { self == .closed ? 0 : 180 }
-        var title: String { self == .closed ? "Close" : "Open" }
-        var symbol: String { self == .closed ? "iphone.duo" : "iphone.duo.open.landscape" }
-    }
-
-    /// How a foldable is folded, going by which of its screens is lit.
-    var foldPose: FoldPose? {
-        guard device.isFoldable else { return nil }
-        return showsInnerScreen ? .open : .closed
-    }
-
     /// Folds a foldable device. The screen it lights shows once it draws.
-    func fold(to pose: FoldPose) {
+    func fold(to pose: SimulatorFoldPose) {
         guard device.isFoldable else { return }
         screen.watch()
         appleInput?.setHinge(degrees: pose.degrees)
-    }
-
-    /// The bezel around the screen that shows: a foldable's inner screen has its own.
-    var shownChrome: SimulatorChrome {
-        if android != nil { return .plain(screen: screen.pointSize) }
-        return showsInnerScreen ? innerChrome ?? .plain(screen: screen.pointSize) : chrome
     }
 
     /// How far the screen as stored is drawn turned clockwise, in quarter
@@ -278,30 +253,35 @@ final class SimulatorSession {
         }
     }
 
-    /// The upright screen edge that's at the bottom as the device is turned,
-    /// where swiping up goes home.
-    var bottomEdge: SimulatorInput.Edge {
-        switch screenTurns {
-        case 1: .right
-        case 2: .top
-        case 3: .left
-        default: .bottom
+    /// The screen edge a touch at `point` starts at, when it's the one at the
+    /// bottom as the device is turned, where swiping up goes home.
+    func bottomEdge(at point: CGPoint) -> SimulatorInput.Edge {
+        let margin: CGFloat = 0.03
+        return switch screenTurns {
+        case 1: point.x > 1 - margin ? .right : .none
+        case 2: point.y < margin ? .top : .none
+        case 3: point.x < margin ? .left : .none
+        default: point.y > 1 - margin ? .bottom : .none
         }
     }
 
-    /// Copies the Mac's clipboard text into the simulator's, for pasting there.
-    func pasteMacClipboard() async {
-        guard let text = NSPasteboard.general.string(forType: .string) else { return }
-        if let android {
-            try? android.paste(text)
-            return
-        }
-        _ = try? await SimulatorKit.simctl(["pbcopy", udid], input: Data(text.utf8))
+    /// Puts text on the simulator's clipboard. Android's app gets it at once.
+    func setClipboard(_ text: String) async throws {
+        if let android { return try android.paste(text) }
+        try await SimulatorKit.simctl(["pbcopy", udid], input: Data(text.utf8))
+    }
+
+    /// Pastes text into what's being edited, with ⌘ pressed unless it's held by then.
+    func paste(_ text: String, whileCommandHeld isCommandHeld: () -> Bool = { false }) async throws {
+        try await setClipboard(text)
+        guard android == nil else { return await input.flush() }
+        try Task.checkCancellation()
+        await SimulatorKeys.press(SimulatorKeys.v, modifiers: isCommandHeld() ? [] : [SimulatorKeys.command], on: input)
     }
 
     /// Light or dark, as the simulator is set.
     func appearance() async -> String? {
-        if let connection = device.connection {
+        if let connection {
             let night = try? await connection.shell("cmd", "uimode", "night")
             return night?.hasSuffix("yes") == true ? "dark" : "light"
         }
@@ -309,7 +289,7 @@ final class SimulatorSession {
     }
 
     func setAppearance(_ appearance: String) async throws {
-        if let connection = device.connection {
+        if let connection {
             _ = try await connection.shell("cmd", "uimode", "night", appearance == "dark" ? "yes" : "no")
             return
         }
@@ -319,7 +299,7 @@ final class SimulatorSession {
     func open(url: String) async throws {
         isOpening = true
         defer { isOpening = false }
-        if let connection = device.connection {
+        if let connection {
             let result = try await connection.shell("am", "start", "-a", "android.intent.action.VIEW", "-d", url)
             if result.contains("Error:") { throw SimulatorError(result) }
         } else {
@@ -331,7 +311,7 @@ final class SimulatorSession {
     func launch(bundleID: String) async throws {
         isOpening = true
         defer { isOpening = false }
-        if let connection = device.connection {
+        if let connection {
             let result = try await connection.shell("am", "start", "-a", "android.intent.action.MAIN", "-c",
                                                     "android.intent.category.LAUNCHER", "-p", bundleID)
             if result.contains("Error:") { throw SimulatorError(result) }
@@ -441,7 +421,7 @@ final class SimulatorSession {
     }
 
     /// A file on the Desktop named as Simulator names its screenshots.
-    static func desktopFile(_ kind: String, device: String, extension pathExtension: String) -> URL {
+    private static func desktopFile(_ kind: String, device: String, extension pathExtension: String) -> URL {
         let formatter = DateFormatter()
         formatter.dateFormat = "yyyy-MM-dd 'at' HH.mm.ss"
         let desktop = FileManager.default.homeDirectoryForCurrentUser.appending(path: "Desktop")
@@ -449,6 +429,11 @@ final class SimulatorSession {
     }
 
     // MARK: - Screenshots
+
+    /// Saves a screenshot to the Desktop.
+    func saveScreenshot() async throws {
+        try await screenshot().write(to: Self.desktopFile("Simulator Screenshot", device: device.name, extension: "png"))
+    }
 
     /// The screen as it looks now, turned the way the device is, as PNG.
     /// `points` sizes it in points rather than the screen's pixels.

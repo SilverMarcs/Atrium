@@ -17,7 +17,7 @@ struct GlobalAgentsSettingsView: View {
         searchText.trimmingCharacters(in: .whitespacesAndNewlines)
     }
 
-    private var filteredSkills: [GlobalAgentsStore.GlobalSkill] {
+    private var filteredSkills: [AgentFiles.Skill] {
         guard !trimmedSearch.isEmpty else { return store.skills }
         return store.skills.filter {
             $0.name.localizedCaseInsensitiveContains(trimmedSearch) ||
@@ -59,7 +59,13 @@ struct GlobalAgentsSettingsView: View {
 
     private var rootContent: some View {
         Group {
-            if !trimmedSearch.isEmpty && filteredSkills.isEmpty {
+            if store.files == nil {
+                if let error = store.readError {
+                    ContentUnavailableView("Couldn’t Read ~/.agents", systemImage: "exclamationmark.triangle", description: Text(error))
+                } else {
+                    Color.clear
+                }
+            } else if !trimmedSearch.isEmpty && filteredSkills.isEmpty {
                 ContentUnavailableView.search(text: searchText)
             } else {
                 Form {
@@ -80,13 +86,15 @@ struct GlobalAgentsSettingsView: View {
                 } label: {
                     Label("New Skill", systemImage: "plus")
                 }
+                .disabled(store.files == nil)
                 .help("Create a new skill in ~/.agents/skills")
 
                 Button {
-                    store.revealInFinder(store.agentsDirectory)
+                    if let files = store.files { store.revealInFinder(files.folderURL) }
                 } label: {
                     Label("Reveal in Finder", systemImage: "folder")
                 }
+                .disabled(store.files == nil)
                 .help("Reveal ~/.agents in Finder")
             }
 
@@ -105,7 +113,7 @@ struct GlobalAgentsSettingsView: View {
 
     private var instructionsSection: some View {
         Section("Global Instructions") {
-            if store.hasAgentsMD {
+            if store.files?.instructions != nil {
                 NavigationLink(value: GlobalAgentsRoute.instructions) {
                     LabeledContent {
                         EmptyView()
@@ -117,8 +125,9 @@ struct GlobalAgentsSettingsView: View {
             } else {
                 LabeledContent {
                     Button("Create…") {
-                        store.createAgentsMD()
-                        if store.hasAgentsMD { path.append(GlobalAgentsRoute.instructions) }
+                        Task {
+                            if await store.make(.saveInstructions("# Global instructions\n\n")) { path.append(GlobalAgentsRoute.instructions) }
+                        }
                     }
                 } label: {
                     Label("AGENTS.md", systemImage: "doc.text")
@@ -158,8 +167,8 @@ struct GlobalAgentsSettingsView: View {
     }
 
     private var instructionsSubtitle: String {
-        var parts = ["~/.agents/AGENTS.md", "\(store.agentsMDLineCount) \(store.agentsMDLineCount == 1 ? "line" : "lines")"]
-        if let modified = store.agentsMDModifiedAt {
+        var parts = ["~/.agents/AGENTS.md", "\(store.instructionsLineCount) \(store.instructionsLineCount == 1 ? "line" : "lines")"]
+        if let modified = store.files?.instructions?.modifiedAt {
             parts.append("Edited \(modified.formatted(.relative(presentation: .named)))")
         }
         return parts.joined(separator: " · ")
@@ -169,38 +178,37 @@ struct GlobalAgentsSettingsView: View {
 /// One symlink row (Instructions or Skills) displayed in a provider's detail view under `Agents`.
 struct ProviderLinkRow: View {
     let store: GlobalAgentsStore
-    let provider: AgentProvider
-    let target: GlobalAgentsStore.ProviderTarget
+    let link: AgentFiles.Link
 
     var body: some View {
         LabeledContent {
             trailingControl
         } label: {
-            Text(target.kind.rawValue)
+            Text(link.target.kind.rawValue)
             Text(subtitle)
         }
     }
 
     private var subtitle: String {
-        switch target.status {
+        switch link.status {
         case .native, .linked, .notLinked:
-            target.displayProviderPath
+            link.displayProviderPath
         case .existingFile(let lines, _):
-            "\(target.displayProviderPath) · Existing file (\(lines) \(lines == 1 ? "line" : "lines"))"
+            "\(link.displayProviderPath) · Existing file (\(lines) \(lines == 1 ? "line" : "lines"))"
         case .existingFolder(let items):
             items.isEmpty
-                ? "\(target.displayProviderPath) · Empty folder"
-                : "\(target.displayProviderPath) · \(items.count) existing \(items.count == 1 ? "item" : "items")"
+                ? "\(link.displayProviderPath) · Empty folder"
+                : "\(link.displayProviderPath) · \(items.count) existing \(items.count == 1 ? "item" : "items")"
         case .otherSymlink(let destination):
-            "\(target.displayProviderPath) → \(destination)"
+            "\(link.displayProviderPath) → \(destination)"
         case .brokenSymlink:
-            "\(target.displayProviderPath) · Broken link"
+            "\(link.displayProviderPath) · Broken link"
         }
     }
 
     @ViewBuilder
     private var trailingControl: some View {
-        switch target.status {
+        switch link.status {
         case .native:
             Text("Built-in")
                 .foregroundStyle(.secondary)
@@ -212,14 +220,14 @@ struct ProviderLinkRow: View {
 
                 Menu {
                     Button("Copy Symlink Command", systemImage: "doc.on.doc") {
-                        store.copySymlinkCommand(for: target)
+                        store.copySymlinkCommand(for: link)
                     }
                     Button("Reveal in Finder", systemImage: "folder") {
-                        store.revealInFinder(target.providerURL)
+                        store.revealInFinder(link.providerURL)
                     }
                     Divider()
                     Button("Unlink", systemImage: "link.badge.minus", role: .destructive) {
-                        store.unlink(provider: provider, kind: target.kind)
+                        store.unlink(link)
                     }
                 } label: {
                     Image(systemName: "ellipsis.circle")
@@ -232,17 +240,17 @@ struct ProviderLinkRow: View {
 
         case .notLinked:
             Button("Link") {
-                store.requestLink(provider: provider, kind: target.kind)
+                store.requestLink(link)
             }
 
         case .brokenSymlink:
             Button("Repair") {
-                store.requestLink(provider: provider, kind: target.kind)
+                store.requestLink(link)
             }
 
         case .existingFile, .existingFolder, .otherSymlink:
             Button("Link…") {
-                store.requestLink(provider: provider, kind: target.kind)
+                store.requestLink(link)
             }
         }
     }
