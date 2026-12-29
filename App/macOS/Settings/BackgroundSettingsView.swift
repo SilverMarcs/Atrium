@@ -57,7 +57,7 @@ struct BackgroundSettingsView: View {
     /// Only what's out of the ordinary.
     private var detail: String? {
         if let problem = app.mac.launcher.problem { return problem.advice }
-        return app.mac.status?.isUpdatePending == true ? "Updates when idle" : nil
+        return app.mac.status?.isUpdatePending == true ? "Updates once nothing would be cut off" : nil
     }
 
     private var color: Color {

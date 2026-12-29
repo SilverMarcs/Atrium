@@ -37,7 +37,7 @@ The host is a program of its own, `Diffs.app/Contents/Helpers/DiffsHost.app`, wh
 
 - **One host at a time.** It holds a lock on its data folder. A second one waits, as does the first one after an update from a version that ran its host in the app.
 - **It comes back.** launchd restarts it after a crash. Claude and Codex agents run apart from it and carry on; Antigravity turns, commands, side chats, recordings and browser tabs end with it.
-- **Updates wait for work.** An update replaces the app at once, and the host moves to the new version once nothing it would end is open or running. Until then the new app talks to the old host, so what they say to each other (`MacRequest`, `MacEvent`) only ever grows.
+- **Updates wait for work.** An update replaces the app at once, and the host moves to the new version once nothing it would end is open or running. Claude and Codex turns don't hold it back. Until then the new app talks to the old host, so what they say to each other (`MacRequest`, `MacEvent`) only ever grows.
 - **It shows in the menu bar**, with the chats at work and Check for Updates, unless that's off in Settings → Background.
 - **Stop Everything**, in the Diffs menu, the menu bar item and Settings → Background, ends every agent, command and the host. It stays stopped, also at login, until Diffs is opened again. Plain Quit leaves the host running.
 - **Only Diffs reaches it.** Both ends have the system check that the other is Diffs, signed by the same team, so there's nothing to pair.

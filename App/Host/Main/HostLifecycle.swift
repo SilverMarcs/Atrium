@@ -28,11 +28,6 @@ final class HostLifecycle {
     /// Drops every client, so what they send next waits for the next host.
     @ObservationIgnored var onExit: () -> Void = {}
 
-    /// How long the host stays free of work before it moves to a new version,
-    /// so it doesn't cut in between a turn and the next prompt.
-    private static let quietTime: Duration = .seconds(20)
-    /// How long it waits for agents that carry on by themselves.
-    private static let patience: Duration = .seconds(10 * 60)
     private static let checkInterval: Duration = .seconds(5)
 
     init(server: HostServer) {
@@ -63,8 +58,6 @@ final class HostLifecycle {
     private func followInstalledVersion() async {
         var changedSince: ContinuousClock.Instant?
         var missingSince: ContinuousClock.Instant?
-        var freeSince: ContinuousClock.Instant?
-        var idleSince: ContinuousClock.Instant?
         while !Task.isCancelled {
             try? await Task.sleep(for: Self.checkInterval)
             if HostDelegate.isOlderDiffsRunning {
@@ -93,13 +86,8 @@ final class HostLifecycle {
             // The copy may still be arriving.
             guard let changedSince, now - changedSince >= Self.checkInterval else { continue }
             if !isUpdatePending { isUpdatePending = true }
-            let work = server.work
-            let isFreeNow = !server.isBusy && work.interruptible.isEmpty
-            freeSince = isFreeNow ? freeSince ?? now : nil
-            idleSince = isFreeNow && work.resumable.isEmpty ? idleSince ?? now : nil
-            let isIdle = idleSince.map { now - $0 >= Self.quietTime } ?? false
-            let isFree = freeSince.map { now - $0 >= Self.patience } ?? false
-            if isIdle || isFree { return restart() }
+            // Agents that carry on by themselves don't hold it back.
+            if !server.isBusy, server.work.interruptible.isEmpty { return restart() }
         }
     }
 

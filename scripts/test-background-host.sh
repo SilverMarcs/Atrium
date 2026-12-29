@@ -75,7 +75,7 @@ kill -TERM $gui; wait $gui 2>/dev/null || true; sleep 1
 [ "$(host)" = "$pid" ] || fail "the host outlives the app quitting"
 passed "the host outlives the app"
 
-client request project "$scratch" >/dev/null; sleep 1
+project=$(client request project "$scratch"); sleep 1
 kill -KILL "$pid"
 await "launchd brings the host back after a crash" is_new "$pid"
 [ "$(client hello)" = "$identity" ] || fail "keeps its identity"
@@ -100,6 +100,14 @@ passed "a page takes clicks, text, drops, swipes and popups, and its picture pau
 
 client restart; await "restarts when asked" is_new "$pid"; client hello >/dev/null
 passed "restarts when asked"
+
+# The same program as another file, as an update leaves it.
+binary="$app/Contents/Helpers/DiffsHost.app/Contents/MacOS/DiffsHost"
+pid=$(host); client request run "$project" "$scratch" "sleep 25" >/dev/null
+cp "$binary" "$scratch/updated"; mv "$scratch/updated" "$binary"
+sleep 18; [ "$(host)" = "$pid" ] || fail "an update waits for a running command"
+await "moves to an update once the command ends" is_new "$pid"; await "the host answers after an update" client hello
+passed "an update waits for a running command, then the host moves to it by itself"
 
 client stop; await "stops everything" is_gone
 launchctl kickstart "$service"; sleep 3
