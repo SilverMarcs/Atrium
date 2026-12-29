@@ -6,6 +6,36 @@
         <description>Diffs updates</description>
         <language>en</language>
         <item>
+            <title>Version 1.4.3</title>
+            <pubDate>Tue, 29 Dec 2026 11:58:58 +0000</pubDate>
+            <sparkle:version>1003</sparkle:version>
+            <sparkle:shortVersionString>1.4.3</sparkle:shortVersionString>
+            <sparkle:minimumSystemVersion>26.0</sparkle:minimumSystemVersion>
+            <description><![CDATA[<ul>
+<li>Move the host to an update without waiting for agents</li>
+<li>Open browser popups as tabs agents can use</li>
+<li>Open browser popups as tabs agents can use</li>
+<li>Show an overloaded host in the chat list on every device</li>
+<li>Show an overloaded host in the chat list on every device</li>
+<li>Fix the simulator test&#x27;s missing browser wait limit</li>
+<li>Keep media that chats show for a week</li>
+<li>Keep media that chats show for a week</li>
+<li>Anchor long prompts by their final lines and stabilize the send animation</li>
+<li>Check for updates from the menu bar item</li>
+<li>Stop Antigravity&#x27;s server while nothing uses it</li>
+<li>Stop Antigravity&#x27;s server while nothing uses it</li>
+<li>Page provider history, defer media and protect unconfirmed sends</li>
+<li>Show the background host in the menu bar</li>
+<li>Run agents in a background host that outlives the Mac app</li>
+<li>Show refresh progress below chat messages while the transcript updates</li>
+</ul>]]></description>
+            <enclosure
+                url="https://github.com/SilverMarcs/Atrium/releases/download/v1.4.3/Diffs.dmg"
+                length="18553606"
+                type="application/x-apple-diskimage"
+                sparkle:edSignature="idP9A318OF9ZNfuRUOO8sRlNCTGWgwvUcEKBBXha7GQlk+/Mx3rcctT4jLlVc2tG5KztZrELNAJgj217XaCwBQ==" />
+        </item>
+        <item>
             <title>Version 1.4.2</title>
             <pubDate>Tue, 29 Dec 2026 07:09:23 +0000</pubDate>
             <sparkle:channel>nightly</sparkle:channel>
@@ -2001,6 +2031,6 @@
     </channel>
 </rss>
 <!-- sparkle-signatures:
-edSignature: 8qwCOWGtYURRo2nL7gFq5HEfsvlxuK2FEUWeqgoX0Z2o74Z0KNfnGUaJ0cyaLk2lvbSFUpALbxu1EDnK9CyIBQ==
-length: 114387
+edSignature: ADEnmVQKqausR5j/JeI3ann/Csd9BaT4sPSGtUuITu/rG8Cutzq47+mLwvAhd2FGvh5fu//2ZehEXl12wUJwAQ==
+length: 116111
 -->
