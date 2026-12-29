@@ -64,7 +64,7 @@ struct TaskActivityMenu: View {
             // Mac menus leave out item icons unless asked.
             .labelStyle(.titleAndIcon)
         }
-        .badge(item.workingSubagents + item.runningCount + saves.count)
+        .badge(item.workingSubagents.count + item.runningCount + saves.count)
         .menuIndicator(.hidden)
         .help("Activity")
         .popover(isPresented: $showsSaves) {
@@ -73,16 +73,19 @@ struct TaskActivityMenu: View {
     }
 }
 
-/// The subagents still working, then the finished ones in a menu of their
-/// own, so the menu stays short however many the agent ran.
+/// The subagents still working, then below a divider the finished ones in a
+/// menu of their own, so the menu stays short however many the agent ran.
 private struct SubagentMenuButtons: View {
     let item: TaskMenu
     let open: (TaskRef) -> Void
 
     var body: some View {
-        let all = item.subagents
-        let finished = all.filter { !$0.status.isWorking }
-        SubagentButtons(subagents: all.filter(\.status.isWorking), open: open)
+        let working = item.workingSubagents
+        let finished = item.finishedSubagents
+        SubagentButtons(subagents: working, open: open)
+        if !working.isEmpty, !finished.isEmpty {
+            Divider()
+        }
         if !finished.isEmpty {
             Menu {
                 SubagentButtons(subagents: finished, open: open)

@@ -114,15 +114,22 @@ private struct TaskMenuButton: UIViewRepresentable {
             sections.append(UIMenu(options: .displayInline, children: [action]))
         }
         if !item.subagents.isEmpty {
-            let image = UIImage(systemName: Subagents.systemImage)
-            let agents = item.subagents.map { agent in
-                UIAction(title: agent.title, subtitle: agent.detail, image: image) { _ in
-                    if host.tasks?.contains(agent.id.taskID) == true { open(.task(agent.id)) }
+            func actions(_ agents: [TaskMenu.Subagent]) -> [UIAction] {
+                agents.map { agent in
+                    UIAction(title: agent.title, subtitle: agent.detail,
+                             image: UIImage(systemName: agent.status.systemImage)) { _ in
+                        if host.tasks?.contains(agent.id.taskID) == true { open(.task(agent.id)) }
+                    }
                 }
             }
-            let working = item.workingSubagents
-            sections.append(group("Subagents", image: image, count: agents.count,
-                                  activity: working > 0 ? "\(working) working" : nil, children: agents))
+            let working = actions(item.workingSubagents)
+            let finished = actions(item.finishedSubagents)
+            // Those still working above a divider, then the rest.
+            let children: [UIMenuElement] = working.isEmpty || finished.isEmpty ? working + finished
+                : [UIMenu(options: .displayInline, children: working), UIMenu(options: .displayInline, children: finished)]
+            sections.append(group("Subagents", image: UIImage(systemName: Subagents.systemImage),
+                                  count: working.count + finished.count,
+                                  activity: working.isEmpty ? nil : "\(working.count) working", children: children))
         }
         return sections
     }
