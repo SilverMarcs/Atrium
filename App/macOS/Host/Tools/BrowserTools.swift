@@ -53,12 +53,13 @@ struct BrowserTools {
                 description: """
                     Acts on the page with real mouse and keyboard events, waits for it to settle, and returns a snapshot. \
                     Target an element by ref or selector, or a point by x and y. scroll with no delta scrolls the element \
-                    into view. In an inactive window hover may only fire page events. `steps` runs several actions, \
-                    all using refs from the snapshot before, and stops at the first that fails.
+                    into view. In an inactive window hover may only fire page events. A popup the page opens, such as a \
+                    sign-in, becomes the page you act on until it closes; close does that early. `steps` runs several \
+                    actions, all using refs from the snapshot before, and stops at the first that fails.
                     """,
                 properties: [
                     "action": ToolSchema.choice(["click", "double_click", "right_click", "hover", "type", "press", "select", "scroll",
-                                                 "drag", "upload", "back", "forward", "reload"]),
+                                                 "drag", "upload", "back", "forward", "reload", "close"]),
                     "steps": ["type": "array", "items": ["type": "object"], "maxItems": 30,
                               "description": "Actions to run in order instead of one, each an object with action and its fields."],
                     "ref": ToolSchema.string(),
@@ -180,7 +181,7 @@ struct BrowserTools {
             try await browser.open(url, loadingUntil: loaded)
             await browser.settle(loadingUntil: loaded)
         }
-        return Reply(text: try await browser.snapshot(viewportOnly: false))
+        return Reply(text: try await current(after: browser, call).snapshot(viewportOnly: false))
     }
 
     private func snapshot(_ call: ToolCall) async throws -> Reply {
@@ -203,13 +204,14 @@ struct BrowserTools {
     }
 
     private func act(_ call: ToolCall) async throws -> Reply {
-        let browser = try browser(for: call)
+        var browser = try browser(for: call)
         var notes: [String] = []
         if let steps = call.arguments["steps"] {
             guard let steps = steps as? [[String: Any]], !steps.isEmpty else { throw Failure("Give steps as a list of actions, each an object with action and its fields.") }
             guard steps.count <= 30 else { throw Failure("A batch takes at most 30 steps.") }
             // Refs from the snapshot before the batch serve every step, as only a snapshot replaces them.
             for (index, step) in steps.enumerated() {
+                if index > 0 { browser = await current(after: browser, call) }
                 if browser.userTookControl { throw Failure(AgentBrowser.userTookControlReply) }
                 // A step answers dialogs as the batch does, unless it says otherwise.
                 let stepCall = ToolCall(arguments: step.merging(call.arguments.filter { ["dialog", "prompt_text"].contains($0.key) }) { own, _ in own },
@@ -229,6 +231,7 @@ struct BrowserTools {
             let action = try call.required("action")
             if let note = try await acting(browser, call, { try await perform(action, call, on: browser) }) { notes.append(note) }
         }
+        browser = await current(after: browser, call)
         let after: String
         switch call.string("snapshot") {
         case "page": after = try await browser.snapshot(viewportOnly: false)
@@ -239,12 +242,21 @@ struct BrowserTools {
     }
 
     private func waitFor(_ call: ToolCall) async throws -> Reply {
-        let browser = try browser(for: call)
+        var browser = try browser(for: call)
         let condition = AgentBrowser.Condition(
             text: call.string("text"), textGone: call.string("text_gone"), selector: call.string("selector"),
             selectorGone: call.string("selector_gone"), urlContains: call.string("url_contains"))
         let seconds = min(max(call.double("timeout_seconds") ?? 10, 0.5), Double(Self.longestWait))
-        try await browser.wait(for: condition, seconds: seconds)
+        let deadline = ContinuousClock.now + .milliseconds(Int(seconds * 1000))
+        while true {
+            try await browser.wait(for: condition, seconds: seconds, until: deadline)
+            let next = await current(after: browser, call)
+            if next === browser { break }
+            browser = next
+        }
+        if browser.isClosed {
+            throw Failure("The page closed; open one with browser_open.")
+        }
         return Reply(text: try await browser.snapshot(viewportOnly: true))
     }
 
@@ -434,6 +446,9 @@ struct BrowserTools {
         case "back": try await browser.goBack(loadingUntil: loaded)
         case "forward": try await browser.goForward(loadingUntil: loaded)
         case "reload": try await browser.reload(loadingUntil: loaded)
+        case "close":
+            guard browser.opener != nil, let close = browser.onClose else { throw Failure("Only a popup closes; this is your chat's own tab.") }
+            close()
         default: throw Failure("Unknown action \(action).")
         }
         await browser.settle(loadingUntil: ["back", "forward", "reload"].contains(action) ? loaded : nil)
@@ -442,8 +457,12 @@ struct BrowserTools {
 
     /// Runs an agent's work with the dialogs it opens answered as it asked.
     private func acting<T>(_ browser: AgentBrowser, _ call: ToolCall, _ work: () async throws -> T) async throws -> T {
-        browser.agentDialogs = (call.string("dialog") != "dismiss", call.arguments["prompt_text"] as? String)
-        defer { browser.agentDialogs = nil }
+        // A popup and the page that opened it can each set off the other's.
+        let answers = (accept: call.string("dialog") != "dismiss", text: call.arguments["prompt_text"] as? String)
+        browser.agentDialogs = answers
+        browser.opener?.agentDialogs = answers
+        let tabs = call.caller.flatMap(browsers.tabs(for:))
+        defer { for tab in tabs?.tabs ?? [] { tab.agentDialogs = nil } }
         browser.unpinch()
         return try await work()
     }
@@ -476,6 +495,14 @@ struct BrowserTools {
             throw Failure("Your chat has no page open; open one with browser_open.")
         }
         return try usable(browser, by: caller)
+    }
+
+    /// The page the agent is on after what it did to `browser`: a popup that
+    /// opened, once it has loaded, or the page that opened one that closed.
+    private func current(after browser: AgentBrowser, _ call: ToolCall) async -> AgentBrowser {
+        guard let now = call.caller.flatMap(browsers.tabs(for:))?.agentTab, now !== browser else { return browser }
+        await now.settle()
+        return now
     }
 
     /// The agent's tab, marked as in its use, unless the user took it this turn.

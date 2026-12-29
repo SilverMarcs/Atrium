@@ -60,7 +60,9 @@ extension AgentBrowser {
         if isolated { lines.append("Isolated session (temporary website data).") }
         if viewport?.device?.userAgent != nil { lines.append("Mac WebKit layout preview. Touch input isn't emulated.") }
         if webView.isLoading { lines.append("Still loading.") }
-        for popup in openPopups { lines.append("A popup window is open for the user: \(popup)") }
+        if let opener {
+            lines.append("Popup opened by \(opener.webView.url?.absoluteString ?? "about:blank"), which you return to once it closes: by itself, or with browser_act close.")
+        }
         return lines.joined(separator: "\n")
     }
 
@@ -271,14 +273,14 @@ extension AgentBrowser {
         var urlContains: String?
     }
 
-    /// Waits until the page meets every condition, or throws once the time is up.
-    func wait(for condition: Condition, seconds: Double) async throws {
-        let deadline = ContinuousClock.now + .milliseconds(Int(seconds * 1000))
+    /// Waits until the page meets every condition or closes, as a popup does
+    /// once it's done, or throws once the time is up.
+    func wait(for condition: Condition, seconds: Double, until deadline: ContinuousClock.Instant) async throws {
         let arguments: [String: Any] = [
             "text": condition.text ?? NSNull(), "textGone": condition.textGone ?? NSNull(),
             "selector": condition.selector ?? NSNull(), "selectorGone": condition.selectorGone ?? NSNull(),
         ]
-        while true {
+        while !isClosed {
             let urlMatches = condition.urlContains.map { webView.url?.absoluteString.contains($0) == true } ?? true
             if urlMatches, !webView.isLoading,
                await check(arguments, until: deadline) as? Bool == true {

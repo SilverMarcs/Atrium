@@ -22,9 +22,26 @@ final class BrowserTabs {
     /// Opens an empty tab.
     @discardableResult
     func newTab(isolated: Bool = false) -> AgentBrowser {
-        let tab = AgentBrowser(isolated: isolated)
+        add(AgentBrowser(isolated: isolated))
+    }
+
+    private func add(_ tab: AgentBrowser) -> AgentBrowser {
+        tab.onPopup = { [weak self, unowned tab] in
+            let popup = AgentBrowser(popupOf: tab, configuration: $0, size: $1)
+            popup.onClose = { [weak self, weak popup] in if let popup { self?.close(popup) } }
+            return self?.addPopup(popup, of: tab) ?? popup
+        }
         tabs.append(tab)
         return tab
+    }
+
+    /// The agent goes on in a popup of its page, and back there once it closes.
+    private func addPopup(_ popup: AgentBrowser, of opener: AgentBrowser) -> AgentBrowser {
+        if agentTab === opener {
+            popup.continueUse(of: opener)
+            agentTab = popup
+        }
+        return add(popup)
     }
 
     /// The tab the agent acts on, taking the one shown last when it has none.
@@ -39,7 +56,8 @@ final class BrowserTabs {
         case nil:
             tab = agentTab ?? lastShown ?? newTab()
         }
-        if !tab.isolated { sharedTab = tab }
+        // A popup closes once it's done, so its page is what to come back to.
+        if !tab.isolated, tab.opener == nil { sharedTab = tab }
         if tab !== agentTab {
             agentTab?.stopDriving()
             agentTab = tab
@@ -51,7 +69,10 @@ final class BrowserTabs {
         guard tabs.contains(where: { $0 === tab }) else { return }
         tabs.removeAll { $0 === tab }
         tab.close()
-        if agentTab === tab { agentTab = nil }
+        if agentTab === tab {
+            agentTab = tab.opener.flatMap { opener in tabs.first { $0 === opener } }
+            agentTab?.log("popup", "The popup closed, so you're back on the page that opened it.")
+        }
         if sharedTab === tab { sharedTab = nil }
         if lastShown === tab { lastShown = nil }
         if tabs.isEmpty { onEmpty?() }
@@ -122,9 +143,10 @@ final class AgentBrowsers {
         chats[taskID]?.agentTab?.noteAgentUse()
     }
 
-    /// A chat's agent started or stopped working, which ends its tab's mark.
+    /// A chat's agent started or stopped working, which ends its marks: on
+    /// its tab, and on the page that opened it while that's a popup.
     func observe(_ thread: AgentThread) {
-        chats[thread.id]?.agentTab?.agentWorkingChanged(thread.status.isWorking, grace: Self.turnEndGrace)
+        for tab in chats[thread.id]?.tabs ?? [] { tab.agentWorkingChanged(thread.status.isWorking, grace: Self.turnEndGrace) }
     }
 
     func close(_ taskID: String) {
@@ -155,6 +177,8 @@ final class AgentBrowsers {
             for tab in tabs.tabs {
                 if tab.isAgentUsing || tab.isOnScreen {
                     tab.lastUsed = now
+                    // A popup hands its result back to its page.
+                    tab.opener?.lastUsed = now
                 } else if now - tab.lastUsed >= Self.idleLimit {
                     tabs.close(tab)
                 }

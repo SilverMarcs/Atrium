@@ -10,8 +10,8 @@ private final class BrowserParkingWindow: NSWindow {
 /// One of a chat's browser tabs, which its agent can drive through Diffs’
 /// browser tools while the user watches, and can use, in a tab of the chat
 /// area. Off screen it sits in a window that's never shown, so
-/// real clicks and keys still reach it. A page that opens a sized popup,
-/// such as a sign-in window, gets a window of its own.
+/// real clicks and keys still reach it. A sized popup a page opens, such as
+/// a sign-in window, is a tab too.
 @MainActor
 @Observable
 final class AgentBrowser: Identifiable {
@@ -120,6 +120,8 @@ final class AgentBrowser: Identifiable {
 
     let webView: WKWebView
     let isolated: Bool
+    /// The tab whose page opened this one as a popup, while it's open.
+    private(set) weak var opener: AgentBrowser?
     private(set) var url: URL?
     private(set) var title = ""
     private(set) var isLoading = false
@@ -176,6 +178,15 @@ final class AgentBrowser: Identifiable {
             setAgentUsing(false)
             lastUsed = .now
         }
+    }
+
+    /// The agent goes on from its page to a popup of it, or the user does
+    /// who took the page from it.
+    func continueUse(of opener: AgentBrowser) {
+        agentWorking = opener.agentWorking
+        userTookControl = opener.userTookControl
+        agentDialogs = opener.agentDialogs
+        if opener.asksBeforeUserInput { setAgentUsing(true) }
     }
 
     /// The user takes the page from the agent for the rest of its turn, if
@@ -283,7 +294,10 @@ final class AgentBrowser: Identifiable {
     @ObservationIgnored fileprivate var loadError: (any Error)?
     @ObservationIgnored private var observations: [NSKeyValueObservation] = []
     @ObservationIgnored private let delegate = BrowserDelegate()
-    @ObservationIgnored fileprivate var popups: [BrowserPopup] = []
+    /// Opens a popup the page asked for as a tab with the configuration WebKit gave it.
+    @ObservationIgnored var onPopup: ((WKWebViewConfiguration, CGSize) -> AgentBrowser)?
+    /// A popup's page closed itself, as a sign-in does once it's done.
+    @ObservationIgnored var onClose: (() -> Void)?
     /// Where the page sits while no view shows it, so it still takes real events.
     @ObservationIgnored let parking: NSWindow
     /// Diffs’ own script world, where the page can't reach the snapshot's element references.
@@ -297,12 +311,34 @@ final class AgentBrowser: Identifiable {
     /// Hiding the page keeps it, so the page doesn't change layout under the agent mid-task.
     @ObservationIgnored var seenSize: CGSize?
 
-    init(isolated: Bool = false) {
-        self.isolated = isolated
+    convenience init(isolated: Bool = false) {
         let configuration = WKWebViewConfiguration()
         // Sign-ins last across chats and relaunches, as in a browser.
         configuration.websiteDataStore = isolated ? .nonPersistent() : .default()
         configuration.applicationNameForUserAgent = "Version/26.0 Safari/605.1.15"
+        self.init(isolated: isolated, configuration: configuration)
+    }
+
+    /// A popup of the opener's page, in the size it asked for until it's
+    /// shown. WebKit's configuration for it keeps its link to that page, so a
+    /// sign-in can hand its result back.
+    convenience init(popupOf opener: AgentBrowser, configuration: WKWebViewConfiguration, size: CGSize) {
+        // Comes with the opener's, whose scripts report to that tab.
+        configuration.userContentController = WKUserContentController()
+        self.init(isolated: opener.isolated, configuration: configuration)
+        self.opener = opener
+        if let userAgent = opener.viewport?.device?.userAgent {
+            // A phone or tablet shows it as big as any page.
+            viewport = opener.viewport
+            webView.customUserAgent = userAgent
+        } else {
+            seenSize = size
+        }
+        relayOut()
+    }
+
+    private init(isolated: Bool, configuration: WKWebViewConfiguration) {
+        self.isolated = isolated
         let scripts = configuration.userContentController
         scripts.addUserScript(WKUserScript(source: BrowserScripts.page, injectionTime: .atDocumentStart, forMainFrameOnly: false))
         scripts.addUserScript(WKUserScript(source: BrowserScripts.changes, injectionTime: .atDocumentStart, forMainFrameOnly: true, in: Self.world))
@@ -383,12 +419,13 @@ final class AgentBrowser: Identifiable {
         return window !== parking && window.isVisible
     }
 
-    /// Closes the page and any popups it opened.
+    @ObservationIgnored private(set) var isClosed = false
+
+    /// Closes the page.
     func close() {
+        isClosed = true
         turnEnd?.cancel()
         watchUserInput(false)
-        for popup in popups { popup.window.close() }
-        popups = []
         webView.stopLoading()
         webView.removeFromSuperview()
         parking.close()
@@ -583,7 +620,7 @@ final class AgentBrowser: Identifiable {
         pending.removeAll()
     }
 
-    // MARK: - Dialogs and popups
+    // MARK: - Dialogs
 
     /// Answers a dialog the agent set off as it asked, and notes it for the
     /// agent. Asks the user about any other in a sheet on the window showing
@@ -619,30 +656,6 @@ final class AgentBrowser: Identifiable {
         return await panel.begin() == .OK ? panel.urls : nil
     }
 
-    /// Opens a popup the page asked for in a window of its own, keeping its
-    /// link to the page so a sign-in can hand its result back.
-    fileprivate func openPopup(configuration: WKWebViewConfiguration, features: WKWindowFeatures) -> WKWebView {
-        let size = CGSize(width: features.width?.doubleValue ?? 500, height: features.height?.doubleValue ?? 640)
-        let popup = BrowserPopup(configuration: configuration, size: size, delegate: delegate)
-        popups.append(popup)
-        log("popup", "The page opened a popup window for the user.")
-        return popup.webView
-    }
-
-    fileprivate func closePopup(_ webView: WKWebView) {
-        popups.removeAll { popup in
-            guard popup.webView === webView else { return false }
-            popup.window.close()
-            return true
-        }
-    }
-
-    /// The addresses of popups open for the user.
-    var openPopups: [String] {
-        popups.removeAll { !$0.window.isVisible }
-        return popups.map { $0.webView.url?.absoluteString ?? "about:blank" }
-    }
-
     // MARK: - Downloads
 
     /// Where a download goes: the user's Downloads for their own, a scratch
@@ -660,27 +673,6 @@ final class AgentBrowser: Identifiable {
             number += 1
         }
         return url
-    }
-}
-
-/// A popup window a page opened, such as a sign-in.
-private final class BrowserPopup {
-    let window: NSWindow
-    let webView: WKWebView
-    private var observation: NSKeyValueObservation?
-
-    init(configuration: WKWebViewConfiguration, size: CGSize, delegate: BrowserDelegate) {
-        webView = WKWebView(frame: CGRect(origin: .zero, size: size), configuration: configuration)
-        webView.allowsMagnification = true
-        webView.uiDelegate = delegate
-        window = NSWindow(contentRect: CGRect(origin: .zero, size: size), styleMask: [.titled, .closable, .resizable], backing: .buffered, defer: false)
-        window.isReleasedWhenClosed = false
-        window.contentView = webView
-        observation = webView.observe(\.title) { [weak window] view, _ in
-            MainActor.assumeIsolated { window?.title = view.title ?? "" }
-        }
-        window.center()
-        window.makeKeyAndOrderFront(nil)
     }
 }
 
@@ -766,11 +758,12 @@ private final class BrowserDelegate: NSObject, WKNavigationDelegate, WKUIDelegat
             if action.request.url != nil { webView.load(action.request) }
             return nil
         }
-        return browser.openPopup(configuration: configuration, features: windowFeatures)
+        let size = CGSize(width: max(windowFeatures.width?.doubleValue ?? 500, 200), height: max(windowFeatures.height?.doubleValue ?? 640, 200))
+        return browser.onPopup?(configuration, size).webView
     }
 
     func webViewDidClose(_ webView: WKWebView) {
-        browser?.closePopup(webView)
+        browser?.onClose?()
     }
 
     func webView(_ webView: WKWebView, runJavaScriptAlertPanelWithMessage message: String, initiatedByFrame frame: WKFrameInfo) async {
