@@ -6,6 +6,29 @@
         <description>Diffs updates</description>
         <language>en</language>
         <item>
+            <title>Version 1.5.1</title>
+            <pubDate>Tue, 29 Dec 2026 16:36:39 +0000</pubDate>
+            <sparkle:channel>nightly</sparkle:channel>
+            <sparkle:version>2001</sparkle:version>
+            <sparkle:shortVersionString>1.5.1</sparkle:shortVersionString>
+            <sparkle:minimumSystemVersion>26.0</sparkle:minimumSystemVersion>
+            <description><![CDATA[<ul>
+<li>Keep the latest activity below a running reply and lay steps out as text</li>
+<li>Move a host to its update even when it started as the update landed</li>
+<li>Run simulators and file access in the background host</li>
+<li>Show subagents&#x27; status icons and divide working from finished in the menu</li>
+<li>Warn only on sustained host CPU load and move iOS details into Settings</li>
+<li>Let the background host be installed on its own</li>
+<li>Show elapsed time and progress notes instead of tool calls in chat</li>
+<li>Use the repository&#x27;s new name, SilverMarcs/Diffs</li>
+</ul>]]></description>
+            <enclosure
+                url="https://github.com/SilverMarcs/Diffs/releases/download/v1.5.1/Diffs.dmg"
+                length="19492646"
+                type="application/x-apple-diskimage"
+                sparkle:edSignature="f1nBMknXb0+o6w+DkKVn3vdENaDTEwPC0r7hT7m5BvGyYpsWjwEKPw1sthIgk+yiT4NssPzEhd3FNHMjLSJCDQ==" />
+        </item>
+        <item>
             <title>Version 1.5.0</title>
             <pubDate>Tue, 29 Dec 2026 14:57:53 +0000</pubDate>
             <sparkle:channel>nightly</sparkle:channel>
@@ -2053,6 +2076,6 @@
     </channel>
 </rss>
 <!-- sparkle-signatures:
-edSignature: GVMG7zb8nNY4Ils+f/Koes58ITktNBxhvRE2NXwSn8BGDvtMciydjs7ndtMU591eLfvi27OxGNQKmb2dR71VDA==
-length: 117407
+edSignature: Tx8CQOS4LL5GlcOuY11ZuXj6AR9xm0e4Hojrcm8f6D7Jq+5yYR8I/1gopc67FabMbVim9qH9FCkHbc/Pbz7KDQ==
+length: 118785
 -->
