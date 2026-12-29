@@ -5,16 +5,20 @@ import SwiftMarkdownView
 /// does: syntax-highlighted code blocks with copy buttons, tables, quotes,
 /// lists, headings and images. Images load from the web, or from the task's
 /// host for the paths an agent writes, and open in the image viewer when tapped.
-/// Audio and video written the same way show a poster and play when tapped:
-/// in place on Mac, full screen on iOS.
+/// Pictures and videos page together within this reply.
 struct MarkdownText: View {
     /// Sharp at a reply's width on any screen.
     private static let imagePixelSize = 1600
 
     let text: String
+    var reply: ReplyGallery.Context?
     @Environment(\.chatMedia) private var media
     @Environment(\.displayScale) private var displayScale
+    @State private var pendingTap: MarkdownImageTap?
     @State private var viewedImage: ViewedImages?
+    #if os(macOS)
+    @State private var gallery: ReplyGallery?
+    #endif
     @Namespace private var namespace
 
     // SwiftMarkdownView compares loaders by ID, including when an image's
@@ -48,15 +52,48 @@ struct MarkdownText: View {
                 }
                 return await source.imageData(from: media, maxPixelSize: Self.imagePixelSize)
             }
-            .onMarkdownImageTap { tap in
-                if let source = MediaSource(tap.image.source), source.playback != nil {
-                    MediaPlayer.play(source, from: tap.sourceView, in: media)
-                } else {
-                    viewedImage = ViewedImages(tap, in: media)
-                }
+            // The renderer can keep its original callback while later sections
+            // stream in. Resolve the tap against the reply as it stands now.
+            .onMarkdownImageTap { pendingTap = $0 }
+            .task(id: pendingTap?.sourceView) {
+                guard let tap = pendingTap else { return }
+                await open(tap)
+                if !Task.isCancelled { pendingTap = nil }
             }
             .transaction { $0.animation = nil }
             .imageViewer($viewedImage, namespace: namespace)
+            #if os(macOS)
+            .sheet(item: $gallery) { ReplyMediaViewer(gallery: $0, media: media) }
+            #endif
+    }
+
+    private func open(_ tap: MarkdownImageTap) async {
+        guard let source = MediaSource(tap.image.source) else { return }
+        if source.playback == .audio {
+            MediaPlayer.play(source, from: tap.sourceView, in: media)
+            return
+        }
+        guard let selection = await ReplyGallery(tap, reply: reply, in: media),
+              !Task.isCancelled, tap.sourceView?.window != nil else { return }
+        if selection.pages.count == 1, source.playback == .video {
+            MediaPlayer.play(source, from: tap.sourceView, in: media)
+        } else if let images = selection.images {
+            viewedImage = images
+        } else {
+            #if os(macOS)
+            gallery = selection
+            #else
+            let viewer = ReplyMediaViewer(gallery: selection, media: media)
+            let controller = UIHostingController(rootView: viewer)
+            controller.overrideUserInterfaceStyle = .dark
+            let options = UIViewController.Transition.ZoomOptions()
+            // A horizontal swipe at the first page should stay in the viewer.
+            options.interactiveDismissShouldBegin = {
+                $0.willBegin && abs($0.velocity.dy) >= abs($0.velocity.dx)
+            }
+            MediaPlayer.present(controller, from: tap.sourceView, options: options)
+            #endif
+        }
     }
 }
 
@@ -78,26 +115,5 @@ private struct ChatMarkdownStyle: ViewModifier {
         content
             .markdownFontSize(fontSize)
             .markdownCodeTheme(light: "atom-one-light", dark: "atom-one-dark")
-    }
-}
-
-extension ViewedImages {
-    /// The tapped image and the rest of its gallery, to swipe between,
-    /// leaving out any that can't load or that play. Nil if the tapped one can't.
-    @MainActor init?(_ tap: MarkdownImageTap, in media: ChatMedia?) {
-        let urls = tap.images.map { image in
-            MediaSource(image.source).flatMap { $0.playback == nil ? $0.url(in: media) : nil }
-        }
-        guard urls[tap.index] != nil else { return nil }
-        self.init(urls: urls.compactMap(\.self), startIndex: urls[..<tap.index].count { $0 != nil })
-        // SwiftMarkdownView draws the uncropped image directly into the tapped layer.
-        #if os(macOS)
-        let contents = tap.sourceView?.layer?.contents
-        #else
-        let contents = tap.sourceView?.layer.contents
-        #endif
-        if let contents, CFGetTypeID(contents as CFTypeRef) == CGImage.typeID {
-            previews[startIndex] = Image(decorative: contents as! CGImage, scale: 1)
-        }
     }
 }

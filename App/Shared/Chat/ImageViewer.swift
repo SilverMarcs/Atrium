@@ -5,6 +5,7 @@ import SwiftMediaViewer
 struct ViewedImages: Identifiable {
     let urls: [URL]
     let startIndex: Int
+    var showsPageIndicator = true
     /// Images already visible in chat, available while the originals load.
     var previews: [Int: Image] = [:]
     /// Keeps a sending prompt's images loadable while they're open.
@@ -48,7 +49,7 @@ private struct ImageViewer: ViewModifier {
 
     private func modal(for images: ViewedImages) -> some View {
         SMVImageModal(urls: images.urls, startIndex: images.startIndex, targetSize: 4096,
-                      namespace: namespace, previews: images.previews)
+                      namespace: namespace, showsPageIndicator: images.showsPageIndicator, previews: images.previews)
     }
 
     func body(content: Content) -> some View {
