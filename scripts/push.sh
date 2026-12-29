@@ -9,5 +9,5 @@ fi
 sha=$(git rev-parse HEAD)
 git push origin main
 if [[ ${1:-} == --ios ]]; then
-  gh workflow run ios-release.yml --repo SilverMarcs/Atrium --ref main -f "sha=$sha"
+  gh workflow run ios-release.yml --repo SilverMarcs/Diffs --ref main -f "sha=$sha"
 fi

@@ -129,7 +129,7 @@ def main():
     args = parser.parse_args()
     if not args.check and (os.getenv("GITHUB_EVENT_NAME") != "workflow_dispatch"
                            or os.getenv("GITHUB_REF") != "refs/heads/main"
-                           or os.getenv("GITHUB_REPOSITORY") != "SilverMarcs/Atrium"):
+                           or os.getenv("GITHUB_REPOSITORY") != "SilverMarcs/Diffs"):
         parser.error("Use the iOS release workflow on main or --check")
     version = choose_version(latest_version()["attributes"])
     runs = asc("xcode-cloud", "build-runs", "--workflow-id", WORKFLOW, "--sort=-number", "--limit", "30")["data"]

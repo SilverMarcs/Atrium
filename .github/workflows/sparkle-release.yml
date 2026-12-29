@@ -14,7 +14,7 @@ concurrency:
 
 jobs:
   release:
-    if: github.repository == 'SilverMarcs/Atrium' && github.ref == 'refs/heads/main'
+    if: github.repository == 'SilverMarcs/Diffs' && github.ref == 'refs/heads/main'
     runs-on: xcode-27
     timeout-minutes: 60
     permissions:

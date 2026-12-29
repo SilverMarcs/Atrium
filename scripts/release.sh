@@ -41,7 +41,7 @@ PBXPROJ="$PROJECT/project.pbxproj"
 APP_NAME="Diffs"
 DMG_NAME="Diffs.dmg"
 TEAM_ID="J52QUTREBS"
-REPO="SilverMarcs/Atrium"
+REPO="SilverMarcs/Diffs"
 GH_ACCOUNT="${GH_ACCOUNT:-SilverMarcs}"
 NOTARY_PROFILE="${NOTARY_PROFILE:-swiftterminal-notary}"
 SPARKLE_ACCOUNT="com.SilverMarcs.Atrium.sparkle"
@@ -602,7 +602,7 @@ for bundle in (app, host):
     assert entitlements["com.apple.developer.usernotifications.communication"], bundle
     # The data protection keychain, which holds every secret, needs the app identifier.
     assert entitlements["com.apple.application-identifier"] == f"{team}.{identifier}", bundle
-assert read(Path(app) / "Contents/Info.plist")["SUFeedURL"] == "https://raw.githubusercontent.com/SilverMarcs/Atrium/main/appcast.xml"
+assert read(Path(app) / "Contents/Info.plist")["SUFeedURL"] == "https://raw.githubusercontent.com/SilverMarcs/Diffs/main/appcast.xml"
 agent = read(Path(app) / f"Contents/Library/LaunchAgents/{identifier}.host.plist")
 assert agent["Label"] == f"{identifier}.host" and agent["MachServices"] == {f"{team}.{identifier}.host": True}
 assert (Path(app) / agent["BundleProgram"]).is_file()
