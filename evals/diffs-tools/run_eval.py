@@ -7,7 +7,7 @@ Usage (from the repo root):
     python3 evals/diffs-tools/run_eval.py --label final --src /path/to/other/checkout
     python3 evals/diffs-tools/run_eval.py --regrade runs/baseline       # grade saved logs again
 
-Each run first extracts the tools, error texts and limits from <src>/App/macOS/Host/Tools/*.swift
+Each run first extracts the tools, error texts and limits from <src>/App/Host/Tools/*.swift
 (extract_tools.py), so editing the Swift is all a new run needs. Every trial is one
 `claude -p --model sonnet` with only the stub MCP server (stub_server.py) and no Bash, Read or
 Edit tools; the stub logs each tool call, and the case's grader reads that log. Output goes to

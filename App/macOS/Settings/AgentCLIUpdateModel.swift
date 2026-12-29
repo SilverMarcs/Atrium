@@ -4,7 +4,8 @@ import Observation
 @MainActor
 @Observable
 final class AgentCLIUpdateModel {
-    private(set) var installation: AgentCLIInstallation?
+    /// The version installed.
+    private(set) var version: String?
     private(set) var latestVersion: String?
     private(set) var isChecking = false
     private(set) var isUpdating = false
@@ -12,15 +13,27 @@ final class AgentCLIUpdateModel {
     private(set) var errorMessage = ""
     var showingError = false
 
+    /// The host's, which runs the CLIs.
+    private let mac: MacHost
+
+    init(mac: MacHost) {
+        self.mac = mac
+    }
+
+    private func ask(_ request: MacRequest) async throws -> String {
+        guard case .version(let version) = try await mac.perform(request) else { throw HostClientError.unexpectedReply }
+        return version
+    }
+
     var updateAvailable: Bool {
-        guard let installation, let latestVersion else { return false }
-        return latestVersion.compare(installation.version, options: .numeric) == .orderedDescending
+        guard let version, let latestVersion else { return false }
+        return latestVersion.compare(version, options: .numeric) == .orderedDescending
     }
 
     var status: String {
         if isUpdating { return "Updating…" }
         if isChecking { return "Checking for updates…" }
-        let version = installation.map { "Version \($0.version) · " } ?? ""
+        let version = version.map { "Version \($0) · " } ?? ""
         if checkFailed { return version + "Update check unavailable" }
         if let latestVersion, updateAvailable { return version + "\(latestVersion) available" }
         return version + "Up to date"
@@ -36,11 +49,10 @@ final class AgentCLIUpdateModel {
         latestVersion = nil
         defer { isChecking = false }
         do {
-            let installed = try await AgentCLIInstallation.read(provider)
-            installation = installed
-            let version = try await installed.latestVersion()
+            version = try await ask(.readCLI(provider))
+            let latest = try await ask(.latestCLI(provider))
             try Task.checkCancellation()
-            latestVersion = version
+            latestVersion = latest
         } catch {
             guard !Task.isCancelled else { return }
             checkFailed = true
@@ -49,15 +61,14 @@ final class AgentCLIUpdateModel {
 
     func performAction(_ provider: AgentProvider) async {
         if checkFailed { return await refresh(provider) }
-        guard updateAvailable, !isUpdating, let installation, let latestVersion else { return }
+        guard updateAvailable, !isUpdating, let latestVersion else { return }
         isUpdating = true
         defer { isUpdating = false }
         do {
-            try await installation.update()
-            let updated = try await AgentCLIInstallation.read(provider)
-            self.installation = updated
-            if updated.version.compare(latestVersion, options: .numeric) == .orderedAscending {
-                errorMessage = "The updater finished, but \(provider.name) is still reporting version \(updated.version)."
+            let updated = try await ask(.updateCLI(provider))
+            version = updated
+            if updated.compare(latestVersion, options: .numeric) == .orderedAscending {
+                errorMessage = "The updater finished, but \(provider.name) is still reporting version \(updated)."
                 showingError = true
             }
         } catch {

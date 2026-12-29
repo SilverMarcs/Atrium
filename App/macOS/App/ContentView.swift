@@ -15,13 +15,17 @@ struct ContentView: View {
                 .navigationSplitViewColumnWidth(min: 160, ideal: 200, max: 300)
                 .searchable(text: $searchText, placement: .sidebar, prompt: "Filter tasks or projects")
                 .searchFocused($isSearchFocused)
+                .onChange(of: app.localHost?.tasks == nil) { app.openPendingAlert() }
         } detail: {
             if app.selectedTasks.count > 1 {
                 MultipleTasksSelectedView()
             } else if let task = app.selectedTask {
                 TaskDetailView(item: task)
+            } else if app.showsOnlyHostProblem {
+                HostProblemView(launcher: app.mac.launcher)
             } else {
-                NewChatUnavailableView { app.selection = $0 }
+                // An alert's chat may have been opened meanwhile.
+                NewChatUnavailableView { if app.selectedTask == nil { app.selection = $0 } }
             }
         }
         .toolbar {
@@ -71,7 +75,7 @@ struct ContentView: View {
 
         .onChange(of: scenePhase, initial: true) { _, phase in
             app.hosts.setActive(phase == .active)
-            if phase == .active { app.localHost?.send(.refreshTasks) }
+            if phase == .active { app.refreshTasks() }
         }
         .onChange(of: app.hosts.pendingTask) { _, ref in
             guard let ref else { return }
@@ -88,6 +92,7 @@ struct ContentView: View {
         #if DEBUG
         .task { await app.hosts.applyDebugLaunch() }
         #endif
+        .safeAreaInset(edge: .bottom, spacing: 0) { if !app.showsOnlyHostProblem { HostProblemBanner(launcher: app.mac.launcher) } }
         .focusedSceneValue(\.isMainWindow, true)
         // A pairing link from another host's Settings connects this Mac to it,
         // and ChatGPT's request to connect asks first.

@@ -16,16 +16,16 @@ final class AgentProviderModels {
         return created
     }
 
-    func updates(for provider: AgentProvider) -> AgentCLIUpdateModel {
+    func updates(for provider: AgentProvider, on mac: MacHost) -> AgentCLIUpdateModel {
         if let existing = updatesByProvider[provider] { return existing }
-        let created = AgentCLIUpdateModel()
+        let created = AgentCLIUpdateModel(mac: mac)
         updatesByProvider[provider] = created
         return created
     }
 
-    func refresh(_ provider: AgentProvider, read: (AgentProvider) async throws -> AgentUsageSnapshot) async {
+    func refresh(_ provider: AgentProvider, on mac: MacHost, read: (AgentProvider) async throws -> AgentUsageSnapshot) async {
         let usageModel = usage(for: provider)
-        let updatesModel = updates(for: provider)
+        let updatesModel = updates(for: provider, on: mac)
         async let account: Void = usageModel.refresh(provider, read: read)
         async let version: Void = updatesModel.refresh(provider)
         _ = await (account, version)
@@ -52,27 +52,27 @@ struct AgentsSettingsView: View {
                         provider: provider,
                         isAvailable: isAvailable,
                         usage: models.usage(for: provider),
-                        updates: models.updates(for: provider),
+                        updates: models.updates(for: provider, on: app.mac),
                         globalAgents: globalAgents
                     ) {
-                        app.localHost?.send(.refreshTasks)
+                        app.refreshTasks()
                         globalAgents.refresh()
                         if isAvailable {
-                            Task { await models.refresh(provider, read: app.readUsage) }
+                            Task { await models.refresh(provider, on: app.mac, read: app.readUsage) }
                         }
                     }
                 }
         }
         // Looks again for agents, which may have been installed since launch.
         .task {
-            app.localHost?.send(.refreshTasks)
+            app.refreshTasks()
             globalAgents.refresh()
         }
         .task(id: refreshTaskKey) {
-            let readUsage = app.readUsage
+            let (mac, readUsage) = (app.mac, app.readUsage)
             await withTaskGroup(of: Void.self) { group in
                 for provider in providers where provider.isAvailable {
-                    group.addTask { await models.refresh(provider.provider, read: readUsage) }
+                    group.addTask { await models.refresh(provider.provider, on: mac, read: readUsage) }
                 }
             }
         }
@@ -107,7 +107,7 @@ struct AgentsSettingsView: View {
                         AgentProviderSummaryRow(
                             provider: provider,
                             usage: models.usage(for: provider.provider),
-                            updates: models.updates(for: provider.provider),
+                            updates: models.updates(for: provider.provider, on: app.mac),
                             unlinkedCount: globalAgents.unlinkedCount(for: provider.provider)
                         )
                     }
@@ -141,7 +141,7 @@ struct AgentsSettingsView: View {
     }
 
     private func refresh() {
-        app.localHost?.send(.refreshTasks)
+        app.refreshTasks()
         globalAgents.refresh()
         refreshToken += 1
     }

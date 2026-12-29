@@ -55,7 +55,7 @@ struct ChatPageExport: Transferable {
         let symbols = ChatPageSymbols.inlined(in: page)
         // Its head goes first, before the page's own styles, which win over it.
         let head = await ChatPageScripts.standaloneHead(title: title, symbols: symbols)
-        return Data(ChatPageModel.standardsMode(page, head: head).utf8)
+        return Data(ChatPageScripts.standardsMode(page, head: head).utf8)
     }
     #endif
 

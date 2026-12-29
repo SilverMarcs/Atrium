@@ -276,12 +276,11 @@ extension AppModel {
 
     /// Opens a page in a new tab of the chat's browser, shown while the chat
     /// is on screen; nil while Settings turns the browser off.
-    private func openInNewTab(_ url: URL, of chat: HostTask) -> AgentBrowser? {
+    private func openInNewTab(_ url: URL, of chat: HostTask) -> BrowserTab? {
         guard canBrowse(in: chat) else { return nil }
         // A tab of its own, so a page the agent is on stays put.
-        let browser = browsers.newTab(for: chat.task.id)
+        let browser = browsers.newTab(for: chat.task.id, opening: url)
         if selectedTask?.id == chat.id { show(browser) }
-        Task { try? await browser.open(url) }
         return browser
     }
 
@@ -295,7 +294,7 @@ extension AppModel {
     }
 
     /// Shows a page the user just opened.
-    private func show(_ browser: AgentBrowser) {
+    private func show(_ browser: BrowserTab) {
         guard let item = selectedTask, let stage = stageOpening() else { return }
         stage.sync(browsers.tabs(for: item.task.id))
         stage.select(.browser(browser))

@@ -264,7 +264,9 @@ def main():
     ap.add_argument("--out", default=os.path.join(HERE, "host.json"))
     a = ap.parse_args()
     global TOOLS_DIR
-    tools_dir = TOOLS_DIR = os.path.join(a.src, "App/macOS/Host/Tools")
+    tools_dir = TOOLS_DIR = os.path.join(a.src, "App/Host/Tools")
+    if not os.path.isdir(tools_dir):  # Before the background host.
+        tools_dir = TOOLS_DIR = os.path.join(a.src, "App/macOS/Host/Tools")
     tools, sources = [], {}
     for f in TOOL_FILES:
         t, src = tools_in(os.path.join(tools_dir, f))

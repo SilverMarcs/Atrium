@@ -28,7 +28,7 @@ final class HostClient: Identifiable {
     }
 
     enum Authentication {
-        /// The Mac's own host, in process.
+        /// The Mac's own host, which the system vouches for.
         case none
         case pair(secret: String)
         case token(String)
@@ -194,7 +194,7 @@ final class HostClient: Identifiable {
         route = nil
     }
 
-    /// The host's own Mac connects in process; a paired host directly when
+    /// The host's own Mac connects to it straight; a paired host directly when
     /// it's on the local network, else through the relay.
     private func makeConnection() -> any HostConnection {
         relayChannel = nil
@@ -409,7 +409,8 @@ final class HostClient: Identifiable {
         guard connections?.hasNetwork != false else { return }
         // Back off while the host stays unreachable, up to half a minute between tries.
         failedAttempts += 1
-        let delay = Duration.seconds(min(2 << min(failedAttempts - 1, 4), 30))
+        // This Mac's own is back within moments, as after moving to a new version.
+        let delay = isLocal ? Duration.milliseconds(min(250 * failedAttempts, 3000)) : .seconds(min(2 << min(failedAttempts - 1, 4), 30))
         reconnectTask = Task { [weak self] in
             try? await Task.sleep(for: delay)
             guard !Task.isCancelled else { return }

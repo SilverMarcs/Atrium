@@ -265,7 +265,7 @@ struct StageToolbar: ToolbarContent {
 
 /// The shown page's address in the toolbar.
 private struct StageAddressBar: View {
-    let browser: AgentBrowser
+    let browser: BrowserTab
     @Environment(AppModel.self) private var app
 
     var body: some View {

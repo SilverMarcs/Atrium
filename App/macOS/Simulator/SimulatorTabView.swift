@@ -139,6 +139,11 @@ struct SimulatorControls: View {
     let tab: SimulatorTab
     let session: SimulatorSession
     let report: (String, any Error) -> Void
+    @Environment(AppModel.self) private var app
+
+    /// The chat's agent records in the host, and the user here.
+    private var isAgentRecording: Bool { app.simulators.isAgentRecording(session.udid) }
+    private var isRecording: Bool { session.isRecording || isAgentRecording }
 
     var body: some View {
         GlassEffectContainer {
@@ -153,8 +158,8 @@ struct SimulatorControls: View {
                         divider
                     }
                     control("Save Screenshot to Desktop", "camera.viewfinder") { saveScreenshot() }
-                    control(!session.isRecording ? "Record Screen" : session.recordingChat == nil ? "Stop Recording and Save to Desktop" : "Stop the Agent's Recording",
-                            session.isRecording ? "stop.circle.fill" : "record.circle", tint: session.isRecording ? .red : nil) {
+                    control(!isRecording ? "Record Screen" : isAgentRecording ? "Stop the Agent's Recording" : "Stop Recording and Save to Desktop",
+                            isRecording ? "stop.circle.fill" : "record.circle", tint: isRecording ? .red : nil) {
                         toggleRecording()
                     }
                 }
@@ -181,7 +186,7 @@ struct SimulatorControls: View {
             }
         }
         .frame(height: 60)
-        .animation(.easeOut(duration: 0.2), value: session.isRecording)
+        .animation(.easeOut(duration: 0.2), value: isRecording)
     }
 
     private var divider: some View {
@@ -218,6 +223,7 @@ struct SimulatorControls: View {
     }
 
     private func toggleRecording() {
+        if isAgentRecording { return app.simulators.stopAgentRecording(session.udid) }
         guard !session.isRecording else {
             Task { await session.stopRecording() }
             return

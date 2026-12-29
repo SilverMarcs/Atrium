@@ -12,7 +12,7 @@ enum StageTab: Identifiable, Equatable {
     case pullRequests(PullRequestsTab)
     case subagents(SubagentsTab)
     case editor(EditorTab)
-    case browser(AgentBrowser)
+    case browser(BrowserTab)
     case sideChat(SideChatTab)
     case simulator(SimulatorTab)
 
@@ -448,7 +448,7 @@ final class ChatStage {
         if !isExpanded, anchor != selected { select(anchor) }
     }
 
-    func focusAddress(of browser: AgentBrowser) {
+    func focusAddress(of browser: BrowserTab) {
         addressFocus = (ObjectIdentifier(browser), (addressFocus?.count ?? 0) + 1)
     }
 
@@ -471,7 +471,7 @@ final class ChatStage {
     private func show(_ tab: StageTab?) {
         selected = tab
         if tab == nil { setExpanded(false) }
-        if case .browser(let browser) = tab { browsers?.lastShown = browser }
+        if case .browser(let browser) = tab { browsers?.shown(browser) }
         if case .simulator(let simulator) = tab { simulator.makeCurrent() }
     }
 }

@@ -1,10 +1,9 @@
 import SwiftUI
-import WebKit
 
 /// A page's address, Safari-like, which takes another address or words to
 /// search the web for, with reload after it.
 struct BrowserAddressBar: View {
-    let browser: AgentBrowser
+    let browser: BrowserTab
     let focusTrigger: Int
     @State private var address = ""
     @State private var isEditing = false
@@ -21,7 +20,7 @@ struct BrowserAddressBar: View {
             if let simulation = browser.fetchSimulation {
                 Image(systemName: "network.slash").foregroundStyle(.orange).help(simulation)
             }
-            if browser.isolated {
+            if browser.isIsolated {
                 Image(systemName: "eyeglasses").help("Isolated session · Temporary website data")
             }
             if browser.isAgentUsing {
@@ -29,9 +28,9 @@ struct BrowserAddressBar: View {
             }
             // Reload becomes Stop while the page loads.
             if browser.isLoading {
-                BrowserBarButton(title: "Stop", symbol: "xmark") { browser.userActs { browser.webView.stopLoading() } }
+                BrowserBarButton(title: "Stop", symbol: "xmark") { browser.userActs { browser.stopLoading() } }
             } else {
-                BrowserBarButton(title: "Reload", symbol: "arrow.clockwise") { browser.userActs { Task { try? await browser.reload() } } }
+                BrowserBarButton(title: "Reload", symbol: "arrow.clockwise") { browser.userActs { browser.reload() } }
             }
         }
         // Room inside the capsule's curved ends, which looks the same at
@@ -92,19 +91,19 @@ struct BrowserBarSymbol: View {
 /// The sizes pages can lay out at, for a size menu: where the page shows,
 /// or a device's, upright or turned.
 struct BrowserSizeOptions: View {
-    let browser: AgentBrowser
+    let browser: BrowserTab
 
-    private var device: AgentBrowser.Device? { browser.viewport?.device }
+    private var device: BrowserDevice? { browser.viewport?.device }
 
     var body: some View {
         Picker("Size", selection: Binding {
             device
         } set: { device in
-            browser.userActs { Task { await browser.setViewport(device?.viewport()) } }
+            browser.userActs { browser.setViewport(device?.viewport()) }
         }) {
             // The chat area's size.
-            Label("Fit", systemImage: "rectangle.dashed").tag(AgentBrowser.Device?.none)
-            ForEach(AgentBrowser.Device.allCases) { device in
+            Label("Fit", systemImage: "rectangle.dashed").tag(BrowserDevice?.none)
+            ForEach(BrowserDevice.allCases) { device in
                 Label(device.fills ? "\(device.title) (\(Int(device.size.width))+ wide)"
                                        : "\(device.title) (\(Int(device.size.width))×\(Int(device.size.height)))",
                       systemImage: device.symbol)
@@ -117,7 +116,7 @@ struct BrowserSizeOptions: View {
             browser.viewport?.landscape ?? false
         } set: { landscape in
             guard let device else { return }
-            browser.userActs { Task { await browser.setViewport(device.viewport(landscape: landscape)) } }
+            browser.userActs { browser.setViewport(device.viewport(landscape: landscape)) }
         })
         .disabled(device?.fills ?? true)
     }
@@ -136,33 +135,28 @@ extension View {
     }
 }
 
-/// Shows a chat's own web view, filling the view or in a device's box. The
-/// page goes back to its hidden window when this goes away.
-struct BrowserWebView: NSViewRepresentable {
-    let browser: AgentBrowser
+/// Shows a tab's page, filling the view or in a device's box. The page goes
+/// on in the host when this goes away.
+struct BrowserPageView: NSViewRepresentable {
+    let browser: BrowserTab
 
-    func makeNSView(context: Context) -> BrowserHostView {
-        BrowserHostView()
-    }
+    func makeNSView(context: Context) -> BrowserMirrorView { BrowserMirrorView() }
 
-    func updateNSView(_ host: BrowserHostView, context: Context) {
-        _ = browser.viewport
-        host.show(browser)
-    }
+    func updateNSView(_ view: BrowserMirrorView, context: Context) { view.show(browser) }
 }
 
-extension AgentBrowser {
+extension BrowserTab {
     /// What its tab says: the page's title, else where it is.
     var tabTitle: String {
-        if !title.isEmpty { return title }
-        return url?.host() ?? url?.lastPathComponent ?? "New Tab"
+        if !self.title.isEmpty { return self.title }
+        return self.url?.host() ?? self.url?.lastPathComponent ?? "New Tab"
     }
 
     /// Its tab in a row of capsules.
     var capsuleTab: CapsuleTab<ObjectIdentifier> {
         CapsuleTab(id: ObjectIdentifier(self), title: tabTitle,
                    icon: favicon.map { Image(nsImage: $0) } ?? Image(systemName: "globe"),
-                   help: url?.absoluteString ?? "New Tab",
-                   status: isAgentUsing ? .agentUsing : isLoading ? .loading : .none)
+                   help: self.url?.absoluteString ?? "New Tab",
+                   status: self.isAgentUsing ? .agentUsing : self.isLoading ? .loading : .none)
     }
 }

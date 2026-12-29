@@ -1,0 +1,14 @@
+import Foundation
+
+/// Alerts on this Mac. The host decides when to alert, as it does for
+/// phones; `AlertCenter` shows them.
+@MainActor
+protocol MacAlerts: AnyObject {
+    /// A task finished or needs an answer.
+    func alert(taskID: String, projectName: String, status: String, chatTitle: String, projectIcon: Data?)
+    /// A saved command rang the terminal bell, as a program waiting on a
+    /// reply does. Its project is named while it's still there.
+    func alert(commandID: UUID, commandName: String, workspaceID: UUID?, workspaceName: String?)
+    /// Everything counts as seen: drop this Mac's alerts and badge.
+    func clearAlerts()
+}

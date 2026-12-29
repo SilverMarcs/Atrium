@@ -27,9 +27,21 @@ Work across projects with native chat, a command runner, an editor, and a Git in
 
 ## Hosts and clients
 
-Every Mac running Diffs is a host. The host alone touches projects, Git, files and the agent integrations; everything else, including the Mac's own window, is a client of it. The Mac's UI talks to its own host in process, and to other hosts (another Mac's Diffs) through the same end-to-end encrypted relay the iOS app uses. Clients stay connected to all their hosts at once and show every host's tasks in one list, which the host menu filters. Commands run on their host, a conversation opens in a terminal only on its own host, and files on another host are read-only.
+Every Mac running Diffs is a host. The host alone touches projects, Git, files and the agent integrations; everything else, including the Mac's own window, is a client of it. The Mac's UI talks to its own host over XPC, and to other hosts (another Mac's Diffs) through the same end-to-end encrypted relay the iOS app uses. Clients stay connected to all their hosts at once and show every host's tasks in one list, which the host menu filters. Commands run on their host, a conversation opens in a terminal only on its own host, and files on another host are read-only.
 
 Clients offer the agents their host reports as available, so hosts can retire a provider without requiring every client to update first. Retired-provider requests from an older client fail without disconnecting it; saved threads for other providers are preserved. Updated clients also ignore unsupported-provider rows from older hosts while keeping their supported tasks.
+
+### The background host
+
+The host is a program of its own, `Diffs.app/Contents/Helpers/DiffsHost.app`, which launchd runs from login, so agents, commands and the iPhone carry on with the Mac app quit, crashed, updating or never opened. Opening Diffs once sets it up; macOS lists it under Login Items & Extensions.
+
+- **One host at a time.** It holds a lock on its data folder. A second one waits, as does the first one after an update from a version that ran its host in the app.
+- **It comes back.** launchd restarts it after a crash. Claude and Codex agents run apart from it and carry on; Antigravity turns, commands, side chats, recordings and browser tabs end with it.
+- **Updates wait for work.** An update replaces the app at once, and the host moves to the new version once nothing it would end is open or running. Until then the new app talks to the old host, so what they say to each other (`MacRequest`, `MacEvent`) only ever grows.
+- **Stop Everything**, in the Diffs menu and Settings → General, ends every agent, command and the host. It stays stopped, also at login, until Diffs is opened again. Plain Quit leaves the host running.
+- **Only Diffs reaches it.** Both ends have the system check that the other is Diffs, signed by the same team, so there's nothing to pair.
+- **The Mac stays awake** while remote access is on, with Diffs open or not.
+- **Browser tabs** are pages in the host, which the app shows as a live picture and sends input to. **Simulator tabs** are drawn and driven by the app and the host alike.
 
 Turn on remote access in Settings → Remote, then scan the pairing QR code with an iPhone or paste the pairing link into Settings → Remote on another Mac.
 
@@ -62,11 +74,16 @@ Agents use the same `simulator_list`, `simulator_open`, `simulator_snapshot`, `s
 
 ## Repository layout
 
-- `App/Shared`, compiled into both apps: `Protocol` is what hosts and clients say to each other and the encrypted channels they say it over; `Client` connects to hosts and keeps what each one reports; the rest is SwiftUI shared by both apps.
-- `App/macOS`, the Mac app. `App/macOS/Host` is the host every Mac runs: projects, Git, files, the agent integrations, the tools agents use, and the server clients reach it through. The Mac app talks to its own host in process like any other client.
+- `App/Protocol`, compiled into everything: what hosts and clients say to each other and the encrypted channels they say it over.
+- `App/Shared`, compiled into both apps: `Client` connects to hosts and keeps what each one reports; the rest is SwiftUI shared by both apps.
+- `App/Host`, the background host: projects, Git, files, the agent integrations, the tools agents use, and the server clients reach it through.
+- `App/macOS`, the Mac app, a client of the hosts. `App/macOS/HostLink` starts and reaches the one on its own Mac.
+- `App/MacShared`, compiled into the Mac app and the host: the link between them, and simulators.
 - `App/iOS`, the iPhone and iPad app, a client of the hosts it pairs with; `App/NotificationService` is its push extension.
 - `relay`, the Cloudflare Worker: relay rooms, APNs pushes and ChatGPT's MCP gateway. `npm run check` type-checks it.
-- `scripts`, for running and releasing the apps.
+- `scripts`, for running, checking and releasing the apps. `scripts/test-background-host.sh` checks the host's life under launchd with a copy of Diffs of its own.
+
+Debug builds are `com.SilverMarcs.Atrium.hostA`, with their own host, data and pairings next to an installed Diffs. launchd starts the host, so a Debug app hands it the `DIFFS_*`, `CLAUDE_CONFIG_DIR` and `CODEX_HOME` variables it was launched with, and restarts it when they change.
 
 ## License
 

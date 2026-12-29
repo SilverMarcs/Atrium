@@ -63,7 +63,7 @@ struct StageTabView: View {
             case .browser(let browser):
                 // A new tab shows the window's background, not a blank white page.
                 if browser.url != nil || browser.isLoading {
-                    BrowserWebView(browser: browser)
+                    BrowserPageView(browser: browser)
                 }
             case .sideChat(let chat):
                 if let item = chat.item {

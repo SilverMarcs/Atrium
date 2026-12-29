@@ -63,7 +63,7 @@ struct TaskDetailView: View {
         .onChange(of: chatHidden) { _, hidden in
             app.hosts.composer(for: item.id).isFocused = !hidden
         }
-        .onChange(of: BrowserTabsState(app.browsers.tabs(for: item.task.id), in: item, canBrowse: app.canBrowse), initial: true) {
+        .onChange(of: OpenBrowserTabs(app.browsers.tabs(for: item.task.id), in: item, canBrowse: app.canBrowse), initial: true) {
             app.syncStageBrowsers()
         }
         .onChange(of: SimulatorTabsState(app.simulators.shown[item.task.id], enabled: app.integrationSettings.isSimulatorEnabled),
@@ -160,7 +160,7 @@ struct TaskDetailView: View {
 
 /// The chat's browser tabs as they open and close, and whether Settings
 /// leaves them on, for the chat area's strip to follow.
-private struct BrowserTabsState: Equatable {
+private struct OpenBrowserTabs: Equatable {
     let chat: TaskRef
     let tabs: [ObjectIdentifier]
     let canBrowse: Bool

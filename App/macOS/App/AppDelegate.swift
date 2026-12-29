@@ -1,24 +1,14 @@
 import AppKit
 import UserNotifications
 
-/// Launch, quit, and this Mac's alerts: the host decides when to alert, and
-/// this shows the alerts and opens what they're about when clicked.
-final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCenterDelegate, MacAlerts {
+/// Launch, quit, and clicks on this Mac's alerts. The background host shows
+/// the alerts, and goes on once the app quits.
+final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCenterDelegate {
+    /// Quits without asking, as once the user was asked already.
+    static var quitsAtOnce = false
+
     func applicationWillFinishLaunching(_ notification: Notification) {
         NSWindow.allowsAutomaticWindowTabbing = false
-        Self.raiseOpenFileLimit()
-        NotificationRouting.shared.mac = self
-    }
-
-    /// Lifts launchd's default of 256 open files: the host's connections,
-    /// file watchers and Git processes' pipes together can need more.
-    private static func raiseOpenFileLimit() {
-        var limit = rlimit()
-        guard getrlimit(RLIMIT_NOFILE, &limit) == 0 else { return }
-        let target = min(limit.rlim_max, rlim_t(OPEN_MAX))
-        guard limit.rlim_cur < target else { return }
-        limit.rlim_cur = target
-        setrlimit(RLIMIT_NOFILE, &limit)
     }
 
     func applicationDidFinishLaunching(_ notification: Notification) {
@@ -28,7 +18,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
     }
 
     func applicationDidBecomeActive(_ notification: Notification) {
-        NotificationRouting.shared.onCameToFront(nil)
+        AppModel.shared?.mac.setInFront(true)
+    }
+
+    func applicationDidResignActive(_ notification: Notification) {
+        AppModel.shared?.mac.setInFront(false)
     }
 
     // Show notifications even when the app is in the foreground
@@ -40,111 +34,54 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
         completionHandler([.banner, .sound])
     }
 
-    // Opens the task or command that raised the notification, on this Mac's own host.
+    /// The app and the host share their notifications, so a click can reach either.
     func userNotificationCenter(
         _ center: UNUserNotificationCenter,
         didReceive response: UNNotificationResponse,
         withCompletionHandler completionHandler: @escaping () -> Void
     ) {
-        let userInfo = response.notification.request.content.userInfo
-        if let app = AppModel.shared, let localHost = app.localHost {
-            if let threadID = userInfo["threadID"] as? String {
-                app.selection = TaskRef(hostID: localHost.id, taskID: threadID)
-            } else if let workspaceID = (userInfo["workspaceID"] as? String).flatMap(UUID.init(uuidString:)),
-                      let commandID = (userInfo["commandID"] as? String).flatMap(UUID.init(uuidString:)),
-                      let project = app.project(WorkspaceRef(hostID: localHost.id, workspaceID: workspaceID)) {
-                project.selectedCommand = .command(commandID)
-                if app.selectedProject === project {
-                    app.showCommandOutput(in: project)
-                } else {
-                    project.opensCommandInspectorOnSelection = true
-                }
-            }
-        }
-        clearBadge()
+        if let target = AlertTarget(userInfo: response.notification.request.content.userInfo) { AppModel.shared?.open(target) }
+        NSApp.dockTile.badgeLabel = nil
         completionHandler()
     }
 
-    // MARK: - MacAlerts
+    // MARK: - Quitting
 
-    func alert(commandID: UUID, commandName: String, workspaceID: UUID?, workspaceName: String?) {
-        bounceDockIcon()
-        if !NSApplication.shared.isActive { showBadge() }
-        guard let workspaceID, let workspaceName else { return }
-        let content = UNMutableNotificationContent()
-        content.title = workspaceName
-        content.body = "\(commandName) needs attention"
-        content.sound = .default
-        content.userInfo = [
-            "commandID": commandID.uuidString,
-            "workspaceID": workspaceID.uuidString,
-        ]
-
-        let request = UNNotificationRequest(
-            identifier: UUID().uuidString,
-            content: content,
-            trigger: nil
-        )
-        UNUserNotificationCenter.current().add(request)
-    }
-
-    func alert(taskID: String, projectName: String, status: String, chatTitle: String, projectIcon: Data?) {
-        let content = UNMutableNotificationContent()
-        content.title = projectName
-        content.subtitle = status
-        content.body = chatTitle
-        content.sound = .default
-        content.userInfo = ["threadID": taskID]
-        Task { @MainActor in
-            let notification: UNNotificationContent
-            if let projectIcon,
-               let updated = try? await ProjectNotificationContent.updating(
-                content: content, title: projectName, imageData: projectIcon, conversationID: taskID
-               ) {
-                notification = updated
-            } else {
-                notification = content
-            }
-            // Delivery is already committed to this Mac. Recheck whether the
-            // chat was opened while making the avatar, without switching to push.
-            guard NotificationRouting.shared.destination(for: taskID, pushDevices: []) == .mac else { return }
-            let request = UNNotificationRequest(identifier: "thread:\(taskID)", content: notification, trigger: nil)
-            try? await UNUserNotificationCenter.current().add(request)
-            bounceDockIcon()
-            if !NSApplication.shared.isActive { showBadge() }
-        }
-    }
-
-    func clearAlerts() {
-        DeliveredNotifications.clearAll()
-        clearBadge()
-    }
-
-    private func bounceDockIcon() {
-        NSApplication.shared.requestUserAttention(.criticalRequest)
-    }
-
-    private func showBadge() {
-        NSApplication.shared.dockTile.badgeLabel = " "
-    }
-
-    private func clearBadge() {
-        NSApplication.shared.dockTile.badgeLabel = nil
-    }
+    private static let skipsQuitQuestionKey = "quit.skipsQuestion"
 
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
         #if DEBUG
         return .terminateNow
         #else
+        if Self.quitsAtOnce || Self.isSessionEnding || UserDefaults.standard.bool(forKey: Self.skipsQuitQuestionKey) { return .terminateNow }
         let alert = NSAlert()
         alert.messageText = "Quit Diffs?"
-        alert.informativeText = "Are you sure you want to quit?"
-        alert.alertStyle = .warning
+        alert.informativeText = "Agents and commands keep running in the background."
         alert.addButton(withTitle: "Quit")
+        alert.addButton(withTitle: "Stop Everything and Quit")
         alert.addButton(withTitle: "Cancel")
-
-        let response = alert.runModal()
-        return response == .alertFirstButtonReturn ? .terminateNow : .terminateCancel
+        alert.showsSuppressionButton = true
+        alert.suppressionButton?.title = "Always keep running and don’t ask again"
+        switch alert.runModal() {
+        case .alertFirstButtonReturn:
+            if alert.suppressionButton?.state == .on { UserDefaults.standard.set(true, forKey: Self.skipsQuitQuestionKey) }
+            return .terminateNow
+        case .alertSecondButtonReturn:
+            Task {
+                await AppModel.shared?.stopEverything()
+                sender.reply(toApplicationShouldTerminate: true)
+            }
+            return .terminateLater
+        default:
+            return .terminateCancel
+        }
         #endif
+    }
+
+    /// Logging out, restarting or shutting down: a question would hold it up.
+    private static var isSessionEnding: Bool {
+        let reason = NSAppleEventManager.shared().currentAppleEvent?.attributeDescriptor(forKeyword: AEKeyword(kAEQuitReason))
+        return reason.map { [kAELogOut, kAEReallyLogOut, kAERestart, kAEShowRestartDialog, kAEShutDown, kAEShowShutdownDialog]
+            .contains($0.enumCodeValue) } ?? false
     }
 }

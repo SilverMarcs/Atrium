@@ -19,9 +19,9 @@ final class SimulatorTab {
     var zoom = Zoom.fit
     /// How big the device shows now, fitted or not, for zooming from there.
     @ObservationIgnored var shownScale: CGFloat = 1
-    @ObservationIgnored private weak var simulators: AgentSimulators?
+    @ObservationIgnored private weak var simulators: HostSimulators?
 
-    init(udid: String?, in taskID: String, of simulators: AgentSimulators) {
+    init(udid: String?, in taskID: String, of simulators: HostSimulators) {
         self.udid = udid
         self.taskID = taskID
         self.simulators = simulators
@@ -88,8 +88,8 @@ final class SimulatorTab {
         }
     }
 
-    private var use: AgentSimulators.Use? {
-        udid.map { AgentSimulators.Use(taskID: taskID, udid: $0) }
+    private var use: HostSimulators.Use? {
+        udid.map { HostSimulators.Use(taskID: taskID, udid: $0) }
     }
 }
 

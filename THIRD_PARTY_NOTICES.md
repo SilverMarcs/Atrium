@@ -11,7 +11,7 @@ Licensed under the Apache License, Version 2.0, reproduced below.
 ## serve-sim
 
 The simulator screen, input, bezel and accessibility code in
-`App/macOS/Host/Simulator/` (`SimulatorKit.swift`, `SimulatorScreen.swift`,
+`App/MacShared/Simulator/` (`SimulatorKit.swift`, `SimulatorScreen.swift`,
 `SimulatorInput.swift`, `SimulatorChrome.swift` and
 `SimulatorAccessibility.swift`) adapts parts of serve-sim
 (https://github.com/EvanBacon/serve-sim): how it loads Xcode's simulator

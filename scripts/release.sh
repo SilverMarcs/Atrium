@@ -7,6 +7,7 @@
 #   ./release.sh <version>        explicit version (e.g. 2.5.0)
 #   ./release.sh --check          verify setup without preparing a version
 #   add --nightly                 release to the nightly channel only
+#   add --nightly --branch <name> release a branch to the nightly channel
 #   ./release.sh --promote <tag>  make a nightly release (e.g. v1.3.70) stable
 #   add --force                   release or promote to stable even if the App Store
 #                                 iPhone app is behind
@@ -21,10 +22,15 @@
 # refuse while it speaks an older host protocol than the Mac release, so stable
 # Macs always work with App Store iPhones.
 #
-# Releases whatever is on origin/main, whatever this checkout's branch or
-# uncommitted changes: it builds in its own worktree under .asc/release. A
-# release carries the notarized macOS app. The build number always increments
-# by 1; the version bump and the Sparkle feed are committed onto main.
+# A branch's nightlies number their builds from the next thousand above main's,
+# so main's stable releases don't replace them. The version bump goes to the
+# branch and only the feed entry to main. Once the branch is merged, stable
+# releases continue from its version and reach every Mac, nightly ones included.
+#
+# Releases whatever is on origin/main (or --branch), whatever this checkout's
+# branch or uncommitted changes: it builds in its own worktree under
+# .asc/release. A release carries the notarized macOS app. The build number always increments
+# by 1; without --branch, the version bump and the feed are committed onto main.
 # GitHub Actions uses its job token for that push to avoid another release run.
 set -euo pipefail
 
@@ -94,14 +100,77 @@ sign_feed() {
   "$SIGN_UPDATE" "${SPARKLE_SIGNING[@]}" --verify "$APPCAST"
 }
 
-# Pushes this checkout's HEAD to main, replaying it on top if main moved.
-push_to_main() {
-  log "Pushing to main"
-  if ! git push --quiet origin "HEAD:main"; then
-    git fetch --quiet origin main
-    git rebase --quiet origin/main || fatal "Couldn't rebase onto main. Push it by hand from $WORKTREE."
-    git push --quiet origin "HEAD:main"
+# Pushes this checkout's HEAD to BRANCH, replaying it on top if the branch moved.
+push_to_branch() {
+  log "Pushing to $BRANCH"
+  if ! git push --quiet origin "HEAD:refs/heads/$BRANCH"; then
+    git fetch --quiet origin "$BRANCH"
+    git rebase --quiet "origin/$BRANCH" || fatal "Couldn't rebase onto $BRANCH. Push it by hand from $WORKTREE."
+    git push --quiet origin "HEAD:refs/heads/$BRANCH"
   fi
+}
+
+# Adds NEW_ITEM to this checkout's feed, with notes on what changed since the last stable release.
+add_feed_item() {
+  python3 - "$APPCAST" "$NEW_ITEM" "$BASE" <<'PY'
+from html import escape
+from pathlib import Path
+from subprocess import check_output
+import sys
+from xml.etree import ElementTree
+
+appcast, new_item, base = sys.argv[1:]
+path = Path(appcast)
+text = path.read_text()
+sparkle = "{http://www.andymatuschak.org/xml-namespaces/sparkle}"
+items = ElementTree.fromstring(text).findall("channel/item")
+
+# Both channels use the stable baseline so a promoted nightly has complete notes.
+previous_version = next(
+    (item.findtext(sparkle + "shortVersionString") for item in items
+     if item.find(sparkle + "channel") is None),
+    None,
+)
+if previous_version:
+    subjects = check_output(
+        ["git", "log", "--no-merges", "--format=%s", "--extended-regexp", "--invert-grep",
+         "--grep=^(Release (v[0-9]|iOS )|Promote v[0-9])",
+         f"refs/tags/v{previous_version}..{base}", "--"],
+        encoding="utf-8",
+    ).splitlines()
+    bullets = "\n".join(f"<li>{escape(subject)}</li>" for subject in subjects if subject)
+    if bullets:
+        description = f"            <description><![CDATA[<ul>\n{bullets}\n</ul>]]></description>\n"
+        new_item = new_item.replace("            <enclosure", description + "            <enclosure", 1)
+
+marker = "<item>"
+i = text.find(marker)
+if i < 0:
+    i = text.find("</channel>")
+    if i < 0:
+        sys.exit("No channel found in appcast")
+# back up to start of line containing the marker
+line_start = text.rfind("\n", 0, i) + 1
+path.write_text(text[:line_start] + new_item + "\n" + text[line_start:])
+PY
+  sign_feed
+}
+
+# Adds a branch release to main's feed and nothing else. The branch's commits
+# stay off main, and [skip ci] keeps the push from starting a stable release.
+publish_branch_feed() {
+  local attempt
+  for attempt in 1 2 3; do
+    # The notes start at the newest stable tag, which may have landed since.
+    git fetch --quiet origin main --tags
+    git checkout --quiet --detach origin/main
+    add_feed_item
+    git add "$APPCAST"
+    git commit --quiet -m "Release $TAG to the nightly feed [skip ci]"
+    if git push --quiet origin HEAD:main; then return; fi
+    warn "main moved; adding $TAG to its newer feed"
+  done
+  fatal "Couldn't push the feed. $TAG is on GitHub, but Macs won't see it yet."
 }
 
 # The host protocol version in commit $1, wherever HostProtocol.swift lived then.
@@ -163,6 +232,9 @@ promote() {
   local tag="$1" version="${1#v}"
   [[ "$tag" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] || fatal "Bad tag: $tag (expected e.g. v1.3.70)"
   git rev-parse --verify --quiet "refs/tags/$tag" >/dev/null || fatal "No release tag $tag."
+  # The release commit itself may have been replayed onto main, so look for what it was built from.
+  git merge-base --is-ancestor "refs/tags/$tag^" origin/main \
+    || fatal "$tag was built from a branch that isn't on main. Merge the branch instead."
 
   check_app_store_iphone "$tag" "$tag"
 
@@ -190,7 +262,7 @@ PYPROMOTE
   log "Marking GitHub release $tag as latest"
   gh release edit "$tag" --repo "$REPO" --prerelease=false --latest >/dev/null
 
-  push_to_main
+  push_to_branch
   remove_release_worktree
   log "Done. $tag is stable: https://github.com/${REPO}/releases/tag/${tag}"
   log "Run git pull in $REPO_ROOT to pick up the promotion."
@@ -201,6 +273,7 @@ NIGHTLY=false
 FORCE=false
 CI_RELEASE=false
 PROMOTE_TAG=""
+BRANCH="main"
 ARGS=()
 while [[ $# -gt 0 ]]; do
   case "$1" in
@@ -210,6 +283,8 @@ while [[ $# -gt 0 ]]; do
     --ci) CI_RELEASE=true ;;
     --promote) [[ $# -ge 2 ]] || fatal "--promote needs a tag, e.g. --promote v1.3.70"
                PROMOTE_TAG="$2"; shift ;;
+    --branch) [[ $# -ge 2 ]] || fatal "--branch needs a name, e.g. --nightly --branch background-host"
+              BRANCH="$2"; shift ;;
     *) ARGS+=("$1") ;;
   esac
   shift
@@ -219,6 +294,7 @@ CHECK_ONLY=false
 [[ "${1:-}" != "--check" ]] || CHECK_ONLY=true
 [[ -z "$PROMOTE_TAG" || $# -eq 0 ]] || fatal "--promote takes no other version arguments."
 [[ -z "$PROMOTE_TAG" || "$NIGHTLY" == false ]] || fatal "--promote and --nightly don't go together."
+[[ "$BRANCH" == main || "$NIGHTLY" == true ]] || fatal "--branch only goes with --nightly."
 if [[ "$CI_RELEASE" == true ]]; then
   [[ "${GITHUB_ACTIONS:-}" == true && "${GITHUB_REPOSITORY:-}" == "$REPO" &&
      "${GITHUB_REF:-}" == refs/heads/main && "$FORCE" == true && "$NIGHTLY" == false &&
@@ -268,14 +344,14 @@ else
     || fatal "Account '$GH_ACCOUNT' lacks push access to $REPO."
 fi
 
-# ----- Check out origin/main in the release worktree -----
-log "Checking out origin/main"
-git fetch origin main --tags --quiet
+# ----- Check out what to release in the release worktree -----
+log "Checking out origin/$BRANCH"
+git fetch origin main "$BRANCH" --tags --quiet
 if [[ ! -e "$WORKTREE/.git" ]]; then
   git worktree prune
-  git worktree add --detach "$WORKTREE" origin/main >/dev/null
+  git worktree add --detach "$WORKTREE" "origin/$BRANCH" >/dev/null
 fi
-git -C "$WORKTREE" checkout --detach --force origin/main --quiet
+git -C "$WORKTREE" checkout --detach --force "origin/$BRANCH" --quiet
 git -C "$WORKTREE" clean -fdxq
 BASE=$(git -C "$WORKTREE" rev-parse HEAD)
 cd "$WORKTREE"
@@ -313,12 +389,12 @@ if [[ "$CI_RELEASE" == true ]]; then
       unlink .recovery-appcast.xml
       log "Restoring appcast and version from $LATEST_TAG"
       git cherry-pick "refs/tags/$LATEST_TAG"
-      push_to_main
+      push_to_branch
       BASE="$(git rev-parse HEAD)"
     fi
   fi
-  # An independent iOS bump can land between tagging the Mac release and pushing its feed.
-  if git diff --quiet "refs/tags/$LATEST_TAG" "$BASE" -- . ':(exclude)iOSVersion.xcconfig'; then
+  # Neither an iOS bump nor a branch nightly's feed entry changes the Mac app.
+  if git diff --quiet "refs/tags/$LATEST_TAG" "$BASE" -- . ':(exclude)iOSVersion.xcconfig' ":(exclude)$APPCAST"; then
     log "Main is already published as $LATEST_TAG"
     remove_release_worktree
     exit 0
@@ -342,6 +418,17 @@ CUR_BUILD=$(awk -F'= ' '/CURRENT_PROJECT_VERSION = /{gsub(";",""); print $2; exi
 IFS='.' read -r MAJ MIN PAT <<<"$CUR_VER"
 MAJ=${MAJ:-0}; MIN=${MIN:-0}; PAT=${PAT:-0}
 
+NEW_BUILD=$((CUR_BUILD + 1))
+if [[ "$BRANCH" != main ]]; then
+  MAIN_BUILD=$(git show "origin/main:$PBXPROJ" | awk -F'= ' '/CURRENT_PROJECT_VERSION = /{gsub(";",""); print $2; exit}' | tr -d ' ')
+  FIRST_BUILD=$(((MAIN_BUILD / 1000 + 1) * 1000))
+  if ((CUR_BUILD < FIRST_BUILD)); then
+    NEW_BUILD=$FIRST_BUILD
+    # Main keeps the patch versions until the branch is merged.
+    [[ $# -gt 0 ]] || set -- --minor
+  fi
+fi
+
 NEW_VER=""
 case "${1:-}" in
   --major) NEW_VER="$((MAJ+1)).0.0" ;;
@@ -351,7 +438,6 @@ case "${1:-}" in
   *) [[ "$1" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || fatal "Bad version: $1"
      NEW_VER="$1" ;;
 esac
-NEW_BUILD=$((CUR_BUILD + 1))
 TAG="v${NEW_VER}"
 
 if [[ "$CI_RELEASE" == true ]]; then
@@ -386,16 +472,20 @@ MIN_OS=${MIN_OS:-26.0}
 
 # ----- Bump version in pbxproj -----
 log "Bumping version in $PBXPROJ"
-python3 - "$PBXPROJ" "$CUR_VER" "$NEW_VER" "$CUR_BUILD" "$NEW_BUILD" <<'PYVERSION'
+python3 - "$PBXPROJ" "$NEW_VER" "$NEW_BUILD" <<'PYVERSION'
 import pathlib, sys, re
 path = pathlib.Path(sys.argv[1])
-old_version, new_version, old_build, new_build = sys.argv[2:]
+new_version, new_build = sys.argv[2:]
 text = path.read_text()
-pattern = r'(08D10C5[67]2F64897300754649 /\* (?:Debug|Release) \*/ = \{.*?\n\t\t\};)'
+# The app's configurations, and its background host's.
+pattern = r'((?:08D10C5[67]2F64897300754649|0A7C0000000000000000A00[78]) /\* (?:Debug|Release) \*/ = \{.*?\n\t\t\};)'
 def update(match):
-    return match[0].replace(f'MARKETING_VERSION = {old_version};', f'MARKETING_VERSION = {new_version};').replace(f'CURRENT_PROJECT_VERSION = {old_build};', f'CURRENT_PROJECT_VERSION = {new_build};')
+    # Whatever they had: a merge can leave the host's behind the app's.
+    config = re.sub(r'(MARKETING_VERSION = )[^;]*;', rf'\g<1>{new_version};', match[0])
+    return re.sub(r'(CURRENT_PROJECT_VERSION = )[^;]*;', rf'\g<1>{new_build};', config)
 text, count = re.subn(pattern, update, text, flags=re.S)
-assert count == 2, 'Expected two macOS build configurations'
+assert count == 4, 'Expected two macOS build configurations for the app and two for its host'
+assert text.count(f'MARKETING_VERSION = {new_version};') == 4, 'The app and its host need the same version'
 path.write_text(text)
 PYVERSION
 
@@ -417,8 +507,9 @@ if [[ "$CI_RELEASE" == true ]]; then
   ARCHIVE_OPTIONS=(-onlyUsePackageVersionsFromResolvedFile)
   EXPORT_OPTIONS=()
   EXPORT_PLIST="$DIFFS_CI_EXPORT_OPTIONS"
-  # Apply manual signing to the app's Release target only. Overriding
-  # signing on the command line also changes Swift package resource targets.
+  # Apply manual signing to the app's and its host's Release configurations
+  # only. They share an identifier, and so a profile. Overriding signing on
+  # the command line also changes Swift package resource targets.
   cp "$PBXPROJ" "$OUT_DIR/versioned.pbxproj"
   python3 - "$PBXPROJ" "$DIFFS_CI_PROFILE" <<'PYSIGNING'
 from pathlib import Path
@@ -427,7 +518,7 @@ import sys
 
 path = Path(sys.argv[1])
 profile = sys.argv[2]
-pattern = r'(08D10C572F64897300754649 /\* Release \*/ = \{.*?\n\t\t\};)'
+pattern = r'((?:08D10C572F64897300754649|0A7C0000000000000000A008) /\* Release \*/ = \{.*?\n\t\t\};)'
 
 def manual_signing(match):
     config = match[0]
@@ -441,7 +532,7 @@ def manual_signing(match):
     return config
 
 text, count = re.subn(pattern, manual_signing, path.read_text(), flags=re.S)
-assert count == 1, "Expected one macOS Release build configuration"
+assert count == 2, "Expected the Release build configurations of the app and its host"
 path.write_text(text)
 PYSIGNING
 fi
@@ -476,31 +567,47 @@ xcodebuild -exportArchive \
 APP_PATH="$(find "$EXPORT_DIR" -maxdepth 1 -name '*.app' | head -1)"
 [[ -d "$APP_PATH" ]] || fatal "Exported app missing from $EXPORT_DIR"
 
-if [[ "$CI_RELEASE" == true ]]; then
-  codesign --verify --deep --strict "$APP_PATH"
-  ARCHITECTURES="$(lipo -archs "$APP_PATH/Contents/MacOS/$APP_NAME")"
+# The app is only an interface: without a host launchd can run, nothing works.
+HOST_PATH="$APP_PATH/Contents/Helpers/DiffsHost.app"
+codesign --verify --deep --strict "$APP_PATH"
+for binary in "$APP_PATH/Contents/MacOS/$APP_NAME" "$HOST_PATH/Contents/MacOS/DiffsHost"; do
+  ARCHITECTURES="$(lipo -archs "$binary")"
   [[ " $ARCHITECTURES " == *" arm64 "* && " $ARCHITECTURES " == *" x86_64 "* ]] \
-    || fatal "The exported app is not universal: $ARCHITECTURES"
-  python3 - "$APP_PATH" "$NEW_VER" "$NEW_BUILD" "$DIFFS_CI_PROFILE" <<'PYVERIFY'
+    || fatal "$(basename "$binary") is not universal: $ARCHITECTURES"
+done
+python3 - "$APP_PATH" "$HOST_PATH" "$NEW_VER" "$NEW_BUILD" "${DIFFS_CI_PROFILE:-}" <<'PYVERIFY'
 from pathlib import Path
 import plistlib
 import subprocess
 import sys
 
-app, version, build, profile_id = sys.argv[1:]
-contents = Path(app) / "Contents"
-info = plistlib.loads((contents / "Info.plist").read_bytes())
-profile = plistlib.loads(subprocess.check_output(["security", "cms", "-D", "-i", contents / "embedded.provisionprofile"]))
-entitlements = plistlib.loads(subprocess.check_output(
-    ["codesign", "-d", "--entitlements", "-", "--xml", app], stderr=subprocess.DEVNULL))
-assert info["CFBundleShortVersionString"] == version and info["CFBundleVersion"] == build
-assert info["CFBundleIdentifier"] == "com.SilverMarcs.Atrium"
-assert info["SUFeedURL"] == "https://raw.githubusercontent.com/SilverMarcs/Atrium/main/appcast.xml"
-assert profile["UUID"] == profile_id and profile["ProvisionsAllDevices"] and not profile.get("ProvisionedDevices")
-assert entitlements["com.apple.developer.usernotifications.communication"]
-# The data protection keychain, which holds every secret, needs the app identifier.
-assert entitlements["com.apple.application-identifier"] == "J52QUTREBS.com.SilverMarcs.Atrium"
+app, host, version, build, profile_id = sys.argv[1:]
+identifier, team = "com.SilverMarcs.Atrium", "J52QUTREBS"
+
+def read(path):
+    return plistlib.loads(Path(path).read_bytes())
+
+for bundle in (app, host):
+    contents = Path(bundle) / "Contents"
+    info = read(contents / "Info.plist")
+    profile = plistlib.loads(subprocess.check_output(
+        ["security", "cms", "-D", "-i", contents / "embedded.provisionprofile"], stderr=subprocess.DEVNULL))
+    entitlements = plistlib.loads(subprocess.check_output(
+        ["codesign", "-d", "--entitlements", "-", "--xml", bundle], stderr=subprocess.DEVNULL))
+    assert info["CFBundleShortVersionString"] == version and info["CFBundleVersion"] == build, bundle
+    # The host shares the app's identity, and with it its data, permissions and keychain.
+    assert info["CFBundleIdentifier"] == identifier, bundle
+    assert profile["ProvisionsAllDevices"] and not profile.get("ProvisionedDevices"), bundle
+    assert not profile_id or profile["UUID"] == profile_id, bundle
+    assert entitlements["com.apple.developer.usernotifications.communication"], bundle
+    # The data protection keychain, which holds every secret, needs the app identifier.
+    assert entitlements["com.apple.application-identifier"] == f"{team}.{identifier}", bundle
+assert read(Path(app) / "Contents/Info.plist")["SUFeedURL"] == "https://raw.githubusercontent.com/SilverMarcs/Atrium/main/appcast.xml"
+agent = read(Path(app) / f"Contents/Library/LaunchAgents/{identifier}.host.plist")
+assert agent["Label"] == f"{identifier}.host" and agent["MachServices"] == {f"{team}.{identifier}.host": True}
+assert (Path(app) / agent["BundleProgram"]).is_file()
 PYVERIFY
+if [[ "$CI_RELEASE" == true ]]; then
   log "Notarizing the app"
   ditto -c -k --keepParent "$APP_PATH" "$OUT_DIR/Diffs.zip"
   xcrun notarytool submit "$OUT_DIR/Diffs.zip" --keychain-profile "$NOTARY_PROFILE" --wait
@@ -546,7 +653,7 @@ LEN=$(printf '%s\n' "$SIG_OUT" | sed -nE 's/.*length="([0-9]+)".*/\1/p')
 "$SIGN_UPDATE" "${SPARKLE_SIGNING[@]}" --verify "$DMG_PATH" "$ED_SIG"
 
 # ----- Insert appcast item -----
-log "Updating $APPCAST"
+log "Preparing the feed entry"
 PUB_DATE=$(LC_ALL=C date -u +"%a, %d %b %Y %H:%M:%S +0000")
 DOWNLOAD_URL="${APPCAST_BASE_URL}/${TAG}/${DMG_NAME}"
 # Only Macs on the nightly channel read entries tagged with it.
@@ -569,48 +676,7 @@ NEW_ITEM=$(cat <<EOF
 EOF
 )
 
-python3 - "$APPCAST" "$NEW_ITEM" "$BASE" <<'PY'
-from html import escape
-from pathlib import Path
-from subprocess import check_output
-import sys
-from xml.etree import ElementTree
-
-appcast, new_item, base = sys.argv[1:]
-path = Path(appcast)
-text = path.read_text()
-sparkle = "{http://www.andymatuschak.org/xml-namespaces/sparkle}"
-items = ElementTree.fromstring(text).findall("channel/item")
-
-# Both channels use the stable baseline so a promoted nightly has complete notes.
-previous_version = next(
-    (item.findtext(sparkle + "shortVersionString") for item in items
-     if item.find(sparkle + "channel") is None),
-    None,
-)
-if previous_version:
-    subjects = check_output(
-        ["git", "log", "--no-merges", "--format=%s", "--extended-regexp", "--invert-grep",
-         "--grep=^(Release (v[0-9]|iOS )|Promote v[0-9])",
-         f"refs/tags/v{previous_version}..{base}", "--"],
-        encoding="utf-8",
-    ).splitlines()
-    bullets = "\n".join(f"<li>{escape(subject)}</li>" for subject in subjects if subject)
-    if bullets:
-        description = f"            <description><![CDATA[<ul>\n{bullets}\n</ul>]]></description>\n"
-        new_item = new_item.replace("            <enclosure", description + "            <enclosure", 1)
-
-marker = "<item>"
-i = text.find(marker)
-if i < 0:
-    i = text.find("</channel>")
-    if i < 0:
-        sys.exit("No channel found in appcast")
-# back up to start of line containing the marker
-line_start = text.rfind("\n", 0, i) + 1
-path.write_text(text[:line_start] + new_item + "\n" + text[line_start:])
-PY
-sign_feed
+[[ "$BRANCH" != main ]] || add_feed_item
 
 if [[ "$CI_RELEASE" == true ]]; then
   # Never base a public release on a superseded feed or overwrite another draft.
@@ -648,7 +714,7 @@ if [[ "$CI_RELEASE" == true ]]; then
 
   git push --quiet origin "$RELEASE_COMMIT:refs/tags/$TAG"
   gh release edit "$TAG" --repo "$REPO" --draft=false --latest
-  push_to_main
+  push_to_branch
   FEED_COMMIT="$(git rev-parse HEAD)"
   curl --fail --silent --show-error --retry 3 \
     "https://raw.githubusercontent.com/$REPO/$FEED_COMMIT/$APPCAST" -o "$OUT_DIR/published-appcast.xml"
@@ -659,6 +725,7 @@ if [[ "$CI_RELEASE" == true ]]; then
 fi
 
 # ----- Release commit, tagged before the feed reaches main -----
+# A branch leaves the feed alone, which main changes with every release.
 log "Committing ${TAG}"
 git add "$PBXPROJ" "$APPCAST"
 git commit --quiet -m "Release ${TAG}"
@@ -685,11 +752,16 @@ gh release create "$TAG" "$DMG_PATH" \
   --generate-notes \
   || { git push --quiet origin ":refs/tags/$TAG"; fatal "Couldn't create the release; removed tag $TAG."; }
 
-# ----- Push the feed onto main -----
-# If someone pushed while the release built, the version bump and feed replay on top.
-push_to_main
+# ----- Push the version bump and the feed -----
+# If someone pushed while the release built, they replay on top.
+push_to_branch
+[[ "$BRANCH" == main ]] || publish_branch_feed
 
 remove_release_worktree
 log "Done. Released ${TAG} to the $CHANNEL channel: https://github.com/${REPO}/releases/tag/${TAG}"
-[[ "$NIGHTLY" == false ]] || log "Make it stable later with: $0 --promote ${TAG}"
+if [[ "$BRANCH" != main ]]; then
+  log "Make it stable later by merging $BRANCH into main."
+elif [[ "$NIGHTLY" == true ]]; then
+  log "Make it stable later with: $0 --promote ${TAG}"
+fi
 log "Run git pull in $REPO_ROOT to pick up the release commit."

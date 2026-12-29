@@ -10,6 +10,7 @@ struct AgentThread {
     let status: Status
 }
 enum AgentBrowsers { static let turnEndGrace = Duration.seconds(4) }
+enum BrowserTools { static let longestWait = 50 }
 
 @main
 struct SimulatorChecks {

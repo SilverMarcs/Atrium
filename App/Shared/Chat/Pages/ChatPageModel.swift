@@ -64,19 +64,8 @@ final class ChatPageModel {
             return
         }
         self.html = html
-        webPage.load(html: Self.standardsMode(ChatPageFiles.resolvingFileURLs(in: html)), baseURL: files.baseURL)
+        webPage.load(html: ChatPageScripts.standardsMode(ChatPageFiles.resolvingFileURLs(in: html)), baseURL: files.baseURL)
         phase = .loaded
-    }
-
-    /// A page without a doctype would lay out in quirks mode, which the
-    /// styles Diffs gives it aren't written for. `head` goes right after
-    /// the doctype, before anything of the page's own.
-    nonisolated static func standardsMode(_ html: String, head: String = "") -> String {
-        var content = html.trimmingPrefix(while: \.isWhitespace)
-        if content.prefix(9).lowercased() == "<!doctype", let end = content.firstIndex(of: ">") {
-            content = content[content.index(after: end)...]
-        }
-        return "<!doctype html>\n" + head + content
     }
 
     #if os(macOS)

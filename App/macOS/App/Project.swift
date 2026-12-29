@@ -104,7 +104,7 @@ final class Project: Identifiable {
             if case .location(let path, let line) = try? await files(.resolveLink(link, directory: directory)) {
                 (location, isInProject) = ((path, line), true)
             } else {
-                (location, isInProject) = (isLocal ? FileService.resolve(link, relativeTo: [directory], access: nil) : nil, false)
+                (location, isInProject) = (isLocal ? FileLink.resolve(link, relativeTo: [directory]) : nil, false)
             }
             guard let location else {
                 // Not a file, such as a mail address, which goes to its default app.

@@ -10,6 +10,11 @@ build number, and signs and notarizes the universal app and DMG. It publishes
 The draft's downloaded assets must match the local hashes and signatures
 before the release becomes public.
 
+The background host stays on the version it runs until nothing would be cut
+off, so for a while an updated app talks to the previous release's host. Only
+add to what they say to each other, never change or remove it, and make new
+fields of an existing message optional, as the other side may not send them.
+
 Installed clients continue to read `appcast.xml` from `main`. The version and
 feed are committed and pushed after the release goes public. The workflow uses
 the built-in GitHub token with `contents: write`, so that push does not start
@@ -37,7 +42,8 @@ Sparkle key and Developer ID identity so installed copies can verify updates.
 | `DIFFS_SPARKLE_PRIVATE_KEY` | Exported Sparkle key for `com.SilverMarcs.Atrium.sparkle` |
 
 Use a manual `MAC_APP_DIRECT` profile for `com.SilverMarcs.Atrium` with the
-communication notifications entitlement. Runner credentials live in a
+communication notifications entitlement. The app and the background host inside
+it share the identifier, the profile and the version. Runner credentials live in a
 temporary Keychain and protected files. The cleanup step removes both.
 
 ## Monitor and retry
@@ -51,6 +57,23 @@ gh run rerun RUN_ID
 The workflow can also be dispatched manually from `main`. For nightly builds
 or promotion, use `scripts/release.sh --help`. Let any running workflow
 finish before starting a manual release.
+
+## Nightly releases from a branch
+
+```sh
+./scripts/release.sh --nightly --branch BRANCH
+```
+
+This releases the pushed branch to Macs set to Nightly in Settings → Updates.
+Its version bump goes to the branch, and only its feed entry to `main`, in a
+commit that skips the stable workflow. The first one takes the next minor
+version and a build number in the next thousand, so stable releases from `main`
+don't replace it. When merging `main` into the branch, keep the branch's
+version and build number.
+
+To make it stable, merge the branch into `main` with a merge commit.
+`--promote` refuses a release whose source isn't on `main`. A branch that is
+dropped instead leaves its Nightly Macs to reinstall the stable release by hand.
 
 ## Optional iOS App Review
 

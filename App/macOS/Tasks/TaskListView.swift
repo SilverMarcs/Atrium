@@ -128,7 +128,8 @@ struct TaskListView: View {
             }
         } else if isEmpty {
             if !hosts.hasLoadedTasks || hosts.visibleHosts.contains(where: { $0.tasks?.isRefreshing == true }) {
-                ProgressView()
+                // Nothing's coming while this Mac's host can't run, which the window says.
+                if app.mac.launcher.problem == nil { ProgressView() }
             } else if !hosts.visibleHosts.contains(where: { $0.tasks?.providers.contains(where: \.isAvailable) == true }) {
                 ContentUnavailableView {
                     Label("No Agents Found", systemImage: "puzzlepiece.extension")

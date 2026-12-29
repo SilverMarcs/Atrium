@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<key>LSUIElement</key>
+	<true/>
+	<key>NSAppSleepDisabled</key>
+	<true/>
+	<key>NSBonjourServices</key>
+	<array>
+		<string>_atrium._tcp</string>
+	</array>
+	<key>NSMicrophoneUsageDescription</key>
+	<string>Let web pages open in Diffs use your microphone when you allow it.</string>
+	<key>NSLocalNetworkUsageDescription</key>
+	<string>Diffs connects directly to your Macs on the same network, and lets your other devices connect to this Mac, instead of going through the relay.</string>
+</dict>
+</plist>

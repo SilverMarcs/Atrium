@@ -1,6 +1,6 @@
 import Foundation
 
-/// How a client reaches one host: in process for a Mac's own host, otherwise
+/// How a client reaches one host: over XPC for a Mac's own host, otherwise
 /// directly on the local network or through the relay. A client neither knows
 /// nor cares which.
 @MainActor

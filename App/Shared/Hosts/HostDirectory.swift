@@ -123,9 +123,10 @@ final class HostDirectory {
         tasks.filter { $0.parent == nil }
     }
 
-    /// Whether every visible host has sent its tasks at least once.
+    /// Whether every visible host has sent its tasks at least once. Another
+    /// device may stay out of reach, but this Mac's own host is on its way.
     var hasLoadedTasks: Bool {
-        visibleHosts.allSatisfy { $0.tasks != nil || !$0.isConnected }
+        visibleHosts.allSatisfy { $0.tasks != nil || !($0.isConnected || $0.isLocal) }
     }
 
     /// Visible hosts that haven't sent their tasks because they aren't

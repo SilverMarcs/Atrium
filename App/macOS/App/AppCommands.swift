@@ -37,6 +37,10 @@ struct AppCommands: Commands {
             .disabled(!updater.canCheckForUpdates)
         }
 
+        CommandGroup(before: .appTermination) {
+            Button("Stop Everything and Quit…", action: app.confirmStopEverything)
+        }
+
         // Outside the main window's gate: with no window group, the File
         // menu is only there while something's in it, so it went away
         // whenever another window, or none, was the main one.
