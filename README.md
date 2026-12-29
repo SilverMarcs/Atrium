@@ -63,7 +63,7 @@ The host runs one MCP server with one set of tools, and what a caller may use de
 
 - macOS 26.0+
 
-Each provider requires its CLI to be installed separately. Codex conversations use its shared app-server and item events. Claude conversations use `--bg`, a local supervisor connection, and authenticated HTTP hooks delivered directly to Diffs. Antigravity conversations use `agy acp`, its Agent Client Protocol server, which Diffs runs as one child process for all of them; What ACP lacks, forking, rewinding, renaming and deleting conversations, Diffs asks of the server's own local language server, as Antigravity's terminal app does; side chats are forks Diffs deletes when they end. Its permission modes are the ones Antigravity's ACP server offers, plus Full Access, which runs in Antigravity's Default mode while Diffs approves every tool request.
+Each provider requires its CLI to be installed separately. Codex conversations use its shared app-server and item events. Claude conversations use `--bg`, a local supervisor connection, and authenticated HTTP hooks delivered directly to Diffs. Antigravity conversations use `agy acp`, its Agent Client Protocol server, which Diffs runs as one child process for all of them. After five minutes with nothing running, Diffs stops it to free its memory, and starts it again for the next prompt or change. What ACP lacks, forking, rewinding, renaming and deleting conversations, Diffs asks of the server's own local language server, as Antigravity's terminal app does; side chats are forks Diffs deletes when they end. Its permission modes are the ones Antigravity's ACP server offers, plus Full Access, which runs in Antigravity's Default mode while Diffs approves every tool request.
 
 ## Simulator tabs
 

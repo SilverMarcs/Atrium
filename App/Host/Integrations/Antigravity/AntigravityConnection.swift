@@ -5,7 +5,8 @@ import OSLog
 /// `agy acp`, Antigravity's Agent Client Protocol server, run as Diffs’
 /// child: JSON-RPC, one message per line, over its standard input and output.
 /// One process serves every session, and it goes when Diffs does, as its
-/// input closes.
+/// input closes. It also rests: unused for a while, it's stopped to free its
+/// memory, and starts again when it's next needed.
 @MainActor
 final class AntigravityConnection {
     /// The agent's notifications, such as `session/update`.
@@ -14,7 +15,14 @@ final class AntigravityConnection {
     var onRequest: ((_ request: AntigravityRequest) -> Void)?
     /// The process ended, with every request it hadn't answered.
     var onClose: (() -> Void)?
+    /// Whether nothing the server runs, such as a turn or a background command, would end with it.
+    var canRest: (() async -> Bool)?
     private(set) var isRunning = false
+    /// When the server was stopped for going unused, until it starts again.
+    private(set) var restingSince: Date?
+    private var lastUsed = ContinuousClock.now
+    private var resting: Task<Void, Never>?
+    private static let restDelay = Duration.seconds(5 * 60)
 
     private var process: Process?
     var serverPID: pid_t? { isRunning ? process?.processIdentifier : nil }
@@ -42,6 +50,7 @@ final class AntigravityConnection {
     /// Starts the server and introduces Diffs, unless it's running.
     func start() async throws {
         try Task.checkCancellation()
+        lastUsed = .now
         if let starting { return try await starting.value }
         if isRunning { return }
         let task = Task { try await launch() }
@@ -75,6 +84,7 @@ final class AntigravityConnection {
         self.process = process
         self.input = input.fileHandleForWriting
         isRunning = true
+        restingSince = nil
         let lines = output.fileHandleForReading.bytes.lines
         reading = Task.detached { [weak self] in
             do {
@@ -94,6 +104,26 @@ final class AntigravityConnection {
             stop()
             throw error
         }
+        restWhenUnused()
+    }
+
+    private func restWhenUnused() {
+        resting = Task { [weak self] in
+            while let self, !Task.isCancelled {
+                let used = lastUsed
+                try? await Task.sleep(until: used + Self.restDelay)
+                guard !Task.isCancelled else { return }
+                guard lastUsed == used else { continue }
+                // Used again while this was checked, it stays.
+                guard pending.isEmpty, await canRest?() == true, lastUsed == used, pending.isEmpty, !Task.isCancelled else {
+                    if lastUsed == used { lastUsed = .now }
+                    continue
+                }
+                restingSince = .now
+                end()
+                return
+            }
+        }
     }
 
     /// Sends a request and returns its result, or throws the error the agent
@@ -101,6 +131,7 @@ final class AntigravityConnection {
     @discardableResult
     func request(_ method: String, _ params: [String: Any], timeout: Duration? = .seconds(60)) async throws -> [String: Any] {
         guard let input, isRunning else { throw IntegrationError(message: "Antigravity isn’t running.") }
+        lastUsed = .now
         nextID += 1
         let id = nextID
         let line = try Self.line(["jsonrpc": "2.0", "id": id, "method": method, "params": params])
@@ -157,6 +188,11 @@ final class AntigravityConnection {
 
     /// Ends the server, which drops every session it has open.
     func stop() {
+        restingSince = nil
+        end()
+    }
+
+    private func end() {
         guard let process else { return }
         try? input?.close()
         if process.isRunning { process.terminate() }
@@ -168,6 +204,8 @@ final class AntigravityConnection {
         process = nil
         input = nil
         isRunning = false
+        resting?.cancel()
+        resting = nil
         reading?.cancel()
         reading = nil
         if let log { try? FileManager.default.removeItem(at: log) }
@@ -182,11 +220,13 @@ final class AntigravityConnection {
     }
 
     private func finish(_ id: Int, with result: Result<[String: Any], Error>) {
+        lastUsed = .now
         pending.removeValue(forKey: id)?.resume(with: result.map(Reply.init))
     }
 
     private func receive(_ data: Data) {
         guard let message = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any] else { return }
+        lastUsed = .now
         let method = message["method"] as? String
         if let method, let id = message["id"] {
             guard let encoded = try? JSONSerialization.data(withJSONObject: id, options: .fragmentsAllowed) else { return }
