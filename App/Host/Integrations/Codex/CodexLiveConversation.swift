@@ -111,7 +111,6 @@ final class CodexLiveConversation {
            // A compaction shows once it's done, which can take most of a minute.
            method != "item/started" || item["type"] as? String != "contextCompaction" {
             if var projected = CodexTranscript.displayItem(item) {
-                projected["running"] = method == "item/started"
                 // An approval may still need the proposed diff while it is pending.
                 if method == "item/started", item["type"] as? String == "fileChange" { projected["changes"] = item["changes"] }
                 else if item["type"] as? String == "fileChange" { projected["changes"] = NSNull() }

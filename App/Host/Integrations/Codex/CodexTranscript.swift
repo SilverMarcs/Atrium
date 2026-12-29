@@ -23,7 +23,7 @@ nonisolated enum CodexTranscript {
             var blocks: [TranscriptBlock] = []
             func flushAssistant() {
                 guard !blocks.isEmpty else { return }
-                messages.append(TranscriptMessage(id: "\(turnID).\(segment)", role: .assistant, blocks: blocks, activeToolKind: activeTool))
+                messages.append(TranscriptMessage(id: "\(turnID).\(segment)", role: .assistant, blocks: blocks, lastToolKind: activeTool))
                 activeTool = nil
                 blocks = []
                 segment += 1
@@ -70,10 +70,8 @@ nonisolated enum CodexTranscript {
                     blocks.append(.event(.compacted, id: id))
                 } else if toolTypes.contains(item["type"] as? String ?? "") {
                     blocks.append(.tools(count: 1, id: id))
-                    if turn["status"] as? String == "inProgress", item["running"] as? Bool == true {
+                    if turn["status"] as? String == "inProgress" {
                         activeTool = item["activityKind"] as? ToolActivity ?? ToolActivity(tool: item["type"] as? String)
-                    } else {
-                        activeTool = nil
                     }
                 }
             }
@@ -98,7 +96,6 @@ nonisolated enum CodexTranscript {
     static func displayItem(_ item: [String: Any]) -> [String: Any]? {
         guard let type = item["type"] as? String, let id = item["id"] as? String else { return nil }
         var result: [String: Any] = ["type": type, "id": id]
-        if item["status"] as? String == "inProgress" { result["running"] = true }
         if type == "commandExecution", let actions = item["commandActions"] as? [[String: Any]] {
             // Retain only the classification. Actions can duplicate entire scripts.
             switch actions.last?["type"] as? String {

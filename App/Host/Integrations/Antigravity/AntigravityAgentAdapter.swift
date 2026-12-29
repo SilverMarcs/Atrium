@@ -628,8 +628,7 @@ final class AntigravityAgentAdapter: AgentProviderAdapter {
             return try await history.subagentPage(thread.sessionID, parentID: thread.parentSessionID, before: end)
         }
         let session = try await session(of: thread)
-        return try session.conversation.page(before: end, excluding: sideChats[thread.sessionID]?.inherited ?? 0,
-                                             activeTools: session.activeToolCalls)
+        return try session.conversation.page(before: end, excluding: sideChats[thread.sessionID]?.inherited ?? 0)
     }
 
     func promptImages(of thread: AgentThread, messageID: String, only index: Int?) async throws -> [Data] {
@@ -1049,12 +1048,11 @@ final class AntigravityAgentAdapter: AgentProviderAdapter {
         case "tool_call_update":
             guard let callID = update["toolCallId"] as? String else { return }
             if Self.isDaemonToolCall(update) {
-                if session.activeToolCalls.removeValue(forKey: callID) != nil { onEvent?(.transcriptChanged(sessionID: id)) }
+                session.activeToolCalls[callID] = nil
                 return
             }
             guard Self.isTerminalToolStatus(update["status"] as? String) else { return }
             let wasActive = session.activeToolCalls.removeValue(forKey: callID) != nil
-            if wasActive { onEvent?(.transcriptChanged(sessionID: id)) }
             if session.prompts == 0, stoppedAt[id] == nil, wasActive || session.isWorkingInBackground {
                 // Wait briefly for a reactive wakeup before settling, in case the completed
                 // background tool triggers no follow-up turn.

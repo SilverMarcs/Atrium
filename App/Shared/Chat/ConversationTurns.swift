@@ -16,11 +16,10 @@ import Foundation
 struct ConversationTurns {
     private let provider: AgentProvider
     private let timings: [String: ReplyOutline.Timing]
-    private let liveStart: Date?
     let messages: [TranscriptMessage]
     /// The running turn's replies.
     let liveIDs: Set<String>
-    private let activity: ToolActivity?
+    private let activity: String?
     /// Each finished turn's replies. They're judged only once a reply of
     /// theirs shows, so an update of a long chat doesn't judge all its history.
     private let finishedTurns: [[TranscriptMessage]]
@@ -77,7 +76,6 @@ struct ConversationTurns {
                 replyTurns[replyID, default: []].append(turns.count - 1)
             }
         }
-        liveStart = isRunning ? turnStart : nil
         // A stopped or tool-only reply with nothing to display must not leave
         // an empty row (and its padding) between prompts.
         joined.removeAll { message in
@@ -91,35 +89,43 @@ struct ConversationTurns {
         finishedTurns = turns
         self.replyTurns = replyTurns
         self.replyWakes = replyWakes
-        if isRunning, pendingPrompts.isEmpty, let last = messages.last,
-           last.role == .assistant, (last.blocks.last?.toolCount ?? 0) > 0 {
-            activity = last.activeToolKind
-        } else {
-            activity = nil
+        activity = isRunning ? Self.activity(in: messages[start...]) : nil
+    }
+
+    /// What the running turn is doing: the last kind of tool it used, until it
+    /// uses another or writes its answer. Only Codex says which text that is:
+    /// under the others' it stands until the turn ends.
+    private static func activity(in turn: ArraySlice<TranscriptMessage>) -> String? {
+        let replies = turn.filter { $0.role == .assistant }
+        guard let last = replies.last?.blocks.last, last.phase != .partialAnswer, last.phase != .finalAnswer else { return nil }
+        switch replies.last(where: { $0.lastToolKind != nil })?.lastToolKind {
+        case .read: return "Reading"
+        case .edit: return "Editing"
+        case .search: return "Searching"
+        case .web: return "Searching the web"
+        case .image: return "Viewing images"
+        case .agent: return "Working with agents"
+        case .command: return "Running commands"
+        case .tool: return "Using tools"
+        // Text that may be the answer itself promises nothing after it.
+        case nil: return last.phase == .commentary || last.text == nil ? "Thinking" : nil
         }
     }
 
     enum Footer: Equatable {
-        case working(since: Date?)
+        /// Nothing has come back yet.
+        case starting
         case activity(String)
         case waiting
     }
 
-    /// Before the first reply arrives the clock sits below the prompt. Once
-    /// the reply owns it, only a current activity belongs at the bottom.
+    /// The clock starts showing with the first text or tool call, above it.
+    /// From then on the bottom says what the agent is doing.
     func footer(status: AgentThreadStatus) -> Footer? {
         guard status.isWorking else { return nil }
         if status == .waiting { return .waiting }
-        if liveIDs.isEmpty { return .working(since: liveStart) }
-        guard let activity else { return nil }
-        switch activity {
-        case .read: return .activity("Reading")
-        case .edit: return .activity("Editing")
-        case .search: return .activity("Searching")
-        case .web: return .activity("Searching the web")
-        case .image: return .activity("Viewing images")
-        case .agent: return .activity("Working with agents")
-        }
+        if liveIDs.isEmpty { return .starting }
+        return activity.map(Footer.activity)
     }
 
     /// What of `reply` sits in its steps, and where the agent woke up again.

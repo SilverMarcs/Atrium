@@ -56,7 +56,7 @@ extension AgentSimulators {
     // MARK: - Actions
 
     func perform(_ action: SimulatorAction, on udid: String, for client: UUID) async throws {
-        guard let session = await session(udid: udid) else { throw SimulatorError("This simulator is no longer on this Mac.") }
+        let session = try await openSession(udid: udid)
         switch action {
         case .boot: try await session.boot()
         case .shutDown: try await session.shutDown()
@@ -75,9 +75,15 @@ extension AgentSimulators {
         }
     }
 
+    private func openSession(udid: String) async throws -> SimulatorSession {
+        guard let session = await session(udid: udid) else { throw SimulatorError("This simulator is no longer on this Mac.") }
+        return session
+    }
+
     /// The bezels Xcode has for a simulator.
-    func chrome(of udid: String) async -> SimulatorReply {
-        guard let session = await session(udid: udid), let device = session.simDevice else { return .chrome(nil, inner: nil) }
+    func chrome(of udid: String) async throws -> SimulatorReply {
+        let session = try await openSession(udid: udid)
+        guard let device = session.simDevice else { return .chrome(nil, inner: nil) }
         return .chrome(.read(for: device, screen: session.screen.mainPointSize),
                        inner: session.device.isFoldable ? .readInner(for: device) : nil)
     }

@@ -1,5 +1,5 @@
 nonisolated extension ToolActivity {
-    init?(tool: String?) {
+    init(tool: String?, otherwise: Self = .tool) {
         switch tool {
         case "Read", "view_file", "read_file": self = .read
         case "fileChange", "Edit", "MultiEdit", "Write", "edit_file", "write_file",
@@ -8,7 +8,8 @@ nonisolated extension ToolActivity {
         case "webSearch", "WebSearch", "search_web": self = .web
         case "imageView", "view_image": self = .image
         case "subAgentActivity", "collabAgentToolCall", "Agent", "Task": self = .agent
-        default: return nil
+        case "commandExecution", "Bash", "BashOutput", "run_command": self = .command
+        default: self = otherwise
         }
     }
 }

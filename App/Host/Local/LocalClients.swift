@@ -54,11 +54,7 @@ final class LocalClients {
                     link.send(.host(.reply(id: frame.id, reply: reply)))
                 }
             case .mac(let requestID, let request):
-                if let reply = service.performNow(request, for: id) { return link.send(.reply(id: requestID, reply)) }
-                Task {
-                    let reply = await self.service.perform(request, for: id)
-                    link.send(.reply(id: requestID, reply))
-                }
+                service.perform(request, for: id) { link.send(.reply(id: requestID, $0)) }
             case .unknown:
                 break
             }

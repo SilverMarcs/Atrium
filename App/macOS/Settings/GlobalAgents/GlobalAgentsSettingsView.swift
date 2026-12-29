@@ -126,7 +126,7 @@ struct GlobalAgentsSettingsView: View {
                 LabeledContent {
                     Button("Create…") {
                         Task {
-                            if await store.make(.saveInstructions("# Global instructions\n\n")) { path.append(GlobalAgentsRoute.instructions) }
+                            if await store.make(.createInstructions) { path.append(GlobalAgentsRoute.instructions) }
                         }
                     }
                 } label: {

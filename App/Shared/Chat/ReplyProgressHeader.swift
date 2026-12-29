@@ -15,11 +15,10 @@ struct ReplyProgressHeader: View {
                 .contentShape(.rect.inset(by: -6))
             }
             .buttonStyle(.plain)
-            .font(.callout)
             .foregroundStyle(.secondary)
             .accessibilityHint("Show steps")
         } else if timing != nil {
-            label.font(.callout).foregroundStyle(.secondary)
+            label.foregroundStyle(.secondary)
         }
     }
 
@@ -37,7 +36,7 @@ struct ReplyProgressHeader: View {
     }
 }
 
-struct WorkingTime: View {
+private struct WorkingTime: View {
     let start: Date?
 
     var body: some View {

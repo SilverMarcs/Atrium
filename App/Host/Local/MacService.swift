@@ -69,52 +69,46 @@ final class MacService {
         if !was, isInFront { NotificationRouting.shared.onCameToFront(nil) }
     }
 
-    /// Does what only takes a moment, right away and so in the order it was
-    /// asked. Nil for what takes longer, which `perform` does.
-    func performNow(_ request: MacRequest, for client: UUID) -> MacReply? {
+    /// Does what only takes a moment right away, and so in the order it was
+    /// asked, and the rest on its own.
+    func perform(_ request: MacRequest, for client: UUID, reply: @escaping (MacReply) -> Void) {
         switch request {
         case .presence(let isInFront): setInFront(isInFront, client)
         case .setSettings(let settings): server.integrationSettings.values = settings
         case .restartHost: Task { lifecycle.restart() }
         case .stopEverything: Task { await lifecycle.stopEverything() }
         case .browser(let request): perform(request, for: client)
-        case .simulator(let request): return performNow(request, for: client)
+        case .simulator(let request): return perform(request, for: client, reply: reply)
         case .showHostSettings: HostMain.package.showSettings()
-        case .unknown: return .failed("This version of the background host doesn’t support that yet. Restart it in Settings → Background.")
-        case .approveAgent, .readCLI, .latestCLI, .updateCLI, .agentFiles, .openFile: return nil
+        case .approveAgent(let request, let access):
+            return later(reply) { [server] in .url(try await AgentGateway.approve(request, access: access, on: server)) }
+        case .readCLI(let provider):
+            return later(reply) { .version(try await AgentCLIInstallation.read(provider).version) }
+        case .latestCLI(let provider):
+            return later(reply) { .version(try await AgentCLIInstallation.read(provider).latestVersion()) }
+        case .updateCLI(let provider):
+            return later(reply) {
+                try await AgentCLIInstallation.read(provider).update()
+                return .version(try await AgentCLIInstallation.read(provider).version)
+            }
+        case .agentFiles(let request):
+            return later(reply) { [agentFiles] in .agentFiles(try await agentFiles.perform(request)) }
+        case .openFile(let path):
+            return later(reply) {
+                try await NSWorkspace.shared.open(URL(filePath: path), configuration: NSWorkspace.OpenConfiguration())
+                return .done
+            }
+        case .unknown:
+            return reply(.failed("This version of the background host doesn’t support that yet. Restart it in Settings → Background."))
         }
-        return .done
+        reply(.done)
     }
 
-    func perform(_ request: MacRequest, for client: UUID) async -> MacReply {
-        do {
-            // The host doesn't move to a new version halfway through an install.
-            return try await server.whileAnswering {
-                switch request {
-                case .approveAgent(let request, let access): return .url(try await AgentGateway.approve(request, access: access, on: server))
-                case .readCLI(let provider): return .version(try await AgentCLIInstallation.read(provider).version)
-                case .latestCLI(let provider): return .version(try await AgentCLIInstallation.read(provider).latestVersion())
-                case .updateCLI(let provider):
-                    try await AgentCLIInstallation.read(provider).update()
-                    return .version(try await AgentCLIInstallation.read(provider).version)
-                case .simulator(.act(let udid, let action)):
-                    try await server.simulators.perform(action, on: udid, for: client)
-                    return .done
-                case .simulator(.chrome(let udid)): return .simulator(await server.simulators.chrome(of: udid))
-                case .simulator(.appearance(let udid)):
-                    return .simulator(.appearance(await server.simulators.session(udid: udid)?.appearance()))
-                case .simulator(.hasApp(let folders)):
-                    return .simulator(.hasApp(await Task.detached { SimulatorProjects.runInSimulator(folders: folders) }.value))
-                case .agentFiles(let request): return .agentFiles(try await agentFiles.perform(request))
-                case .openFile(let path):
-                    try await NSWorkspace.shared.open(URL(filePath: path), configuration: NSWorkspace.OpenConfiguration())
-                    return .done
-                case .presence, .setSettings, .restartHost, .stopEverything, .browser, .simulator, .showHostSettings, .unknown:
-                    return .failed("That was to be done right away.")
-                }
-            }
-        } catch {
-            return .failed(error.localizedDescription)
+    /// Replies once something that takes a while is done. The host doesn't
+    /// move to a new version meanwhile, such as halfway through an install.
+    private func later(_ reply: @escaping (MacReply) -> Void, _ work: @escaping () async throws -> MacReply) {
+        Task {
+            do { reply(try await server.whileAnswering(work)) } catch { reply(.failed(error.localizedDescription)) }
         }
     }
 
@@ -168,7 +162,7 @@ final class MacService {
         }
     }
 
-    private func performNow(_ request: SimulatorRequest, for client: UUID) -> MacReply? {
+    private func perform(_ request: SimulatorRequest, for client: UUID, reply: @escaping (MacReply) -> Void) {
         let simulators = server.simulators
         switch request {
         case .show(let udid, let taskID): simulators.show(udid, in: taskID)
@@ -189,8 +183,18 @@ final class MacService {
             }
         case .unwatch(let view): simulators.unwatch(view)
         case .input(let use, let event): simulators.take(event, for: use, from: client)
-        case .act, .chrome, .appearance, .hasApp: return nil
+        case .act(let udid, let action):
+            return later(reply) {
+                try await simulators.perform(action, on: udid, for: client)
+                return .done
+            }
+        case .chrome(let udid):
+            return later(reply) { .simulator(try await simulators.chrome(of: udid)) }
+        case .appearance(let udid):
+            return later(reply) { .simulator(.appearance(await simulators.session(udid: udid)?.appearance())) }
+        case .hasApp(let folders):
+            return later(reply) { .simulator(.hasApp(await Task.detached { SimulatorProjects.runInSimulator(folders: folders) }.value)) }
         }
-        return .done
+        reply(.done)
     }
 }

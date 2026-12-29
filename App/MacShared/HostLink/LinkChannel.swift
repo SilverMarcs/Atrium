@@ -19,7 +19,8 @@ nonisolated final class LinkChannel: @unchecked Sendable {
     private let connection: xpc_connection_t
     /// Runs the callbacks, and what's sent in the order it's sent in.
     let queue: DispatchQueue
-    /// Only on `queue`.
+    /// Both only on `queue`.
+    private var isClosing = false
     private var isClosed = false
 
     private enum Key {
@@ -51,9 +52,11 @@ nonisolated final class LinkChannel: @unchecked Sendable {
 
     /// Once what's already on its way has left: closing at once can drop it,
     /// such as the reply of a host that was asked to restart. An end that
-    /// hangs may never take it, so that only waits so long.
+    /// hangs may never take it, so that only waits so long. Nothing that still
+    /// comes in is carried.
     func close() {
         queue.async { [self] in
+            isClosing = true
             xpc_connection_send_barrier(connection) { [self] in finish() }
             queue.asyncAfter(deadline: .now() + 1) { [self] in finish() }
         }
@@ -92,7 +95,7 @@ nonisolated final class LinkChannel: @unchecked Sendable {
             // nothing of what this one followed.
             return finish()
         }
-        guard !isClosed else { return }
+        guard !isClosing, !isClosed else { return }
         let reply = xpc_dictionary_create_reply(event)
         nonisolated(unsafe) let (connection, answer) = (connection, reply)
         let taken: @Sendable () -> Void = { if let answer { xpc_connection_send_message(connection, answer) } }

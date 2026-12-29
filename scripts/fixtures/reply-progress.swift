@@ -72,12 +72,14 @@ struct ReplyProgressTests {
         func turns(_ status: AgentThreadStatus = .processing) -> ConversationTurns {
             ConversationTurns(provider: .codex, messages: chat.messages, pendingPrompts: [], status: status)
         }
-        check(turns().footer(status: .processing) == .working(since: start), "Start the clock before the first reply")
+        check(turns().footer(status: .processing) == .starting, "Only a spinner before the first text or tool call")
+        chat.apply("item/completed", params: ["turnId": "t", "item": item("first", "Checking.", "commentary")])
+        check(turns().footer(status: .processing) == .activity("Thinking"), "A progress note promises more work")
         let read: [String: Any] = ["id": "r", "type": "commandExecution", "command": "cat private",
                                    "commandActions": [["type": "read", "path": "private"]]]
         chat.apply("item/started", params: ["turnId": "t", "item": read])
         let active = chat.messages
-        check(turns().outline(of: active.last!).timing == .working(since: start), "Move the same clock to the reply")
+        check(turns().outline(of: active.last!).timing == .working(since: start), "The clock starts showing with the reply")
         check(turns().footer(status: .processing) == .activity("Reading"), "Only the activity appears below")
         check(turns(.waiting).footer(status: .waiting) == .waiting, "Input supersedes activity")
         let payload = String(decoding: try JSONEncoder().encode(active), as: UTF8.self)
@@ -85,24 +87,26 @@ struct ReplyProgressTests {
         let search: [String: Any] = ["id": "g", "type": "commandExecution", "commandActions": [["type": "search"]]]
         chat.apply("item/started", params: ["turnId": "t", "item": search])
         chat.apply("item/completed", params: ["turnId": "t", "item": read])
-        check(turns().footer(status: .processing) == .activity("Searching"), "An earlier completion preserves the latest label")
-        let searching = chat.messages
         chat.apply("item/completed", params: ["turnId": "t", "item": search])
-        check(turns().footer(status: .processing) == nil, "Do not replay completed work")
-        check(WireTranscriptDelta(from: searching, to: chat.messages).upserted.count == 1, "Activity clearing reaches clients")
+        check(turns().footer(status: .processing) == .activity("Searching"), "The latest activity stands once it's done")
         chat.apply("item/started", params: ["turnId": "t", "item": ["id": "x", "type": "commandExecution", "command": "git status"]])
-        check(turns().footer(status: .processing) == nil, "Do not infer activities from shell strings")
+        check(turns().footer(status: .processing) == .activity("Running commands"), "Do not infer activities from shell strings")
         chat.apply("item/completed", params: ["turnId": "t", "item": item("note", "Checking.", "commentary")])
+        check(turns().footer(status: .processing) == .activity("Running commands"), "A progress note keeps the latest activity")
         var steer = prompt
         steer["id"] = "s"
         chat.apply("item/completed", params: ["turnId": "t", "item": steer])
+        check(turns().footer(status: .processing) == .activity("Running commands"), "A steer keeps the latest activity")
         chat.apply("item/completed", params: ["turnId": "t", "item": item("a", "Done.", "final_answer")])
+        check(turns().footer(status: .processing) == nil, "The answer has nothing below it")
         chat.apply("turn/completed", params: ["turn": ["id": "t", "status": "completed", "durationMs": 13_200]])
         let finished = turns(.idle)
         check(finished.outline(of: active.last!).timing == .worked(seconds: 13), "The first reply owns the whole turn's duration")
         check(finished.outline(of: chat.messages.last!).timing == nil, "A steer gets no extra clock")
-        check(turns().liveIDs.isEmpty && turns().footer(status: .processing) == .working(since: nil),
+        check(turns().liveIDs.isEmpty && turns().footer(status: .processing) == .starting,
               "Processing ahead of the next prompt cannot restart an old clock")
+        let newer = try JSONDecoder().decode([ToolActivity].self, from: Data(#"["read","newer"]"#.utf8))
+        check(newer == [.read, .tool], "A newer host's activity still decodes")
         let old = Data(#"{"tools":{"id":"old","count":4,"latest":{"name":"Bash","argument":"pwd"}}}"#.utf8)
         let marker = try JSONDecoder().decode(TranscriptBlock.self, from: old)
         check(marker == .tools(count: 4, id: "old"), "Old tool details decode as anonymous boundaries")
@@ -324,6 +328,20 @@ struct ReplyProgressTests {
         check(dividers(opened + updated("u3", .text("Cleaning up.", id: "u3-text"), tools("u3-tools"))) == [nil], "A finished wake without an answer shows nothing")
         check(dividers([userPrompt("p"), agent("a", [note, .report(.init(name: "Reviewer"), id: "r"), answer])], status: .processing) == [nil],
               "A report during a turn splits nothing")
+
+        // What the footer says as a subagent reports back.
+        func footer(_ messages: [TranscriptMessage]) -> ConversationTurns.Footer? {
+            ConversationTurns(provider: .claude, messages: messages.foldingReports(), pendingPrompts: [], status: .processing).footer(status: .processing)
+        }
+        var working = agent("a", [note, tools("t")])
+        working.lastToolKind = .command
+        var back = TranscriptMessage(id: "r", role: .user, blocks: [.text("Done.", id: "r-text")], isSteer: true)
+        back.relay = TranscriptRelay(kind: .results, senders: [.init(name: "Reviewer")])
+        check(footer([userPrompt("p"), working, back]) == .activity("Running commands"), "A report keeps the latest activity")
+        check(footer([userPrompt("p"), working, back, agent("b", [answer])]) == .activity("Running commands"),
+              "So does text after it, which Claude never calls its answer")
+        back.isSteer = false
+        check(footer(previous + [back]) == .activity("Thinking"), "A report that wakes the agent promises more work")
         let reported = agent("a", [note, .report(.init(name: "Reviewer"), id: "r"), answer])
         check(reply(reported, streaming: true).text == "Checking the build.\n\nBuild passes.", "Live reports leave notes intact")
         let chart = TranscriptBlock.page(pageBlocks[0].page!, id: "chart")

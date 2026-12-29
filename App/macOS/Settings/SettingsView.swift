@@ -108,8 +108,8 @@ struct SettingsView: View {
         }
         .navigationSplitViewStyle(.balanced)
         .background(SettingsWindowConfigurator())
-        .sheet(item: $globalAgents.pendingConflict) { conflict in
-            ProviderLinkConflictSheet(store: globalAgents, conflict: conflict)
+        .sheet(item: $globalAgents.pendingConflict) { link in
+            ProviderLinkConflictSheet(store: globalAgents, link: link)
         }
         .alert("Skills & Rules", isPresented: Binding(
             get: { globalAgents.actionError != nil },

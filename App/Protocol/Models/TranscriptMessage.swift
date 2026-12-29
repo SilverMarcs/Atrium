@@ -19,7 +19,7 @@ nonisolated struct TranscriptMessage: Codable, Sendable, Hashable, Identifiable 
     mutating func appendReply(_ other: Self) {
         blocks += other.blocks
         turnEndedAt = other.turnEndedAt
-        activeToolKind = other.activeToolKind
+        lastToolKind = other.lastToolKind ?? lastToolKind
         if let sizes = other.mediaSizes {
             mediaSizes = (mediaSizes ?? [:]).merging(sizes) { _, new in new }
         }
@@ -49,8 +49,9 @@ nonisolated struct TranscriptMessage: Codable, Sendable, Hashable, Identifiable 
     /// start and the final reply carries the end, even across a steer.
     var turnStartedAt: Date?
     var turnEndedAt: Date?
-    /// Only a currently running tool can describe what the agent is doing.
-    var activeToolKind: ToolActivity?
+    /// The kind of tool the agent used last, while its turn runs. It stands until
+    /// the next one: calls often finish too fast to see.
+    var lastToolKind: ToolActivity?
 
     /// Whether a turn starts here: at a prompt that isn't a steer, or at a
     /// reply the agent woke up to without one.

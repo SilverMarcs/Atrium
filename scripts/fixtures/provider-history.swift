@@ -155,11 +155,11 @@ enum ProviderHistoryTests {
         let transcript = ClaudeLiveTranscript(history: HistoryPage(messages: []))
         transcript.prompt("Review", id: "p")
         transcript.tool(["tool_name": "Read", "tool_use_id": "r", "tool_input": ["file_path": "private"]])
-        precondition(transcript.messages.last?.activeToolKind == .read)
+        precondition(transcript.messages.last?.lastToolKind == .read)
         transcript.tool(["tool_name": "Edit", "tool_use_id": "e"])
-        precondition(!transcript.toolFinished("r") && transcript.messages.last?.activeToolKind == .edit)
-        precondition(transcript.toolFinished("e") && transcript.messages.last?.activeToolKind == nil)
+        precondition(transcript.messages.last?.lastToolKind == .edit)
         transcript.finish("Done")
+        precondition(transcript.messages.last?.lastToolKind == nil)
         precondition(transcript.messages.first?.turnStartedAt != nil && transcript.messages.last?.turnEndedAt != nil)
         let saved = ClaudeTranscript.messages(fromLines: [
             #"{"type":"user","uuid":"u","timestamp":"2026-06-07T10:00:00.000Z","message":{"content":"Review"}}"#,
@@ -212,13 +212,13 @@ enum ProviderHistoryTests {
         for (id, name, kind, activity) in [("a", "search_web", "search", ToolActivity.web),
                                            ("b", "view_image", "read", .image), ("c", "unknown", "edit", .edit)] {
             precondition(live.apply(["sessionUpdate": "tool_call", "toolCallId": id, "name": name, "kind": kind]))
-            let active = try live.page(before: nil, excluding: 0, activeTools: [id: false])
-            precondition(active.messages.last?.activeToolKind == activity)
+            let active = try live.page(before: nil, excluding: 0)
+            precondition(active.messages.last?.lastToolKind == activity)
         }
         live.finish()
         let settled = try live.page(before: nil, excluding: 0)
         precondition(settled.messages.first?.turnStartedAt == start && settled.messages.last?.turnEndedAt != nil)
-        precondition(settled.messages.last?.activeToolKind == nil)
+        precondition(settled.messages.last?.lastToolKind == nil)
         precondition(live.apply(["sessionUpdate": "agent_message_chunk", "content": ["type": "text", "text": "Awake"]]))
         let resumed = try live.page(before: nil, excluding: 0)
         precondition(resumed.messages.first?.turnStartedAt == nil && resumed.messages.last?.turnEndedAt == nil)

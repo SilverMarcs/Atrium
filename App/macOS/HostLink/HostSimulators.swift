@@ -100,13 +100,9 @@ final class HostSimulators {
     }
 
     func loadDrawing(of udid: String) async {
-        guard drawings[udid] == nil else { return }
-        do {
-            guard case .simulator(.chrome(let chrome, let inner))? = try await host?.perform(.simulator(.chrome(udid: udid))) else { return }
-            drawings[udid] = SimulatorDrawing.Set(chrome, inner: inner)
-        } catch HostClientError.rejected {
-            drawings[udid] = SimulatorDrawing.Set(nil, inner: nil)
-        } catch {}
+        guard drawings[udid] == nil,
+              case .simulator(.chrome(let chrome, let inner))? = try? await host?.perform(.simulator(.chrome(udid: udid))) else { return }
+        drawings[udid] = SimulatorDrawing.Set(chrome, inner: inner)
     }
 
     // MARK: - Pictures

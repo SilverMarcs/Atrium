@@ -23,6 +23,8 @@ struct AgentFilesTests {
         files = try await store.perform(.saveInstructions("# Rules\n"))
         check(files.instructions?.text == "# Rules\n" && text("dotfiles/AGENTS.md") == "# Rules\n", "saves where the link goes")
         check(isLink(".agents/AGENTS.md"), "the link stays")
+        files = try await store.perform(.createInstructions)
+        check(files.instructions?.text == "# Rules\n", "creating leaves what's there")
 
         // Skills.
         files = try await store.perform(.createSkill(name: "Swift Testing", description: ""))
@@ -82,6 +84,7 @@ struct AgentFilesTests {
         try Data([0xFF, 0xFE, 0xFF]).write(to: url("dotfiles/AGENTS.md"))
         try write("more", ".gemini/GEMINI.md")
         await fails("Couldn’t link") { try await store.perform(.replace(target(.antigravity, .instructions), .mergeAndLink)) }
+        await fails("Couldn’t create") { try await store.perform(.createInstructions) }
         check(try Data(contentsOf: url("dotfiles/AGENTS.md")).count == 3 && text(".gemini/GEMINI.md") == "more", "keeps both files")
 
         // Over the link, from a host that knows a provider this app doesn't.

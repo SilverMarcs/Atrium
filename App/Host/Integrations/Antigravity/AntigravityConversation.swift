@@ -12,7 +12,7 @@ nonisolated struct AntigravityConversation {
 
     private enum Part {
         case text(String)
-        case tool(id: String, activity: ToolActivity?)
+        case tool(ToolActivity)
         /// A page shown with Diffs’ `show_page` tool.
         case page(TranscriptBlock)
         /// The turn was stopped, which a replay doesn't tell.
@@ -72,13 +72,13 @@ nonisolated struct AntigravityConversation {
         }
     }
 
-    func page(before end: Int?, excluding inherited: Int, activeTools: [String: Bool] = [:]) throws -> HistoryPage {
+    func page(before end: Int?, excluding inherited: Int) throws -> HistoryPage {
         let end = min(end ?? count, count)
         guard end > inherited else { return HistoryPage(messages: []) }
         var rows: [TranscriptMessage] = []
         var position = end
         if end > archivedCount {
-            rows = rendered(entries.prefix(end - archivedCount), activeTools: activeTools)
+            rows = rendered(entries.prefix(end - archivedCount))
             position = archivedCount
         }
         var upper = archivedCount
@@ -102,7 +102,7 @@ nonisolated struct AntigravityConversation {
         return HistoryPage(messages: rows, before: end - rows.count > inherited ? .antigravity(end - rows.count) : nil)
     }
 
-    private func rendered(_ entries: ArraySlice<Entry>, activeTools: [String: Bool] = [:]) -> [TranscriptMessage] {
+    private func rendered(_ entries: ArraySlice<Entry>) -> [TranscriptMessage] {
         var messages: [TranscriptMessage] = []
         var ordinal = archivedPrompts
         for entry in entries {
@@ -120,14 +120,14 @@ nonisolated struct AntigravityConversation {
                 for (index, part) in parts.enumerated() {
                     switch part {
                     case .text(let text): blocks.append(.text(text, id: "\(id).\(index)"))
-                    case .tool(let toolID, let kind):
+                    case .tool(let kind):
                         blocks.append(.tools(count: 1, id: "\(id).\(index)"))
-                        activity = activeTools[toolID] == nil ? nil : kind
+                        if endedAt == nil { activity = kind }
                     case .page(let page): blocks.append(page)
                     case .stopped: blocks.append(.event(.stopped, id: "\(id).\(index)"))
                     }
                 }
-                messages.append(TranscriptMessage(id: id, role: .assistant, blocks: blocks, turnEndedAt: endedAt, activeToolKind: activity))
+                messages.append(TranscriptMessage(id: id, role: .assistant, blocks: blocks, turnEndedAt: endedAt, lastToolKind: activity))
             }
         }
         return messages
@@ -207,14 +207,14 @@ nonisolated struct AntigravityConversation {
                 appendToReply { $0.append(.page(page)) }
                 return true
             }
-            let kind: ToolActivity? = switch update["kind"] as? String {
+            let kind: ToolActivity = switch update["kind"] as? String {
             case "read": .read
             case "edit", "move", "delete": .edit
             case "search": .search
-            default: nil
+            case "execute": .command
+            default: .tool
             }
-            let activity = ToolActivity(tool: update["name"] as? String) ?? kind
-            appendToReply { $0.append(.tool(id: id, activity: activity)) }
+            appendToReply { $0.append(.tool(ToolActivity(tool: update["name"] as? String, otherwise: kind))) }
             return true
         default:
             return false

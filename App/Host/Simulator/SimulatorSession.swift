@@ -12,12 +12,8 @@ final class SimulatorSession {
     let udid: String
     private(set) var device: SimulatorDevice
     /// How far the device is turned clockwise, in quarter turns.
-    private(set) var quarterTurns = 0 {
-        didSet { if quarterTurns != oldValue, !isAdoptingTurns { onTurn?(quarterTurns) } }
-    }
     /// Diffs turned it: the device doesn't say.
-    @ObservationIgnored var onTurn: ((Int) -> Void)?
-    @ObservationIgnored private var isAdoptingTurns = false
+    private(set) var quarterTurns = 0
     /// A foldable shows its inner screen, lit while it's open, rather than its cover.
     private(set) var showsInnerScreen = false
     /// Whether Diffs is booting or shutting it down.
@@ -32,7 +28,7 @@ final class SimulatorSession {
     var appleInput: SimulatorInput? { input as? SimulatorInput }
     var android: AndroidEmulator? { input as? AndroidEmulator }
     /// ADB's connection to it, while Android runs.
-    @ObservationIgnored private(set) var connection: AndroidConnection?
+    var connection: AndroidConnection? { android?.device }
     /// CoreSimulator's `SimDevice`, which the screen, input and accessibility reads go through.
     @ObservationIgnored nonisolated(unsafe) let simDevice: NSObject?
     @ObservationIgnored private var notificationID: UInt?
@@ -44,7 +40,6 @@ final class SimulatorSession {
     init(android device: SimulatorDevice, connection: AndroidConnection?) {
         udid = device.udid
         self.device = device
-        self.connection = connection
         simDevice = nil
         let emulator = AndroidEmulator()
         input = emulator
@@ -59,7 +54,6 @@ final class SimulatorSession {
     }
 
     private func attach(_ connection: AndroidConnection?) {
-        self.connection = connection
         device = SimulatorDevice(avd: device.name, isRunning: connection != nil)
         lastOutline = nil
         screen.attach(connection)
@@ -88,10 +82,7 @@ final class SimulatorSession {
         unwatchState()
         recording?.interrupt()
         // Whatever uses the simulator next expects it upright.
-        if quarterTurns != 0 {
-            appleInput?.rotate(to: .portrait)
-            onTurn?(0)
-        }
+        if quarterTurns != 0 { appleInput?.rotate(to: .portrait) }
     }
 
     var isBooted: Bool { device.state == .booted }
@@ -204,8 +195,6 @@ final class SimulatorSession {
     /// Takes in a turn the device has already made.
     func adopt(quarterTurns: Int) {
         guard quarterTurns != self.quarterTurns, android == nil else { return }
-        isAdoptingTurns = true
-        defer { isAdoptingTurns = false }
         self.quarterTurns = quarterTurns
         lastOutline = nil
     }

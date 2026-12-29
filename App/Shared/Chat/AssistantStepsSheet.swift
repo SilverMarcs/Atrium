@@ -7,16 +7,12 @@ struct AssistantStepsSheet: View {
 
     var body: some View {
         NavigationStack {
-            List(steps) { step in
-                if let text = step.text {
-                    MarkdownText(text: text)
-                        #if os(iOS)
-                        .listRowSeparator(.hidden, edges: .top)
-                        .listRowSeparator(.visible, edges: .bottom)
-                        #endif
-                }
+            ScrollView {
+                // One document, as in the reply, so text selects across notes.
+                MarkdownText(text: steps.compactMap(\.text).joined(separator: "\n\n"))
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .scenePadding()
             }
-            .listStyle(.inset)
             .navigationTitle("Steps")
             #if os(iOS)
             .toolbarTitleDisplayMode(.inline)

@@ -6,8 +6,12 @@ struct TaskChatStatusFooter: View {
 
     var body: some View {
         switch footer {
-        case .working(let start):
-            WorkingTime(start: start).font(.callout).foregroundStyle(.secondary)
+        case .starting:
+            ProgressView()
+                #if os(macOS)
+                .controlSize(.small)
+                #endif
+                .accessibilityLabel("In progress")
         case .waiting:
             Label("Needs input", systemImage: "questionmark.bubble")
                 .font(.callout)

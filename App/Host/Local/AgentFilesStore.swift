@@ -43,6 +43,12 @@ actor AgentFilesStore {
     func perform(_ request: AgentFilesRequest) throws -> AgentFiles {
         switch request {
         case .read: break
+        case .createInstructions:
+            try doing("create AGENTS.md") {
+                try ensureSourceExists(for: .instructions)
+                // One that's there but can't be read shows as missing.
+                _ = try String(contentsOf: instructionsURL, encoding: .utf8)
+            }
         case .saveInstructions(let text): try saveInstructions(text)
         case .createSkill(let name, let description): try createSkill(name: name, description: description)
         case .saveSkillFile(let skill, let relativePath, let content):

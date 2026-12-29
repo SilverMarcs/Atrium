@@ -17,6 +17,8 @@ final class SimulatorTab {
     /// Which simulator, by UDID; nil in a tab just opened, until one's chosen.
     var udid: String?
     var zoom = Zoom.fit
+    /// Something the user asked of the simulator that failed, for an alert.
+    var problem: SimulatorProblem?
     /// How big the device shows now, fitted or not, for zooming from there.
     @ObservationIgnored var shownScale: CGFloat = 1
     @ObservationIgnored private weak var simulators: HostSimulators?
@@ -82,8 +84,17 @@ final class SimulatorTab {
         if let use { simulators?.send(.input(use, event)) }
     }
 
-    func perform(_ action: SimulatorAction) async throws {
-        if let udid { try await simulators?.perform(action, on: udid) }
+    /// Does something to the simulator, or shows an alert with `failure` as its title.
+    func run(_ failure: String, _ action: SimulatorAction) {
+        guard let udid else { return }
+        Task {
+            do { try await simulators?.perform(action, on: udid) } catch { problem = SimulatorProblem(failure, error) }
+        }
+    }
+
+    /// The same, once the user takes it from the agent if it's using it.
+    func act(_ failure: String, _ action: SimulatorAction) {
+        userActs { [weak self] in self?.run(failure, action) }
     }
 
     /// Does what the user asked of the simulator, such as going home or

@@ -7,17 +7,16 @@ struct SimulatorTabView: View {
     let tab: SimulatorTab
     @Environment(AppModel.self) private var app
     @AppStorage(SimulatorTabView.bezelKey) private var showsBezel = true
-    @State private var problem: SimulatorProblem?
 
     static let bezelKey = "simulator.showsBezel"
 
     var body: some View {
         content
             .frame(maxWidth: .infinity, maxHeight: .infinity)
-            .alert(problem?.title ?? "", isPresented: Binding { problem != nil } set: { if !$0 { problem = nil } }) {
-                Button("OK") { problem = nil }
+            .alert(tab.problem?.title ?? "", isPresented: Binding { tab.problem != nil } set: { if !$0 { tab.problem = nil } }) {
+                Button("OK") { tab.problem = nil }
             } message: {
-                Text(problem?.message ?? "")
+                Text(tab.problem?.message ?? "")
             }
             // Keeps the picker's list and the simulator's state current while the tab shows.
             .task(id: SimulatorNeeded(udid: tab.udid, isReady: app.simulators.isReady, isOpen: tab.simulator != nil)) {
@@ -28,6 +27,9 @@ struct SimulatorTabView: View {
                 }
             }
     }
+
+    /// The host just started and hasn't listed any yet, so the tab's may still be there.
+    private var isListing: Bool { tab.udid != nil && app.simulators.devices.isEmpty && app.simulators.androidProblem == nil }
 
     @ViewBuilder
     private var content: some View {
@@ -46,9 +48,9 @@ struct SimulatorTabView: View {
             // The controls sit right below the device, the two kept together in the middle.
             VStack(spacing: 0) {
                 screen(simulator, in: drawing)
-                SimulatorControls(tab: tab, simulator: simulator) { problem = SimulatorProblem($0, $1) }
+                SimulatorControls(tab: tab, simulator: simulator)
             }
-        } else if !app.simulators.isReady || tab.device != nil {
+        } else if !app.simulators.isReady || tab.device != nil || isListing {
             // On its way from the host.
             ProgressView().controlSize(.small)
         } else {
@@ -97,7 +99,7 @@ struct SimulatorTabView: View {
                     } description: {
                         Text(error)
                     } actions: {
-                        Button("Retry") { Task { try? await tab.perform(.reconnect) } }
+                        Button("Retry") { tab.run("Couldn't Reconnect", .reconnect) }
                     }
                 } else if !simulator.isBooted {
                     ContentUnavailableView {
@@ -107,11 +109,7 @@ struct SimulatorTabView: View {
                              ? "Starting…" : "\(simulator.device.runtime) · \(simulator.device.state.title)")
                     } actions: {
                         if simulator.device.state == .shutdown {
-                            Button("Boot") {
-                                Task {
-                                    do { try await tab.perform(.boot) } catch { problem = SimulatorProblem("Couldn't Boot", error) }
-                                }
-                            }
+                            Button("Boot") { tab.run("Couldn't Boot", .boot) }
                             .disabled(simulator.isChangingPower)
                         } else {
                             ProgressView().controlSize(.small)
@@ -151,7 +149,6 @@ struct SimulatorProblem {
 struct SimulatorControls: View {
     let tab: SimulatorTab
     let simulator: SimulatorState
-    let report: (String, any Error) -> Void
     @Environment(AppModel.self) private var app
 
     private var isRecording: Bool { simulator.isRecording }
@@ -162,14 +159,14 @@ struct SimulatorControls: View {
             HStack(spacing: 8) {
                 group {
                     if simulator.device.isAndroid {
-                        control("Back", "chevron.left") { perform(.navigate(.back)) }
+                        control("Back", "chevron.left") { tab.act("Couldn't Go Back", .navigate(.back)) }
                     }
                     control("Home (⇧⌘H)", "house") { tab.userActs { tab.send(.press(.home)) } }
                     if simulator.device.isAndroid {
-                        control("Recents", "square.on.square") { perform(.navigate(.recents)) }
+                        control("Recents", "square.on.square") { tab.act("Couldn't Show Recents", .navigate(.recents)) }
                         divider
                     }
-                    control("Save Screenshot to Desktop", "camera.viewfinder") { run("Couldn't Save the Screenshot", .saveScreenshot) }
+                    control("Save Screenshot to Desktop", "camera.viewfinder") { tab.run("Couldn't Save the Screenshot", .saveScreenshot) }
                     control(!isRecording ? "Record Screen" : isAgentRecording ? "Stop the Agent's Recording" : "Stop Recording and Save to Desktop",
                             isRecording ? "stop.circle.fill" : "record.circle", tint: isRecording ? .red : nil) {
                         toggleRecording()
@@ -179,13 +176,13 @@ struct SimulatorControls: View {
                 group {
                     // Device Hub's rotate symbol turns clockwise: this one mirrored.
                     control("Rotate (⌘→)", "rectangle.portrait.rotate", mirrored: true) {
-                        perform(.rotate(clockwise: true))
+                        tab.act("Couldn't Rotate", .rotate(clockwise: true))
                     }
                     if simulator.device.isFoldable {
                         divider
                         ForEach(SimulatorFoldPose.allCases, id: \.self) { pose in
                             control(pose.title, pose.symbol, tint: simulator.foldPose == pose ? .accentColor : nil) {
-                                perform(.fold(pose))
+                                tab.act("Couldn't Fold", .fold(pose))
                             }
                         }
                     }
@@ -193,7 +190,7 @@ struct SimulatorControls: View {
                 .disabled(!simulator.isBooted)
                 // Boots it, among the rest, so it's there while it's shut down too.
                 group {
-                    SimulatorMoreMenu(tab: tab, report: report)
+                    SimulatorMoreMenu(tab: tab)
                 }
             }
         }
@@ -227,18 +224,7 @@ struct SimulatorControls: View {
         if isRecording {
             app.simulators.send(.stopRecording(udid: simulator.device.udid))
         } else {
-            run("Couldn't Record", .startRecording)
-        }
-    }
-
-    /// Does what the user asked of the simulator, once they take it from the agent if it's using it.
-    private func perform(_ action: SimulatorAction) {
-        tab.userActs { Task { try? await tab.perform(action) } }
-    }
-
-    private func run(_ title: String, _ action: SimulatorAction) {
-        Task {
-            do { try await tab.perform(action) } catch { report(title, error) }
+            tab.run("Couldn't Record", .startRecording)
         }
     }
 }
@@ -345,7 +331,6 @@ struct SimulatorToolbarPicker: View {
 /// The simulator's settings and less used buttons, in an island of its own after its controls.
 struct SimulatorMoreMenu: View {
     let tab: SimulatorTab
-    let report: (String, any Error) -> Void
     @AppStorage(SimulatorTabView.bezelKey) private var showsBezel = true
     @State private var appearance: String?
     @State private var askingForURL = false
@@ -372,7 +357,7 @@ struct SimulatorMoreMenu: View {
         }
         .alert("Open URL", isPresented: $askingForURL) {
             TextField("https://… or myapp://", text: $url)
-            Button("Open") { act("Couldn't Open the URL", .open(url: url)) }
+            Button("Open") { tab.act("Couldn't Open the URL", .open(url: url)) }
             Button("Cancel", role: .cancel) {}
         }
     }
@@ -385,7 +370,7 @@ struct SimulatorMoreMenu: View {
             } set: { value in
                 tab.userActs {
                     appearance = value
-                    run("Couldn't Change the Appearance", .setAppearance(value))
+                    tab.run("Couldn't Change the Appearance", .setAppearance(value))
                 }
             }) {
                 Label("Light", systemImage: "sun.max").tag("light")
@@ -393,11 +378,11 @@ struct SimulatorMoreMenu: View {
             }
             .pickerStyle(.inline)
 
-            Button("Rotate Left", systemImage: "rotate.left") { act("Couldn't Rotate", .rotate(clockwise: false)) }
-            Button("Rotate Right", systemImage: "rotate.right") { act("Couldn't Rotate", .rotate(clockwise: true)) }
+            Button("Rotate Left", systemImage: "rotate.left") { tab.act("Couldn't Rotate", .rotate(clockwise: false)) }
+            Button("Rotate Right", systemImage: "rotate.right") { tab.act("Couldn't Rotate", .rotate(clockwise: true)) }
             Button("Open URL…", systemImage: "link") { askingForURL = true }
             Button("Paste Mac Clipboard", systemImage: "doc.on.clipboard") {
-                if let text = NSPasteboard.general.string(forType: .string) { act("Couldn't Paste", .setClipboard(text)) }
+                if let text = NSPasteboard.general.string(forType: .string) { tab.act("Couldn't Paste", .setClipboard(text)) }
             }
 
             Section("Buttons") {
@@ -416,23 +401,12 @@ struct SimulatorMoreMenu: View {
             Toggle("Show Bezel", systemImage: "iphone", isOn: $showsBezel)
             if let simulator {
                 if simulator.isBooted {
-                    Button("Shut Down", systemImage: "power") { act("Couldn't Shut Down", .shutDown) }
+                    Button("Shut Down", systemImage: "power") { tab.act("Couldn't Shut Down", .shutDown) }
                 } else if simulator.device.state == .shutdown {
-                    Button("Boot", systemImage: "power") { run("Couldn't Boot", .boot) }
+                    Button("Boot", systemImage: "power") { tab.run("Couldn't Boot", .boot) }
                 }
             }
         }
         .labelStyle(.titleAndIcon)
-    }
-
-    private func run(_ title: String, _ action: SimulatorAction) {
-        Task {
-            do { try await tab.perform(action) } catch { report(title, error) }
-        }
-    }
-
-    /// Runs what the user asked of the simulator, once they take it from the agent if it's using it.
-    private func act(_ title: String, _ action: SimulatorAction) {
-        tab.userActs { run(title, action) }
     }
 }

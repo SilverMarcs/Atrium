@@ -22,8 +22,11 @@ final class AgentSimulators {
     @ObservationIgnored private var connections: [String: AndroidConnection] = [:]
     @ObservationIgnored private var listing: Task<Void, Never>?
     private(set) var sessions: [String: SimulatorSession] = [:]
-    /// How far each simulator is turned, which the device doesn't say.
-    private var quarterTurns: [String: Int] = [:]
+    /// How far simulators with no session yet are turned, which the device doesn't say.
+    private var turnsBeforeSession: [String: Int] = [:]
+    private var quarterTurns: [String: Int] {
+        sessions.mapValues(\.quarterTurns).filter { $0.value != 0 }.merging(turnsBeforeSession) { open, _ in open }
+    }
 
     /// The simulators each chat shows, by UDID, in the order they joined it.
     private(set) var shown: [String: [String]] = [:]
@@ -123,8 +126,7 @@ final class AgentSimulators {
             session = SimulatorSession(apple: apple)
         }
         releaseUnused()
-        session.adopt(quarterTurns: quarterTurns[udid] ?? 0)
-        session.onTurn = { [weak self] in self?.quarterTurns[udid] = $0 == 0 ? nil : $0 }
+        session.adopt(quarterTurns: turnsBeforeSession.removeValue(forKey: udid) ?? 0)
         sessions[udid] = session
         feedWatches(of: session)
         return session
@@ -142,8 +144,8 @@ final class AgentSimulators {
 
     /// Someone else turned a simulator: an app up to 1.4.3, or the host before this one.
     func turned(_ udid: String, to turns: Int) {
-        quarterTurns[udid] = turns == 0 ? nil : turns
-        sessions[udid]?.adopt(quarterTurns: turns)
+        if let session = sessions[udid] { return session.adopt(quarterTurns: turns) }
+        turnsBeforeSession[udid] = turns == 0 ? nil : turns
     }
 
     // MARK: - Showing
@@ -203,7 +205,7 @@ final class AgentSimulators {
             // The user's recording has nothing left to stop it.
             if let session = sessions[udid], session.isRecording, session.recordingChat == nil { await session.stopRecording() }
             // One turned by an app up to 1.4.3 has no session yet, and turns upright as its session goes.
-            if quarterTurns[udid] != nil { _ = await session(udid: udid) }
+            if turnsBeforeSession[udid] != nil { _ = await session(udid: udid) }
             releaseUnused()
         }
     }

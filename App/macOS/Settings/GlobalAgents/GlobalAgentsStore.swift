@@ -5,18 +5,14 @@ import Observation
 @MainActor
 @Observable
 final class GlobalAgentsStore {
-    struct LinkConflict: Identifiable, Equatable {
-        let id = UUID()
-        let link: AgentFiles.Link
-    }
-
     /// Providers installed on this Mac; only these get link rows, counts and bulk links.
     var installedProviders: [AgentProvider] = []
     /// The files as last read; nil until the host has.
     private(set) var files: AgentFiles?
     /// Why the host couldn't read them, such as one that's too old to.
     private(set) var readError: String?
-    var pendingConflict: LinkConflict?
+    /// A link to make once the user has said what to do with what's in the way.
+    var pendingConflict: AgentFiles.Link?
     var actionError: String?
 
     @ObservationIgnored private let mac: MacHost
@@ -55,7 +51,7 @@ final class GlobalAgentsStore {
         if link.status.isSafeToLink {
             change(.link([link.target]))
         } else if !link.status.isReady {
-            pendingConflict = LinkConflict(link: link)
+            pendingConflict = link
         }
     }
 
@@ -63,9 +59,9 @@ final class GlobalAgentsStore {
         change(.link(installedLinks.filter(\.status.isSafeToLink).map(\.target)))
     }
 
-    func resolveConflict(_ conflict: LinkConflict, strategy: AgentFilesRequest.ConflictStrategy) {
+    func resolveConflict(_ link: AgentFiles.Link, strategy: AgentFilesRequest.ConflictStrategy) {
         pendingConflict = nil
-        change(.replace(conflict.link.target, strategy))
+        change(.replace(link.target, strategy))
     }
 
     func unlink(_ link: AgentFiles.Link) {

@@ -113,7 +113,7 @@ struct SimulatorChecks {
         precondition(pictures > 6, "Only \(pictures) pictures came of a swipe")
         precondition(host.held[client]?[id]?.releases.count == 1)
 
-        guard case .chrome(let chrome, _) = await host.chrome(of: id) else { fatalError() }
+        guard case .chrome(let chrome, _) = try await host.chrome(of: id) else { fatalError() }
         if let chrome {
             precondition(NSImage(data: chrome.bodyImage)?.size == chrome.body.size && chrome.screen.size == session.screen.mainPointSize)
         }
@@ -121,6 +121,14 @@ struct SimulatorChecks {
         try await host.perform(.rotate(clockwise: true), on: id, for: client)
         if !session.device.isAndroid {
             precondition(host.state.library?.open[id]?.screenTurns == 1 && size == session.state.pointSize)
+            // The next host takes the turn on, before and after it opens the simulator.
+            let defaults = UserDefaults(suiteName: "diffs-simulators-check")!
+            defer { defaults.removePersistentDomain(forName: "diffs-simulators-check") }
+            host.keep(forNextHost: true, in: defaults)
+            let next = AgentSimulators(defaults: defaults)
+            precondition(host.state.quarterTurns == [id: 1] && next.state.quarterTurns == [id: 1])
+            let reopened = await next.session(udid: id)
+            precondition(reopened?.quarterTurns == 1 && next.state.quarterTurns == [id: 1])
         }
         try await host.perform(.rotate(clockwise: false), on: id, for: client)
         try await host.perform(.setClipboard("Diffs check"), on: id, for: client)

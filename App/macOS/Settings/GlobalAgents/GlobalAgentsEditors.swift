@@ -302,7 +302,7 @@ private struct SettingsDocumentEditor: NSViewRepresentable {
 /// Safe conflict prompt when a provider path already holds a real file, folder, or other symlink.
 struct ProviderLinkConflictSheet: View {
     let store: GlobalAgentsStore
-    let conflict: GlobalAgentsStore.LinkConflict
+    let link: AgentFiles.Link
     @Environment(\.dismiss) private var dismiss
 
     var body: some View {
@@ -314,16 +314,16 @@ struct ProviderLinkConflictSheet: View {
                     .padding(.top, 2)
 
                 VStack(alignment: .leading, spacing: 4) {
-                    Text("\(conflict.link.displayProviderPath) already exists")
+                    Text("\(link.displayProviderPath) already exists")
                         .font(.headline)
-                    Text("\(conflict.link.target.provider.name) currently has its own \(conflict.link.target.kind == .instructions ? "instructions file" : "skills folder"). Choose how to link it to \(conflict.link.displaySourcePath).")
+                    Text("\(link.target.provider.name) currently has its own \(link.target.kind == .instructions ? "instructions file" : "skills folder"). Choose how to link it to \(link.displaySourcePath).")
                         .font(.subheadline)
                         .foregroundStyle(.secondary)
                         .fixedSize(horizontal: false, vertical: true)
                 }
             }
 
-            switch conflict.link.status {
+            switch link.status {
             case .existingFile(let lines, let preview):
                 VStack(alignment: .leading, spacing: 6) {
                     HStack {
@@ -349,7 +349,7 @@ struct ProviderLinkConflictSheet: View {
 
             case .existingFolder(let itemNames):
                 VStack(alignment: .leading, spacing: 6) {
-                    Text("Existing items in \(conflict.link.displayProviderPath)")
+                    Text("Existing items in \(link.displayProviderPath)")
                         .font(.caption.weight(.medium))
                         .foregroundStyle(.secondary)
                     ScrollView {
@@ -392,7 +392,7 @@ struct ProviderLinkConflictSheet: View {
 
             HStack {
                 Button("Copy ln -s") {
-                    store.copySymlinkCommand(for: conflict.link)
+                    store.copySymlinkCommand(for: link)
                     dismiss()
                 }
 
@@ -403,15 +403,15 @@ struct ProviderLinkConflictSheet: View {
                 }
 
                 Button("Back Up & Link") {
-                    store.resolveConflict(conflict, strategy: .backupAndLink)
+                    store.resolveConflict(link, strategy: .backupAndLink)
                     dismiss()
                 }
 
-                if case .otherSymlink = conflict.link.status {
+                if case .otherSymlink = link.status {
                     // Only backup & link applies for foreign symlinks.
                 } else {
-                    Button(conflict.link.target.kind == .instructions ? "Merge & Link" : "Move Skills & Link") {
-                        store.resolveConflict(conflict, strategy: .mergeAndLink)
+                    Button(link.target.kind == .instructions ? "Merge & Link" : "Move Skills & Link") {
+                        store.resolveConflict(link, strategy: .mergeAndLink)
                         dismiss()
                     }
                     .buttonStyle(.borderedProminent)

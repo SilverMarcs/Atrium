@@ -122,7 +122,9 @@ nonisolated enum AgentFilesRequest: Codable, Sendable {
     }
 
     case read
-    /// Creates `AGENTS.md` or replaces its text.
+    /// Creates `AGENTS.md`, leaving one that's there as it is.
+    case createInstructions
+    /// Replaces the text of `AGENTS.md`.
     case saveInstructions(String)
     case createSkill(name: String, description: String)
     case saveSkillFile(skill: String, relativePath: String, content: String)

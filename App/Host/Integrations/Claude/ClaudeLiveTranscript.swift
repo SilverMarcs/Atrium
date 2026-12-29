@@ -45,14 +45,8 @@ final class ClaudeLiveTranscript {
             messages[messages.count - 1].blocks.append(block)
         } else {
             messages[messages.count - 1].blocks.append(.tools(count: 1, id: id))
-            messages[messages.count - 1].activeToolKind = ToolActivity(tool: event["tool_name"] as? String)
+            messages[messages.count - 1].lastToolKind = ToolActivity(tool: event["tool_name"] as? String)
         }
-    }
-
-    func toolFinished(_ id: String) -> Bool {
-        guard messages.last?.blocks.last?.id == id, messages.last?.activeToolKind != nil else { return false }
-        messages[messages.count - 1].activeToolKind = nil
-        return true
     }
 
     func finish(_ text: String) {
@@ -61,7 +55,7 @@ final class ClaudeLiveTranscript {
         }
         if messages.last?.role == .assistant {
             messages[messages.count - 1].turnEndedAt = .now
-            messages[messages.count - 1].activeToolKind = nil
+            messages[messages.count - 1].lastToolKind = nil
         }
     }
 
