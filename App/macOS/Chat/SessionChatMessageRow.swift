@@ -55,7 +55,7 @@ struct SessionChatMessageRow: View, Equatable {
           .transformEnvironment(\.chatMedia) { $0?.sizes = message.mediaSizes ?? [:] }
       }
       .contentShape(.rect)
-      .transaction { $0.animation = nil }
+      .transaction { if !$0.foldsReplyNotes { $0.animation = nil } }
       .frame(maxWidth: .infinity, alignment: .leading)
       .padding(.trailing, 30)
     }

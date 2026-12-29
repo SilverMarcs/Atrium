@@ -96,13 +96,18 @@ struct ReplyProgressTests {
         var steer = prompt
         steer["id"] = "s"
         chat.apply("item/completed", params: ["turnId": "t", "item": steer])
-        check(turns().footer(status: .processing) == .activity("Running commands"), "A steer keeps the latest activity")
+        check(turns().footer(status: .processing) == .activity("Running commands", since: start),
+              "A steer keeps the latest activity, which takes the clock")
+        check(turns().outline(of: active.last!).timing == nil, "The clock leaves the reply before a steer")
+        chat.apply("item/completed", params: ["turnId": "t", "item": item("after", "On it.", "commentary")])
+        check(turns().outline(of: chat.messages.last!).timing == .working(since: start)
+                && turns().footer(status: .processing) == .activity("Running commands"), "The reply to a steer takes the clock")
         chat.apply("item/completed", params: ["turnId": "t", "item": item("a", "Done.", "final_answer")])
         check(turns().footer(status: .processing) == nil, "The answer has nothing below it")
         chat.apply("turn/completed", params: ["turn": ["id": "t", "status": "completed", "durationMs": 13_200]])
         let finished = turns(.idle)
-        check(finished.outline(of: active.last!).timing == .worked(seconds: 13), "The first reply owns the whole turn's duration")
-        check(finished.outline(of: chat.messages.last!).timing == nil, "A steer gets no extra clock")
+        check(finished.outline(of: chat.messages.last!).timing == .worked(seconds: 13), "The last reply keeps the whole turn's duration")
+        check(finished.outline(of: active.last!).timing == nil, "A steer gets no extra clock")
         check(turns().liveIDs.isEmpty && turns().footer(status: .processing) == .starting,
               "Processing ahead of the next prompt cannot restart an old clock")
         let newer = try JSONDecoder().decode([ToolActivity].self, from: Data(#"["read","newer"]"#.utf8))
@@ -230,6 +235,10 @@ struct ReplyProgressTests {
         let plain = [userPrompt("p"), agent("a", [note, tools("t"), answer])]
         check(texts(plain) == ["Build passes."], "A finished turn keeps its notes in the steps")
         check(texts(plain, status: .processing) == ["Checking the build.\n\nBuild passes."], "A running turn shows every note")
+        // A finishing reply folds each note away from right above what followed it.
+        let settled = ConversationTurns(provider: .claude, messages: plain, pendingPrompts: [], status: .idle)
+        let folding = AssistantReply(blocks: plain[1].blocks, outline: settled.outline(of: plain[1]), isLive: false)
+        check(folding.stepsAbove.mapValues { $0.map(\.id) } == [answer.id: [note.id]], "Notes fold away above the answer")
         check(texts(plain, status: .waiting) == ["Checking the build.\n\nBuild passes."], "A turn waiting for input shows every note")
         check(texts([userPrompt("p"), agent("a", [note, tools("t")])]) == ["Checking the build."], "A turn stopped before an answer shows every note")
         check(texts([userPrompt("p"), agent("a", [note, tools("t"), .report(.init(name: "Reviewer"), id: "r")])]) == ["Checking the build."],
@@ -340,6 +349,16 @@ struct ReplyProgressTests {
         check(footer([userPrompt("p"), working, back]) == .activity("Running commands"), "A report keeps the latest activity")
         check(footer([userPrompt("p"), working, back, agent("b", [answer])]) == .activity("Running commands"),
               "So does text after it, which Claude never calls its answer")
+        let sending = ConversationTurns(provider: .claude, messages: [userPrompt("p"), agent("a", [answer])],
+                                        pendingPrompts: [PendingPrompt(text: "Also", expectedUserMessagesAfterAnchor: 1, isSteer: true)], status: .processing)
+        check(sending.footer(status: .processing) == .activity("Thinking"), "A steer on its way has more to come")
+        var opener = userPrompt("p")
+        opener.turnStartedAt = Date(timeIntervalSince1970: 5)
+        var busy = agent("a", [tools("t")])
+        busy.lastToolKind = .read
+        let silent = ConversationTurns(provider: .claude, messages: [opener, busy], pendingPrompts: [], status: .processing)
+        check(silent.messages == [opener] && silent.footer(status: .processing) == .activity("Reading", since: opener.turnStartedAt),
+              "Tools without text show as one line")
         back.isSteer = false
         check(footer(previous + [back]) == .activity("Thinking"), "A report that wakes the agent promises more work")
         let reported = agent("a", [note, .report(.init(name: "Reviewer"), id: "r"), answer])

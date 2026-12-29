@@ -103,12 +103,12 @@ struct SessionChatView: View {
             .historyAnchor(row.id, in: history, enabled: loadingEarlier || (hasEarlier && index == 0))
             .onAppear { endCheck.laidOut.insert(row.id) }
             .onDisappear { endCheck.laidOut.remove(row.id) }
-            .transition(.identity)
+            .transition(turns.liveIDs.contains(row.id) ? .replyArrival : .identity)
           }
           if let footer = turns.footer(status: footerStatus) {
             TaskChatStatusFooter(footer: footer)
               .padding(.top, ChatMessageSpacing.standard)
-              .transition(.identity)
+              .transition(.replyActivity)
           }
           if let transcriptError {
             Label(transcriptError, systemImage: "exclamationmark.triangle")

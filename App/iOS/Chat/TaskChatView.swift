@@ -99,6 +99,7 @@ struct TaskChatView: View {
                         }
                         ForEach(sections.historyMessages.enumerated(), id: \.element.id) { index, message in
                             messageRow(message)
+                            .transition(turns.liveIDs.contains(message.id) ? .replyArrival : .identity)
                             // Leave the usual gap below the history button so
                             // the first row keeps its inset when a page arrives.
                             .padding(.top, index == 0 && hasEarlier ? ChatMessageSpacing.standard :
@@ -119,6 +120,7 @@ struct TaskChatView: View {
                             if let footer {
                                 TaskChatStatusFooter(footer: footer)
                                     .padding(.top, ChatMessageSpacing.standard)
+                                    .transition(.replyActivity)
                                     .id(Self.footerID)
                             }
                             if showsRefresh { TranscriptProgress().id(Self.refreshID) }
@@ -149,6 +151,7 @@ struct TaskChatView: View {
                         VStack(alignment: .leading, spacing: 0) {
                             ForEach(sections.turnMessages.enumerated(), id: \.element.id) { index, message in
                                 messageRow(message)
+                                    .transition(turns.liveIDs.contains(message.id) ? .replyArrival : .identity)
                                     .promptAnchor(message.id == anchorID ? anchorSpace : nil)
                                     .padding(.top, ChatMessageSpacing.before(message.role, after: index > 0 ? sections.turnMessages[index - 1].role : nil))
                             }
@@ -166,6 +169,7 @@ struct TaskChatView: View {
                             if let footer {
                                 TaskChatStatusFooter(footer: footer)
                                     .padding(.top, ChatMessageSpacing.standard)
+                                    .transition(.replyActivity)
                             }
                             if showsRefresh { TranscriptProgress().id(Self.refreshID) }
                         }

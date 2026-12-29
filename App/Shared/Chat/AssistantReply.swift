@@ -14,12 +14,14 @@ struct AssistantReply {
         /// Adjacent text stays selectable as one document.
         fileprivate(set) var content: [TranscriptBlock] = []
 
-        fileprivate mutating func append(_ block: TranscriptBlock) {
+        /// Returns whether the block starts content of its own.
+        fileprivate mutating func append(_ block: TranscriptBlock) -> Bool {
             if let text = block.text, case .text(let previous, let id, _)? = content.last {
                 content[content.endIndex - 1] = .text(previous + "\n\n" + text, id: id)
-            } else {
-                content.append(block)
+                return false
             }
+            content.append(block)
+            return true
         }
 
         fileprivate var isEmpty: Bool { content.isEmpty }
@@ -27,6 +29,9 @@ struct AssistantReply {
 
     /// Folded progress notes in transcript order.
     let steps: [TranscriptBlock]
+    /// The folded notes right above each piece of content, by its block ID,
+    /// which fold away in place as the reply finishes.
+    let stepsAbove: [String: [TranscriptBlock]]
     /// The sections with something to show. The last may have nothing yet while
     /// the reply is live, or after a compaction.
     let sections: [Section]
@@ -41,6 +46,8 @@ struct AssistantReply {
 
     init(blocks: [TranscriptBlock], outline: ReplyOutline, isLive: Bool) {
         var steps: [TranscriptBlock] = []
+        var stepsAbove: [String: [TranscriptBlock]] = [:]
+        var passed: [TranscriptBlock] = []
         var sections = [Section(id: 0)]
         var openings = 0
         func open(after opening: some Sequence<TranscriptBlock>) {
@@ -63,11 +70,14 @@ struct AssistantReply {
             }
             if block.text != nil && outline.progressIDs.contains(block.id) {
                 steps.append(block)
+                passed.append(block)
             } else if block.text != nil || block.page != nil {
-                sections[section].append(block)
+                if sections[section].append(block), !passed.isEmpty { stepsAbove[block.id] = passed }
+                passed = []
             }
         }
         self.steps = steps
+        self.stepsAbove = stepsAbove
         if let last = sections.last, last.isEmpty, !isLive, last.opening.first?.event == nil { sections.removeLast() }
         if sections.first?.opening.first?.reporter != nil { sections[0].opening = [] }
         self.sections = sections

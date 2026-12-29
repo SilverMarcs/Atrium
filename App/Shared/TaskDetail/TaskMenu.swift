@@ -40,8 +40,7 @@ struct TaskMenu {
         sideChatTitle = sideChat?.title
         let subagents = item.subagents.map { task in
             let agent = HostTask(host: item.host, task: task)
-            return Subagent(id: agent.id, title: task.title, status: task.status,
-                            detail: "\(task.status.rawValue) · \(agent.subagentDetail)")
+            return Subagent(id: agent.id, title: task.title, status: task.status, detail: agent.subagentDetail)
         }
         workingSubagents = subagents.filter(\.status.isWorking)
         finishedSubagents = subagents.filter { !$0.status.isWorking }

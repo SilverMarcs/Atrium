@@ -19,7 +19,8 @@ struct ConversationTurns {
     let messages: [TranscriptMessage]
     /// The running turn's replies.
     let liveIDs: Set<String>
-    private let activity: String?
+    /// What the running turn is doing, and since when while no reply says.
+    private let activity: Footer?
     /// Each finished turn's replies. They're judged only once a reply of
     /// theirs shows, so an update of a long chat doesn't judge all its history.
     private let finishedTurns: [[TranscriptMessage]]
@@ -43,12 +44,12 @@ struct ConversationTurns {
         var replyWakes: [String: Set<String>] = [:]
         var timings: [String: ReplyOutline.Timing] = [:]
         var turnStart: Date?
-        var firstReplyID: String?
+        var clockID: String?
         for (index, message) in messages.enumerated() {
             if message.startsTurn || turns.isEmpty {
                 turns.append([])
                 turnStart = message.turnStartedAt
-                firstReplyID = nil
+                clockID = nil
             }
             // A reply the agent woke up to continues the reply before it,
             // which runs again while it does.
@@ -60,44 +61,54 @@ struct ConversationTurns {
             }
             guard message.role == .assistant else { continue }
             let replyID = joined[joined.count - 1].id
-            // One clock per turn. A steer can split its answer across several rows.
-            let headerID = firstReplyID ?? replyID
-            firstReplyID = headerID
-            if message.isWake { timings[headerID] = nil }
+            // One clock per turn, above its latest reply: a steer can split
+            // its answer across several rows.
+            if let clockID { timings[clockID] = nil }
+            clockID = replyID
+            timings[replyID] = nil
             if index >= start {
                 liveIDs.insert(replyID)
-                if status == .processing { timings[headerID] = .working(since: turnStart) }
+                if status == .processing { timings[replyID] = .working(since: turnStart) }
             } else {
                 if let turnStart, let end = message.turnEndedAt, end >= turnStart,
                    let seconds = Int(exactly: end.timeIntervalSince(turnStart).rounded(.down)) {
-                    timings[headerID] = .worked(seconds: seconds)
+                    timings[replyID] = .worked(seconds: seconds)
                 }
                 turns[turns.count - 1].append(message)
                 replyTurns[replyID, default: []].append(turns.count - 1)
             }
         }
-        // A stopped or tool-only reply with nothing to display must not leave
-        // an empty row (and its padding) between prompts.
-        joined.removeAll { message in
-            message.role == .assistant && timings[message.id] == nil && !message.blocks.contains {
+        func showsNothing(_ message: TranscriptMessage) -> Bool {
+            message.role == .assistant && !message.blocks.contains {
                 $0.text != nil || $0.page != nil || $0.event == .compacted
             }
         }
+        // While there's nothing below the latest prompt, a steer or not, the
+        // clock joins the activity there instead of heading an empty reply.
+        var clock: Date?
+        let isAwaited = isRunning && !liveIDs.isEmpty
+            && (messages.last?.role == .user || !pendingPrompts.isEmpty || joined.last.map(showsNothing) == true)
+        if isAwaited, let clockID, case .working(let since)? = timings.removeValue(forKey: clockID) { clock = since }
+        // A stopped or tool-only reply with nothing to display must not leave
+        // an empty row (and its padding) between prompts.
+        joined.removeAll { timings[$0.id] == nil && showsNothing($0) }
         self.timings = timings
         self.messages = joined
         self.liveIDs = liveIDs
         finishedTurns = turns
         self.replyTurns = replyTurns
         self.replyWakes = replyWakes
-        activity = isRunning ? Self.activity(in: messages[start...]) : nil
+        activity = isRunning ? Self.activity(in: messages[start...], isAwaited: isAwaited).map { .activity($0, since: clock) } : nil
     }
 
     /// What the running turn is doing: the last kind of tool it used, until it
     /// uses another or writes its answer. Only Codex says which text that is:
-    /// under the others' it stands until the turn ends.
-    private static func activity(in turn: ArraySlice<TranscriptMessage>) -> String? {
+    /// under the others' it stands until the turn ends. There's always more to come while it's
+    /// awaited.
+    private static func activity(in turn: ArraySlice<TranscriptMessage>, isAwaited: Bool) -> String? {
         let replies = turn.filter { $0.role == .assistant }
-        guard let last = replies.last?.blocks.last, last.phase != .partialAnswer, last.phase != .finalAnswer else { return nil }
+        let last = replies.last?.blocks.last
+        guard isAwaited || (last != nil && last?.phase != .partialAnswer && last?.phase != .finalAnswer) else { return nil }
         switch replies.last(where: { $0.lastToolKind != nil })?.lastToolKind {
         case .read: return "Reading"
         case .edit: return "Editing"
@@ -108,24 +119,24 @@ struct ConversationTurns {
         case .command: return "Running commands"
         case .tool: return "Using tools"
         // Text that may be the answer itself promises nothing after it.
-        case nil: return last.phase == .commentary || last.text == nil ? "Thinking" : nil
+        case nil: return isAwaited || last?.phase == .commentary || last?.text == nil ? "Thinking" : nil
         }
     }
 
     enum Footer: Equatable {
         /// Nothing has come back yet.
         case starting
-        case activity(String)
+        /// What the agent is doing, and since when while no reply above says.
+        case activity(String, since: Date? = nil)
         case waiting
     }
 
-    /// The clock starts showing with the first text or tool call, above it.
-    /// From then on the bottom says what the agent is doing.
+    /// The bottom says what the agent is doing from its first text or tool call.
     func footer(status: AgentThreadStatus) -> Footer? {
         guard status.isWorking else { return nil }
         if status == .waiting { return .waiting }
         if liveIDs.isEmpty { return .starting }
-        return activity.map(Footer.activity)
+        return activity
     }
 
     /// What of `reply` sits in its steps, and where the agent woke up again.
