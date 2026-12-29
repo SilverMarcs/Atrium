@@ -6,6 +6,27 @@
         <description>Diffs updates</description>
         <language>en</language>
         <item>
+            <title>Version 1.4.1</title>
+            <pubDate>Tue, 29 Dec 2026 06:14:30 +0000</pubDate>
+            <sparkle:channel>nightly</sparkle:channel>
+            <sparkle:version>1001</sparkle:version>
+            <sparkle:shortVersionString>1.4.1</sparkle:shortVersionString>
+            <sparkle:minimumSystemVersion>26.0</sparkle:minimumSystemVersion>
+            <description><![CDATA[<ul>
+<li>Check for updates from the menu bar item</li>
+<li>Stop Antigravity&#x27;s server while nothing uses it</li>
+<li>Page provider history, defer media and protect unconfirmed sends</li>
+<li>Show the background host in the menu bar</li>
+<li>Run agents in a background host that outlives the Mac app</li>
+<li>Show refresh progress below chat messages while the transcript updates</li>
+</ul>]]></description>
+            <enclosure
+                url="https://github.com/SilverMarcs/Atrium/releases/download/v1.4.1/Diffs.dmg"
+                length="19358362"
+                type="application/x-apple-diskimage"
+                sparkle:edSignature="iajjdqpNVbET6/z0w1uN3MXOL9EeTTN97Z9J6W65cSVeT1FnoIlTvzETe4K+T/AHynV4oxbTX/t3p+QHAJVmBA==" />
+        </item>
+        <item>
             <title>Version 1.4.0</title>
             <pubDate>Tue, 29 Dec 2026 04:14:23 +0000</pubDate>
             <sparkle:channel>nightly</sparkle:channel>
@@ -1958,6 +1979,6 @@
     </channel>
 </rss>
 <!-- sparkle-signatures:
-edSignature: HNtcGCJQgYZu8PJ5VZ8aGFkDlAGJncnPHjORN4EHeAiNbgtLXphclVgbs+ODE7dFVfj3I1ZdiYAu9d3/VMRZBA==
-length: 111954
+edSignature: mzbge8j1Bk8WCxYuXYNRWfKMU8xx79hxQi52VL2KBb8H0feR2NmfbdN13wZci4MTX8zFIKFfUuMY9orTW66XBw==
+length: 113129
 -->
