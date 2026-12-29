@@ -11,6 +11,7 @@ nonisolated extension WireTasksSnapshot {
         if let providers = delta.providers { self.providers = providers }
         if let isRefreshing = delta.isRefreshing { self.isRefreshing = isRefreshing }
         if let snoozeDuration = delta.snoozeDuration { self.snoozeDuration = snoozeDuration }
+        if let isOverloaded = delta.isOverloaded { self.isOverloaded = isOverloaded }
     }
 
     private static func merging<Element: Identifiable>(

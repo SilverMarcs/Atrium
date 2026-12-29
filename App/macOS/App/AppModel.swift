@@ -60,7 +60,6 @@ final class AppModel {
     var agentConnectionError: String?
 
     @ObservationIgnored private var projects: [WorkspaceRef: Project] = [:]
-    var throttledAgentProcesses: Int { mac.status?.throttledAgentProcesses ?? 0 }
 
     /// The app delegate reaches the app through this for notification taps.
     static private(set) weak var shared: AppModel?

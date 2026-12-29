@@ -177,7 +177,8 @@ final class HostServer {
         secrets = SecretRequests(integrations: integrations)
         tasksFeed = TasksFeed(
             integrations: integrations, sessions: sessions, workspaces: workspaces, orchestrator: orchestrator, queue: queue,
-            pullRequests: pullRequests, pullRequestWatcher: pullRequestWatcher, taskWorkspaces: taskWorkspaces)
+            pullRequests: pullRequests, pullRequestWatcher: pullRequestWatcher, taskWorkspaces: taskWorkspaces,
+            agentLoad: agentLoad)
         tools = ToolServer(settings: integrationSettings) { [integrations, orchestrator] meta in
             await integrations.waitForTasks()
             guard let id = integrations.toolCaller(meta: meta) else { return nil }

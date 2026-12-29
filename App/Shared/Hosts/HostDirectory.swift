@@ -140,6 +140,11 @@ final class HostDirectory {
         visibleHosts.contains { $0.tasks?.isRefreshing == true }
     }
 
+    /// Visible hosts whose CPU is saturated.
+    var overloadedHosts: [HostClient] {
+        visibleHosts.filter { $0.isConnected && $0.tasks?.isOverloaded == true }
+    }
+
     /// The host's task, or what a draft shows until the host lists it.
     func task(_ ref: TaskRef) -> HostTask? {
         guard let host = host(ref.hostID), let task = host.displayedTask(ref.taskID) else { return nil }

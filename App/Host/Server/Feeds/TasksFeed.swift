@@ -17,6 +17,7 @@ final class TasksFeed: TopicFeed {
     private let pullRequests: PullRequestTracker
     private let pullRequestWatcher: PullRequestWatcher
     private let taskWorkspaces: TaskWorkspaces
+    private let agentLoad: AgentLoad
     /// Resolving a task's project reads Git metadata from disk, so results
     /// are cached until the set of projects changes.
     private var projects: [String: Workspace?] = [:]
@@ -31,7 +32,7 @@ final class TasksFeed: TopicFeed {
     init(
         integrations: AgentIntegrationStore, sessions: TaskSessionController, workspaces: WorkspaceStore,
         orchestrator: Orchestrator, queue: PromptQueue, pullRequests: PullRequestTracker, pullRequestWatcher: PullRequestWatcher,
-        taskWorkspaces: TaskWorkspaces
+        taskWorkspaces: TaskWorkspaces, agentLoad: AgentLoad
     ) {
         self.integrations = integrations
         self.sessions = sessions
@@ -41,6 +42,7 @@ final class TasksFeed: TopicFeed {
         self.pullRequests = pullRequests
         self.pullRequestWatcher = pullRequestWatcher
         self.taskWorkspaces = taskWorkspaces
+        self.agentLoad = agentLoad
     }
 
     func start(publish: @escaping (HostEvent) -> Void) {
@@ -138,7 +140,8 @@ final class TasksFeed: TopicFeed {
                 )
             },
             isRefreshing: integrations.isRefreshing,
-            snoozeDuration: integrations.defaultSnooze
+            snoozeDuration: integrations.defaultSnooze,
+            isOverloaded: agentLoad.isOverloaded
         )
     }
 

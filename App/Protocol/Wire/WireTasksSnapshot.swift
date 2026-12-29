@@ -8,9 +8,11 @@ nonisolated struct WireTasksSnapshot: Codable, Sendable, Equatable {
     var isRefreshing: Bool = false
     /// How long swiping a task snoozes it, as set on the host.
     var snoozeDuration: SnoozeDuration = .default
+    /// The host's CPU is saturated, so its agents' work runs at lower priority.
+    var isOverloaded: Bool = false
 
     private enum CodingKeys: String, CodingKey {
-        case tasks, workspaces, providers, isRefreshing, snoozeDuration, snoozeIndefinitely
+        case tasks, workspaces, providers, isRefreshing, snoozeDuration, snoozeIndefinitely, isOverloaded
     }
 
     init(from decoder: any Decoder) throws {
@@ -21,6 +23,7 @@ nonisolated struct WireTasksSnapshot: Codable, Sendable, Equatable {
         isRefreshing = try container.decodeIfPresent(Bool.self, forKey: .isRefreshing) ?? false
         snoozeDuration = container.lenient(.snoozeIndefinitely, or: false)
             ? .indefinite : container.lenient(.snoozeDuration, or: .default)
+        isOverloaded = container.lenient(.isOverloaded, or: false)
     }
 
     func encode(to encoder: any Encoder) throws {
@@ -29,6 +32,7 @@ nonisolated struct WireTasksSnapshot: Codable, Sendable, Equatable {
         try container.encode(workspaces, forKey: .workspaces)
         try container.encode(providers, forKey: .providers)
         try container.encode(isRefreshing, forKey: .isRefreshing)
+        if isOverloaded { try container.encode(true, forKey: .isOverloaded) }
         // Older clients reject the whole task list for an unfamiliar duration.
         if snoozeDuration == .indefinite {
             try container.encode(true, forKey: .snoozeIndefinitely)
@@ -39,12 +43,13 @@ nonisolated struct WireTasksSnapshot: Codable, Sendable, Equatable {
 
     init(
         tasks: [WireTask], workspaces: [WireWorkspace], providers: [WireProvider], isRefreshing: Bool = false,
-        snoozeDuration: SnoozeDuration = .default
+        snoozeDuration: SnoozeDuration = .default, isOverloaded: Bool = false
     ) {
         self.tasks = tasks
         self.workspaces = workspaces
         self.providers = providers
         self.isRefreshing = isRefreshing
         self.snoozeDuration = snoozeDuration
+        self.isOverloaded = isOverloaded
     }
 }

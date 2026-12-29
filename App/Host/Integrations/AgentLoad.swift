@@ -5,7 +5,13 @@ import Observation
 @MainActor
 @Observable
 final class AgentLoad {
+    /// How many processes run at lower priority.
     private(set) var count = 0
+    /// The CPU is saturated, or was within the last few samples: builds dip
+    /// between steps, and what shows this shouldn't blink along.
+    private(set) var isOverloaded = false
+    @ObservationIgnored private var calmSamples = 0
+    private static let calmSamplesToClear = 5
     @ObservationIgnored private var lowered: Set<Worker> = []
     @ObservationIgnored private var monitor: Task<Void, Never>?
 
@@ -21,11 +27,17 @@ final class AgentLoad {
                 guard let previous, let cpu, cpu.busy(since: previous, continuing: sample != nil) else {
                     sample = nil
                     restore()
+                    calmSamples += 1
+                    if isOverloaded, calmSamples >= Self.calmSamplesToClear { isOverloaded = false }
                     continue
                 }
                 let next = await Sample.read(roots: roots().filter(Worker.isProvider))
                 guard !Task.isCancelled else { return }
-                if let sample { adjust(next, since: sample) }
+                calmSamples = 0
+                if let sample {
+                    adjust(next, since: sample)
+                    if !isOverloaded { isOverloaded = true }
+                }
                 sample = next
             }
         }
