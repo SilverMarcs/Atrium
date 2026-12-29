@@ -30,7 +30,7 @@ final class HostLauncher {
     }
 
     /// GitHub's link to the newest release's download, which the host comes in.
-    static let downloadURL = URL(string: "https://github.com/SilverMarcs/Atrium/releases/latest/download/Diffs.dmg")!
+    static let downloadURL = URL(string: "https://github.com/SilverMarcs/Diffs/releases/latest/download/Diffs.dmg")!
     private static let hostURL = Bundle.main.bundleURL.appending(path: "Contents/Helpers/DiffsHost.app")
 
     private(set) var problem: Problem?

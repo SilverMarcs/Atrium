@@ -28,7 +28,7 @@ struct AboutView: View {
             }
             .font(.callout)
             Link("GitHub Repository",
-                 destination: URL(string: "https://github.com/SilverMarcs/Atrium")!)
+                 destination: URL(string: "https://github.com/SilverMarcs/Diffs")!)
                 .foregroundStyle(.accent)
         }
         .padding()

@@ -27,7 +27,7 @@
 		<string>INSendMessageIntent</string>
 	</array>
 	<key>SUFeedURL</key>
-	<string>https://raw.githubusercontent.com/SilverMarcs/Atrium/main/appcast.xml</string>
+	<string>https://raw.githubusercontent.com/SilverMarcs/Diffs/main/appcast.xml</string>
 	<key>SUPublicEDKey</key>
 	<string>8BRrlyHV/3FRf7/67LxkeRGD6sfoK9ey+wN9oMh3lu8=</string>
 </dict>

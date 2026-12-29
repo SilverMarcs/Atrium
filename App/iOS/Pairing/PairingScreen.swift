@@ -28,7 +28,7 @@ struct PairingScreen: View {
             }
 
             Section {
-                if let url = URL(string: "https://github.com/SilverMarcs/Atrium/releases/latest") {
+                if let url = URL(string: "https://github.com/SilverMarcs/Diffs/releases/latest") {
                     Link(destination: url) {
                         Label("Download Diffs for Mac", systemImage: "arrow.down.circle")
                     }

@@ -18,7 +18,7 @@ permissions:
 
 jobs:
   release:
-    if: github.repository == 'SilverMarcs/Atrium' && github.ref == 'refs/heads/main'
+    if: github.repository == 'SilverMarcs/Diffs' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-24.04
     timeout-minutes: 240
     steps:
