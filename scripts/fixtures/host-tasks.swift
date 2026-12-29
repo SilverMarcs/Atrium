@@ -83,7 +83,42 @@ enum HostTasksTests {
         messages.removeAll()
         precondition(cleared() && !messages.hasContent(for: "chat"))
         print("Host task observation tests passed")
+        testLoadWarning()
         testNewChatDefaults()
+    }
+
+    @MainActor
+    private static func testLoadWarning() {
+        let load = AgentLoad()
+        let previous = AgentLoad.CPU(idle: 0, total: 0, loadPerCore: 0)
+        func sample(idle: UInt32, loadPerCore: Double = 2) {
+            let cpu = AgentLoad.CPU(idle: idle, total: 100, loadPerCore: loadPerCore)
+            load.updateWarning(cpu.pressure(since: previous))
+        }
+
+        // Short spikes and a lingering load average should not add up.
+        for _ in 0..<2 {
+            for _ in 0..<4 { sample(idle: 5) }
+            precondition(!load.isOverloaded)
+            sample(idle: 10)
+            precondition(!load.isOverloaded)
+        }
+        for _ in 0..<5 { sample(idle: 5, loadPerCore: 1.4) }
+        precondition(!load.isOverloaded)
+        for _ in 0..<5 { sample(idle: 50) }
+        precondition(!load.isOverloaded)
+
+        for _ in 0..<4 { sample(idle: 9, loadPerCore: 1.5) }
+        precondition(!load.isOverloaded)
+        sample(idle: 9, loadPerCore: 1.5)
+        precondition(load.isOverloaded)
+        sample(idle: 30)
+        sample(idle: 15)
+        sample(idle: 20)
+        precondition(load.isOverloaded)
+        sample(idle: 20)
+        precondition(!load.isOverloaded)
+        print("Host load warning tests passed")
     }
 
     @MainActor

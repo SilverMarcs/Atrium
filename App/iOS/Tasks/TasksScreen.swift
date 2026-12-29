@@ -119,12 +119,7 @@ struct TasksScreen: View {
                     }
                     .disabled(selectedTasks.isEmpty)
                 } else {
-                    Button("Settings", systemImage: "gear") { onShowSettings(.settings) }
-                }
-            }
-            if !editMode.isEditing, !hosts.overloadedHosts.isEmpty {
-                ToolbarItem(placement: .topBarLeading) {
-                    HostLoadButton(hosts: hosts.overloadedHosts)
+                    settingsButton
                 }
             }
             if editMode.isEditing {
@@ -162,6 +157,27 @@ struct TasksScreen: View {
                              isEmpty: visibleTasksAreEmpty(sections))
         }
         .taskConfirmations(rename: $taskToRename, delete: $tasksToDelete)
+    }
+
+    private var settingsButton: some View {
+        let hasWarning = !hosts.overloadedHosts.isEmpty
+        return Button {
+            onShowSettings(.settings)
+        } label: {
+            Image(systemName: "gear")
+                .overlay(alignment: .topTrailing) {
+                    if hasWarning {
+                        Circle()
+                            .fill(.orange)
+                            .frame(width: 8, height: 8)
+                            .padding(1)
+                            .background(.background, in: Circle())
+                            .offset(x: 2, y: -2)
+                    }
+                }
+        }
+        .accessibilityLabel("Settings")
+        .accessibilityValue(hasWarning ? "Host overload warning" : "")
     }
 
     private func taskList<Content: View>(@ViewBuilder content: () -> Content) -> some View {
