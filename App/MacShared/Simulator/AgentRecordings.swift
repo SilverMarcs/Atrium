@@ -8,16 +8,15 @@ enum AgentRecordings {
     static let limitMinutes = 2
     static var limit: Duration { .seconds(limitMinutes * 60) }
 
-    /// A new file in a folder of the system's temporary folder, beside the agent's downloads.
-    static func temporaryFile(in folder: String, extension pathExtension: String) throws -> URL {
-        let folder = FileManager.default.temporaryDirectory.appending(path: folder, directoryHint: .isDirectory)
-        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-        return folder.appending(path: "\(UUID().uuidString.prefix(8)).\(pathExtension)")
+    /// A new file among the media Diffs keeps for chats.
+    static func newFile(extension pathExtension: String) throws -> URL {
+        try FileManager.default.createDirectory(at: HostStorage.media, withIntermediateDirectories: true)
+        return HostStorage.media.appending(path: "\(UUID().uuidString.prefix(8)).\(pathExtension)")
     }
 
     /// Saves a screenshot where the agent can show it in its reply.
-    static func save(_ png: Data, in folder: String) throws -> URL {
-        let file = try temporaryFile(in: folder, extension: "png")
+    static func save(_ png: Data) throws -> URL {
+        let file = try newFile(extension: "png")
         try png.write(to: file)
         return file
     }

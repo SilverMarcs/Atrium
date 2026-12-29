@@ -237,7 +237,7 @@ struct HostTools {
                 name: "show_media",
                 description: """
                     Shows an audio or video file, such as a screen recording, in your reply on every device: put the \
-                    Markdown it returns in your reply. Diffs plays its own copy, deleted after a day. It streams to \
+                    Markdown it returns in your reply. Diffs plays its own copy, deleted after a week. It streams to \
                     phones, so keep videos small: 720p H.264 or HEVC MP4, short.
                     """,
                 properties: [

@@ -355,7 +355,7 @@ final class SimulatorSession {
 
     /// Records the screen to a movie until `stopRecording`, as `simctl io recordVideo` does,
     /// and returns where the movie lands: the user's on the Desktop; an agent's
-    /// in a temporary folder, scaled down for chats, stopping by itself after
+    /// with the media kept for chats, scaled down for them, stopping by itself after
     /// `AgentRecordings.limit`.
     @discardableResult
     func startRecording(for chat: String? = nil) throws -> URL {
@@ -363,7 +363,7 @@ final class SimulatorSession {
         if android != nil {
             let file = chat == nil
                 ? Self.desktopFile("Simulator Recording", device: device.name, extension: "mp4")
-                : try AgentRecordings.temporaryFile(in: "Diffs Simulator Recordings", extension: "mp4")
+                : try AgentRecordings.newFile(extension: "mp4")
             let viewer = screen.addViewer {}
             defer { if androidRecording == nil { screen.removeViewer(viewer) } }
             androidRecording = try ScreenRecording(file: file, points: turnedPointSize, limit: nil,
@@ -374,7 +374,7 @@ final class SimulatorSession {
         }
         let file = chat == nil
             ? Self.desktopFile("Simulator Recording", device: device.name, extension: "mov")
-            : try AgentRecordings.temporaryFile(in: "Diffs Simulator Recordings", extension: "mov")
+            : try AgentRecordings.newFile(extension: "mov")
         let process = SimulatorKit.simctlProcess(["io", udid, "recordVideo", "--codec=h264", "--force", file.path(percentEncoded: false)])
         process.standardOutput = FileHandle.nullDevice
         process.standardError = FileHandle.nullDevice

@@ -1,7 +1,7 @@
 import Foundation
 import os
 
-/// Where the recordings agents show with `show_media` live for a day, for
+/// Where the recordings agents show with `show_media` live for a week, for
 /// every device to play. Clients play whatever source it gives: a path on
 /// this Mac, which they stream from the host, or a web URL, so moving them to
 /// a file host such as R2 changes only this.
@@ -11,13 +11,13 @@ protocol MediaHosting: Sendable {
     func publish(_ file: URL) async throws -> String
 }
 
-/// Keeps the copies on this Mac, in Diffs’ own folder, and deletes each a
-/// day after it was made.
+/// Keeps the copies on this Mac, with the other media chats show, and deletes
+/// everything there a week after it was made.
 nonisolated struct MacMediaHosting: MediaHosting {
-    static let lifetime: TimeInterval = 24 * 60 * 60
+    static let lifetime: TimeInterval = 7 * 24 * 60 * 60
     private static let logger = Logger(subsystem: "Diffs", category: "MediaHosting")
 
-    var directory = HostStorage.directory.appending(path: "Media", directoryHint: .isDirectory)
+    var directory = HostStorage.media
 
     @concurrent
     func publish(_ file: URL) async throws -> String {
@@ -35,19 +35,19 @@ nonisolated struct MacMediaHosting: MediaHosting {
         return copy.path(percentEncoded: false)
     }
 
-    /// Deletes the copies made more than a day ago.
+    /// Deletes the media made more than a week ago.
     private func removeExpired() {
         let manager = FileManager.default
-        guard let folders = try? manager.contentsOfDirectory(at: directory, includingPropertiesForKeys: [.creationDateKey]) else { return }
+        guard let items = try? manager.contentsOfDirectory(at: directory, includingPropertiesForKeys: [.creationDateKey]) else { return }
         let cutoff = Date.now.addingTimeInterval(-Self.lifetime)
-        for folder in folders {
-            guard let created = try? folder.resourceValues(forKeys: [.creationDateKey]).creationDate, created < cutoff else { continue }
-            do { try manager.removeItem(at: folder) }
-            catch { Self.logger.error("Couldn’t remove an expired recording: \(error.localizedDescription, privacy: .public)") }
+        for item in items {
+            guard let created = try? item.resourceValues(forKeys: [.creationDateKey]).creationDate, created < cutoff else { continue }
+            do { try manager.removeItem(at: item) }
+            catch { Self.logger.error("Couldn’t remove an expired media file: \(error.localizedDescription, privacy: .public)") }
         }
     }
 
-    /// Deletes expired copies now and every hour while Diffs runs.
+    /// Deletes expired media now and every hour while Diffs runs.
     func removeExpiredHourly() {
         Task.detached(priority: .utility) {
             while !Task.isCancelled {

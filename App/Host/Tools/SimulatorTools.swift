@@ -395,7 +395,7 @@ struct SimulatorTools {
         var png: Data?
         if screenshot {
             let data = try await session.screenshot(points: true)
-            let file = try AgentRecordings.save(data, in: "Diffs Simulator Screenshots")
+            let file = try AgentRecordings.save(data)
             png = data
             text += (text.isEmpty ? "" : "\n\n") + "Screenshot saved to \(file.path(percentEncoded: false))"
         }
