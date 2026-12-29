@@ -12,6 +12,7 @@ struct ExpandableText: View {
     let skillNames: Set<String>
     let skillTint: Color
 
+    @Environment(TimelineAnchorSpace.self) private var anchor: TimelineAnchorSpace?
     @State private var isExpanded = false
     @State private var showingFullText = false
     private let needsExpansion: Bool
@@ -26,9 +27,23 @@ struct ExpandableText: View {
 
     var body: some View {
         VStack(alignment: .trailing, spacing: 3) {
-            Text(SkillMentions.attributed(displayedText, names: skillNames, tint: skillTint))
-                .textSelection(.enabled)
+            let label = Text(SkillMentions.attributed(displayedText, names: skillNames, tint: skillTint))
                 .lineSpacing(2)
+            label
+                .textSelection(.enabled)
+                .background(alignment: .bottom) {
+                    if let anchor, !isExpanded {
+                        // Measure the last lines without shortening or splitting the scrollable text.
+                        label.lineLimit(TimelineAnchorSpace.heldLines)
+                            .hidden()
+                            .onGeometryChange(for: CGFloat.self) { proxy in
+                                guard proxy.frame(in: .named(TimelineAnchorSpace.Space.text)).minY > 0.5 else { return 0 }
+                                // Include the scroll margin so the preceding line clears the toolbar.
+                                return proxy.frame(in: .named(TimelineAnchorSpace.Space.row)).minY + TimelineAnchorSpace.topMargin
+                            } action: { anchor.promptOffset = $0 }
+                    }
+                }
+                .coordinateSpace(.named(TimelineAnchorSpace.Space.text))
 
             if needsExpansion {
                 #if os(macOS)
