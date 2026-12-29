@@ -12,9 +12,24 @@ nonisolated struct TranscriptMessage: Codable, Sendable, Hashable, Identifiable 
     var role: Role
     /// In the order the agent produced them, so text and tool runs interleave correctly.
     var blocks: [TranscriptBlock]
-    /// Small previews, rather than full image payloads, for local and remote
-    /// history. `HostRequest.promptImage` fetches each one as it was sent.
+    /// Upright pixel sizes keyed by the host paths in the original Markdown.
+    /// Optional for older peers, remote URLs and media already sized in titles.
+    var mediaSizes: [String: CGSize]? = nil
+
+    mutating func appendReply(_ other: Self) {
+        blocks += other.blocks
+        if let sizes = other.mediaSizes {
+            mediaSizes = (mediaSizes ?? [:]).merging(sizes) { _, new in new }
+        }
+    }
+
+    /// Inline previews from older hosts.
     var images: [Data]? = nil
+    /// Saved prompts carry positions only. Pending prompts and legacy peers
+    /// may still carry preview data.
+    var imageCount: Int? = nil
+    var attachmentCount: Int { images?.count ?? imageCount ?? 0 }
+
     /// Present a question response as a question and answer within its bubble.
     var questionAnswers: [TranscriptQuestionAnswer]? = nil
     /// Provider-native rewind boundary. Nil for messages that cannot be edited independently.

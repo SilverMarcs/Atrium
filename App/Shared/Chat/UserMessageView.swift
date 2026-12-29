@@ -38,7 +38,8 @@ struct UserMessageView: View {
                             viewedImages = originals.map { ViewedImages(urls: $0, startIndex: index, previews: images) }
                                 ?? ViewedImages(prompt: images, id: imagesID, startIndex: index)
                         } label: {
-                            PromptImageThumbnail(data: data)
+                            PromptPreview(data: data, host: media?.host, taskID: media?.taskID,
+                                          messageID: messageID, index: index)
                         }
                         .buttonStyle(.plain)
                         #if os(iOS)

@@ -107,7 +107,8 @@ nonisolated enum ForkHandoff {
             }
         }
         flushCalls()
-        if let count = message.images?.count, count > 0 {
+        let count = message.attachmentCount
+        if count > 0 {
             lines.append(count == 1 ? "[1 image attached]" : "[\(count) images attached]")
         }
         let body = lines.joined(separator: "\n\n").trimmingCharacters(in: .whitespacesAndNewlines)

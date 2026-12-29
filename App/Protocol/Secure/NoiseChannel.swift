@@ -17,6 +17,9 @@ final class NoiseChannel<Incoming: Decodable & Sendable> {
     private let isInitiator: Bool
     private var session: NoiseSession?
     private var sending: Task<Void, Never>?
+    private typealias Write = @MainActor () async -> Void
+    private var foreground: [Write] = []
+    private var media: [Write] = []
     private var isClosed = false
 
     init(inner: any HostChannel, role: NoiseHandshake.Role, prologue: Data) {
@@ -32,11 +35,11 @@ final class NoiseChannel<Incoming: Decodable & Sendable> {
         inner.start()
     }
 
-    /// Preserve enqueue order even when the next frame is cheaper to encode.
-    func send(_ frame: some Encodable & Sendable, rejected: ((String) -> Void)? = nil) {
+    /// Prioritize control and transcript frames over independent media
+    /// replies. Select the next whole frame before encoding or encryption.
+    func send(_ frame: some Encodable & Sendable, isMedia: Bool = false, rejected: ((String) -> Void)? = nil) {
         guard let session, !isClosed else { return }
-        sending = Task { [weak self, previous = sending, binary] in
-            await previous?.value
+        let write: Write = { [weak self, binary] in
             guard let self, !isClosed else { return }
             do {
                 try await session.write(frame, binary: binary, to: inner)
@@ -47,6 +50,15 @@ final class NoiseChannel<Incoming: Decodable & Sendable> {
             } catch {
                 fail()
             }
+        }
+        if isMedia { media.append(write) } else { foreground.append(write) }
+        guard sending == nil else { return }
+        sending = Task { [weak self] in
+            while let self, !isClosed, !foreground.isEmpty || !media.isEmpty {
+                let next = foreground.isEmpty ? media.removeFirst() : foreground.removeFirst()
+                await next()
+            }
+            self?.sending = nil
         }
     }
 
@@ -92,6 +104,8 @@ final class NoiseChannel<Incoming: Decodable & Sendable> {
     private func finish(_ reason: String?) {
         guard !isClosed else { return }
         isClosed = true
+        foreground.removeAll()
+        media.removeAll()
         sending?.cancel()
         sending = nil
         session = nil

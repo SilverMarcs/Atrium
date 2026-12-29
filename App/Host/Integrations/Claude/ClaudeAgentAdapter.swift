@@ -28,7 +28,7 @@ final class ClaudeAgentAdapter: AgentProviderAdapter {
     /// as its PreToolUse hook reports just before Claude makes the call.
     private var toolCallSessions: [String: String] = [:]
     private var live: [String: ClaudeLiveTranscript] = [:]
-    private var transcriptLoads: [String: Task<[TranscriptMessage], Error>] = [:]
+    private var transcriptLoads: [String: Task<HistoryPage, Error>] = [:]
     /// Each folder's latest skill listing, running or recently finished.
     private var skillListings: [String: SkillListing] = [:]
     private static let skillListingLifetime = Duration.seconds(10)
@@ -309,34 +309,35 @@ final class ClaudeAgentAdapter: AgentProviderAdapter {
         })
     }
 
-    func transcript(for thread: AgentThread) async throws -> [TranscriptMessage] {
-        if thread.isSideChat { return try sideChat(thread).messages }
+    func historyPage(for thread: AgentThread, before: HistoryCursor?,
+                     preview: ((HistoryPage) async -> Void)?) async throws -> HistoryPage {
+        if thread.isSideChat { return HistoryPage(messages: try sideChat(thread).messages) }
         if let parent = thread.parentSessionID, let agentID = Self.subagent(in: thread.sessionID)?.agentID {
-            return try await history.subagentTranscript(parent, agentID: agentID) ?? []
+            return try await history.page(parent, agentID: agentID, before: before)?.page ?? HistoryPage(messages: [])
         }
-        if let live = live[thread.sessionID] { return live.messages }
-        return try await savedTranscript(thread.sessionID)
+        if before == nil, let live = live[thread.sessionID] {
+            return HistoryPage(messages: live.messages, before: live.before)
+        }
+        return try await savedPage(thread.sessionID, before: before)
     }
 
-    /// Claude writes a session's file with its first prompt, so only a new
-    /// session that hasn't had one yet may be missing it.
-    private func savedTranscript(_ sessionID: String) async throws -> [TranscriptMessage] {
-        if let messages = try await history.transcript(sessionID) { return messages }
-        guard backgroundSessions[sessionID] != nil else {
+    private func savedPage(_ id: String, before: HistoryCursor? = nil) async throws -> HistoryPage {
+        if let read = try await history.page(id, before: before) { return read.page }
+        guard backgroundSessions[id] != nil else {
             throw IntegrationError(message: "Claude's history for this chat could not be found.")
         }
-        return []
+        return HistoryPage(messages: [])
     }
 
     /// Claude saves a turn's records in batches, so its last ones can reach the file after the Stop hook.
     /// The Stop record it saves once the hooks finish marks the whole turn as saved.
     private func loadSavedTurn(_ sessionID: String) async {
         guard let turn = unsavedTurns[sessionID],
-              let saved = try? await history.transcriptWithStop(sessionID),
-              let stop = saved.stop, stop != turn.previousStop, !saved.messages.isEmpty,
+              let saved = try? await history.page(sessionID),
+              let stop = saved.stop, stop != turn.previousStop, !saved.page.messages.isEmpty,
               unsavedTurns[sessionID] == turn else { return }
         unsavedTurns[sessionID] = nil
-        live[sessionID] = ClaudeLiveTranscript(history: saved.messages)
+        live[sessionID] = ClaudeLiveTranscript(history: saved.page)
         onEvent?(.transcriptChanged(sessionID: sessionID))
     }
 
@@ -388,7 +389,7 @@ final class ClaudeAgentAdapter: AgentProviderAdapter {
         // Claude recognizes a skill only when its slash command begins the prompt.
         let prompt = (text.first == "/" ? [text] + references : references + (text.isEmpty ? [] : [text]))
             .joined(separator: "\n")
-        let outgoingPrompt = ClaudeOutgoingPrompt(wireText: prompt, displayText: text, images: images.compactMap { TranscriptImage.thumbnail(at: $0) })
+        let outgoingPrompt = ClaudeOutgoingPrompt(wireText: prompt, displayText: text, images: images)
         if hasHooks { outgoing[thread.sessionID, default: []].append(outgoingPrompt) }
         // Never retry an acknowledged write: a failed acknowledgement can still mean
         // Claude queued the prompt. Let the user decide whether to resend.
@@ -428,8 +429,15 @@ final class ClaudeAgentAdapter: AgentProviderAdapter {
 
     /// A prompt's message ID is also its `editTarget`. Rewinding and forking
     /// check the prompt is still saved, so this doesn't.
-    func promptImages(of thread: AgentThread, messageID: String) async throws -> [Data] {
-        try await history.promptImages(thread.sessionID, messageID: messageID)
+    func promptImages(of thread: AgentThread, messageID: String, only index: Int?) async throws -> [Data] {
+        if let files = live[thread.sessionID]?.files[messageID], !files.isEmpty {
+            if let index { return files.indices.contains(index) ? [try Data(contentsOf: files[index])] : [] }
+            return try files.map { try Data(contentsOf: $0) }
+        }
+        if let parent = thread.parentSessionID, let agentID = Self.subagent(in: thread.sessionID)?.agentID {
+            return try await history.promptImages(parent, messageID: messageID, agentID: agentID, only: index)
+        }
+        return try await history.promptImages(thread.sessionID, messageID: messageID, only: index)
     }
 
     func rewind(_ thread: AgentThread, before messageID: String) async throws -> [TranscriptMessage] {
@@ -446,11 +454,11 @@ final class ClaudeAgentAdapter: AgentProviderAdapter {
         try await stopThread(thread)
         try await rewindSavedSession(thread.sessionID, before: messageID,
                                      lastSeen: messages.last(where: { $0.role == .user })?.id ?? messageID, directory: thread.directory)
-        let retained = try await savedTranscript(thread.sessionID)
+        let retained = try await savedPage(thread.sessionID)
         live[thread.sessionID] = ClaudeLiveTranscript(history: retained)
         onEvent?(.transcriptChanged(sessionID: thread.sessionID))
         onEvent?(.threadInvalidated(sessionID: thread.sessionID))
-        return retained
+        return retained.messages
     }
 
     /// A background job forks only at the end and leaves its fork unsaved until
@@ -943,10 +951,10 @@ final class ClaudeAgentAdapter: AgentProviderAdapter {
 
     private func liveTranscript(_ sessionID: String) async throws -> ClaudeLiveTranscript {
         if let existing = live[sessionID] { return existing }
-        let loading: Task<[TranscriptMessage], Error>
+        let loading: Task<HistoryPage, Error>
         if let existing = transcriptLoads[sessionID] { loading = existing }
         else {
-            loading = Task { try await savedTranscript(sessionID) }
+            loading = Task { try await savedPage(sessionID) }
             transcriptLoads[sessionID] = loading
         }
         defer { transcriptLoads[sessionID] = nil }
@@ -1124,7 +1132,7 @@ final class ClaudeAgentAdapter: AgentProviderAdapter {
         case "Stop":
             transcript.finish(event["last_assistant_message"] as? String ?? "")
             // This turn's Stop record is saved only after this hook returns, so the latest one saved now is older.
-            unsavedTurns[sessionID] = UnsavedTurn(previousStop: try? await history.transcriptWithStop(sessionID)?.stop)
+            unsavedTurns[sessionID] = UnsavedTurn(previousStop: try? await history.page(sessionID)?.stop)
             endTurn(sessionID: sessionID, keepingSubagents: true)
             reportStatus(.done, sessionID: sessionID)
             onEvent?(.threadInvalidated(sessionID: sessionID))
@@ -1133,7 +1141,7 @@ final class ClaudeAgentAdapter: AgentProviderAdapter {
             endTurn(sessionID: sessionID, keepingSubagents: true)
             reportStatus(.failed, sessionID: sessionID)
         case "PostCompact": transcript.add(.compacted)
-        default: break
+        default: return Data("{}".utf8)
         }
         if name == "UserPromptSubmit" { onEvent?(.threadInvalidated(sessionID: sessionID)) }
         onEvent?(.transcriptChanged(sessionID: sessionID))

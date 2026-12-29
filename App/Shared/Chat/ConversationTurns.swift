@@ -48,7 +48,7 @@ struct ConversationTurns {
             // A reply the agent woke up to continues the reply before it,
             // which runs again while it does.
             if message.isWake, joined.last?.role == .assistant {
-                joined[joined.count - 1].blocks += message.blocks
+                joined[joined.count - 1].appendReply(message)
                 if let first = message.blocks.first { replyWakes[joined[joined.count - 1].id, default: []].insert(first.id) }
             } else {
                 joined.append(message)

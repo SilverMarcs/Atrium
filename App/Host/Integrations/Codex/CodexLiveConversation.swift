@@ -19,6 +19,26 @@ final class CodexLiveConversation {
     }
 
     var messages: [TranscriptMessage] { settled + CodexTranscript.messages(fromTurns: turns) }
+    private(set) var eventGeneration = 0
+    var lastID: String? { turns.last?["id"] as? String }
+
+    func replaceHistory(_ rows: [[String: Any]]) {
+        turns = rows
+        settled.removeAll()
+    }
+
+    var hasHistory = false
+    var olderCursor: String?
+    var shouldRebase: Bool { !settled.isEmpty && activeTurnID == nil }
+
+    func prompt(_ messageID: String) -> [String: Any]? {
+        for turn in turns {
+            for item in turn["items"] as? [[String: Any]] ?? [] where item["type"] as? String == "userMessage" {
+                if item["id"] as? String == messageID || turn["id"] as? String == messageID { return item }
+            }
+        }
+        return nil
+    }
     var activeTurnID: String? {
         turns.last(where: { $0["status"] as? String == "inProgress" })?["id"] as? String
     }
@@ -68,7 +88,10 @@ final class CodexLiveConversation {
     }
 
     func apply(_ method: String, params: [String: Any]) {
+        eventGeneration &+= 1
         if let turn = params["turn"] as? [String: Any], let id = turn["id"] as? String {
+            var turn = turn.filter { ["id", "status", "items"].contains($0.key) }
+            if let items = turn["items"] as? [[String: Any]] { turn["items"] = items.compactMap(CodexTranscript.displayItem) }
             if let index = turns.firstIndex(where: { $0["id"] as? String == id }) {
                 var updated = turn
                 updated["items"] = mergeItems(
@@ -78,7 +101,8 @@ final class CodexLiveConversation {
                 turns[index].merge(updated) { _, new in new }
             } else { turns.append(turn) }
         }
-        guard let turnID = params["turnId"] as? String else { trim(); return }
+        guard ["item/started", "item/completed", "item/agentMessage/delta"].contains(method),
+              let turnID = params["turnId"] as? String else { trim(); return }
         let turnIndex: Int
         if let index = turns.firstIndex(where: { $0["id"] as? String == turnID }) { turnIndex = index }
         else { turns.append(["id": turnID, "items": [[String: Any]]()]); turnIndex = turns.count - 1 }
@@ -86,7 +110,12 @@ final class CodexLiveConversation {
         if let item = params["item"] as? [String: Any], item["id"] as? String != nil,
            // A compaction shows once it's done, which can take most of a minute.
            method != "item/started" || item["type"] as? String != "contextCompaction" {
-            items = mergeItems(items, with: [item])
+            if var projected = CodexTranscript.displayItem(item) {
+                // An approval may still need the proposed diff while it is pending.
+                if method == "item/started", item["type"] as? String == "fileChange" { projected["changes"] = item["changes"] }
+                else if item["type"] as? String == "fileChange" { projected["changes"] = NSNull() }
+                items = mergeItems(items, with: [projected])
+            }
         } else if method == "item/agentMessage/delta", let id = params["itemId"] as? String,
                   let delta = params["delta"] as? String {
             if let index = items.firstIndex(where: { $0["id"] as? String == id }) {

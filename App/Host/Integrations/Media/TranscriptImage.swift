@@ -68,7 +68,8 @@ nonisolated enum TranscriptImage {
     /// `original` when it fits, at `bytes` long, in a format clients show, or else a scaled copy.
     private static func display(_ source: CGImageSource, bytes: Int?, maxPixelSize: Int,
                                 maximumBytes: Int = Int(HostProtocol.maxPreviewImageBytes), original: () -> Data?) -> Data? {
-        guard let (type, size) = properties(of: source) else { return nil }
+        guard let (type, pixels) = properties(of: source) else { return nil }
+        let size = Int(max(pixels.width, pixels.height))
         let limit = min(max(maxPixelSize, displaySizes.lowerBound), displaySizes.upperBound)
         if size <= limit, clientTypes.contains(type), let bytes, bytes <= maximumBytes { return original() }
         guard let image = scaled(source, to: min(size, limit)) else { return nil }
@@ -82,13 +83,19 @@ nonisolated enum TranscriptImage {
         return CGImageSourceCreateWithURL(url as CFURL, nil)
     }
 
-    /// The image's type and longer side in pixels, if the source holds one.
-    private static func properties(of source: CGImageSource) -> (String, Int)? {
+    /// Read the header without creating a bitmap. Match the EXIF transform
+    /// used when the host later produces a thumbnail.
+    static func size(ofImageAt url: URL) -> CGSize? {
+        source(at: url).flatMap(properties)?.1
+    }
+
+    private static func properties(of source: CGImageSource) -> (String, CGSize)? {
         guard CGImageSourceGetCount(source) > 0, let type = CGImageSourceGetType(source) as String?,
-              let properties = CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [CFString: Any],
+              let properties = CGImageSourceCopyPropertiesAtIndex(source, 0, [kCGImageSourceShouldCache: false] as CFDictionary) as? [CFString: Any],
               let width = properties[kCGImagePropertyPixelWidth] as? Int,
               let height = properties[kCGImagePropertyPixelHeight] as? Int, width > 0, height > 0 else { return nil }
-        return (type, max(width, height))
+        let swapped = (5...8).contains(properties[kCGImagePropertyOrientation] as? Int ?? 1)
+        return (type, swapped ? CGSize(width: height, height: width) : CGSize(width: width, height: height))
     }
 
     private static func thumbnail(_ source: CGImageSource) -> Data? {

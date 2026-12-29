@@ -10,6 +10,7 @@ struct QueuedPromptView: View {
         VStack(alignment: .trailing, spacing: 6) {
             UserMessageView(text: prompt.text, images: prompt.images, isFromAgent: prompt.isFromAgent)
             QueuedPromptFooter(
+                requiresReview: prompt.requiresReview == true,
                 edit: prompt.isFromAgent ? nil : { composer.editQueuedPrompt(of: item) },
                 sendNow: prompt.isFromAgent ? nil : { composer.sendQueuedPromptNow(of: item) })
         }

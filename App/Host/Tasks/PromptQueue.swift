@@ -19,6 +19,9 @@ final class PromptQueue {
         /// The session whose agent queued it, which gets its turn's result;
         /// nil for the user's own.
         var requester: String?
+        /// Also saved while dispatching. A crash after a write must never
+        /// turn an unacknowledged prompt into an automatic retry.
+        var requiresReview: Bool?
 
         /// Adds a prompt queued after this one.
         mutating func add(_ text: String, images: [Data]) {
@@ -30,7 +33,7 @@ final class PromptQueue {
 
     private(set) var entries: [String: Entry] = [:] { didSet { save() } }
     /// Prompts on their way to their agents, by task ID.
-    private var sending: [String: Entry] = [:]
+    private var sending = Set<String>()
 
     var isSending: Bool { !sending.isEmpty }
     /// While everything's being stopped, what waits stays queued.
@@ -60,21 +63,22 @@ final class PromptQueue {
 
     /// Queues a prompt for the task, added to any prompt already waiting
     /// from the same sender. One that starts waiting takes `id`.
-    /// - Returns: False when a prompt from someone else is waiting.
+    /// - Returns: False if the previous message is held, in flight or belongs to another sender.
     func add(_ text: String, images: [Data], to taskID: String, as id: UUID, from requester: String? = nil) -> Bool {
         guard let waiting = entries[taskID] else {
             entries[taskID] = Entry(
                 id: id, text: text, images: images, previews: images.compactMap(TranscriptImage.thumbnail), requester: requester)
             return true
         }
-        guard waiting.requester == requester else { return false }
+        guard waiting.requiresReview != true, waiting.requester == requester else { return false }
         entries[taskID]?.add(text, images: images)
         return true
     }
 
     /// Removes the task's waiting prompt.
     func take(from taskID: String) -> Entry? {
-        entries.removeValue(forKey: taskID)
+        guard !sending.contains(taskID) else { return nil }
+        return entries.removeValue(forKey: taskID)
     }
 
     /// Returns a prompt taken from the queue, ahead of anything its sender
@@ -99,14 +103,17 @@ final class PromptQueue {
 
     /// What the task's clients show waiting.
     func queuedPrompt(for taskID: String) -> QueuedPrompt? {
-        guard let entry = entries[taskID] ?? sending[taskID] else { return nil }
-        return QueuedPrompt(
+        guard let entry = entries[taskID] else { return nil }
+        var prompt = QueuedPrompt(
             id: entry.id, text: entry.text, images: entry.previews,
-            isSending: entries[taskID] == nil, isFromAgent: entry.requester != nil)
+            isSending: sending.contains(taskID), isFromAgent: entry.requester != nil)
+        if !prompt.isSending { prompt.requiresReview = entry.requiresReview }
+        return prompt
     }
 
     private func isReady(_ thread: AgentThread) -> Bool {
-        !isHeld && (thread.status == .done || thread.status == .idle) && entries[thread.id] != nil && sending[thread.id] == nil
+        guard !isHeld, let entry = entries[thread.id], entry.requiresReview != true else { return false }
+        return thread.status == .done || thread.status == .idle
     }
 
     private func sendAfterSettling(_ taskID: String) async {
@@ -114,17 +121,34 @@ final class PromptQueue {
         try? await Task.sleep(for: Self.settleDelay)
         guard let thread = integrations.threads.first(where: { $0.id == taskID }), isReady(thread),
               let entry = entries[taskID], entry.id == id, let deliver else { return }
-        entries[taskID] = nil
-        sending[taskID] = entry
+        guard persistDispatch(to: taskID) else { return }
+        sending.insert(taskID)
         onSend?()
         do {
             try await deliver(entry, thread)
+            if entries[taskID]?.id == entry.id { entries[taskID] = nil }
         } catch {
             integrations.actionError = error.localizedDescription
-            // It waits again, for the next turn to end.
-            putBack(entry, to: taskID)
         }
-        sending[taskID] = nil
+        sending.remove(taskID)
+        onSend?()
+    }
+
+    /// Persist before sending. A regular coalesced save could run after a
+    /// provider accepted the prompt, leaving an auto-sendable copy on disk.
+    private func persistDispatch(to taskID: String) -> Bool {
+        entries[taskID]?.requiresReview = true
+        do {
+            try writeEntries()
+            return true
+        } catch {
+            integrations.actionError = error.localizedDescription
+            return false
+        }
+    }
+
+    private func writeEntries() throws {
+        try JSONEncoder().encode(entries).write(to: file, options: .atomic)
     }
 
     /// Writes once the current change is through, however much it touched.
@@ -133,8 +157,7 @@ final class PromptQueue {
         isSaveScheduled = true
         Task {
             isSaveScheduled = false
-            guard let data = try? JSONEncoder().encode(entries) else { return }
-            try? data.write(to: file, options: .atomic)
+            try? writeEntries()
         }
     }
 }

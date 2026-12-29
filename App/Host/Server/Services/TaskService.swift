@@ -28,7 +28,7 @@ struct TaskService {
                         ? "The user queued this message, so only they can change it."
                         : "Another session queued this message, so only it can change it.")
                 }
-                _ = queue.take(from: id)
+                guard queue.take(from: id) != nil else { return .failed(message: "This message is already being sent.") }
                 return .queuedPrompt(text: waiting.text, images: waiting.images)
             case .respond(let interactionID, let decision):
                 guard let request = integrations.interactions.first(where: { $0.id == interactionID && $0.taskID == id }) else {
@@ -114,6 +114,9 @@ struct TaskService {
     func send(_ text: String, images: [Data], toTask id: String, queueID: UUID? = nil) async -> HostReply {
         guard let thread = integrations.thread(id) else { return .failed(message: "This task no longer exists.") }
         if let queueID, thread.status.isWorking {
+            if queue.entries[id]?.requiresReview == true {
+                return .failed(message: "Check the previous message’s delivery before queuing another.")
+            }
             guard queue.add(text, images: images, to: id, as: queueID) else {
                 return .failed(message: "Another session’s message is waiting for this turn to end. Send yours once it has gone.")
             }

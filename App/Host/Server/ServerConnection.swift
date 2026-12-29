@@ -70,9 +70,14 @@ final class ServerConnection {
 
     func pagesTranscript(_ taskID: String) -> Bool { streams[taskID] != nil }
 
-    func sendEarlier(_ messages: [TranscriptMessage], taskID: String, subscription: UUID) {
+    func needsHistory(_ messages: [TranscriptMessage], taskID: String, subscription: UUID) -> Bool {
+        guard let stream = streams[taskID], stream.subscription.id == subscription else { return false }
+        return stream.needsHistory(in: messages)
+    }
+
+    func sendEarlier(_ messages: [TranscriptMessage], taskID: String, subscription: UUID, hasOlder: Bool = false) {
         guard let stream = streams[taskID], stream.subscription.id == subscription,
-              let update = stream.update(messages, earlier: true) else { return }
+              let update = stream.update(messages, earlier: true, hasOlder: hasOlder) else { return }
         send(.transcriptUpdate(taskID: taskID, update: update))
     }
 
@@ -81,13 +86,13 @@ final class ServerConnection {
     }
 
     /// Sends a topic's latest state, if this client follows it.
-    func deliver(_ event: HostEvent, for topic: HostTopic) {
+    func deliver(_ event: HostEvent, for topic: HostTopic, hasOlder: Bool = false) {
         guard isAuthenticated, topics.contains(topic) else { return }
         switch event {
         case .tasks(let snapshot):
             push(tasks: snapshot)
         case .transcript(let taskID, let messages):
-            push(transcript: messages, of: taskID)
+            push(transcript: messages, of: taskID, hasOlder: hasOlder)
         case .commandOutput(let workspaceID, let commandID, let output):
             if let change = nextOutput(output, for: topic) {
                 send(.commandOutput(workspaceID: workspaceID, commandID: commandID, output: change))
@@ -126,11 +131,12 @@ final class ServerConnection {
     }
 
     /// Older clients still subscribe to a whole transcript.
-    private func push(transcript messages: [TranscriptMessage], of taskID: String) {
+    private func push(transcript messages: [TranscriptMessage], of taskID: String, hasOlder: Bool) {
         if let stream = streams[taskID] {
-            if let update = stream.update(messages) {
+            if let update = stream.update(messages, hasOlder: hasOlder) {
                 send(.transcriptUpdate(taskID: taskID, update: update))
             }
+            return
         } else if let sent = sentTranscripts[taskID] {
             let delta = WireTranscriptDelta(from: sent, to: messages)
             guard !delta.isEmpty else { return }

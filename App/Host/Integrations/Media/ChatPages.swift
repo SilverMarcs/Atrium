@@ -87,7 +87,13 @@ nonisolated enum ChatPages {
     /// Remembers a finished page for clients to fetch, under its key.
     private static func remember(_ html: String) -> String {
         let key = hash(html)
+        if cache.withLock({ $0.html(forKey: key) != nil }) { return key }
         cache.withLock { $0.insert(html, forKey: key) }
+        if html.utf8.count <= maximumFileSize {
+            _ = pruned
+            try? FileManager.default.createDirectory(at: copies, withIntermediateDirectories: true)
+            try? Data(html.utf8).write(to: copies.appending(path: key + ".content"), options: .atomic)
+        }
         return key
     }
 
@@ -125,9 +131,14 @@ nonisolated enum ChatPages {
         SHA256.hash(data: Data(text.utf8)).hexPrefix(16)
     }
 
-    /// A page read since Diffs started, unless newer ones have pushed it out.
+    /// Content keys survive host restarts and memory cache eviction.
     static func html(forKey key: String) -> String? {
-        cache.withLock { $0.html(forKey: key) }
+        if let html = cache.withLock({ $0.html(forKey: key) }) { return html }
+        guard key.utf8.count == 32, key.allSatisfy(\.isHexDigit),
+              let html = try? String(contentsOf: copies.appending(path: key + ".content"), encoding: .utf8),
+              hash(html) == key else { return nil }
+        cache.withLock { $0.insert(html, forKey: key) }
+        return html
     }
 }
 

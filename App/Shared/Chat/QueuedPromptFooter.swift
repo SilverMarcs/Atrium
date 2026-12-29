@@ -4,12 +4,17 @@ import SwiftUI
 /// turn to end and offers to send it now, and Edit, which takes it back into
 /// the composer. Another agent's has neither action: only it can change it.
 struct QueuedPromptFooter: View {
+    var requiresReview = false
     let edit: (() -> Void)?
     let sendNow: (() -> Void)?
     @State private var isConfirmingSend = false
 
     var body: some View {
         HStack {
+            if requiresReview {
+                Text("Delivery unconfirmed. Check before resending.")
+                    .foregroundStyle(.secondary)
+            }
             if let sendNow {
                 Button("Send Queued Message Now", systemImage: "clock") {
                     isConfirmingSend = true
@@ -22,9 +27,13 @@ struct QueuedPromptFooter: View {
                     Button("Send Now", action: sendNow)
                     Button("Cancel", role: .cancel) { }
                 } message: {
-                    Text("This will join the agent’s current turn instead of waiting for it to end.")
+                    if requiresReview {
+                        Text("The agent may have received this message. Sending again could duplicate it.")
+                    } else {
+                        Text("This will join the agent’s current turn instead of waiting for it to end.")
+                    }
                 }
-            } else {
+            } else if !requiresReview {
                 Image(systemName: "clock")
                     .foregroundStyle(.tertiary)
                     .help("Sends when the agent’s turn ends")

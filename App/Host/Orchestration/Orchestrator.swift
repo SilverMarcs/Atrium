@@ -140,6 +140,9 @@ final class Orchestrator {
         }
         // Its turn starts, and reports back, once the queue sends it.
         if let queueID, self.integrations.thread(id)?.status.isWorking == true {
+            if tasks.queue.entries[id]?.requiresReview == true {
+                return .failed(message: "Check delivery of the previous message before queuing another.")
+            }
             guard tasks.queue.add(text, images: images, to: id, as: queueID, from: callerID) else {
                 return .failed(message: """
                     That session already has a message from someone else waiting for its turn to end. Set `steer` to true to \
@@ -329,7 +332,7 @@ final class Orchestrator {
     /// Ends a turn with its session's final reply.
     private func complete(_ thread: AgentThread) async {
         let id = thread.id
-        let messages = (try? await integrations.transcript(for: thread)) ?? []
+        let messages = (try? await integrations.recentMessages(for: thread)) ?? []
         // The session may have moved on meanwhile; its turn ends when it's done again.
         guard store.turns[id]?.state == .running, let latest = self.integrations.thread(id), isDone(latest),
               let outcome = Self.outcome(of: latest.status) else { return }

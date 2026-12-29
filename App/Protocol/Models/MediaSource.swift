@@ -47,12 +47,14 @@ nonisolated enum MediaSource: Hashable, Sendable {
     /// The image sources in Markdown, such as `![chart](</tmp/a b.png>)`, in order.
     /// A path with spaces may also go without angle brackets when its image
     /// ends the line or comes before another, as SwiftMarkdownView shows it.
-    static func markdownImages(in markdown: String) -> [String] {
+    static func markdownImages(in markdown: String) -> [(source: String, size: CGSize?)] {
         markdown.matches(of: markdownImage).compactMap { match in
-            guard let destination = (match.output.1 ?? match.output.2).map(String.init) else { return nil }
-            return destination.hasPrefix("<") && destination.hasSuffix(">")
+            guard let destination = (match.output.1 ?? match.output.3).map(String.init) else { return nil }
+            let source = destination.hasPrefix("<") && destination.hasSuffix(">")
                 ? String(destination.dropFirst().dropLast()).replacing("\\<", with: "<").replacing("\\>", with: ">")
                 : destination
+            let title = match.output.2.map { String($0.dropFirst().dropLast()) }
+            return (source, MediaPlayback.size(fromTitle: title))
         }
     }
 
@@ -106,7 +108,7 @@ nonisolated enum MediaSource: Hashable, Sendable {
     }
 
     /// Writes a host path as a Markdown image destination, safe for spaces and brackets.
-    /// A video's `size` in pixels goes in the title, as `MediaPlayback.size(fromTitle:)` reads it.
+    /// The media's `size` in pixels goes in the title, as `MediaPlayback.size(fromTitle:)` reads it.
     static func markdownImage(path: String, alt: String = "", size: CGSize? = nil) -> String {
         let alt = alt.replacing("[", with: "\\[").replacing("]", with: "\\]").replacing("\n", with: " ")
         let destination = path.replacing("<", with: "\\<").replacing(">", with: "\\>").replacing("\n", with: "")
@@ -129,7 +131,7 @@ nonisolated enum MediaSource: Hashable, Sendable {
         !\[ (?: [^\]\\] | \\. )* \] \(
         (?:
             \s* ( < (?: [^>\\\n] | \\. )* > | (?: [^\s()\\] | \\. | \( [^\s()]* \) )+ )
-            (?: \s+ (?: "[^"]*" | '[^']*' ) )? \s* \)
+            (?: \s+ ( "[^"]*" | '[^']*' ) )? \s* \)
           | \h* ( [^<\s] .*? ) \h* \) (?= \h* (?: $ | !\[ ) )
         )
         /#
@@ -148,12 +150,12 @@ nonisolated enum MediaPlayback: Sendable, Hashable {
     static let videoExtensions: Set = ["mp4", "m4v", "mov"]
     static let audioExtensions: Set = ["m4a", "mp3", "wav", "aac", "aif", "aiff", "caf", "flac"]
 
-    /// The Markdown image title that gives a video's size in pixels, such as "1280x720".
+    /// The Markdown image title that gives the image or video's size in pixels, such as "1280x720".
     static func title(for size: CGSize) -> String {
         "\(Int(size.width))x\(Int(size.height))"
     }
 
-    /// A video's size in pixels from a Markdown image title such as "1280x720",
+    /// An image or video's size in pixels from a Markdown image title such as "1280x720",
     /// which lets a reply leave it room before its poster loads.
     static func size(fromTitle title: String?) -> CGSize? {
         guard let parts = title?.split(separator: "x"), parts.count == 2,

@@ -4,6 +4,25 @@ import Network
 
 @MainActor
 final class CodexSocket {
+    /// A lost reply cannot tell us whether a write was applied. Explicit
+    /// provider rejections take the normal error path instead.
+    struct PendingRequest {
+        let method: String
+        let reply: CheckedContinuation<Data, Error>
+
+        func interrupted(_ error: Error) {
+            if method == "turn/start" || method == "turn/steer" {
+                reply.resume(throwing: IntegrationError(message: "Codex did not confirm delivery. Check the conversation before resending."))
+            } else {
+                reply.resume(throwing: error)
+            }
+        }
+    }
+
+    struct Oversized: LocalizedError {
+        var errorDescription: String? { "Codex message is too large." }
+    }
+
     var onMessage: ((Data) -> Void)?
     var onClose: ((Error) -> Void)?
     private var connection: NWConnection?
@@ -114,14 +133,14 @@ final class CodexSocket {
                 length = buffer[offset..<(offset + bytes)].reduce(0) { ($0 << 8) | UInt64($1) }
                 offset += bytes
             }
-            guard length <= maximumMessageSize else { throw IntegrationError(message: "Codex message is too large.") }
+            guard length <= maximumMessageSize else { throw Oversized() }
             guard buffer.count >= offset + Int(length) else { return }
             let payload = Data(buffer[offset..<(offset + Int(length))])
             buffer = Data(buffer[(offset + Int(length))...])
             switch opcode {
             case 0, 1:
                 fragments.append(payload)
-                guard fragments.count <= maximumMessageSize else { throw IntegrationError(message: "Codex message is too large.") }
+                guard fragments.count <= maximumMessageSize else { throw Oversized() }
                 if final {
                     let message = fragments
                     fragments.removeAll()

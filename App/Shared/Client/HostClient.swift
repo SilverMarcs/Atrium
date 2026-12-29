@@ -663,9 +663,10 @@ final class HostClient: Identifiable {
 
     /// An image an agent showed in a task's transcript, by the path it wrote,
     /// scaled to fit `maxPixelSize`, or nil if the host can't provide it.
-    func image(taskID: String, path: String, maxPixelSize: Int, pageKey: String? = nil) async -> Data? {
+    func image(taskID: String, path: String, maxPixelSize: Int, pageKey: String? = nil, size: CGSize? = nil) async -> Data? {
         let scope = pageKey.map { "page:\($0)" } ?? "transcript"
-        return await media.value(for: "image/\(taskID)/\(scope)/\(maxPixelSize)/\(path)") { [weak self] in
+        let pixels = size.map { "\($0.width)x\($0.height)" } ?? ""
+        return await media.value(for: "image/\(taskID)/\(scope)/\(maxPixelSize)/\(pixels)/\(path)") { [weak self] in
             guard case .image(let data) = await self?.fetchMedia(.image(taskID: taskID, path: path, maxPixelSize: maxPixelSize, pageKey: pageKey)) else { return nil }
             return data
         }
@@ -682,7 +683,8 @@ final class HostClient: Identifiable {
     /// An image attached to a prompt in a task's transcript as it was sent,
     /// scaled to fit `maxPixelSize`, or nil if the host can't provide it.
     func promptImage(taskID: String, messageID: String, index: Int, maxPixelSize: Int) async -> Data? {
-        await media.value(for: "prompt-image/\(taskID)/\(maxPixelSize)/\(messageID)/\(index)") { [weak self] in
+        let messageID = conversations.providerMessageID(for: messageID, in: taskID)
+        return await media.value(for: "prompt-image/\(taskID)/\(maxPixelSize)/\(messageID)/\(index)") { [weak self] in
             let request = HostRequest.promptImage(taskID: taskID, messageID: messageID, index: index, maxPixelSize: maxPixelSize)
             guard case .image(let data) = await self?.fetchMedia(request) else { return nil }
             return data

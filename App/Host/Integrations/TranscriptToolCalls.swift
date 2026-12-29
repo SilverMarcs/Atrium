@@ -26,7 +26,7 @@ nonisolated extension TranscriptToolCall {
     private static func line(_ value: Any?) -> String? {
         // Antigravity's saved history keeps some arguments as JSON strings.
         guard let text = AntigravityHistory.decodeArg(value),
-              let line = text.split(whereSeparator: \.isNewline).lazy
+              let line = text.prefix(1024).split(whereSeparator: \.isNewline).lazy
             .map({ $0.trimmingCharacters(in: .whitespaces) }).first(where: { !$0.isEmpty }) else { return nil }
         return line.count > argumentLimit ? String(line.prefix(argumentLimit)) + "…" : line
     }

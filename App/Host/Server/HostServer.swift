@@ -340,7 +340,11 @@ final class HostServer {
             guard let self, let channel, let connection else { return }
             Task {
                 let reply = await self.handle(frame.request, from: connection, key: frame.key)
-                channel.send(ServerFrame.reply(id: frame.id, reply: reply))
+                let isMedia = switch reply {
+                case .image, .mediaRange, .page: true
+                default: false
+                }
+                channel.send(ServerFrame.reply(id: frame.id, reply: reply), isMedia: isMedia)
                 if connection.isAuthenticated, let version = frame.protocolVersion, version >= HostProtocol.binaryFrameVersion {
                     channel.binary = true
                 }
@@ -475,10 +479,17 @@ final class HostServer {
             return subscribe(connection, to: .transcript(taskID: taskID), transcript: subscription)
         case .earlierTranscript(let taskID, let subscription):
             let topic = HostTopic.transcript(taskID: taskID)
-            guard connection.topics.contains(topic), case .transcript(_, let messages) = feeds[topic]?.current else {
+            guard connection.topics.contains(topic), let feed = feeds[topic] as? TranscriptFeed,
+                  case .transcript(_, let messages) = feed.current else {
                 return .failed(message: "Earlier messages aren’t available right now.")
             }
-            connection.sendEarlier(messages, taskID: taskID, subscription: subscription)
+            if connection.needsHistory(messages, taskID: taskID, subscription: subscription) {
+                do { try await feed.loadEarlier() }
+                catch { return .failed(message: error.localizedDescription) }
+            }
+            if case .transcript(_, let updated) = feed.current {
+                connection.sendEarlier(updated, taskID: taskID, subscription: subscription, hasOlder: feed.hasOlder)
+            }
             return .done
         case .subscribe(.unknown):
             return .unsupported
@@ -627,7 +638,10 @@ final class HostServer {
         guard let feed = feed(for: topic) else { return .failed(message: "That’s no longer available on this host.") }
         let alreadyFollowing = connection.topics.contains(topic)
         connection.subscribe(topic, transcript: transcript)
-        if let current = feed.current { connection.deliver(current, for: topic) }
+        let history = feed as? TranscriptFeed
+        if history?.resume(transcript?.window) != true, let current = feed.current {
+            connection.deliver(current, for: topic, hasOlder: history?.hasOlder == true)
+        }
         feed.refresh()
         switch topic {
         // A notification can request another snapshot just to validate its
@@ -681,7 +695,7 @@ final class HostServer {
 
     private func publish(_ event: HostEvent, to topic: HostTopic) {
         for connection in connections.values {
-            connection.deliver(event, for: topic)
+            connection.deliver(event, for: topic, hasOlder: (feeds[topic] as? TranscriptFeed)?.hasOlder == true)
         }
     }
 

@@ -16,7 +16,7 @@ struct TranscriptMessageRow: View {
             UserMessageView(
                 text: message.text,
                 questionAnswers: message.questionAnswers,
-                images: message.images ?? [],
+                images: message.previewSlots,
                 messageID: message.id,
                 isFromAgent: message.relay != nil,
                 edit: edit,
@@ -25,6 +25,7 @@ struct TranscriptMessageRow: View {
             )
         case .assistant:
             AssistantMessageView(blocks: message.blocks, isStreaming: isStreaming, outline: outline, fork: forkReply)
+                .transformEnvironment(\.chatMedia) { $0?.sizes = message.mediaSizes ?? [:] }
         }
     }
 }

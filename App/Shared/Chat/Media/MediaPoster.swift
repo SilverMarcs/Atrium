@@ -22,21 +22,20 @@ enum MediaPoster {
         }
     }
 
-    /// The poster's size in pixels before it loads, so a reply leaves it room
-    /// at once: always for audio, and for a video whose size its title gives.
-    nonisolated static func size(for source: MediaSource, title: String?, maxPixelSize: Int, displayScale: CGFloat) -> CGSize? {
-        switch source.playback {
-        case .audio:
+    /// Reserve the same pixel bounds as the eventual image or poster.
+    nonisolated static func size(for source: MediaSource, title: String?, sizes: [String: CGSize],
+                                 maxPixelSize: Int, displayScale: CGFloat) -> CGSize? {
+        if source.playback == .audio {
             let scale = max(displayScale, 1)
             return CGSize(width: audioCardSize.width * scale, height: audioCardSize.height * scale)
-        case .video:
-            // The host scales frames down to fit `maxPixelSize`, never up.
-            guard let size = MediaPlayback.size(fromTitle: title) else { return nil }
-            let scale = min(1, CGFloat(maxPixelSize) / max(size.width, size.height))
-            return CGSize(width: (size.width * scale).rounded(), height: (size.height * scale).rounded())
-        case nil:
-            return nil
         }
+        let size: CGSize?
+        if let explicit = MediaPlayback.size(fromTitle: title) { size = explicit }
+        else if case .host(let path) = source { size = sizes[path] }
+        else { size = nil }
+        guard let size, size.width > 0, size.height > 0 else { return nil }
+        let scale = min(1, CGFloat(maxPixelSize) / max(size.width, size.height))
+        return CGSize(width: max(1, (size.width * scale).rounded()), height: max(1, (size.height * scale).rounded()))
     }
 
     private nonisolated static let audioCardSize = CGSize(width: 300, height: 68)

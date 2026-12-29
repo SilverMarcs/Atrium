@@ -1,14 +1,33 @@
+import CryptoKit
 import Foundation
 
-/// What each task's transcript has shown since Diffs started: the pages its
-/// agent made, their image scopes, and the images on this Mac it points to in
-/// Markdown or HTML. Pages may assemble filenames within their image folders;
-/// other requests may fetch only the individual images the transcript shows.
+/// Only explicitly observed references can be served. Store the small
+/// per-task allowlist separately so a cold media miss never reads history.
 @MainActor
 final class TranscriptMedia {
-    private var pageKeys: [String: Set<String>] = [:]
-    private var imagePaths: [String: Set<String>] = [:]
-    private var pageImages: [String: [String: PageImageScope]] = [:]
+    private struct Scope: Codable {
+        let directory: String
+        var images: Set<String> = []
+        var pages: [String: PageImageScope] = [:]
+    }
+    private let dimensions = MediaDimensions()
+    private var scopes: [String: Scope] = [:]
+    private let folder = HostStorage.directory.appending(path: "TranscriptMedia", directoryHint: .isDirectory)
+
+    private func file(_ id: String) -> URL {
+        folder.appending(path: SHA256.hash(data: Data(id.utf8)).hexPrefix(32) + ".plist")
+    }
+
+    func restore(_ thread: AgentThread) {
+        if scopes[thread.id]?.directory == thread.directory { return }
+        if scopes.count >= 32, let evicted = scopes.keys.first { scopes[evicted] = nil }
+        if let data = try? Data(contentsOf: file(thread.id)),
+           let scope = try? PropertyListDecoder().decode(Scope.self, from: data), scope.directory == thread.directory {
+            scopes[thread.id] = scope
+        } else {
+            scopes[thread.id] = Scope(directory: thread.directory)
+        }
+    }
 
     /// The absolute path a source names: `~/` is the home folder, and a relative
     /// path starts at the task's directory. `..` and `.` are resolved, so a path
@@ -29,46 +48,68 @@ final class TranscriptMedia {
         hostPaths(MediaSource.htmlImages(in: html), directory: directory)
     }
 
-    func record(_ messages: [TranscriptMessage], of thread: AgentThread) {
-        var keys = pageKeys[thread.id] ?? []
-        var paths = imagePaths[thread.id] ?? []
-        for block in messages.lazy.flatMap(\.blocks) {
-            switch block {
-            case .text(let text, _, _):
-                guard text.contains("![") else { continue }
-                paths.formUnion(Self.hostPaths(MediaSource.markdownImages(in: text), directory: thread.directory))
-            case .page(let page, _):
-                // A key names the page's content, so its images are read once.
-                guard let key = page.key, !keys.contains(key), let html = ChatPages.html(forKey: key) else { continue }
-                keys.insert(key)
-                let images = Self.imagePaths(inPage: html, directory: thread.directory)
-                paths.formUnion(images)
-                pageImages[thread.id, default: [:]][key] = PageImageScope(html: html, directory: thread.directory, imagePaths: images)
-            case .tools, .report, .event:
-                continue
+    /// Resolve each reference while registering it for the page. The original
+    /// text, including captions and non-size Markdown titles, stays untouched.
+    func prepare(_ messages: [TranscriptMessage], of thread: AgentThread) async -> [TranscriptMessage] {
+        restore(thread)
+        guard var scope = scopes[thread.id] else { return messages }
+        var references: [Int: [String: String]] = [:]
+        let count = scope.images.count + scope.pages.count
+        for (index, message) in messages.enumerated() {
+            for block in message.blocks {
+                switch block {
+                case .text(let text, _, _):
+                    guard text.contains("![") else { continue }
+                    for (source, size) in MediaSource.markdownImages(in: text) {
+                        guard case .host(let path)? = MediaSource(source) else { continue }
+                        let file = Self.resolve(path, in: thread.directory)
+                        scope.images.insert(file)
+                        if message.role == .assistant, size == nil, MediaPlayback(path: file) != .audio {
+                            references[index, default: [:]][path] = file
+                        }
+                    }
+                case .page(let page, _):
+                    // A key names the page's content, so its images are read once.
+                    guard let key = page.key, scope.pages[key] == nil, let html = ChatPages.html(forKey: key) else { continue }
+                    let images = Self.imagePaths(inPage: html, directory: thread.directory)
+                    scope.images.formUnion(images)
+                    scope.pages[key] = PageImageScope(html: html, directory: thread.directory, imagePaths: images)
+                case .tools, .report, .event:
+                    continue
+                }
             }
         }
-        pageKeys[thread.id] = keys
-        imagePaths[thread.id] = paths
+        if count != scope.images.count + scope.pages.count {
+            scopes[thread.id] = scope
+            try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+            try? PropertyListEncoder().encode(scope).write(to: file(thread.id), options: .atomic)
+        }
+        guard !references.isEmpty else { return messages }
+        let sizes = await dimensions.read(Set(references.values.flatMap(\.values)))
+        var result = messages
+        for (index, paths) in references {
+            let known = paths.compactMapValues { sizes[$0] }
+            if !known.isEmpty { result[index].mediaSizes = known }
+        }
+        return result
     }
 
     func shows(page key: String, in taskID: String) -> Bool {
-        pageKeys[taskID]?.contains(key) == true
+        scopes[taskID]?.pages[key] != nil
     }
 
     /// Whether the task showed the image, by its resolved path.
     func shows(image path: String, in taskID: String) -> Bool {
-        imagePaths[taskID]?.contains(path) == true
+        scopes[taskID]?.images.contains(path) == true
     }
 
     func shows(image canonicalPath: String, onPage key: String, in taskID: String) -> Bool {
-        pageImages[taskID]?[key]?.allows(canonicalPath: canonicalPath) == true
+        scopes[taskID]?.pages[key]?.allows(canonicalPath: canonicalPath) == true
     }
 
     func forget(_ taskID: String) {
-        pageKeys[taskID] = nil
-        imagePaths[taskID] = nil
-        pageImages[taskID] = nil
+        scopes[taskID] = nil
+        try? FileManager.default.removeItem(at: file(taskID))
     }
 
     private nonisolated static func hostPaths(_ sources: [String], directory: String) -> [String] {
@@ -76,5 +117,37 @@ final class TranscriptMedia {
             guard case .host(let path)? = MediaSource(source) else { return nil }
             return resolve(path, in: directory)
         }
+    }
+}
+
+/// File metadata and ImageIO stay off the main actor. No media downloads or
+/// poster decoding are needed to lay out a transcript.
+private actor MediaDimensions {
+    private struct Entry {
+        let modified: Date
+        let bytes: Int
+        let size: CGSize?
+    }
+    private var cache: [String: Entry] = [:]
+
+    func read(_ paths: Set<String>) async -> [String: CGSize] {
+        var sizes: [String: CGSize] = [:]
+        for path in paths {
+            if Task.isCancelled { break }
+            let url = URL(filePath: path)
+            guard let info = try? url.resourceValues(forKeys: [.isRegularFileKey, .fileSizeKey, .contentModificationDateKey]),
+                  info.isRegularFile == true, let bytes = info.fileSize, let modified = info.contentModificationDate else { continue }
+            if let cached = cache[path], cached.modified == modified, cached.bytes == bytes {
+                sizes[path] = cached.size
+                continue
+            }
+            let size = MediaPlayback(path: path) == .video
+                ? await TranscriptImage.size(ofVideoAt: url)
+                : TranscriptImage.size(ofImageAt: url)
+            if cache.count >= 1024, let key = cache.keys.first { cache[key] = nil }
+            cache[path] = Entry(modified: modified, bytes: bytes, size: size)
+            sizes[path] = size
+        }
+        return sizes
     }
 }

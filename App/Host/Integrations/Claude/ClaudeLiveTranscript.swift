@@ -4,18 +4,24 @@ import Foundation
 @MainActor
 final class ClaudeLiveTranscript {
     private(set) var messages: [TranscriptMessage]
+    private(set) var files: [String: [URL]] = [:]
     private var batches: [String: [Int: String]] = [:]
 
-    init(history: [TranscriptMessage]) { messages = history }
+    let before: HistoryCursor?
+    init(history: HistoryPage) {
+        messages = history.messages
+        before = history.before
+    }
 
-    func prompt(_ text: String, id: String, images: [Data] = [], isSteer: Bool = false, relay: TranscriptRelay? = nil) {
+    func prompt(_ text: String, id: String, images: [URL] = [], isSteer: Bool = false, relay: TranscriptRelay? = nil) {
         guard !text.isEmpty || !images.isEmpty else { return }
         var messageID = ClaudeTranscript.livePromptPrefix + id
         // A steer comes with the prompt ID of the turn it joins, so it needs one of its own.
         if messages.contains(where: { $0.id == messageID }) { messageID = ClaudeTranscript.livePromptPrefix + UUID().uuidString }
+        if !images.isEmpty { files[messageID] = images }
         messages.append(ClaudeTranscript.restoringAttachments(in: TranscriptMessage(
             id: messageID, role: .user, blocks: text.isEmpty ? [] : [.text(text, id: messageID)],
-            images: images.isEmpty ? nil : images, isSteer: isSteer, relay: relay)))
+            imageCount: images.isEmpty ? nil : images.count, isSteer: isSteer, relay: relay)))
         trim()
     }
 

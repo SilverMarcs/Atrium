@@ -53,9 +53,14 @@ final class TranscriptStream {
         return (key, Array(cached.messages.suffix(count)))
     }
 
-    func update(_ messages: [TranscriptMessage], earlier: Bool = false) -> TranscriptUpdate? {
+    func needsHistory(in messages: [TranscriptMessage]) -> Bool {
+        guard let sent else { return false }
+        return sent.isEmpty || sent.first?.id == messages.first?.id
+    }
+
+    func update(_ messages: [TranscriptMessage], earlier: Bool = false, hasOlder: Bool = false) -> TranscriptUpdate? {
         let page = TranscriptWindow.page(in: messages, resuming: window, earlier: earlier)
-        let earlierCount = messages.count - page.count
+        let earlierCount = messages.count - page.count + (hasOlder ? 1 : 0)
         let change: TranscriptUpdate.Change
         if let sent {
             change = .init(from: sent, to: page)

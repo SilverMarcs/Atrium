@@ -46,6 +46,7 @@ final class AgentIntegrationStore {
     /// A thread was settled, by its ID.
     @ObservationIgnored var onThreadSettled: ((String) -> Void)?
     /// The feeds reloading tasks' conversations while someone follows them.
+    @ObservationIgnored let recentTranscripts = RecentTranscripts()
     @ObservationIgnored var transcriptFeeds: [String: TranscriptFeed] = [:]
     /// The pages and images each task's transcript showed, as last read.
     @ObservationIgnored let media = TranscriptMedia()
@@ -292,6 +293,7 @@ final class AgentIntegrationStore {
             Task { await endSideChat(sideChat) }
         }
         onThreadRemoved?(id)
+        recentTranscripts.remove(id)
         media.forget(id)
         inherited[id] = nil
         threads.removeAll { $0.id == id }
@@ -353,6 +355,7 @@ final class AgentIntegrationStore {
         case .transcriptChanged(let sessionID):
             guard available.contains(provider) else { return }
             let id = "\(provider.rawValue):\(sessionID)"
+            recentTranscripts.remove(id)
             transcriptFeeds[id]?.refresh()
         }
     }
@@ -851,7 +854,7 @@ final class AgentIntegrationStore {
     /// prompt when the fork starts before the prompt that carried it.
     private func inherit(from thread: AgentThread, into fork: AgentThread) async throws {
         guard var conversation = inherited[thread.id] else { return }
-        conversation.isDelivered = try await !availableAdapter(for: fork.provider).transcript(for: fork).isEmpty
+        conversation.isDelivered = try await !availableAdapter(for: fork.provider).historyPage(for: fork, before: nil, preview: nil).messages.isEmpty
         inherited[fork.id] = conversation
     }
 
@@ -865,6 +868,17 @@ final class AgentIntegrationStore {
                 throw IntegrationError(message: "That message is no longer in the conversation. Reload it and try again.")
             }
             messages.removeSubrange(end...)
+        }
+        // A cross-provider fork can outlive its source. Keep its previews
+        // with the handoff, but never put the bytes in transcript events.
+        for i in messages.indices where messages[i].images == nil && messages[i].attachmentCount > 0 {
+            var previews: [Data] = []
+            for index in 0..<messages[i].attachmentCount {
+                try Task.checkCancellation()
+                if let original = await promptImage(index, of: messages[i].id, in: thread),
+                   let thumbnail = await TranscriptImage.display(original, maxPixelSize: 320) { previews.append(thumbnail) }
+            }
+            if previews.count == messages[i].attachmentCount { messages[i].images = previews }
         }
         let fork = try await adapter.createThread(directory: thread.directory, settings: nil, title: thread.forkTitle, worktree: nil)
         let reported = await adapter.contextWindow(for: fork)
@@ -1072,16 +1086,51 @@ final class AgentIntegrationStore {
         interactions.removeAll(where: shouldRemove)
     }
 
-    /// The conversation as apps show it. Prompts another agent wrote show as
-    /// relayed, holding only what was relayed: work and results Diffs relayed
-    /// between sessions, and every prompt a subagent took from its agent. Pages written in replies
-    /// show as pages. Reading a transcript records the media it shows, for
-    /// clients to fetch. A chat forked from another provider's shows that
-    /// chat's conversation ahead of its own.
-    func transcript(for thread: AgentThread) async throws -> [TranscriptMessage] {
-        let messages = try await conversation(of: thread).map(withPages)
-        media.record(messages, of: thread)
-        return messages
+    func historyPage(for thread: AgentThread, before cursor: HistoryCursor? = nil, forDisplay: Bool = true,
+                     preview: ((HistoryPage) -> Void)? = nil) async throws -> HistoryPage {
+        let adapter = try availableAdapter(for: thread.provider)
+        let inherited = inherited[thread.id]?.messages ?? []
+        if case .inherited(let end) = cursor {
+            let page = HistoryPage.slice(inherited, before: end, cursor: HistoryCursor.inherited)
+            return await present(page, in: thread, inherited: [], forDisplay: forDisplay)
+        }
+        let page = try await adapter.historyPage(for: thread, before: cursor, preview: preview.map { receive in
+            { [weak self] page in
+                if let self { receive(await self.present(page, in: thread, inherited: inherited)) }
+            }
+        })
+        return await present(page, in: thread, inherited: inherited, forDisplay: forDisplay)
+    }
+
+    private func present(_ page: HistoryPage, in thread: AgentThread, inherited: [TranscriptMessage], forDisplay: Bool = true) async -> HistoryPage {
+        var result = page
+        if result.before == nil && !inherited.isEmpty { result.before = .inherited(inherited.count) }
+        result.messages = page.messages.map { withPages(relayed($0, in: thread)).referencingImages }
+        if forDisplay { result.messages = await media.prepare(result.messages, of: thread) }
+        return result
+    }
+
+    /// Tool consumers usually need only the latest answer. Stop at the
+    /// requested boundary even when it lies in an older provider page.
+    func recentMessages(for thread: AgentThread, turns: Int = 1, through id: String? = nil) async throws -> [TranscriptMessage] {
+        var pages: [[TranscriptMessage]] = []
+        var remaining = turns
+        var cursor: HistoryCursor?
+        var seen = Set<HistoryCursor>()
+        repeat {
+            try Task.checkCancellation()
+            let page = try await historyPage(for: thread, before: cursor, forDisplay: false)
+            pages.append(page.messages)
+            if let id {
+                if page.messages.contains(where: { $0.id == id }) { break }
+            } else {
+                remaining -= page.messages.foldingReports().filter(\.startsTurn).count
+                if remaining <= 0 { break }
+            }
+            guard let next = page.before, seen.insert(next).inserted else { break }
+            cursor = next
+        } while true
+        return pages.reversed().flatMap { $0 }
     }
 
     /// The conversation as clients show it, except that pages stay in the
@@ -1183,12 +1232,12 @@ final class AgentIntegrationStore {
     /// and the image's place among its images. A fork keeps only the previews
     /// of the prompts it inherited from another provider.
     func promptImage(_ index: Int, of messageID: String, in thread: AgentThread) async -> Data? {
-        let images = if let inherited = inherited[thread.id]?.messages.first(where: { $0.id == messageID }) {
-            inherited.images ?? []
-        } else {
-            (try? await availableAdapter(for: thread.provider).promptImages(of: thread, messageID: messageID)) ?? []
+        guard index >= 0 else { return nil }
+        if let inherited = inherited[thread.id]?.messages.first(where: { $0.id == messageID }) {
+            guard let images = inherited.images, images.indices.contains(index) else { return nil }
+            return images[index]
         }
-        return images.indices.contains(index) ? images[index] : nil
+        return try? await availableAdapter(for: thread.provider).promptImages(of: thread, messageID: messageID, only: index).first
     }
 
     func rewind(_ thread: AgentThread, before messageID: String) async throws -> (messages: [TranscriptMessage], images: [Data]) {
@@ -1201,7 +1250,12 @@ final class AgentIntegrationStore {
         let own = try await adapter.rewind(thread, before: messageID).map { relayed($0, in: thread) }
         // Rewinding a fork's first prompt takes its handoff too, so the next prompt carries it again.
         if own.isEmpty, inherited[thread.id]?.isDelivered == true { inherited[thread.id]?.isDelivered = false }
-        return (((inherited[thread.id]?.messages ?? []) + own).map(withPages), images)
+        media.forget(thread.id)
+        recentTranscripts.remove(thread.id)
+        // The refreshed feed reaches inherited rows via its own cursor.
+        // Never splice the entire handoff directly onto a partial tail.
+        let messages = own.map { withPages($0).referencingImages }
+        return (await media.prepare(messages, of: thread), images)
     }
 
     func interrupt(_ thread: AgentThread) async throws {
@@ -1305,5 +1359,15 @@ final class AgentIntegrationStore {
 
     private func isCurrent(_ provider: AgentProvider, generation: Int) -> Bool {
         available.contains(provider) && generations[provider, default: 0] == generation
+    }
+}
+
+private extension TranscriptMessage {
+    var referencingImages: Self {
+        guard let images else { return self }
+        var row = self
+        row.imageCount = images.count
+        row.images = nil
+        return row
     }
 }

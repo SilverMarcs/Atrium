@@ -22,3 +22,35 @@ struct PromptImageThumbnail: View {
             .accessibilityLabel("Attached image")
     }
 }
+
+extension TranscriptMessage {
+    /// Empty slots reserve geometry locally until a visible thumbnail loads.
+    var previewSlots: [Data] {
+        images ?? Array(repeating: Data(), count: max(0, min(attachmentCount, 256)))
+    }
+}
+
+struct PromptPreview: View {
+    let data: Data
+    let host: HostClient?
+    let taskID: String?
+    let messageID: String?
+    let index: Int
+    @State private var preview: Data?
+
+    var body: some View {
+        PromptImageThumbnail(data: data.isEmpty ? preview ?? Data() : data)
+            .background {
+                if data.isEmpty && preview == nil {
+                    RoundedRectangle(cornerRadius: PromptImageThumbnail.cornerRadius)
+                        .fill(.quaternary).overlay { Image(systemName: "photo") }
+                }
+            }
+            .task(id: messageID) {
+                preview = nil
+                guard data.isEmpty, let host, let taskID, let messageID else { return }
+                let bytes = await host.promptImage(taskID: taskID, messageID: messageID, index: index, maxPixelSize: 320)
+                if !Task.isCancelled { preview = bytes }
+            }
+    }
+}

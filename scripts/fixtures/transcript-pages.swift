@@ -94,7 +94,32 @@ enum TranscriptPageTests {
         guard case .snapshot = legacy.update(history)?.change else { fatalError("Unknown cache patched") }
     }
 
+    static func checkUpstreamPaging() {
+        let a = TranscriptPages()
+        let b = TranscriptPages()
+        let first = TranscriptStream(taskID: "chat", subscription: a.subscribe())
+        let other = TranscriptStream(taskID: "chat", subscription: b.subscribe())
+        var view: [TranscriptMessage] = []
+        var second: [TranscriptMessage] = []
+        let tail = (40..<60).map(message)
+        let all = (0..<60).map(message)
+        precondition(a.apply(first.update(tail, hasOlder: true)!, to: &view))
+        precondition(b.apply(other.update(tail, hasOlder: true)!, to: &second))
+        precondition(a.hasEarlier && first.needsHistory(in: tail))
+        precondition(a.apply(first.update(all, earlier: true)!, to: &view))
+        precondition(!a.hasEarlier && view == all)
+        precondition(!other.needsHistory(in: all) && second == tail)
+        first.close(disconnected: true)
+        let reopened = TranscriptStream(taskID: "chat", subscription: a.subscribe())
+        precondition(a.apply(reopened.update(all)!, to: &view) && view == all)
+        let next = all + [message(60)]
+        precondition(a.apply(reopened.update(next)!, to: &view) && view == next)
+        precondition(b.apply(other.update(next)!, to: &second) && second == tail + [message(60)])
+        precondition(b.apply(other.update(next, earlier: true)!, to: &second) && second == next)
+    }
+
     static func main() throws {
+        checkUpstreamPaging()
         checkScrollPolicy()
         try checkPageBudgets()
         let pages = TranscriptPages()
