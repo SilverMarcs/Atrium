@@ -8,6 +8,7 @@ nonisolated struct ChatMedia: Equatable, Sendable {
     let taskID: String
     /// The absolute path of the folder the task runs in, which paths the agent wrote are relative to.
     let directory: String
+    var sizes: [String: CGSize] = [:]
 
     func page(_ page: TranscriptPage) async -> String? {
         guard let key = page.key else { return nil }
@@ -16,7 +17,7 @@ nonisolated struct ChatMedia: Equatable, Sendable {
 
     /// A file on the host, scaled to fit `maxPixelSize`.
     func image(atPath path: String, maxPixelSize: Int, pageKey: String? = nil) async -> Data? {
-        await host.image(taskID: taskID, path: path, maxPixelSize: maxPixelSize, pageKey: pageKey)
+        await host.image(taskID: taskID, path: path, maxPixelSize: maxPixelSize, pageKey: pageKey, size: sizes[path])
     }
 
     /// Part of an original media file on the host, for playback or saving.
@@ -30,7 +31,7 @@ nonisolated struct ChatMedia: Equatable, Sendable {
     }
 
     static func == (lhs: ChatMedia, rhs: ChatMedia) -> Bool {
-        lhs.host === rhs.host && lhs.taskID == rhs.taskID && lhs.directory == rhs.directory
+        lhs.host === rhs.host && lhs.taskID == rhs.taskID && lhs.directory == rhs.directory && lhs.sizes == rhs.sizes
     }
 }
 

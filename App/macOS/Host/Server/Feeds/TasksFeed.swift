@@ -187,7 +187,7 @@ final class TasksFeed: TopicFeed {
                     taskID: $0.taskID,
                     stepID: $0.itemID,
                     title: $0.title,
-                    command: $0.command,
+                    command: TranscriptToolCall(name: "commandExecution", arguments: ["command": $0.command])?.argument ?? "",
                     directory: $0.directory,
                     startedAt: $0.startedAt,
                     canStop: $0.canStop

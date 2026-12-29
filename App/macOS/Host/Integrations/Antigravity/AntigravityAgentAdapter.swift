@@ -322,8 +322,8 @@ final class AntigravityAgentAdapter: AgentProviderAdapter {
 
     /// The thread's session, loaded in the server, which replays its conversation first.
     private func session(of thread: AgentThread) async throws -> Session {
-        if let session = sessions[thread.sessionID] { return session }
         if let task = opening[thread.sessionID] { return try await task.value }
+        if let session = sessions[thread.sessionID] { return session }
         let id = thread.sessionID
         let task = Task { () throws -> Session in
             try await start()
@@ -339,8 +339,8 @@ final class AntigravityAgentAdapter: AgentProviderAdapter {
                 ], timeout: .seconds(120))
                 session.isLoading = false
                 session.settings = AntigravitySettings(configOptions: reply["configOptions"] as? [[String: Any]] ?? [])
-                let thumbnails = await history.promptThumbnails(of: id)
-                session.conversation.restoreThumbnails(thumbnails)
+                let counts = await history.mediaCounts(of: id)
+                session.conversation.restoreMediaCounts(counts)
             } catch {
                 session.isLoading = false
                 if sessions[id] === session { sessions[id] = nil }
@@ -524,7 +524,7 @@ final class AntigravityAgentAdapter: AgentProviderAdapter {
         let sideChat = AgentThread(sessionID: id, provider: .antigravity, title: "Side Chat", directory: thread.directory,
                                    updatedAt: .now, status: .unknown, projectDirectory: thread.projectDirectory)
         let session = try await session(of: sideChat)
-        sideChats[id]?.inherited = session.conversation.messages.count
+        sideChats[id]?.inherited = session.conversation.count
         onEvent?(.transcriptChanged(sessionID: id))
         return describe(sideChat)
     }
@@ -552,7 +552,7 @@ final class AntigravityAgentAdapter: AgentProviderAdapter {
             "cascadeId": thread.sessionID, "stepIndex": last, "conversationOnly": true,
         ])
         await history.forget(thread.sessionID)
-        return try await transcript(for: thread)
+        return try await historyPage(for: thread, before: nil, preview: nil).messages
     }
 
     /// The conversation's steps, read off the main actor: a long one's are large.
@@ -578,19 +578,27 @@ final class AntigravityAgentAdapter: AgentProviderAdapter {
 
     // MARK: - Conversation
 
-    func transcript(for thread: AgentThread) async throws -> [TranscriptMessage] {
+    func historyPage(for thread: AgentThread, before: HistoryCursor?,
+                     preview: ((HistoryPage) async -> Void)?) async throws -> HistoryPage {
+        let end: Int?
+        if case .antigravity(let position) = before { end = position } else { end = nil }
         if thread.isSubagent {
-            return await history.subagentTranscript(thread.sessionID, parentID: thread.parentSessionID)
+            return try await history.subagentPage(thread.sessionID, parentID: thread.parentSessionID, before: end)
         }
-        let messages = try await session(of: thread).conversation.messages
-        return Array(messages.dropFirst(sideChats[thread.sessionID]?.inherited ?? 0))
+        let session = try await session(of: thread)
+        return try session.conversation.page(before: end, excluding: sideChats[thread.sessionID]?.inherited ?? 0)
     }
 
-    func promptImages(of thread: AgentThread, messageID: String) async throws -> [Data] {
-        let inMemory = sessions[thread.sessionID]?.conversation.images(ofPrompt: messageID) ?? []
-        if !inMemory.isEmpty { return inMemory }
+    func promptImages(of thread: AgentThread, messageID: String, only index: Int?) async throws -> [Data] {
+        if thread.isSubagent { return try await history.subagentImages(of: thread.sessionID, messageID: messageID, only: index) }
+        let files = sessions[thread.sessionID]?.conversation.files(ofPrompt: messageID) ?? []
+        if !files.isEmpty, let originals = try? AntigravityConversation.readImages(files, only: index) { return originals }
         guard let ordinal = AntigravityConversation.ordinal(ofPrompt: messageID) else { return [] }
-        return await history.promptImages(of: thread.sessionID, promptOrdinal: ordinal)
+        let saved = try await history.promptImages(of: thread.sessionID, promptOrdinal: ordinal, only: index)
+        guard index != nil || saved.count >= files.count else {
+            throw IntegrationError(message: "An attached image is no longer available. Attach it again to edit this message.")
+        }
+        return saved
     }
 
     /// Starts a turn, or joins the one in progress as a steer, which the
@@ -600,13 +608,9 @@ final class AntigravityAgentAdapter: AgentProviderAdapter {
         let id = thread.sessionID
         stoppedAt[id] = nil
         var content: [[String: Any]] = text.isEmpty ? [] : [["type": "text", "text": text]]
-        var originals: [Data] = []
-        var thumbnails: [Data] = []
         for url in images {
             let data = try Data(contentsOf: url)
             content.append(["type": "image", "mimeType": Self.mediaType(of: url), "data": data.base64EncodedString()])
-            originals.append(data)
-            if let thumbnail = TranscriptImage.thumbnail(data) { thumbnails.append(thumbnail) }
         }
         // The side chat's boundary rides as a resource, which the agent reads and the transcript leaves out.
         if unmarkedSideChats.remove(id) != nil {
@@ -614,7 +618,7 @@ final class AntigravityAgentAdapter: AgentProviderAdapter {
         }
         let isSteer = session.isWorking
         if !session.conversation.hasPrompts, session.pendingTitle == nil { session.pendingTitle = Self.title(ofRelayed: text) }
-        session.conversation.send(text, images: originals, thumbnails: thumbnails, isSteer: isSteer)
+        session.conversation.send(text, images: images, isSteer: isSteer)
         clearBackgroundWork(of: session, keepActiveTools: true)
         session.prompts += 1
         if !isSteer { update(session, id: id, status: .processing) }
@@ -942,7 +946,7 @@ final class AntigravityAgentAdapter: AgentProviderAdapter {
             session.settings.mode = update["currentModeId"] as? String
             onEvent?(.threadInvalidated(sessionID: id))
         default:
-            if session.conversation.apply(update) { onEvent?(.transcriptChanged(sessionID: id)) }
+            if session.conversation.apply(update), !session.isLoading { onEvent?(.transcriptChanged(sessionID: id)) }
             if !session.isLoading {
                 trackLiveUpdate(kind, update: update, session: session, id: id)
             }

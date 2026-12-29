@@ -10,7 +10,8 @@ struct ConversationEditContent: View {
                 if !edit.images.isEmpty {
                     HStack {
                         ForEach(edit.images.enumerated(), id: \.offset) { index, data in
-                            PromptImageThumbnail(data: data)
+                            PromptPreview(data: data, host: edit.host, taskID: edit.taskID,
+                                          messageID: edit.messageID, index: index)
                                 .modifier(PromptImageSource(index: index))
                         }
                     }

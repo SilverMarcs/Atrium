@@ -36,18 +36,11 @@ nonisolated enum CodexTranscript {
                     let questionAnswers = CodexQuestionReply.answers(in: text, to: pendingQuestions)
                     let displayText = questionAnswers?.map { $0.question + "\n" + $0.answer }.joined(separator: "\n\n") ?? text
                     pendingQuestions.removeAll()
-                    let images = (item["content"] as? [[String: Any]] ?? []).compactMap { content -> Data? in
-                        if content["type"] as? String == "localImage", let path = content["path"] as? String {
-                            return TranscriptImage.thumbnail(at: URL(filePath: path))
-                        }
-                        if content["type"] as? String == "image", let url = content["url"] as? String,
-                           url.utf8.count <= 28 * 1024 * 1024, let data = imageData(fromDataURL: url) {
-                            return TranscriptImage.thumbnail(data)
-                        }
-                        return nil
-                    }
-                    if !displayText.isEmpty || !images.isEmpty {
-                        messages.append(TranscriptMessage(id: id, role: .user, blocks: displayText.isEmpty ? [] : [.text(displayText, id: id)], images: images.isEmpty ? nil : images, questionAnswers: questionAnswers, editTarget: editTarget, isSteer: isSteer))
+                    let count = (item["content"] as? [[String: Any]] ?? []).filter {
+                        $0["type"] as? String == "image" || $0["type"] as? String == "localImage"
+                    }.count
+                    if !displayText.isEmpty || count > 0 {
+                        messages.append(TranscriptMessage(id: id, role: .user, blocks: displayText.isEmpty ? [] : [.text(displayText, id: id)], imageCount: count > 0 ? count : nil, questionAnswers: questionAnswers, editTarget: editTarget, isSteer: isSteer))
                     }
                 } else if let report = report(in: item) {
                     // A subagent reporting back is input to the agent, not part of its reply.
@@ -79,6 +72,35 @@ nonisolated enum CodexTranscript {
         return messages
     }
 
+    /// Project a provider item before retaining it. Only user image
+    /// positions survive. The original is fetched by turn and item ID.
+    static func displayItem(_ item: [String: Any]) -> [String: Any]? {
+        guard let type = item["type"] as? String, let id = item["id"] as? String else { return nil }
+        var result: [String: Any] = ["type": type, "id": id]
+        switch type {
+        case "userMessage":
+            result["content"] = (item["content"] as? [[String: Any]] ?? []).map { part in
+                part.filter { ["type", "text", "path", "imageRef"].contains($0.key) }
+            }
+        case "agentMessage":
+            for key in ["text", "phase", "delivery", "questions"] { result[key] = item[key] }
+        case "subAgentActivity", "collabAgentToolCall":
+            for key in ["agentThreadId", "agentPath", "kind", "tool"] { result[key] = item[key] }
+            result["displayCall"] = toolCall(item)
+        case "imageGeneration":
+            result["status"] = item["status"]
+            result["savedPath"] = item["savedPath"]
+        case "contextCompaction": break
+        default:
+            guard toolTypes.contains(type) else { return nil }
+            if let call = toolCall(item) { result["displayCall"] = call }
+            if type == "mcpToolCall", item["tool"] as? String == ChatPages.toolName {
+                for key in ["server", "tool", "arguments"] { result[key] = item[key] }
+            }
+        }
+        return result
+    }
+
     /// The bytes of a `data:image/…;base64,` URL, as prompts carry pasted images.
     static func imageData(fromDataURL url: String) -> Data? {
         guard url.hasPrefix("data:image/"), let comma = url.firstIndex(of: ",") else { return nil }
@@ -104,6 +126,7 @@ nonisolated enum CodexTranscript {
     /// An item by the tool it called, or by its type for Codex's own tools,
     /// with the arguments the call was given or the item's own fields.
     private static func toolCall(_ item: [String: Any]) -> TranscriptToolCall? {
+        if let call = item["displayCall"] as? TranscriptToolCall { return call }
         let tool = item["tool"] as? String
         if item["type"] as? String == "subAgentActivity" {
             let path = item["agentPath"] as? String

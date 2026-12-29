@@ -15,6 +15,10 @@ nonisolated struct QueuedPrompt: Codable, Sendable, Hashable, Identifiable {
     var isSending: Bool
     /// Another session's agent queued it, so only that agent can change it.
     var isFromAgent: Bool
+    /// An automatic send failed or lost its acknowledgement.
+    var requiresReview: Bool?
+
+    var isPending: Bool { requiresReview != true }
 
     init(id: UUID, text: String, images: [Data] = [], isSending: Bool = false, isFromAgent: Bool = false) {
         self.id = id

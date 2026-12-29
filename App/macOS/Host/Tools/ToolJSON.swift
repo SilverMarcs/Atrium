@@ -23,6 +23,7 @@ nonisolated struct SessionJSON: Encodable {
     var permissionMode: String?
     /// The prompt waiting for the agent's turn to end.
     var queuedPrompt: String?
+    var queuedPromptRequiresReview: Bool?
     /// Questions and approvals waiting for an answer.
     var interactions: [InteractionJSON]
     /// The session this one belongs to: one whose agent started it, or runs it as a subagent.
@@ -54,6 +55,7 @@ nonisolated struct SessionJSON: Encodable {
         fastMode = task.isFastMode
         permissionMode = task.permissionMode?.rawValue
         queuedPrompt = task.queuedPrompt?.text
+        queuedPromptRequiresReview = task.queuedPrompt?.requiresReview
         interactions = task.interactions.map(InteractionJSON.init)
         parent = task.origin?.parentID
         subagent = task.isSubagent

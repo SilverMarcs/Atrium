@@ -279,7 +279,8 @@ struct HostTools {
             task = await waitForTurn(task.id, seconds: min(seconds, Self.maximumWait)) ?? task
         }
         guard let thread = integrations.threads.first(where: { $0.id == task.id }) else { throw Failure("That session no longer exists.") }
-        let messages = try await integrations.transcript(for: thread).foldingReports()
+        let turns = min(max(1, call.int("turns") ?? 1), Self.maximumTurns)
+        let messages = try await integrations.recentMessages(for: thread, turns: turns, through: call.string("after")).foldingReports()
         let shown: [TranscriptMessage]
         if let after = call.string("after") {
             guard let index = messages.firstIndex(where: { $0.id == after }) else {
@@ -287,7 +288,6 @@ struct HostTools {
             }
             shown = Array(messages[(index + 1)...])
         } else {
-            let turns = min(max(1, call.int("turns") ?? 1), Self.maximumTurns)
             let starts = messages.indices.filter { messages[$0].startsTurn }
             shown = starts.count > turns ? Array(messages[starts[starts.count - turns]...]) : messages
         }
@@ -301,7 +301,7 @@ struct HostTools {
         let start = ContinuousClock.now
         while ContinuousClock.now < deadline, !Task.isCancelled {
             guard let task = snapshot().tasks.first(where: { $0.id == id }) else { return nil }
-            let isPending = task.queuedPrompt != nil || task.status == .processing
+            let isPending = task.queuedPrompt?.isPending == true || task.status == .processing
             let mightStart = ContinuousClock.now - start < .seconds(3) && task.status != .waiting
             if !isPending && !mightStart { return task }
             try? await Task.sleep(for: .seconds(1))
@@ -335,7 +335,7 @@ struct HostTools {
         let reply = await perform(.compose(provider: provider, workspaceID: workspace.id, settings: settings, standalone: standalone ? true : nil), actor)
         guard case .task(let id) = reply else { throw failure(reply) }
         let sent = await perform(.prompt(taskID: id, text: prompt, images: []), actor)
-        if case .failed(let message) = sent { throw Failure("The session \(id) started, but its prompt didn't go: \(message)") }
+        if case .failed(let message) = sent { throw Failure("The session \(id) started. Prompt delivery was not confirmed. \(message)") }
         return try json(["session": currentSession(id)])
     }
 
@@ -348,7 +348,7 @@ struct HostTools {
         let reply = await perform(.prompt(taskID: task.id, text: prompt, images: [], queue: steer ? nil : UUID()), actor)
         if case .failed = reply { throw failure(reply) }
         let current = snapshot().tasks.first { $0.id == task.id }
-        return try json(Delivered(session: current.map { session($0, in: snapshot()) }, queued: current?.queuedPrompt != nil && !steer))
+        return try json(Delivered(session: current.map { session($0, in: snapshot()) }, queued: current?.queuedPrompt?.isPending == true && !steer))
     }
 
     private func respond(_ call: ToolCall) async throws -> String {
@@ -468,7 +468,7 @@ struct HostTools {
         var target: String?
         if let before = call.string("before") {
             guard let thread = integrations.threads.first(where: { $0.id == task.id }) else { throw Failure("That session no longer exists.") }
-            guard let message = try await integrations.transcript(for: thread).first(where: { $0.id == before }) else {
+            guard let message = try await integrations.recentMessages(for: thread, through: before).first(where: { $0.id == before }) else {
                 throw Failure("The conversation has no message with the ID “\(before)”.")
             }
             guard let editTarget = message.editTarget else { throw Failure("before takes the ID of one of its prompts.") }

@@ -3,7 +3,7 @@ import Foundation
 /// A page may load images from its task folder, folders it explicitly names,
 /// and individual image paths it shows. Filenames may be assembled at runtime;
 /// recording the page never enumerates folders or reads the images themselves.
-nonisolated struct PageImageScope {
+nonisolated struct PageImageScope: Codable {
     private let folders: Set<String>
     private let files: Set<String>
 

@@ -17,16 +17,27 @@ struct MarkdownText: View {
     @State private var viewedImage: ViewedImages?
     @Namespace private var namespace
 
+    // SwiftMarkdownView compares loaders by ID, including when an image's
+    // dimensions first appear after a cached snapshot.
+    private nonisolated struct LoaderID: Hashable, Sendable {
+        let host: String?
+        let task: String?
+        let scale: CGFloat
+        let sizes: [String: CGSize]
+    }
+
     var body: some View {
+        let mediaSizes = media?.sizes ?? [:]
         SwiftMarkdownView(text)
             .chatMarkdownStyle()
             // The same path means a different file in another chat or on another
             // host, and audio cards are drawn for the screen's scale.
             .markdownImageLoader(
-                id: (media.map { "\($0.host.id)/\($0.taskID)" } ?? "") + "@\(displayScale)",
-                placeholderSize: { [displayScale] image in
+                id: LoaderID(host: media?.host.id, task: media?.taskID, scale: displayScale, sizes: mediaSizes),
+                placeholderSize: { [displayScale, mediaSizes] image in
                     MediaSource(image.source).flatMap {
-                        MediaPoster.size(for: $0, title: image.title, maxPixelSize: Self.imagePixelSize, displayScale: displayScale)
+                        MediaPoster.size(for: $0, title: image.title, sizes: mediaSizes,
+                                         maxPixelSize: Self.imagePixelSize, displayScale: displayScale)
                     }
                 }
             ) { [media, displayScale] source in

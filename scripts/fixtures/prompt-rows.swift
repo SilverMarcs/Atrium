@@ -56,15 +56,27 @@ struct PromptRowTests {
             chat.show(history)
             let prompt = chat.send()
             chat.show(history + [user("live-1"), agent("live-a")])
+            check(chat.store.providerMessageID(for: prompt, in: "chat") == "live-1", "An acknowledged image must use the live ID")
             let first = chat.send(isSteer: true), second = chat.send(isSteer: true)
             chat.show(history + [user("live-1"), agent("live-a"), user("live-2", isSteer: true), user("live-3", isSteer: true)])
             check(chat.prompts == old + [prompt, first, second] && chat.pending.isEmpty, "Steers must take their place in the running turn")
             chat.show(history + [user("saved-1"), agent("saved-a"), user("saved-2", isSteer: true), user("saved-3", isSteer: true), agent("saved-b")])
             check(chat.prompts == old + [prompt, first, second], "Saving a turn must keep its prompts' rows")
+            check(chat.store.providerMessageID(for: prompt, in: "chat") == "saved-1", "Images must follow saved IDs")
+            check(chat.store.providerMessageID(for: second, in: "chat") == "saved-3", "Steers must resolve independently")
             let next = chat.send()
             chat.show(history + [user("saved-1"), agent("saved-a"), user("saved-2", isSteer: true), user("saved-3", isSteer: true), agent("saved-b"), user("live-4")])
             check(chat.prompts == old + [prompt, first, second, next], "The next prompt must not disturb the rows before it")
         }
+
+        let lost = Chat()
+        lost.show([])
+        let queued = QueuedPrompt(id: UUID(), text: "Prompt", isSending: true)
+        lost.store.adopt(queued, in: "chat") { .done }
+        lost.show([user("confirmed")])
+        check(lost.prompts == [PendingPrompt.timelineID(queued.id)], "An adopted delivery keeps its row")
+        lost.store.dropAdopted(queued.id, in: "chat")
+        check(lost.prompts == ["confirmed"], "The held draft and delivered prompt must have distinct rows")
 
         let elsewhere = Chat()
         elsewhere.show([user("old"), agent("old-reply"), user("live-1"), agent("live-a")])

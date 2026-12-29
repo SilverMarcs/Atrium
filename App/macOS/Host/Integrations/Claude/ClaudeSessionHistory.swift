@@ -38,6 +38,13 @@ actor ClaudeSessionHistory {
     private var subagentScans: [URL: JSONLines.Scan<SubagentScan>] = [:]
     /// Background Bash/Monitor tasks found in live sessions' transcripts (scanned on demand only).
     private var backgroundScans: [URL: JSONLines.Scan<BackgroundTaskScan>] = [:]
+    private var recent: [URL: (stamp: Stamp, page: HistoryPage, stop: String?)] = [:]
+    private struct PromptRange {
+        let stamp: Stamp
+        let records: [Range<UInt64>]
+    }
+    private var promptRanges: [URL: [String: PromptRange]] = [:]
+
     /// Transcripts' conversations up to a prompt some turns back, so a reload
     /// reads only the turns after it. Claude only appends records, so the chain
     /// behind a record never changes: one holds for as long as its prompt stays
@@ -165,6 +172,8 @@ actor ClaudeSessionHistory {
         recordScans[file.url] = nil
         backgroundScans[file.url] = nil
         settled.removeAll { $0.url == file.url }
+        recent[file.url] = nil
+        promptRanges[file.url] = nil
         locations[id] = nil
     }
 
@@ -258,12 +267,6 @@ actor ClaudeSessionHistory {
         return ClaudeTranscript.isInterruption(message["content"])
     }
 
-    /// A subagent's whole conversation.
-    func subagentTranscript(_ id: String, agentID: String) throws -> [TranscriptMessage]? {
-        guard let url = subagentFolder(of: id)?.appending(path: "agent-\(agentID).jsonl"), let stamp = stamp(at: url) else { return nil }
-        return try conversation(of: File(url: url, stamp: stamp), sidechain: true).messages
-    }
-
     /// The agent ID in the name of one of a subagent's files, such as `agent-a03f….jsonl`.
     static func subagentID(inFileNamed name: String) -> String? {
         guard name.hasPrefix("agent-"), let id = name.dropFirst("agent-".count).split(separator: ".").first,
@@ -275,27 +278,62 @@ actor ClaudeSessionHistory {
         locate(id).map { $0.url.deletingPathExtension().appending(path: "subagents", directoryHint: .isDirectory) }
     }
 
-    /// A session's whole conversation, with the latest Stop Claude saved in
-    /// the turns read for it: those after its settled history, several at least.
-    func transcriptWithStop(_ id: String) throws -> (messages: [TranscriptMessage], stop: String?)? {
-        guard let file = locate(id) else { return nil }
-        let read = try conversation(of: file, sidechain: false)
-        return (read.messages, read.lines.reversed().lazy.compactMap(ClaudeTranscript.stopID).first)
+    /// Follow only the requested part of the active branch, newest first.
+    func page(_ id: String, agentID: String? = nil, before: HistoryCursor? = nil) throws -> (page: HistoryPage, stop: String?)? {
+        let file: File
+        if let agentID {
+            guard let url = subagentFolder(of: id)?.appending(path: "agent-\(agentID).jsonl"),
+                  let stamp = stamp(at: url) else { return nil }
+            file = File(url: url, stamp: stamp)
+        } else {
+            guard let saved = locate(id) else { return nil }
+            file = saved
+        }
+        if before == nil, let cached = recent[file.url], cached.stamp == file.stamp { return (cached.page, cached.stop) }
+        let read = try chain(of: file, sidechain: agentID != nil, before: before, limit: HistoryPage.turns)
+        let page = HistoryPage(messages: ClaudeTranscript.messages(fromLines: read.lines, sidechain: agentID != nil), before: read.before)
+        let stop = read.lines.reversed().lazy.compactMap(ClaudeTranscript.stopID).first
+        if before == nil {
+            if recent.count >= 16, let first = recent.keys.first { recent[first] = nil }
+            if page.messages.count <= 512, let size = try? PropertyListEncoder().encode(page.messages).count, size <= 1_048_576 {
+                recent[file.url] = (file.stamp, page, stop)
+            }
+        }
+        return (page, stop)
     }
 
     /// Original attachments stay at full quality when the edited text is resent.
-    func promptImages(_ id: String, messageID: String) throws -> [Data] {
-        guard let file = locate(id) else { return [] }
-        let lines = try chain(of: file, sidechain: false).lines
+    func promptImages(_ id: String, messageID: String, agentID: String? = nil, only index: Int? = nil) throws -> [Data] {
+        let file: File
+        if let agentID {
+            guard let url = subagentFolder(of: id)?.appending(path: "agent-\(agentID).jsonl"),
+                  let stamp = stamp(at: url) else { return [] }
+            file = File(url: url, stamp: stamp)
+        } else {
+            guard let saved = locate(id) else { return [] }
+            file = saved
+        }
+        let sidechain = agentID != nil
+        let lines: [Data]
+        if let saved = promptRanges[file.url]?[messageID], saved.stamp == file.stamp {
+            let handle = try FileHandle(forReadingFrom: file.url)
+            defer { try? handle.close() }
+            lines = try saved.records.map { range in
+                try handle.seek(toOffset: range.lowerBound)
+                return try handle.read(upToCount: range.count) ?? Data()
+            }
+        } else {
+            lines = try chain(of: file, sidechain: sidechain, to: messageID, attachmentsOnly: true).lines
+        }
         var foundPrompt = false
-        var images: [Data] = []
+        var images: [String] = []
         var referencedFiles: [URL] = []
-        var embeddedFiles: [String: Data] = [:]
+        var embeddedFiles: [String: String] = [:]
         for line in lines {
             // Only the prompt and what follows it are parsed.
-            guard foundPrompt || ClaudeTranscript.startsTurn(line),
+            guard foundPrompt || ClaudeTranscript.startsTurn(line, sidechain: sidechain),
                   let record = try JSONSerialization.jsonObject(with: line) as? [String: Any] else { continue }
-            if ClaudeTranscript.startsTurn(line) {
+            if ClaudeTranscript.startsTurn(line, sidechain: sidechain) {
                 if foundPrompt { break }
                 foundPrompt = ClaudeTranscript.isPrompt(record, shownAs: messageID)
                 if foundPrompt {
@@ -305,7 +343,7 @@ actor ClaudeSessionHistory {
                 }
             }
             if foundPrompt {
-                let embedded = ClaudeTranscript.imageData(in: record)
+                let embedded = ClaudeTranscript.encodedImages(in: record)
                 if let filename = (record["attachment"] as? [String: Any])?["filename"] as? String,
                    let file = referencedFiles.first(where: { $0.path == filename || $0.lastPathComponent == filename }),
                    let data = embedded.first {
@@ -317,8 +355,26 @@ actor ClaudeSessionHistory {
         }
         // Prefer Claude's embedded originals, falling back to the referenced
         // files in send order when it embedded only some or none of them.
-        guard images.isEmpty, !referencedFiles.isEmpty else { return images }
-        do { return try referencedFiles.map { try embeddedFiles[$0.path] ?? Data(contentsOf: $0) } }
+        if !images.isEmpty || referencedFiles.isEmpty {
+            if let index {
+                guard images.indices.contains(index) else { return [] }
+                images = [images[index]]
+            }
+            return try images.map {
+                guard let data = Data(base64Encoded: $0) else { throw IntegrationError(message: "An attached image is unreadable.") }
+                return data
+            }
+        }
+        if let index {
+            guard referencedFiles.indices.contains(index) else { return [] }
+            referencedFiles = [referencedFiles[index]]
+        }
+        do {
+            return try referencedFiles.map { url in
+                if let encoded = embeddedFiles[url.path], let data = Data(base64Encoded: encoded) { return data }
+                return try Data(contentsOf: url)
+            }
+        }
         catch { throw IntegrationError(message: "An attached image is no longer available. Attach it again to edit this message.") }
     }
 
@@ -357,7 +413,9 @@ actor ClaudeSessionHistory {
     /// one kept, with the IDs of the prompts among them, which start turns.
     /// They're read backwards a window at a time.
     /// A subagent's file holds only sidechain records, which a session's skips.
-    private func chain(of file: File, sidechain: Bool, to boundary: String? = nil) throws -> (lines: [Data], promptIDs: [String], reachedBoundary: Bool) {
+    private func chain(of file: File, sidechain: Bool, to boundary: String? = nil,
+                       before: HistoryCursor? = nil, limit: Int? = nil, attachmentsOnly: Bool = false) throws
+        -> (lines: [Data], promptIDs: [String], reachedBoundary: Bool, before: HistoryCursor?) {
         let handle = try FileHandle(forReadingFrom: file.url)
         defer { try? handle.close() }
         var lines: [Data] = []
@@ -366,6 +424,14 @@ actor ClaudeSessionHistory {
         var hasLeaf = false
         var expectedID: String?
         var offset = UInt64(file.stamp.size)
+        var older: HistoryCursor?
+        var attachmentRanges: [Range<UInt64>] = []
+        if case .claude(let end, let parent) = before {
+            guard end <= offset else { throw IntegrationError(message: "Claude history changed. Reload the conversation.") }
+            offset = end
+            expectedID = parent
+            hasLeaf = true
+        }
         // The pieces read so far of a line that starts in an earlier window, in
         // file order. They're joined once the line is whole, as a tool result can
         // span many windows.
@@ -373,7 +439,7 @@ actor ClaudeSessionHistory {
         /// Follow Claude's active parent chain, skipping discarded branches.
         /// A native rewind writes an explicit leaf even before the next prompt.
         let decoder = JSONDecoder()
-        func add(_ line: Data) -> Bool {
+        func add(_ line: Data, at start: UInt64) -> Bool {
             guard !line.isEmpty, let record = try? decoder.decode(ChainLink.self, from: line),
                   record.isSidechain == sidechain else { return false }
             if !hasLeaf, record.type == "last-prompt", record.hasLeaf {
@@ -384,13 +450,34 @@ actor ClaudeSessionHistory {
             guard let uuid = record.id, record.hasParent else { return false }
             if !hasLeaf { expectedID = uuid; hasLeaf = true }
             guard uuid == expectedID else { return false }
-            lines.append(line)
+            let isResult = record.type == "user" && line.range(of: ClaudeTranscript.toolResultMarker) != nil
+            let range = start..<(start + UInt64(line.count))
+            let isPrompt = !isResult && (record.type == "user" || record.type == "attachment")
+                && ClaudeTranscript.startsTurn(line, sidechain: sidechain)
+            if isPrompt {
+                if promptRanges.count > 32 { promptRanges.removeAll() }
+                if (promptRanges[file.url]?.count ?? 0) >= 512 { promptRanges[file.url] = nil }
+                promptRanges[file.url, default: [:]][uuid] = PromptRange(stamp: file.stamp, records: [range] + attachmentRanges.reversed())
+                attachmentRanges.removeAll()
+            } else if record.type == "attachment" { attachmentRanges.append(range) }
+            if !isResult && (!attachmentsOnly || isPrompt || record.type == "attachment") { lines.append(line) }
             // A compaction starts a chain of its own, after the one that was active until then.
             if record.isCompaction { hasLeaf = false; return false }
             expectedID = record.parentID
             // A prompt steered into a turn is saved as an attachment and doesn't start one.
-            if record.type == "user", ClaudeTranscript.startsTurn(line) { promptIDs.append(uuid) }
+            if record.type == "user", isPrompt {
+                promptIDs.append(uuid)
+                if let limit, promptIDs.count >= limit, let expectedID, start > 0 {
+                    older = .claude(offset: start, parent: expectedID)
+                    return true
+                }
+            }
             reachedBoundary = uuid == boundary
+            if attachmentsOnly, isPrompt, let boundary, boundary.hasPrefix(ClaudeTranscript.livePromptPrefix),
+               let object = try? JSONSerialization.jsonObject(with: line) as? [String: Any] {
+                reachedBoundary = ClaudeTranscript.isPrompt(object, shownAs: boundary)
+            }
+            if attachmentsOnly && isPrompt && !reachedBoundary { lines.removeAll() }
             return expectedID == nil || reachedBoundary
         }
         var isDone = false
@@ -418,9 +505,9 @@ actor ClaudeSessionHistory {
                 }
                 func line(_ range: Range<Int>) -> Data { Data(UnsafeRawBufferPointer(rebasing: window[range])) }
                 // The window's last piece finishes the line carried over from later windows.
-                if add(Self.joined([line(end + 1 ..< window.count)] + partialLine)) { return true }
+                if add(Self.joined([line(end + 1 ..< window.count)] + partialLine), at: offset + UInt64(end + 1)) { return true }
                 for newline in newlines.dropLast().reversed() {
-                    if add(line(newline + 1 ..< end)) { return true }
+                    if add(line(newline + 1 ..< end), at: offset + UInt64(newline + 1)) { return true }
                     end = newline
                 }
                 partialLine = [line(0 ..< end)]
@@ -429,9 +516,9 @@ actor ClaudeSessionHistory {
             if found { isDone = true; break scan }
         }
         if offset == 0, !isDone {
-            _ = add(Self.joined(partialLine))
+            _ = add(Self.joined(partialLine), at: 0)
         }
-        return (lines.reversed(), promptIDs.reversed(), reachedBoundary)
+        return (lines.reversed(), promptIDs.reversed(), reachedBoundary, older)
     }
 
     /// The pieces as one line, copied into storage sized for all of them.

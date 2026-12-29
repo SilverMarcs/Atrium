@@ -188,27 +188,48 @@ actor AntigravityHistory {
         }
     }
 
-    /// Reads a subagent's full conversation from disk (`transcript_full.jsonl`, falling back to `transcript.jsonl`).
-    func subagentTranscript(_ sessionID: String, parentID: String?) -> [TranscriptMessage] {
-        let full = transcriptURL(for: sessionID, full: true)
-        let url = FileManager.default.fileExists(atPath: full.path) ? full : transcriptURL(for: sessionID, full: false)
-        guard let data = try? Data(contentsOf: url) else { return [] }
-        return Self.parseSubagentTranscript(data, sessionID: sessionID, parentID: parentID)
+    func mediaCounts(of sessionID: String) -> [Int] {
+        snapshot(of: sessionID).work.promptMedia.map(\.count)
     }
 
-    /// Pre-decoded display thumbnails for every `USER_INPUT` prompt in a session, in 0-based prompt order.
-    func promptThumbnails(of sessionID: String) -> [[Data]] {
-        snapshot(of: sessionID).work.promptMedia.map { urls in
-            urls.compactMap { TranscriptImage.thumbnail(at: $0) }
+    /// Disk-only subagents can be read in reverse without an ACP replay.
+    /// Anchor IDs to file offsets so later appends never renumber a page.
+    func subagentPage(_ sessionID: String, parentID: String?, before: Int?) throws -> HistoryPage {
+        let full = transcriptURL(for: sessionID, full: true)
+        let url = FileManager.default.fileExists(atPath: full.path) ? full : transcriptURL(for: sessionID, full: false)
+        guard let data = try? Data(contentsOf: url, options: .alwaysMapped) else { return HistoryPage(messages: []) }
+        let end = min(before ?? data.count, data.count)
+        var count = 0
+        var start = 0
+        JSONLines.forEachLine(containing: "USER_INPUT", in: data, 0..<end, newestFirst: true) { range in
+            guard let record = try? JSONSerialization.jsonObject(with: data[range]) as? [String: Any],
+                  record["type"] as? String == "USER_INPUT" else { return true }
+            count += 1
+            if count == HistoryPage.turns { start = range.lowerBound; return false }
+            return true
         }
+        let rows = Self.parseSubagentTranscript(data[start..<end], sessionID: sessionID, parentID: parentID)
+        return HistoryPage(messages: rows, before: start > 0 ? .antigravity(start) : nil)
+    }
+
+    func subagentImages(of sessionID: String, messageID: String, only index: Int?) throws -> [Data] {
+        let prefix = sessionID + ".offset"
+        guard messageID.hasPrefix(prefix), let start = Int(messageID.dropFirst(prefix.count)), start >= 0 else { return [] }
+        let full = transcriptURL(for: sessionID, full: true)
+        let url = FileManager.default.fileExists(atPath: full.path) ? full : transcriptURL(for: sessionID, full: false)
+        guard let data = try? Data(contentsOf: url, options: .alwaysMapped), start < data.count,
+              start == 0 || data[start - 1] == 10,
+              let record = try? JSONSerialization.jsonObject(with: data[start...].prefix { $0 != 10 }) as? [String: Any],
+              record["type"] as? String == "USER_INPUT", let media = record["media"] as? [[String: Any]] else { return [] }
+        return try AntigravityConversation.readImages(media.compactMap(Self.mediaURL), only: index)
     }
 
     /// Original image bytes for a 1-based user prompt ordinal, read from Antigravity's `.user_uploaded/` files.
-    func promptImages(of sessionID: String, promptOrdinal: Int) -> [Data] {
+    func promptImages(of sessionID: String, promptOrdinal: Int, only position: Int?) throws -> [Data] {
         let media = snapshot(of: sessionID).work.promptMedia
         let index = promptOrdinal - 1
         guard media.indices.contains(index) else { return [] }
-        return media[index].compactMap { try? Data(contentsOf: $0) }
+        return try AntigravityConversation.readImages(media[index], only: position)
     }
 
     /// All descendant subagent conversation IDs of `sessionID`, recursively.
@@ -450,18 +471,18 @@ actor AntigravityHistory {
     nonisolated static func parseSubagentTranscript(_ data: Data, sessionID: String, parentID: String?) -> [TranscriptMessage] {
         var messages: [TranscriptMessage] = []
         var assistantBlocks: [TranscriptBlock] = []
-        var promptOrdinal = 0
-        var assistantOrdinal = 0
+        var anchor = data.startIndex
 
         func flushAssistant() {
             guard !assistantBlocks.isEmpty else { return }
-            assistantOrdinal += 1
-            messages.append(TranscriptMessage(id: "\(sessionID).a\(assistantOrdinal)", role: .assistant, blocks: assistantBlocks))
+            messages.append(TranscriptMessage(id: "\(sessionID).a\(anchor)", role: .assistant, blocks: assistantBlocks))
             assistantBlocks = []
         }
 
-        for (type, record) in records(in: data, data.startIndex..<data.endIndex) {
-            let stepIndex = record["step_index"] as? Int ?? messages.count
+        for range in data.split(separator: 10) {
+            guard let record = try? JSONSerialization.jsonObject(with: range) as? [String: Any],
+                  let type = record["type"] as? String else { continue }
+            let stepIndex = record["step_index"] as? Int ?? range.startIndex
 
             switch type {
             case "SYSTEM_MESSAGE":
@@ -469,22 +490,22 @@ actor AntigravityHistory {
                       let parsed = parseSystemMessage(content),
                       !parsed.body.isEmpty else { continue }
                 flushAssistant()
-                promptOrdinal += 1
-                let id = "\(sessionID).u\(promptOrdinal)"
+                anchor = range.startIndex
+                let id = "\(sessionID).offset\(anchor)"
                 messages.append(TranscriptMessage(id: id, role: .user, blocks: [.text(parsed.body, id: id)]))
 
             case "USER_INPUT":
                 let raw = record["content"] as? String ?? ""
                 let text = unwrapUserRequest(raw).trimmingCharacters(in: .whitespacesAndNewlines)
-                let thumbnails = (record["media"] as? [[String: Any]] ?? []).compactMap { mediaURL($0).flatMap { TranscriptImage.thumbnail(at: $0) } }
-                guard !text.isEmpty || !thumbnails.isEmpty else { continue }
+                let media = (record["media"] as? [[String: Any]] ?? []).compactMap(mediaURL)
+                guard !text.isEmpty || !media.isEmpty else { continue }
                 flushAssistant()
-                promptOrdinal += 1
-                let id = "\(sessionID).u\(promptOrdinal)"
+                anchor = range.startIndex
+                let id = "\(sessionID).offset\(anchor)"
                 messages.append(TranscriptMessage(
                     id: id, role: .user,
                     blocks: text.isEmpty ? [] : [.text(text, id: id)],
-                    images: thumbnails.isEmpty ? nil : thumbnails
+                    imageCount: media.isEmpty ? nil : media.count
                 ))
 
             case "PLANNER_RESPONSE":

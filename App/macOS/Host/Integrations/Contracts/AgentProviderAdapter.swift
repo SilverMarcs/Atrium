@@ -39,14 +39,17 @@ protocol AgentProviderAdapter: AnyObject {
     func markRead(_ thread: AgentThread) async throws -> AgentReadState
     func markUnread(_ thread: AgentThread) async throws -> AgentReadState
     func deleteThread(_ thread: AgentThread) async throws
-    /// The whole conversation, oldest first.
-    func transcript(for thread: AgentThread) async throws -> [TranscriptMessage]
+    /// One newest-first read, returned in display order. A preview is optional
+    /// and can omit details while an adapter fills in the same page.
+    func historyPage(for thread: AgentThread, before: HistoryCursor?,
+                     preview: ((HistoryPage) async -> Void)?) async throws -> HistoryPage
+
     /// Images are local files attached to the prompt.
     func sendPrompt(_ text: String, images: [URL], to thread: AgentThread) async throws
     func skills(in directory: String) async throws -> [AgentSkill]
     /// The original images of a prompt, to show or send again, as its message
-    /// ID or `editTarget` names it.
-    func promptImages(of thread: AgentThread, messageID: String) async throws -> [Data]
+    /// ID or `editTarget` names it. Read only a visible position, or all originals for an explicit edit or fork.
+    func promptImages(of thread: AgentThread, messageID: String, only index: Int?) async throws -> [Data]
     /// Rewinds conversation only, to before a prompt, and returns what's left.
     func rewind(_ thread: AgentThread, before messageID: String) async throws -> [TranscriptMessage]
     func interrupt(_ thread: AgentThread) async throws
@@ -70,6 +73,26 @@ protocol AgentProviderAdapter: AnyObject {
 }
 
 extension AgentProviderAdapter {
+    /// Only explicit whole-history operations such as cross-provider handoff.
+    func transcript(for thread: AgentThread) async throws -> [TranscriptMessage] {
+        var pages: [[TranscriptMessage]] = []
+        var cursor: HistoryCursor?
+        var seen = Set<HistoryCursor>()
+        repeat {
+            try Task.checkCancellation()
+            let page = try await historyPage(for: thread, before: cursor, preview: nil)
+            pages.append(page.messages)
+            guard let next = page.before else { break }
+            guard seen.insert(next).inserted else { throw IntegrationError(message: "History cursor did not advance.") }
+            cursor = next
+        } while true
+        return pages.reversed().flatMap { $0 }
+    }
+
+    func promptImages(of thread: AgentThread, messageID: String) async throws -> [Data] {
+        try await promptImages(of: thread, messageID: messageID, only: nil)
+    }
+
     func markRead(_ thread: AgentThread) async throws -> AgentReadState {
         throw IntegrationError(message: "\(provider.name) does not support marking a thread read.")
     }

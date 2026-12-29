@@ -34,7 +34,7 @@ struct SessionChatMessageRow: View, Equatable {
         UserMessageView(
           text: message.text,
           questionAnswers: message.questionAnswers,
-          images: pendingPrompt?.images ?? message.images ?? [],
+          images: pendingPrompt?.images ?? message.previewSlots,
           messageID: pendingPrompt == nil ? message.id : nil,
           isFromAgent: message.relay != nil || queuedPrompt?.isFromAgent == true,
           edit: isRewindable ? PromptAction(isEnabled: { [message] in actions.isEditEnabled(message.id) }, perform: { [message] in actions.edit(message) }) : nil,
@@ -42,6 +42,7 @@ struct SessionChatMessageRow: View, Equatable {
           flightRowID: message.id.hasPrefix("pending-") ? message.id : nil)
         if queuedPrompt != nil {
           QueuedPromptFooter(
+            requiresReview: queuedPrompt?.requiresReview == true,
             edit: queuedPrompt?.isFromAgent == true ? nil : actions.editQueued,
             sendNow: queuedPrompt?.isFromAgent == true ? nil : actions.sendQueuedNow)
         }
@@ -51,6 +52,7 @@ struct SessionChatMessageRow: View, Equatable {
         AssistantMessageView(
           blocks: message.blocks, isStreaming: isStreaming, outline: outline,
           fork: replyFork.map { point in { actions.forkAfter(point) } })
+          .transformEnvironment(\.chatMedia) { $0?.sizes = message.mediaSizes ?? [:] }
       }
       .contentShape(.rect)
       .transaction { $0.animation = nil }

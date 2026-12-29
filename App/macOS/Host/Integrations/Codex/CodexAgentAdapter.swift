@@ -13,9 +13,14 @@ final class CodexAgentAdapter: AgentProviderAdapter {
     private(set) var serverPID: pid_t?
     private var connectionTask: Task<Void, Error>?
     private var nextID = 0
-    private var pending: [Int: CheckedContinuation<Data, Error>] = [:]
+    private var pending: [Int: CodexSocket.PendingRequest] = [:]
     private var socketPath: String?
     private var conversations: [String: CodexLiveConversation] = [:]
+    private struct Location {
+        let turn: String
+        let item: String
+    }
+    private var locations: [String: Location] = [:]
     private var openingConversations: [String: Task<Void, Error>] = [:]
     private var decisions: [String: CodexPendingDecision] = [:]
     private var asyncQuestions: [String: AgentInteraction] = [:]
@@ -119,7 +124,9 @@ final class CodexAgentAdapter: AgentProviderAdapter {
         try await socket.connect(path: path)
         socketPath = path
         do {
-            _ = try await request("initialize", params: ["clientInfo": ["name": "diffs", "title": "Diffs", "version": "1.0"], "capabilities": ["experimentalApi": true]])
+            _ = try await request("initialize", params: ["clientInfo": ["name": "diffs", "title": "Diffs", "version": "1.0"], "capabilities": [
+                "experimentalApi": true, "optOutNotificationMethods": CodexHistoryReader.unusedNotifications
+            ]])
             socket.send(try JSONSerialization.data(withJSONObject: ["method": "initialized"]))
             connected = true
             serverPID = pid
@@ -159,15 +166,11 @@ final class CodexAgentAdapter: AgentProviderAdapter {
             return existing.wire
         }
         guard connected else { return nil }
-        var aggregated: String?
-        try? await forEachTurn(of: session.sessionID, pageSize: 5) { turn in
-            for item in turn["items"] as? [[String: Any]] ?? [] where item["id"] as? String == itemID {
-                aggregated = item["aggregatedOutput"] as? String
-                return true
-            }
-            return false
-        }
-        guard let aggregated, !aggregated.isEmpty else { return commandOutputs[itemID]?.wire }
+        guard let path = socketPath, let location = await location(of: itemID, in: session.sessionID) else { return nil }
+        let reader = CodexHistoryReader(path: path)
+        defer { reader.close() }
+        guard let item = try? await reader.item(thread: session.sessionID, turn: location.turn, id: itemID, deferred: false),
+              let aggregated = item["aggregatedOutput"] as? String, !aggregated.isEmpty else { return commandOutputs[itemID]?.wire }
         if commandOutputs[itemID]?.isEmpty != false {
             var output = CommandOutput()
             output.append(Data(aggregated.utf8))
@@ -639,34 +642,81 @@ final class CodexAgentAdapter: AgentProviderAdapter {
                               disconnectOnTimeout: !automatic)
     }
 
-    func transcript(for thread: AgentThread) async throws -> [TranscriptMessage] {
+    /// A terminal or old steer may be opened without its page in memory.
+    /// A disk hit is only a hint. The item API checks the actual thread and item.
+    private func location(of item: String, in thread: String) async -> Location? {
+        if let known = locations[thread + "/" + item] { return known }
+        guard let turn = await CodexSavedItems.turn(home: Self.home, thread: thread, item: item) else { return nil }
+        return Location(turn: turn, item: item)
+    }
+
+    private func index(_ items: [[String: Any]], turn: String, thread: String, wholeTurn: Bool = true) {
+        if locations.count > 8192 { locations.removeAll(keepingCapacity: true) }
+        var first = true
+        for item in items {
+            guard let id = item["id"] as? String else { continue }
+            let location = Location(turn: turn, item: id)
+            if item["type"] as? String == "userMessage" {
+                if first && wholeTurn {
+                    locations[thread + "/" + turn] = location
+                    first = false
+                }
+                locations[thread + "/" + id] = location
+            } else if item["type"] as? String == "commandExecution" {
+                locations[thread + "/" + id] = location
+            }
+        }
+    }
+
+    func historyPage(for thread: AgentThread, before: HistoryCursor?,
+                     preview: ((HistoryPage) async -> Void)?) async throws -> HistoryPage {
         let id = thread.sessionID
         if thread.isSideChat {
             try await openConversation(thread)
-            return conversations[id]?.messages ?? []
+            return HistoryPage(messages: conversations[id]?.messages ?? [])
         }
         try await connect()
-        // Codex may not send a subagent's events here, so always read its turns.
-        if thread.isSubagent { return CodexTranscript.messages(fromTurns: try await turns(of: id)) }
-        // A settled chat only needs its saved history. An active
-        // chat attaches separately, so a short history can appear before
-        // workspace setup and thread/resume finish.
-        if let opening = openingConversations[id] {
-            if conversations[id] == nil,
-               let page = try? await turnPage(of: id, cursor: nil, limit: 10),
-               page.next == nil, !page.turns.isEmpty, openingConversations[id] != nil {
-                return CodexTranscript.messages(fromTurns: page.turns.reversed())
+        let cursor: String?
+        if case .codex(let position) = before { cursor = position } else { cursor = nil }
+        if cursor == nil, let live = conversations[id], live.hasHistory, !live.shouldRebase {
+            return HistoryPage(messages: live.messages, before: live.olderCursor.map(HistoryCursor.codex))
+        }
+        guard let path = socketPath else { throw IntegrationError(message: "Codex is disconnected.") }
+        let reader = CodexHistoryReader(path: path)
+        defer { reader.close() }
+        let target = conversations[id]
+        let generation = target?.eventGeneration
+        let saved = try await reader.turns(id, cursor: cursor, limit: HistoryPage.turns)
+        let older = saved.next.map(HistoryCursor.codex)
+        if let preview, !saved.rows.isEmpty {
+            let messages = CodexTranscript.messages(fromTurns: saved.rows.reversed())
+            if !messages.isEmpty { await preview(HistoryPage(messages: messages, before: older)) }
+        }
+        let rows = try await reader.hydrate(saved, thread: id, home: Self.home)
+        try Task.checkCancellation()
+        for row in rows {
+            guard let turn = row["id"] as? String else { continue }
+            let items = row["items"] as? [[String: Any]] ?? []
+            index(items, turn: turn, thread: id)
+            if cursor == nil, !recordSubagents(in: items, of: id).isEmpty { onEvent?(.listInvalidated) }
+        }
+        // A read started before attachment may miss an event during resume.
+        // Only the post-attach read can seed that live conversation.
+        if cursor == nil, let live = target {
+            guard live === conversations[id] else { throw CancellationError() }
+            if !live.hasHistory {
+                live.restore(rows)
+                live.hasHistory = true
+                live.olderCursor = saved.next
+            } else if live.shouldRebase, live.eventGeneration == generation,
+                      let last = rows.last?["id"] as? String, live.lastID == last {
+                live.replaceHistory(rows)
+                live.olderCursor = saved.next
             }
-            // Don't walk a long history twice or expose partial live state.
-            try await opening.value
+            refreshAsyncQuestions(sessionID: id)
+            return HistoryPage(messages: live.messages, before: live.olderCursor.map(HistoryCursor.codex))
         }
-        // A revert invalidates the live model while the chat remains open.
-        // Reattach it so later deltas still have a conversation to update.
-        if conversations[id] == nil, desiredConversations[id] != nil {
-            try await openConversation(thread)
-        }
-        if let conversation = conversations[id] { return conversation.messages }
-        return CodexTranscript.messages(fromTurns: try await turns(of: id))
+        return HistoryPage(messages: CodexTranscript.messages(fromTurns: rows), before: older)
     }
 
     func openConversation(_ thread: AgentThread) async throws {
@@ -692,19 +742,9 @@ final class CodexAgentAdapter: AgentProviderAdapter {
             if let result = try? JSONSerialization.jsonObject(with: resumed) as? [String: Any] {
                 self.permissionModes[thread.sessionID] = CodexPermissions.mode(in: result)
             }
-            // Events arrive from the resume on, while the history is listed a page at a time.
-            let conversation = CodexLiveConversation(turns: [])
-            self.conversations[thread.sessionID] = conversation
-            let rows: [[String: Any]]
-            do { rows = try await self.turns(of: thread.sessionID) }
-            catch {
-                if self.conversations[thread.sessionID] === conversation { self.conversations[thread.sessionID] = nil }
-                throw error
-            }
-            conversation.restore(rows)
-            let spawned = self.recordSubagents(in: rows.flatMap { $0["items"] as? [[String: Any]] ?? [] }, of: thread.sessionID)
-            if !spawned.isEmpty { self.onEvent?(.listInvalidated) }
-            self.refreshAsyncQuestions(sessionID: thread.sessionID)
+            // Attachment is ready independently of historical display data.
+            // The feed merges saved items with events received from here on.
+            self.conversations[thread.sessionID] = CodexLiveConversation(turns: [])
         }
         openingConversations[thread.sessionID] = task
         defer { openingConversations[thread.sessionID] = nil }
@@ -800,36 +840,46 @@ final class CodexAgentAdapter: AgentProviderAdapter {
         }
         _ = try await request("thread/revert", params: ["threadId": thread.sessionID, "beforeTurnId": messageID])
         activeTurnIDs[thread.sessionID] = nil
-        conversations[thread.sessionID] = CodexLiveConversation(turns: try await turns(of: thread.sessionID))
+        conversations[thread.sessionID] = CodexLiveConversation(turns: [])
+        let retained = try await historyPage(for: thread, before: nil, preview: nil)
         refreshAsyncQuestions(sessionID: thread.sessionID)
         onEvent?(.transcriptChanged(sessionID: thread.sessionID))
         onEvent?(.threadInvalidated(sessionID: thread.sessionID))
-        return conversations[thread.sessionID]?.messages ?? []
+        return retained.messages
     }
 
     /// A prompt's message ID is its item's, and its `editTarget` the turn it starts.
-    func promptImages(of thread: AgentThread, messageID: String) async throws -> [Data] {
+    func promptImages(of thread: AgentThread, messageID: String, only index: Int?) async throws -> [Data] {
         try await connect()
-        var prompt: [String: Any]?
-        try await forEachTurn(of: thread.sessionID) { turn in
-            let prompts = (turn["items"] as? [[String: Any]] ?? []).filter { $0["type"] as? String == "userMessage" }
-            prompt = turn["id"] as? String == messageID ? prompts.first : prompts.first { $0["id"] as? String == messageID }
-            return prompt != nil
+        let id = thread.sessionID
+        guard let path = socketPath else { throw IntegrationError(message: "Codex is disconnected.") }
+        let reader = CodexHistoryReader(path: path)
+        defer { reader.close() }
+        if let prompt = conversations[id]?.prompt(messageID),
+           let parts = prompt["content"] as? [[String: Any]],
+           parts.allSatisfy({ $0["type"] as? String != "image" || $0["imageRef"] is [String: Any] }) {
+            return try await reader.images(thread: id, prompt: prompt, only: index)
         }
-        guard let prompt else {
-            throw IntegrationError(message: "That message is no longer in the conversation. Reload it and try again.")
+        if let location = await location(of: messageID, in: id),
+           let prompt = try await reader.item(thread: id, turn: location.turn, id: location.item, deferred: true),
+           prompt["type"] as? String == "userMessage" {
+            return try await reader.images(thread: id, prompt: prompt, only: index)
         }
-        return try (prompt["content"] as? [[String: Any]] ?? []).compactMap { content -> Data? in
-            if content["type"] as? String == "localImage", let path = content["path"] as? String {
-                return try Data(contentsOf: URL(filePath: path))
+        // Evicted locator or a prompt from another client. Only scan summaries.
+        var cursor: String?
+        var seen = Set<String>()
+        repeat {
+            let page = try await reader.turns(id, cursor: cursor, limit: HistoryPage.turns)
+            for turn in page.rows {
+                let prompts = (turn["items"] as? [[String: Any]] ?? []).filter { $0["type"] as? String == "userMessage" }
+                if let prompt = turn["id"] as? String == messageID ? prompts.first : prompts.first(where: { $0["id"] as? String == messageID }) {
+                    return try await reader.images(thread: id, prompt: prompt, only: index)
+                }
             }
-            if content["type"] as? String == "image", let url = content["url"] as? String,
-               let data = CodexTranscript.imageData(fromDataURL: url) { return data }
-            if content["type"] as? String == "image" {
-                throw IntegrationError(message: "This message’s original image isn’t available to resend.")
-            }
-            return nil
-        }
+            guard let next = page.next, seen.insert(next).inserted else { break }
+            cursor = next
+        } while true
+        throw IntegrationError(message: "That message is no longer available. Reload the conversation.")
     }
 
     func generateText(_ input: AgentTextRequest, model: String) async throws -> String {
@@ -931,50 +981,16 @@ final class CodexAgentAdapter: AgentProviderAdapter {
         applyBackgroundTerminals(updated)
     }
 
-    /// A thread's whole history, oldest first.
-    private func turns(of threadID: String) async throws -> [[String: Any]] {
-        var turns: [[String: Any]] = []
-        try await forEachTurn(of: threadID) { turns.append($0); return false }
-        return turns.reversed()
-    }
-
     private func latestTurn(of threadID: String) async throws -> [String: Any]? {
-        var latest: [String: Any]?
-        try await forEachTurn(of: threadID, pageSize: 1) { latest = $0; return true }
-        return latest
-    }
-
-    /// Goes through a thread's turns newest first, with their items, until
-    /// `body` returns true. They're listed a page at a time, since items hold
-    /// whole command outputs and a reply can't outgrow the socket's limit. A
-    /// page that takes too long fails on its own, leaving the connection and
-    /// the approvals waiting on it alone.
-    private func forEachTurn(of threadID: String, pageSize: Int = 10, _ body: ([String: Any]) -> Bool) async throws {
-        var cursor: String?
-        repeat {
-            let page = try await turnPage(of: threadID, cursor: cursor, limit: pageSize)
-            for turn in page.turns {
-                if body(turn) { return }
-            }
-            cursor = page.next
-        } while cursor != nil
-    }
-
-    private func turnPage(of threadID: String, cursor: String?, limit: Int) async throws -> (turns: [[String: Any]], next: String?) {
-        var params: [String: Any] = ["threadId": threadID, "limit": limit, "sortDirection": "desc", "itemsView": "full"]
-        if let cursor { params["cursor"] = cursor }
-        do {
-            let data = try await request("thread/turns/list", params: params, disconnectOnTimeout: false)
-            let result = try JSONSerialization.jsonObject(with: data) as? [String: Any]
-            return (result?["data"] as? [[String: Any]] ?? [], result?["nextCursor"] as? String)
-        } catch let error as IntegrationError where error.message.localizedStandardContains("not materialized") {
-            return ([], nil)
-        }
+        guard let path = socketPath else { throw IntegrationError(message: "Codex is disconnected.") }
+        let reader = CodexHistoryReader(path: path)
+        defer { reader.close() }
+        return try await reader.turns(threadID, cursor: nil, limit: 1, headersOnly: true).rows.first
     }
 
     private func activeTurnID(of threadID: String) async throws -> String? {
         if let turnID = activeTurnIDs[threadID] { return turnID }
-        if let conversation = conversations[threadID] { return conversation.activeTurnID }
+        if let conversation = conversations[threadID], conversation.hasHistory || sideChats[threadID] != nil { return conversation.activeTurnID }
         let turn = try await latestTurn(of: threadID)
         return turn?["status"] as? String == "inProgress" ? turn?["id"] as? String : nil
     }
@@ -1040,18 +1056,18 @@ final class CodexAgentAdapter: AgentProviderAdapter {
             try await Task.sleep(for: .seconds(15))
             let error = IntegrationError(message: "Codex request timed out.")
             if disconnectOnTimeout { self?.disconnect(error: error) }
-            else { self?.pending.removeValue(forKey: id)?.resume(throwing: error) }
+            else { self?.pending.removeValue(forKey: id)?.interrupted(error) }
         }
         defer { timeout.cancel() }
         return try await withTaskCancellationHandler {
             try await withCheckedThrowingContinuation { continuation in
-                pending[id] = continuation
+                pending[id] = CodexSocket.PendingRequest(method: method, reply: continuation)
                 socket.send(data)
             }
         } onCancel: {
             guard cancellable else { return }
             Task { @MainActor [weak self] in
-                self?.pending.removeValue(forKey: id)?.resume(throwing: CancellationError())
+                self?.pending.removeValue(forKey: id)?.interrupted(CancellationError())
             }
         }
     }
@@ -1067,13 +1083,14 @@ final class CodexAgentAdapter: AgentProviderAdapter {
             receiveDecision(message, method: method, params: params)
             return
         }
-        if message["method"] == nil, let id = message["id"] as? Int, let continuation = pending.removeValue(forKey: id) {
+        if message["method"] == nil, let id = message["id"] as? Int, let request = pending.removeValue(forKey: id) {
+            let continuation = request.reply
             if let error = message["error"] as? [String: Any] {
                 continuation.resume(throwing: IntegrationError(message: error["message"] as? String ?? "Codex request failed."))
             } else if let result = message["result"], let data = try? JSONSerialization.data(withJSONObject: result) {
                 continuation.resume(returning: data)
             } else {
-                continuation.resume(throwing: IntegrationError(message: "Codex returned an invalid response."))
+                request.interrupted(IntegrationError(message: "Codex returned an invalid response."))
             }
         } else if let method = message["method"] as? String,
                   let params = message["params"] as? [String: Any] {
@@ -1107,7 +1124,7 @@ final class CodexAgentAdapter: AgentProviderAdapter {
             }
             if method == "thread/reverted" {
                 contextUsages[id] = nil
-                conversations[id] = nil
+                if conversations[id] != nil { conversations[id] = CodexLiveConversation(turns: []) }
                 refreshAsyncQuestions(sessionID: id)
                 activeTurnIDs[id] = nil
                 onEvent?(.transcriptChanged(sessionID: id))
@@ -1120,21 +1137,21 @@ final class CodexAgentAdapter: AgentProviderAdapter {
                 onEvent?(.threadInvalidated(sessionID: id))
                 return
             }
-            if let conversation = conversations[id] {
+            if let conversation = conversations[id],
+               ["turn/started", "turn/completed", "item/started", "item/completed", "item/agentMessage/delta"].contains(method) {
                 conversation.apply(method, params: params)
                 if params["item"] != nil || params["turn"] != nil { refreshAsyncQuestions(sessionID: id) }
-                if method.hasPrefix("item/") || method.hasPrefix("turn/") { onEvent?(.transcriptChanged(sessionID: id)) }
+                if method == "item/agentMessage/delta" { onEvent?(.transcriptChanged(sessionID: id)) }
             }
             if method == "item/commandExecution/outputDelta",
                let itemID = params["itemId"] as? String,
                let delta = params["delta"] as? String {
+                guard let session = backgroundTerminalsByThread[id]?.first(where: { $0.itemID == itemID }) else { return }
                 var output = commandOutputs[itemID] ?? CommandOutput()
                 output.append(Data(delta.utf8))
                 commandOutputs[itemID] = output
                 pruneCommandOutputs(keeping: itemID)
-                if let session = backgroundTerminalsByThread[id]?.first(where: { $0.itemID == itemID }) {
-                    onEvent?(.backgroundSessionOutputChanged(id: session.id))
-                }
+                onEvent?(.backgroundSessionOutputChanged(id: session.id))
                 return
             }
             if method == "item/commandExecution/terminalInteraction" {
@@ -1142,19 +1159,19 @@ final class CodexAgentAdapter: AgentProviderAdapter {
                 return
             }
             if ["item/started", "item/completed"].contains(method) {
-                onEvent?(.transcriptChanged(sessionID: id))
                 let item = params["item"] as? [String: Any]
+                if let item, let turn = params["turnId"] as? String {
+                    index([item], turn: turn, thread: id, wholeTurn: false)
+                    if CodexTranscript.displayItem(item) != nil { onEvent?(.transcriptChanged(sessionID: id)) }
+                }
                 if item?["type"] as? String == "commandExecution" {
-                    if let itemID = item?["id"] as? String {
-                        if let aggregated = item?["aggregatedOutput"] as? String, !aggregated.isEmpty,
-                           commandOutputs[itemID]?.isEmpty != false {
-                            var output = CommandOutput()
-                            output.append(Data(aggregated.utf8))
-                            commandOutputs[itemID] = output
-                            if let session = backgroundTerminalsByThread[id]?.first(where: { $0.itemID == itemID }) {
-                                onEvent?(.backgroundSessionOutputChanged(id: session.id))
-                            }
-                        }
+                    if let itemID = item?["id"] as? String,
+                       let session = backgroundTerminalsByThread[id]?.first(where: { $0.itemID == itemID }),
+                       let aggregated = item?["aggregatedOutput"] as? String, !aggregated.isEmpty {
+                        var output = CommandOutput()
+                        output.append(Data(aggregated.utf8))
+                        commandOutputs[itemID] = output
+                        onEvent?(.backgroundSessionOutputChanged(id: session.id))
                     }
                     scheduleBackgroundRefresh(threadID: id)
                 }
@@ -1238,7 +1255,7 @@ final class CodexAgentAdapter: AgentProviderAdapter {
         asyncQuestions.removeAll()
         let requests = pending.values
         pending.removeAll()
-        for continuation in requests { continuation.resume(throwing: error) }
+        for request in requests { request.interrupted(error) }
         if wasConnected { onEvent?(.listInvalidated) }
         if wasConnected, isEnabled, !desiredConversations.isEmpty { reconnect() }
     }

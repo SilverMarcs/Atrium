@@ -17,24 +17,22 @@ nonisolated enum ClaudeTranscript {
         return livePromptPrefix + promptID == messageID
     }
 
-    /// Reads the original embedded bytes, before display thumbnails are made.
-    static func imageData(in record: [String: Any]) -> [Data] {
+    /// Keep embedded originals encoded until the requested slot is known.
+    static func encodedImages(in record: [String: Any]) -> [String] {
         if let message = record["message"] as? [String: Any], let content = message["content"] as? [[String: Any]] {
             return content.compactMap { block in
-                guard block["type"] as? String == "image", let source = block["source"] as? [String: Any],
-                      let data = source["data"] as? String else { return nil }
-                return Data(base64Encoded: data)
+                guard block["type"] as? String == "image", let source = block["source"] as? [String: Any] else { return nil }
+                return source["data"] as? String
             }
         }
         if let attachment = record["attachment"] as? [String: Any], attachment["type"] as? String == "file",
            let content = attachment["content"] as? [String: Any], content["type"] as? String == "image",
-           let file = content["file"] as? [String: Any], let data = file["base64"] as? String,
-           let decoded = Data(base64Encoded: data) { return [decoded] }
+           let file = content["file"] as? [String: Any], let data = file["base64"] as? String { return [data] }
         return []
     }
 
     private static let userMarker = Data(#""type":"user""#.utf8)
-    private static let toolResultMarker = Data(#""type":"tool_result""#.utf8)
+    static let toolResultMarker = Data(#""type":"tool_result""#.utf8)
     private static let attachmentMarker = Data(#""type":"attachment""#.utf8)
     private static let queuedCommandMarker = Data(#""type":"queued_command""#.utf8)
     private static let stopMarker = Data(#""subtype":"stop_hook_summary""#.utf8)
@@ -44,7 +42,6 @@ nonisolated enum ClaudeTranscript {
     /// subagent's transcript is all sidechain records, which a session's leaves out.
     static func messages(fromLines lines: some Sequence<Data>, sidechain: Bool = false) -> [TranscriptMessage] {
         var messages: [TranscriptMessage] = []
-        var referencedPreviews: [String: [String: Data]] = [:]
         var assistant: TranscriptMessage?
         func flushAssistant() {
             if let assistant, !assistant.blocks.isEmpty { messages.append(assistant) }
@@ -62,29 +59,22 @@ nonisolated enum ClaudeTranscript {
                 if record["subtype"] as? String == "compact_boundary" { add(.compacted, id: uuid) }
             case "user":
                 if isInterruption(message?["content"]) { add(.stopped, id: uuid); continue }
-                let images = imageData(in: record).compactMap { TranscriptImage.thumbnail($0) }
+                let images = (message?["content"] as? [[String: Any]] ?? []).filter { $0["type"] as? String == "image" }
                 let typed = prompt(message?["content"]).map { isCoordinatorMessage(record) ? (text: coordinatorText($0.text), relay: $0.relay) : $0 }
                 let text = images.isEmpty ? typed?.text ?? "" : PromptAttachments.references(in: typed?.text ?? "").text
                 guard !text.isEmpty || !images.isEmpty else { continue }
                 flushAssistant()
-                messages.append(TranscriptMessage(id: uuid, role: .user, blocks: text.isEmpty ? [] : [.text(text, id: uuid)], images: images.isEmpty ? nil : images,
+                messages.append(TranscriptMessage(id: uuid, role: .user, blocks: text.isEmpty ? [] : [.text(text, id: uuid)], imageCount: images.isEmpty ? nil : images.count,
                                                   editTarget: uuid, relay: typed?.relay))
             case "attachment":
                 if let attachment = record["attachment"] as? [String: Any], attachment["type"] as? String == "file",
                    let content = attachment["content"] as? [String: Any], content["type"] as? String == "image",
-                   let file = content["file"] as? [String: Any], let encoded = file["base64"] as? String,
-                   encoded.utf8.count <= 28 * 1024 * 1024, let data = Data(base64Encoded: encoded),
-                   let preview = TranscriptImage.thumbnail(data), let user = messages.lastIndex(where: { $0.role == .user }) {
+                   content["file"] != nil, let user = messages.lastIndex(where: { $0.role == .user }) {
                     if let filename = attachment["filename"] as? String,
-                       let file = PromptAttachments.references(in: messages[user].blocks.first?.text ?? "").files.first(where: {
+                       PromptAttachments.references(in: messages[user].blocks.first?.text ?? "").files.contains(where: {
                            $0.path == filename || $0.lastPathComponent == filename
-                       }) {
-                        // Keep owned references until the whole prompt is assembled,
-                        // so embedded and file-backed images retain their send order.
-                        referencedPreviews[messages[user].id, default: [:]][file.path] = preview
-                        continue
-                    }
-                    messages[user].images = (messages[user].images ?? []) + [preview]
+                       }) { continue }
+                    messages[user].imageCount = messages[user].attachmentCount + 1
                     if let filename = attachment["filename"] as? String {
                         messages[user].blocks = messages[user].blocks.compactMap { block in
                             guard case .text(let text, let id, _) = block else { return block }
@@ -112,42 +102,37 @@ nonisolated enum ClaudeTranscript {
             }
         }
         flushAssistant()
-        messages = messages.map { restoringAttachments(in: $0, embeddedPreviews: referencedPreviews[$0.id] ?? [:]) }
+        messages = messages.map { restoringAttachments(in: $0) }
         return messages
     }
 
     /// Claude may leave Diffs’ image references as plain text and read the
     /// files with a tool. Restore those prompts without relying on a separate
     /// provider attachment record, in saved history and live hook messages alike.
-    static func restoringAttachments(in message: TranscriptMessage, embeddedPreviews: [String: Data] = [:]) -> TranscriptMessage {
+    static func restoringAttachments(in message: TranscriptMessage) -> TranscriptMessage {
         guard message.role == .user, message.relay == nil,
               case .text(let text, let id, _) = message.blocks.first else { return message }
         let attachments = PromptAttachments.references(in: text)
         guard !attachments.files.isEmpty else { return message }
         var restored = message
-        var images = message.images ?? []
-        var unavailable = false
-        for file in attachments.files {
-            if let image = embeddedPreviews[file.path] ?? TranscriptImage.thumbnail(at: file) { images.append(image) }
-            else { unavailable = true }
-        }
-        let displayText = ([unavailable ? String(localized: "[Image unavailable]") : "", attachments.text])
-            .filter { !$0.isEmpty }.joined(separator: "\n")
+        restored.imageCount = message.attachmentCount + attachments.files.count
         restored.blocks.removeFirst()
-        if !displayText.isEmpty { restored.blocks.insert(.text(displayText, id: id), at: 0) }
-        restored.images = images.isEmpty ? nil : images
+        if !attachments.text.isEmpty { restored.blocks.insert(.text(attachments.text, id: id), at: 0) }
         return restored
     }
 
     /// Whether the line is a prompt, which starts a turn. Most lines are agent
     /// output or tool results, which are ruled out without decoding them.
-    static func startsTurn(_ line: Data) -> Bool {
+    static func startsTurn(_ line: Data, sidechain: Bool = false) -> Bool {
         let isPrompt = contains(userMarker, in: line) && !contains(toolResultMarker, in: line)
         let isSteering = contains(attachmentMarker, in: line) && contains(queuedCommandMarker, in: line)
-        guard isPrompt || isSteering, let record = record(in: line) else { return false }
+        guard isPrompt || isSteering, let record = record(in: line, sidechain: sidechain) else { return false }
         switch record["type"] as? String {
         case "user":
-            guard let prompt = prompt((record["message"] as? [String: Any])?["content"]) else { return !imageData(in: record).isEmpty }
+            let content = (record["message"] as? [String: Any])?["content"]
+            guard let prompt = prompt(content) else {
+                return (content as? [[String: Any]])?.contains { $0["type"] as? String == "image" } == true
+            }
             return startsTurn(prompt)
         case "attachment": return steeringPrompt(record["attachment"]).map(startsTurn) ?? false
         default: return false

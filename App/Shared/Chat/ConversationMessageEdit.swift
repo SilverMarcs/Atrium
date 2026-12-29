@@ -22,7 +22,7 @@ final class ConversationMessageEdit: Identifiable {
         taskID = item.task.id
         messageID = message.id
         self.target = target
-        images = message.images ?? []
+        images = message.previewSlots
         text = message.text
     }
 

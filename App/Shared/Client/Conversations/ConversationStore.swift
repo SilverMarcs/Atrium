@@ -98,6 +98,12 @@ final class ConversationStore {
 
   /// The host put back a queued prompt it couldn't send, which shows as queued again.
   func dropAdopted(_ id: UUID, in taskID: String) {
+    // The transcript may have arrived before the acknowledgement was lost.
+    // Return the timeline ID to the held draft so both rows remain distinct.
+    let row = PendingPrompt.timelineID(id)
+    if let confirmed = confirmedRows[taskID]?.first(where: { $0.value == row }) {
+      confirmedRows[taskID]?[confirmed.key] = nil
+    }
     deliveries.removeValue(forKey: id)?.cancel()
     pendingPrompts[taskID]?.removeAll { $0.id == id }
     stopAwaitingAgent(for: taskID, after: id)
@@ -196,6 +202,11 @@ final class ConversationStore {
         update(prompt.id, in: taskID) { $0.anchorUserMessageID = new }
       }
     }
+  }
+
+  /// The timeline keeps the pending row stable even when the provider replaces its ID.
+  func providerMessageID(for row: String, in taskID: String) -> String {
+    confirmedRows[taskID]?.first { $0.value == row }?.key ?? row
   }
 
   func displayMessages(for taskID: String) -> [TranscriptMessage] {
