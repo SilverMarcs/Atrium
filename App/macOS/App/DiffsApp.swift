@@ -13,6 +13,7 @@ struct DiffsApp: App {
                 .environment(app)
                 .environment(app.hosts)
                 .environment(dictationSettings)
+                .environment(updater)
                 .frame(minWidth: 600, minHeight: 400)
         }
         .defaultSize(width: 900, height: 600)

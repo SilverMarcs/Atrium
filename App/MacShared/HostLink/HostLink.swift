@@ -13,6 +13,9 @@ import OSLog
 nonisolated enum HostLink {
     static let team = "J52QUTREBS"
 
+    /// Opens the app to check for updates, which only it can install.
+    static let checkForUpdatesURL = URL(string: "diffs://check-for-updates")!
+
     static var bundleIdentifier: String { Bundle.main.bundleIdentifier ?? "com.SilverMarcs.Atrium" }
 
     /// The launch agent's label, which also names its property list.

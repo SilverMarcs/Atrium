@@ -1,7 +1,8 @@
 import AppKit
 
 /// Diffs in the menu bar for as long as the host runs, with the app open or
-/// not: the chats at work, and ways to open Diffs, restart the host or stop it.
+/// not: the chats at work, and ways to open Diffs, update it, restart the
+/// host or stop it.
 @MainActor
 final class MenuBarItem: NSObject, NSMenuDelegate {
     private let server: HostServer
@@ -57,6 +58,7 @@ final class MenuBarItem: NSObject, NSMenuDelegate {
         if chats.count > Self.shownChats { add("\(chats.count - Self.shownChats) More…", #selector(openDiffs), to: menu) }
         menu.addItem(.separator())
         add("Open Diffs", #selector(openDiffs), to: menu)
+        add("Check for Updates…", #selector(checkForUpdates), to: menu)
         menu.addItem(.separator())
         let restart = add("Restart", #selector(restart), to: menu)
         if lifecycle.isUpdatePending { restart.subtitle = "Finishes updating Diffs" }
@@ -72,9 +74,11 @@ final class MenuBarItem: NSObject, NSMenuDelegate {
 
     @objc private func openDiffs() { Task { await HostMain.openDiffs() } }
 
+    @objc private func checkForUpdates() { Task { await HostMain.openDiffs(at: HostLink.checkForUpdatesURL) } }
+
     @objc private func openChat(_ sender: NSMenuItem) {
         guard let id = sender.representedObject as? String else { return }
-        Task { await HostMain.openDiffs(at: .task(id: id)) }
+        Task { await HostMain.openDiffs(at: AlertTarget.task(id: id).url) }
     }
 
     @objc private func restart() {

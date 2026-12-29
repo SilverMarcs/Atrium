@@ -12,15 +12,15 @@ enum HostMain {
     /// Diffs itself, which the host ships inside.
     static var appURL: URL { Bundle.main.bundleURL.appending(path: "../../..").standardizedFileURL }
 
-    /// Opens Diffs, at what an alert is about if there's one.
-    static func openDiffs(at target: AlertTarget? = nil) async {
+    /// Opens Diffs, at a `diffs://` link if there's one.
+    static func openDiffs(at url: URL? = nil) async {
         let isOpen = NSRunningApplication.runningApplications(withBundleIdentifier: HostLink.bundleIdentifier)
             .contains { $0.bundleURL?.standardizedFileURL == appURL && !$0.isTerminated }
         let configuration = NSWorkspace.OpenConfiguration()
         // It shares the host's bundle identifier, so macOS takes it for running already.
         configuration.createsNewApplicationInstance = !isOpen
         do {
-            if let url = target?.url {
+            if let url {
                 try await NSWorkspace.shared.open([url], withApplicationAt: appURL, configuration: configuration)
             } else {
                 try await NSWorkspace.shared.openApplication(at: appURL, configuration: configuration)

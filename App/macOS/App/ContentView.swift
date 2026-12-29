@@ -2,6 +2,7 @@ import SwiftUI
 
 struct ContentView: View {
     @Environment(AppModel.self) private var app
+    @Environment(UpdaterManager.self) private var updater
     @Environment(\.scenePhase) private var scenePhase
     @State private var searchText = ""
     @AppStorage("hasCompletedOnboarding") private var hasCompletedOnboarding = false
@@ -95,8 +96,11 @@ struct ContentView: View {
         .safeAreaInset(edge: .bottom, spacing: 0) { if !app.showsOnlyHostProblem { HostProblemBanner(launcher: app.mac.launcher) } }
         .focusedSceneValue(\.isMainWindow, true)
         // A pairing link from another host's Settings connects this Mac to it,
-        // and ChatGPT's request to connect asks first.
-        .onOpenURL { url in app.handle(url) }
+        // and ChatGPT's request to connect asks first. The menu bar item's
+        // Check for Updates comes as a link too.
+        .onOpenURL { url in
+            if url == HostLink.checkForUpdatesURL { updater.checkForUpdates() } else { app.handle(url) }
+        }
         .alert(
             "Connect ChatGPT to Diffs?",
             isPresented: Binding(get: { app.pendingAgentConnection != nil }, set: { if !$0 { app.pendingAgentConnection = nil } }),

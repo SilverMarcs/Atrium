@@ -71,6 +71,6 @@ final class AlertCenter: NSObject, MacAlerts, UNUserNotificationCenterDelegate {
     func userNotificationCenter(_ center: UNUserNotificationCenter, didReceive response: UNNotificationResponse) async {
         let target = AlertTarget(userInfo: response.notification.request.content.userInfo)
         // Also when Diffs is open: it may have no window.
-        await HostMain.openDiffs(at: target)
+        await HostMain.openDiffs(at: target?.url)
     }
 }
