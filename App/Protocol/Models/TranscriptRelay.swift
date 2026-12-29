@@ -11,7 +11,7 @@ nonisolated struct TranscriptRelay: Codable, Sendable, Hashable {
         /// the agent running it as a subagent. Its text blocks hold only the request.
         case task
         /// Agents reporting back or asking, or work the agent left running
-        /// telling it what happened, which fold into the reply as steps naming them.
+        /// telling it what happened. These mark work boundaries within the reply.
         case results
     }
 
@@ -43,7 +43,7 @@ nonisolated struct TranscriptRelay: Codable, Sendable, Hashable {
         /// from work the agent left running.
         var isPullRequestUpdate: Bool { event != nil && name == Self.gitHub }
 
-        /// What its step in a reply reads as.
+        /// How a fork describes this report in its handoff.
         var title: String {
             event ?? "\(name) reported back"
         }
@@ -55,9 +55,8 @@ nonisolated struct TranscriptRelay: Codable, Sendable, Hashable {
 }
 
 nonisolated extension [TranscriptMessage] {
-    /// The conversation as its user follows it: other agents' reports fold
-    /// into the reply they arrived during, as steps naming who reported back or
-    /// asked, so the only prompts left are the user's own and requests from other agents.
+    /// Fold reports into the reply they arrived during so the only prompts
+    /// left are the user's own and requests from other agents.
     /// Reports that woke the agent after its turn ended start a reply of their own.
     func foldingReports() -> [TranscriptMessage] {
         var folded: [TranscriptMessage] = []
@@ -65,7 +64,7 @@ nonisolated extension [TranscriptMessage] {
             if message.role == .user, let relay = message.relay, relay.kind == .results {
                 message = TranscriptMessage(id: message.id, role: .assistant,
                                             blocks: relay.senders.enumerated().map { .report($1, id: "\(message.id).\($0)") },
-                                            isWake: !message.isSteer)
+                                            isWake: !message.isSteer, turnStartedAt: message.turnStartedAt)
             }
             // Replies the reports split continue as one.
             if message.role == .assistant, !message.isWake, folded.last?.role == .assistant {

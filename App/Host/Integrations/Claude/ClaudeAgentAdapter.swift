@@ -1095,6 +1095,12 @@ final class ClaudeAgentAdapter: AgentProviderAdapter {
             if toolCallSessions.count > 200 { toolCallSessions.removeAll() }
             toolCallSessions[toolUseID] = agentID.map { Self.subagentSessionID(sessionID, agentID: $0) } ?? sessionID
         }
+        if name == "PostToolUse" || name == "PostToolUseFailure" {
+            if agentID == nil, let id = event["tool_use_id"] as? String, live[sessionID]?.toolFinished(id) == true {
+                onEvent?(.transcriptChanged(sessionID: sessionID))
+            }
+            return Data("{}".utf8)
+        }
         // Handle decisions independently of transcript loading. After a reconnect
         // Claude may already have saved the question in the last assistant message.
         let asksQuestion = name == "PreToolUse" && event["tool_name"] as? String == "AskUserQuestion"
@@ -1377,6 +1383,10 @@ final class ClaudeAgentAdapter: AgentProviderAdapter {
         let hook: [String: Any] = ["type": "http", "url": endpoint.url("claude"), "headers": ["Authorization": endpoint.authorization], "timeout": 600]
         let decisionHook = try ClaudeDecisionHook.settings(bridge: bridge, endpoint: endpoint)
         var hooks: [String: [[String: Any]]] = Dictionary(uniqueKeysWithValues: events.map { ($0, [["hooks": [hook]]]) })
+        // Only request completion for calls with a visible activity label.
+        for event in ["PostToolUse", "PostToolUseFailure"] {
+            hooks[event] = [["matcher": "^(Read|Edit|MultiEdit|Write|Grep|Glob|WebSearch|Agent|Task)$", "hooks": [hook]]]
+        }
         hooks["PermissionRequest"] = [["hooks": [decisionHook]]]
         hooks["PreToolUse"] = [
             ["matcher": "AskUserQuestion", "hooks": [decisionHook]],

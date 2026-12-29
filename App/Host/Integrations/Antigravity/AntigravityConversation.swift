@@ -2,17 +2,17 @@ import Foundation
 
 /// A session's conversation, built from the `session/update`s Antigravity
 /// sends: `session/load` replays a saved one the way a turn streams, so both
-/// end up as the same messages with the same IDs. Thoughts are left out, and
-/// each tool keeps only its name and a short argument, never output or diffs.
+/// end up as the same messages with the same IDs. Only work boundaries and live
+/// activity categories are kept for tools.
 nonisolated struct AntigravityConversation {
     private enum Entry {
-        case prompt(text: String, imageCount: Int, isSteer: Bool)
-        case reply([Part])
+        case prompt(text: String, imageCount: Int, isSteer: Bool, startedAt: Date? = nil)
+        case reply([Part], endedAt: Date? = nil)
     }
 
     private enum Part {
         case text(String)
-        case tool(TranscriptToolCall?)
+        case tool(id: String, activity: ToolActivity?)
         /// A page shown with Diffs’ `show_page` tool.
         case page(TranscriptBlock)
         /// The turn was stopped, which a replay doesn't tell.
@@ -72,13 +72,13 @@ nonisolated struct AntigravityConversation {
         }
     }
 
-    func page(before end: Int?, excluding inherited: Int) throws -> HistoryPage {
+    func page(before end: Int?, excluding inherited: Int, activeTools: [String: Bool] = [:]) throws -> HistoryPage {
         let end = min(end ?? count, count)
         guard end > inherited else { return HistoryPage(messages: []) }
         var rows: [TranscriptMessage] = []
         var position = end
         if end > archivedCount {
-            rows = rendered(entries.prefix(end - archivedCount))
+            rows = rendered(entries.prefix(end - archivedCount), activeTools: activeTools)
             position = archivedCount
         }
         var upper = archivedCount
@@ -102,38 +102,41 @@ nonisolated struct AntigravityConversation {
         return HistoryPage(messages: rows, before: end - rows.count > inherited ? .antigravity(end - rows.count) : nil)
     }
 
-    private func rendered(_ entries: ArraySlice<Entry>) -> [TranscriptMessage] {
+    private func rendered(_ entries: ArraySlice<Entry>, activeTools: [String: Bool] = [:]) -> [TranscriptMessage] {
         var messages: [TranscriptMessage] = []
         var ordinal = archivedPrompts
         for entry in entries {
             switch entry {
-            case .prompt(let text, let imageCount, let isSteer):
+            case .prompt(let text, let imageCount, let isSteer, let startedAt):
                 ordinal += 1
                 let id = promptID(ordinal)
                 messages.append(TranscriptMessage(
                     id: id, role: .user, blocks: text.isEmpty ? [] : [.text(text, id: id)],
-                    imageCount: imageCount == 0 ? nil : imageCount, editTarget: isSteer ? nil : id, isSteer: isSteer))
-            case .reply(let parts):
+                    imageCount: imageCount == 0 ? nil : imageCount, editTarget: isSteer ? nil : id, isSteer: isSteer, turnStartedAt: startedAt))
+            case .reply(let parts, let endedAt):
                 let id = "\(sessionID).a\(ordinal)"
                 var blocks: [TranscriptBlock] = []
+                var activity: ToolActivity?
                 for (index, part) in parts.enumerated() {
                     switch part {
                     case .text(let text): blocks.append(.text(text, id: "\(id).\(index)"))
-                    case .tool(let call): blocks.appendToolCall(call, id: "\(id).\(index)")
+                    case .tool(let toolID, let kind):
+                        blocks.append(.tools(count: 1, id: "\(id).\(index)"))
+                        activity = activeTools[toolID] == nil ? nil : kind
                     case .page(let page): blocks.append(page)
                     case .stopped: blocks.append(.event(.stopped, id: "\(id).\(index)"))
                     }
                 }
-                messages.append(TranscriptMessage(id: id, role: .assistant, blocks: blocks))
+                messages.append(TranscriptMessage(id: id, role: .assistant, blocks: blocks, turnEndedAt: endedAt, activeToolKind: activity))
             }
         }
         return messages
     }
 
     /// Adds a prompt sent from Diffs. A steer joins the turn in progress.
-    mutating func send(_ text: String, images: [URL], isSteer: Bool) {
+    mutating func send(_ text: String, images: [URL], isSteer: Bool, startedAt: Date? = nil) {
         archiveIfNeeded()
-        entries.append(.prompt(text: text, imageCount: images.count, isSteer: isSteer))
+        entries.append(.prompt(text: text, imageCount: images.count, isSteer: isSteer, startedAt: startedAt))
         promptCount += 1
         if !images.isEmpty { originals[promptID(promptCount)] = images }
     }
@@ -151,6 +154,11 @@ nonisolated struct AntigravityConversation {
 
     mutating func restoreMediaCounts(_ counts: [Int]) { mediaCounts = counts }
 
+    mutating func finish() {
+        guard case .reply(let parts, _)? = entries.last else { return }
+        entries[entries.count - 1] = .reply(parts, endedAt: .now)
+    }
+
     mutating func stop() {
         appendToReply { $0.append(.stopped) }
     }
@@ -160,8 +168,8 @@ nonisolated struct AntigravityConversation {
         switch update["sessionUpdate"] as? String {
         case "user_message_chunk":
             if (update["content"] as? [String: Any])?["type"] as? String == "image" {
-                if case .prompt(let previous, let count, let isSteer)? = entries.last {
-                    entries[entries.count - 1] = .prompt(text: previous, imageCount: count + 1, isSteer: isSteer)
+                if case .prompt(let previous, let count, let isSteer, let startedAt)? = entries.last {
+                    entries[entries.count - 1] = .prompt(text: previous, imageCount: count + 1, isSteer: isSteer, startedAt: startedAt)
                 } else {
                     send("", images: [], isSteer: false)
                     entries[entries.count - 1] = .prompt(text: "", imageCount: 1, isSteer: false)
@@ -171,15 +179,15 @@ nonisolated struct AntigravityConversation {
             // A resource Diffs sent with a prompt, such as a side chat's boundary, replays as its own piece.
             guard let text = Self.text(in: update), !text.hasPrefix("Content of diffs://"), !text.hasPrefix("Content of atrium://") else { return false }
             // A replayed prompt can arrive in pieces.
-            if case .prompt(let previous, let imageCount, let isSteer)? = entries.last {
-                entries[entries.count - 1] = .prompt(text: previous + text, imageCount: imageCount, isSteer: isSteer)
+            if case .prompt(let previous, let imageCount, let isSteer, let startedAt)? = entries.last {
+                entries[entries.count - 1] = .prompt(text: previous + text, imageCount: imageCount, isSteer: isSteer, startedAt: startedAt)
             } else {
                 send(text, images: [], isSteer: false)
             }
             return true
         case "agent_message_chunk":
             guard let text = Self.text(in: update), !text.isEmpty else { return false }
-            if case .reply(let parts)? = entries.last, case .text(let previous)? = parts.last {
+            if case .reply(let parts, _)? = entries.last, case .text(let previous)? = parts.last {
                 appendToReply { parts in
                     parts[parts.count - 1] = .text(previous + text)
                 }
@@ -199,8 +207,14 @@ nonisolated struct AntigravityConversation {
                 appendToReply { $0.append(.page(page)) }
                 return true
             }
-            let call = TranscriptToolCall(name: update["name"] as? String, arguments: update["rawInput"])
-            appendToReply { $0.append(.tool(call)) }
+            let kind: ToolActivity? = switch update["kind"] as? String {
+            case "read": .read
+            case "edit", "move", "delete": .edit
+            case "search": .search
+            default: nil
+            }
+            let activity = ToolActivity(tool: update["name"] as? String) ?? kind
+            appendToReply { $0.append(.tool(id: id, activity: activity)) }
             return true
         default:
             return false
@@ -209,7 +223,17 @@ nonisolated struct AntigravityConversation {
 
     private mutating func appendToReply(_ change: (inout [Part]) -> Void) {
         var parts: [Part] = []
-        if case .reply(let existing)? = entries.last {
+        if case .reply(let existing, let endedAt)? = entries.last {
+            // A reactive wake continues the same reply. Its prompt timestamp
+            // would count the idle gap as work, so discard it on reopening.
+            if endedAt != nil {
+                for index in entries.indices.reversed() {
+                    if case .prompt(let text, let images, false, _) = entries[index] {
+                        entries[index] = .prompt(text: text, imageCount: images, isSteer: false)
+                        break
+                    }
+                }
+            }
             parts = existing
             entries.removeLast()
         }

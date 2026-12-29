@@ -1,9 +1,12 @@
 import Foundation
 
 /// Turns Codex thread turns (app-server `ThreadItem`s) into transcript messages.
-/// Reasoning, hook and bookkeeping items are left out. Each tool keeps only
-/// its name and a short argument, never output or diffs.
+/// Only anonymous work boundaries and a live activity category reach chat.
 nonisolated enum CodexTranscript {
+    static func displayTurn(_ turn: [String: Any]) -> [String: Any] {
+        turn.filter { ["id", "status", "items", "startedAt", "completedAt", "durationMs"].contains($0.key) }
+    }
+
     /// Each turn's messages are its own, so turns can be turned into messages apart.
     static func messages(fromTurns turns: some Sequence<[String: Any]>) -> [TranscriptMessage] {
         var messages: [TranscriptMessage] = []
@@ -13,12 +16,15 @@ nonisolated enum CodexTranscript {
             // An answer item can finish before its turn does, or the turn can
             // fail after it, so only a completed turn has a final answer.
             let isCompleted = turn["status"] as? String == "completed"
+            let first = messages.count
+            var activeTool: ToolActivity?
             var segment = 0
             var isStarted = false
             var blocks: [TranscriptBlock] = []
             func flushAssistant() {
                 guard !blocks.isEmpty else { return }
-                messages.append(TranscriptMessage(id: "\(turnID).\(segment)", role: .assistant, blocks: blocks))
+                messages.append(TranscriptMessage(id: "\(turnID).\(segment)", role: .assistant, blocks: blocks, activeToolKind: activeTool))
+                activeTool = nil
                 blocks = []
                 segment += 1
             }
@@ -63,11 +69,26 @@ nonisolated enum CodexTranscript {
                 } else if item["type"] as? String == "contextCompaction" {
                     blocks.append(.event(.compacted, id: id))
                 } else if toolTypes.contains(item["type"] as? String ?? "") {
-                    blocks.appendToolCall(toolCall(item), id: id)
+                    blocks.append(.tools(count: 1, id: id))
+                    if turn["status"] as? String == "inProgress", item["running"] as? Bool == true {
+                        activeTool = item["activityKind"] as? ToolActivity ?? ToolActivity(tool: item["type"] as? String)
+                    } else {
+                        activeTool = nil
+                    }
                 }
             }
             if turn["status"] as? String == "interrupted" { blocks.append(.event(.stopped, id: "\(turnID).stopped")) }
             flushAssistant()
+            guard messages.count > first, let seconds = (turn["startedAt"] as? NSNumber)?.doubleValue else { continue }
+            let start = Date(timeIntervalSince1970: seconds)
+            messages[first].turnStartedAt = start
+            if isCompleted {
+                if let ms = (turn["durationMs"] as? NSNumber)?.doubleValue {
+                    messages[messages.count - 1].turnEndedAt = start.addingTimeInterval(ms / 1000)
+                } else if let end = (turn["completedAt"] as? NSNumber)?.doubleValue {
+                    messages[messages.count - 1].turnEndedAt = Date(timeIntervalSince1970: end)
+                }
+            }
         }
         return messages
     }
@@ -77,6 +98,15 @@ nonisolated enum CodexTranscript {
     static func displayItem(_ item: [String: Any]) -> [String: Any]? {
         guard let type = item["type"] as? String, let id = item["id"] as? String else { return nil }
         var result: [String: Any] = ["type": type, "id": id]
+        if item["status"] as? String == "inProgress" { result["running"] = true }
+        if type == "commandExecution", let actions = item["commandActions"] as? [[String: Any]] {
+            // Retain only the classification. Actions can duplicate entire scripts.
+            switch actions.last?["type"] as? String {
+            case "read", "listFiles": result["activityKind"] = ToolActivity.read
+            case "search": result["activityKind"] = ToolActivity.search
+            default: break
+            }
+        }
         switch type {
         case "userMessage":
             result["content"] = (item["content"] as? [[String: Any]] ?? []).map { part in
@@ -84,16 +114,14 @@ nonisolated enum CodexTranscript {
             }
         case "agentMessage":
             for key in ["text", "phase", "delivery", "questions"] { result[key] = item[key] }
-        case "subAgentActivity", "collabAgentToolCall":
-            for key in ["agentThreadId", "agentPath", "kind", "tool"] { result[key] = item[key] }
-            result["displayCall"] = toolCall(item)
+        case "subAgentActivity":
+            for key in ["agentThreadId", "agentPath", "kind"] { result[key] = item[key] }
         case "imageGeneration":
             result["status"] = item["status"]
             result["savedPath"] = item["savedPath"]
         case "contextCompaction": break
         default:
             guard toolTypes.contains(type) else { return nil }
-            if let call = toolCall(item) { result["displayCall"] = call }
             if type == "mcpToolCall", item["tool"] as? String == ChatPages.toolName {
                 for key in ["server", "tool", "arguments"] { result[key] = item[key] }
             }
@@ -121,28 +149,6 @@ nonisolated enum CodexTranscript {
         guard item["type"] as? String == "imageGeneration", item["status"] as? String == "completed",
               let path = item["savedPath"] as? String, !path.isEmpty else { return nil }
         return MediaSource.markdownImage(path: path)
-    }
-
-    /// An item by the tool it called, or by its type for Codex's own tools,
-    /// with the arguments the call was given or the item's own fields.
-    private static func toolCall(_ item: [String: Any]) -> TranscriptToolCall? {
-        if let call = item["displayCall"] as? TranscriptToolCall { return call }
-        let tool = item["tool"] as? String
-        if item["type"] as? String == "subAgentActivity" {
-            let path = item["agentPath"] as? String
-            let role = path?.split(separator: "/").last.map(String.init)
-            return TranscriptToolCall(name: "subAgentActivity", argument: role, agentSessionID: item["agentThreadId"] as? String)
-        }
-        // Keep the event type so a collaboration wait is distinct from an unrelated tool named wait.
-        if item["type"] as? String == "collabAgentToolCall" {
-            if tool == "spawnAgent" || tool == "spawn_agent" {
-                return TranscriptToolCall(name: "spawnAgent", arguments: item["arguments"] ?? item)
-            }
-            return TranscriptToolCall(name: "collabAgentToolCall", argument: tool)
-        }
-        let name = [item["server"] as? String, tool].compactMap(\.self).joined(separator: "/")
-        let arguments = item["arguments"] ?? (item["changes"] as? [[String: Any]])?.first ?? item
-        return TranscriptToolCall(name: name.isEmpty ? item["type"] as? String : name, arguments: arguments)
     }
 
     private static let toolTypes: Set = ["commandExecution", "fileChange", "mcpToolCall", "dynamicToolCall", "webSearch",

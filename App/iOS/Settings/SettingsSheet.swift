@@ -40,7 +40,6 @@ struct SettingsSheet: View {
             AgentUsageSections()
             Section {
                 SendModePicker()
-                InlineToolCallsToggle()
                 TaskRowHostLabelPicker()
                 DiffLayoutPicker()
             }

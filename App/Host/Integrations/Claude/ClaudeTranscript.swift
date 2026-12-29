@@ -56,6 +56,9 @@ nonisolated enum ClaudeTranscript {
             let message = record["message"] as? [String: Any]
             switch record["type"] as? String {
             case "system":
+                if record["subtype"] as? String == "stop_hook_summary" {
+                    assistant?.turnEndedAt = (record["timestamp"] as? String).flatMap(JSONLines.date)
+                }
                 if record["subtype"] as? String == "compact_boundary" { add(.compacted, id: uuid) }
             case "user":
                 if isInterruption(message?["content"]) { add(.stopped, id: uuid); continue }
@@ -65,7 +68,8 @@ nonisolated enum ClaudeTranscript {
                 guard !text.isEmpty || !images.isEmpty else { continue }
                 flushAssistant()
                 messages.append(TranscriptMessage(id: uuid, role: .user, blocks: text.isEmpty ? [] : [.text(text, id: uuid)], imageCount: images.isEmpty ? nil : images.count,
-                                                  editTarget: uuid, relay: typed?.relay))
+                                                  editTarget: uuid, relay: typed?.relay,
+                                                  turnStartedAt: (record["timestamp"] as? String).flatMap(JSONLines.date)))
             case "attachment":
                 if let attachment = record["attachment"] as? [String: Any], attachment["type"] as? String == "file",
                    let content = attachment["content"] as? [String: Any], content["type"] as? String == "image",
@@ -341,8 +345,7 @@ nonisolated enum ClaudeTranscript {
                 blocks.append(block)
             } else {
                 // Match the live hook and the background task's tool_use_id after the turn is saved.
-                let call = TranscriptToolCall(name: content["name"] as? String, arguments: content["input"])
-                blocks.appendToolCall(call, id: content["id"] as? String ?? id)
+                blocks.append(.tools(count: 1, id: content["id"] as? String ?? id))
             }
         default:
             break

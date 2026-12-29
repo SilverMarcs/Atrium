@@ -182,7 +182,7 @@ extension CodexHistoryReader {
                 let details = try await items(thread, turn: id)
                 turn["items"] = details.isEmpty ? summary.compactMap(CodexTranscript.displayItem) : details
             }
-            rows.append(turn.filter { ["id", "status", "items"].contains($0.key) })
+            rows.append(CodexTranscript.displayTurn(turn))
         }
         return rows.reversed()
     }

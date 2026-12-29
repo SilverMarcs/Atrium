@@ -15,14 +15,12 @@ import Foundation
 /// the answer before one stays too.
 struct ConversationTurns {
     private let provider: AgentProvider
+    private let timings: [String: ReplyOutline.Timing]
+    private let liveStart: Date?
     let messages: [TranscriptMessage]
     /// The running turn's replies.
     let liveIDs: Set<String>
-    /// The call the running turn's reply ended with, while nothing came after
-    /// it: no note since, and no prompt on its way.
-    let latestToolCall: TranscriptToolCall?
-    /// A trailing tool run shows progress in the reply itself.
-    let toolStatus: AgentThreadStatus?
+    private let activity: ToolActivity?
     /// Each finished turn's replies. They're judged only once a reply of
     /// theirs shows, so an update of a long chat doesn't judge all its history.
     private let finishedTurns: [[TranscriptMessage]]
@@ -33,9 +31,10 @@ struct ConversationTurns {
 
     init(provider: AgentProvider, messages: [TranscriptMessage], pendingPrompts: [PendingPrompt], status: AgentThreadStatus) {
         self.provider = provider
-        // A prompt on its way that isn't a steer starts a new turn, so the one
-        // before it has finished, even once the agent starts on that prompt.
-        let isRunning = (status == .processing || status == .waiting)
+        // Status and transcript arrive independently. Never restart the previous
+        // turn's clock while waiting for the next prompt.
+        let isRunning = status.isWorking && messages.last?.turnEndedAt == nil
+            && messages.last?.blocks.last?.event != .stopped
             && !pendingPrompts.contains { !$0.isSteer }
         let start = isRunning ? messages.lastIndex(where: \.startsTurn) ?? 0 : messages.endIndex
         var joined: [TranscriptMessage] = []
@@ -43,8 +42,15 @@ struct ConversationTurns {
         var turns: [[TranscriptMessage]] = []
         var replyTurns: [String: [Int]] = [:]
         var replyWakes: [String: Set<String>] = [:]
+        var timings: [String: ReplyOutline.Timing] = [:]
+        var turnStart: Date?
+        var firstReplyID: String?
         for (index, message) in messages.enumerated() {
-            if message.startsTurn || turns.isEmpty { turns.append([]) }
+            if message.startsTurn || turns.isEmpty {
+                turns.append([])
+                turnStart = message.turnStartedAt
+                firstReplyID = nil
+            }
             // A reply the agent woke up to continues the reply before it,
             // which runs again while it does.
             if message.isWake, joined.last?.role == .assistant {
@@ -55,46 +61,70 @@ struct ConversationTurns {
             }
             guard message.role == .assistant else { continue }
             let replyID = joined[joined.count - 1].id
+            // One clock per turn. A steer can split its answer across several rows.
+            let headerID = firstReplyID ?? replyID
+            firstReplyID = headerID
+            if message.isWake { timings[headerID] = nil }
             if index >= start {
                 liveIDs.insert(replyID)
+                if status == .processing { timings[headerID] = .working(since: turnStart) }
             } else {
+                if let turnStart, let end = message.turnEndedAt, end >= turnStart,
+                   let seconds = Int(exactly: end.timeIntervalSince(turnStart).rounded(.down)) {
+                    timings[headerID] = .worked(seconds: seconds)
+                }
                 turns[turns.count - 1].append(message)
                 replyTurns[replyID, default: []].append(turns.count - 1)
             }
         }
+        liveStart = isRunning ? turnStart : nil
+        // A stopped or tool-only reply with nothing to display must not leave
+        // an empty row (and its padding) between prompts.
+        joined.removeAll { message in
+            message.role == .assistant && timings[message.id] == nil && !message.blocks.contains {
+                $0.text != nil || $0.page != nil || $0.event == .compacted
+            }
+        }
+        self.timings = timings
         self.messages = joined
         self.liveIDs = liveIDs
         finishedTurns = turns
         self.replyTurns = replyTurns
         self.replyWakes = replyWakes
-        let running = messages[start...]
-        let last = isRunning && pendingPrompts.isEmpty && running.last?.role == .assistant
-            ? running.last?.blocks.last : nil
-        latestToolCall = last?.latestToolCall
-        toolStatus = (last?.toolCount ?? 0) > 0 ? status : nil
+        if isRunning, pendingPrompts.isEmpty, let last = messages.last,
+           last.role == .assistant, (last.blocks.last?.toolCount ?? 0) > 0 {
+            activity = last.activeToolKind
+        } else {
+            activity = nil
+        }
     }
 
-    /// Antigravity and older hosts lack launch IDs. Only use a whole command
-    /// that identifies a single step across the conversation in that case.
-    func runningStepIDs(for sessions: [WireBackgroundSession]) -> Set<String> {
-        var ids = Set(sessions.compactMap(\.stepID))
-        let commands = Set(sessions.lazy.filter { $0.stepID == nil }.map(\.command))
-        guard !commands.isEmpty else { return ids }
-        var matches: [String: [String]] = [:]
-        for message in messages {
-            for block in message.blocks where block.toolCount == 1 {
-                guard let call = block.latestToolCall, call.kind == .command,
-                      let command = call.argument, commands.contains(command) else { continue }
-                matches[command, default: []].append(block.id)
-            }
+    enum Footer: Equatable {
+        case working(since: Date?)
+        case activity(String)
+        case waiting
+    }
+
+    /// Before the first reply arrives the clock sits below the prompt. Once
+    /// the reply owns it, only a current activity belongs at the bottom.
+    func footer(status: AgentThreadStatus) -> Footer? {
+        guard status.isWorking else { return nil }
+        if status == .waiting { return .waiting }
+        if liveIDs.isEmpty { return .working(since: liveStart) }
+        guard let activity else { return nil }
+        switch activity {
+        case .read: return .activity("Reading")
+        case .edit: return .activity("Editing")
+        case .search: return .activity("Searching")
+        case .web: return .activity("Searching the web")
+        case .image: return .activity("Viewing images")
+        case .agent: return .activity("Working with agents")
         }
-        for match in matches.values where match.count == 1 { ids.insert(match[0]) }
-        return ids
     }
 
     /// What of `reply` sits in its steps, and where the agent woke up again.
     func outline(of reply: TranscriptMessage) -> ReplyOutline {
-        ReplyOutline(toolStatus: messages.last?.id == reply.id ? toolStatus : nil,
+        ReplyOutline(timing: timings[reply.id],
                      progressIDs: progressIDs(in: reply), wakeIDs: replyWakes[reply.id] ?? [])
     }
 
@@ -167,7 +197,7 @@ struct ConversationTurns {
     /// A short note without structure or media. In 2,600 Claude turns, 97%
     /// of notes followed by a tool call were under 140 characters, while
     /// answers were mostly long, with lists, headings or tables.
-    private static func isProgressNote(_ text: String) -> Bool {
+    private nonisolated static func isProgressNote(_ text: String) -> Bool {
         let limit = 400
         guard text.utf8.count <= limit * 4, text.count <= limit, !isMedia(text) else { return false }
         return !text.split(whereSeparator: \.isNewline).contains { line in
@@ -178,5 +208,5 @@ struct ConversationTurns {
         }
     }
 
-    private static func isMedia(_ text: String) -> Bool { text.contains("![") }
+    private nonisolated static func isMedia(_ text: String) -> Bool { text.contains("![") }
 }

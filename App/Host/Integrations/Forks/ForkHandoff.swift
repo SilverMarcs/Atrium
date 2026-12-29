@@ -99,7 +99,7 @@ nonisolated enum ForkHandoff {
             if block.toolCount == 0 { flushCalls() }
             switch block {
             case .text(let text, _, _): lines.append(text)
-            case .tools(let count, _, _): calls += count
+            case .tools(let count, _): calls += count
             case .page(let page, _): lines.append("[Showed a page: \(page.title)]")
             case .report(let sender, _): lines.append("[\(sender.title)]")
             case .event(.stopped, _): lines.append("[Stopped]")

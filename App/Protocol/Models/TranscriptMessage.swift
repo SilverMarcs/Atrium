@@ -18,6 +18,8 @@ nonisolated struct TranscriptMessage: Codable, Sendable, Hashable, Identifiable 
 
     mutating func appendReply(_ other: Self) {
         blocks += other.blocks
+        turnEndedAt = other.turnEndedAt
+        activeToolKind = other.activeToolKind
         if let sizes = other.mediaSizes {
             mediaSizes = (mediaSizes ?? [:]).merging(sizes) { _, new in new }
         }
@@ -42,6 +44,13 @@ nonisolated struct TranscriptMessage: Codable, Sendable, Hashable, Identifiable 
     var isWake: Bool = false
     /// Set on a user message another agent wrote, rather than the user.
     var relay: TranscriptRelay? = nil
+
+    /// Turn boundaries when known. The opening prompt (or wake) carries the
+    /// start and the final reply carries the end, even across a steer.
+    var turnStartedAt: Date?
+    var turnEndedAt: Date?
+    /// Only a currently running tool can describe what the agent is doing.
+    var activeToolKind: ToolActivity?
 
     /// Whether a turn starts here: at a prompt that isn't a steer, or at a
     /// reply the agent woke up to without one.
