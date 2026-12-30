@@ -455,6 +455,10 @@ case "${1:-}" in
   *) [[ "$1" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || fatal "Bad version: $1"
      NEW_VER="$1" ;;
 esac
+# push.sh --app-store sets the version all apps share before it pushes.
+if [[ "$CI_RELEASE" == true && "$(printf '%s\n' "${LATEST_TAG#v}" "$CUR_VER" | sort -V | tail -1)" != "${LATEST_TAG#v}" ]]; then
+  NEW_VER="$CUR_VER"
+fi
 TAG="v${NEW_VER}"
 
 if [[ "$CI_RELEASE" == true ]]; then

@@ -92,8 +92,11 @@ changes committed and GitHub CLI authenticated.
 ./scripts/push.sh --app-store
 ```
 
-The push starts Sparkle. The flag also dispatches the [App Store workflow](.github/workflows/app-store.yml)
-for the pushed SHA. The command returns after dispatch. The workflows have
+The flag first gives every app the same new version, in a commit of its own:
+the next patch, or the one named after it (`--app-store 2.1.0`). The push starts
+Sparkle, which releases a version that's already ahead of the latest release as
+it is, and the command dispatches the [App Store workflow](.github/workflows/app-store.yml)
+for the pushed SHA. It returns after dispatch. The workflows have
 separate concurrency groups, so later pushes cannot cancel a submission.
 
 For the **App Store only** or to retry, check the current `main` commit and
@@ -110,15 +113,12 @@ gh run watch RUN_ID --exit-status
 The workflow checks App Store Connect for Diffs (`6765783787`), where both
 apps are one listing with a version for each platform.
 
-- **iOS** uses the version of a draft in App Store Connect, else a higher
-  project version, else the next patch after the live one. Only
-  `iOSVersion.xcconfig` changes, shared by the iOS app and notification
-  service. The built-in GitHub token pushes this change without triggering
-  Sparkle.
-- **The Mac** uses the project's version, that of the last Sparkle release. It's
-  skipped while that version is live.
-- **A platform with a review under way** or a rejected version is skipped with
-  a warning and stays in place. The other one is still released.
+- **Both** take the project's version. `iOSVersion.xcconfig`, shared by the iOS
+  app and notification service, is set to it in a commit pushed with the
+  built-in GitHub token, which doesn't trigger Sparkle.
+- **A platform is skipped** with a warning when that version is already live, or
+  when a review is under way or was rejected. That one stays in place and the
+  other is still released.
 
 Keep **Diffs iOS App Store** (scheme `DiffsiOS`) and **Diffs Mac App Store**
 (scheme `DiffsStore`) in Xcode Cloud configured for manual starts on `main`,

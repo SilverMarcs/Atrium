@@ -13,7 +13,8 @@ APP = "6765783787"
 IOS_CONFIG = Path("iOSVersion.xcconfig")
 PROJECT = Path("Diffs.xcodeproj/project.pbxproj")
 LIVE_STATES = {"READY_FOR_DISTRIBUTION", "READY_FOR_SALE"}
-DRAFT_STATES = {"PREPARE_FOR_SUBMISSION", "READY_FOR_REVIEW"}
+# DEVELOPER_REJECTED is one whose submission was withdrawn.
+DRAFT_STATES = {"PREPARE_FOR_SUBMISSION", "READY_FOR_REVIEW", "DEVELOPER_REJECTED"}
 
 
 @dataclass(frozen=True)
@@ -47,45 +48,26 @@ def number(version):
     return tuple(map(int, version.split(".")))
 
 
-def ios_version(latest):
-    """A draft's version, else the project's when it's ahead of the live one, else the next patch."""
-    match = re.fullmatch(r"MARKETING_VERSION = (\d+\.\d+\.\d+)", IOS_CONFIG.read_text().strip())
-    if not match:
-        raise SystemExit(f"Expected MARKETING_VERSION = X.Y.Z in {IOS_CONFIG}")
-    version = latest["versionString"]
-    if version_state(latest) in DRAFT_STATES:
-        return version
-    if number(match[1]) > number(version):
-        return match[1]
-    major, minor, patch = number(version)
-    return f"{major}.{minor}.{patch + 1}"
-
-
-def mac_version(latest):
-    """The project's version, which the Sparkle release raises. None once it's live."""
-    versions = set(re.findall(r"MARKETING_VERSION = ([\d.]+);", PROJECT.read_text()))
+def project_version():
+    versions = set(re.findall(r"MARKETING_VERSION = (\d+\.\d+\.\d+);", PROJECT.read_text()))
     if len(versions) != 1:
-        raise SystemExit(f"Expected one MARKETING_VERSION in {PROJECT}, found {sorted(versions)}")
-    version = versions.pop()
-    if version_state(latest) in LIVE_STATES and number(version) <= number(latest["versionString"]):
-        return None
-    return version
+        raise SystemExit(f"Expected one MARKETING_VERSION = X.Y.Z in {PROJECT}, found {sorted(versions)}")
+    return versions.pop()
 
 
-def choose_versions():
-    """What to release. A platform with a review under way is left alone."""
-    chosen = {}
-    for platform, choose in ((IOS, ios_version), (MAC, mac_version)):
+def platforms_to_release(version):
+    """Those where the version is new. One with a review under way is left alone."""
+    platforms = []
+    for platform in (IOS, MAC):
         latest = latest_version(platform)["attributes"]
         state = version_state(latest)
-        version = choose(latest) if state in LIVE_STATES | DRAFT_STATES else None
-        if version:
-            chosen[platform] = version
+        if state in DRAFT_STATES or state in LIVE_STATES and number(version) > number(latest["versionString"]):
+            platforms.append(platform)
         else:
             print(f"::warning::Skipping {platform.name}: {latest['versionString']} is {state}", flush=True)
-    if not chosen:
-        raise SystemExit("Nothing to release.")
-    return chosen
+    if not platforms:
+        raise SystemExit(f"Nothing to release as {version}.")
+    return platforms
 
 
 def cloud_run(platform, sha):
@@ -137,7 +119,7 @@ def submit(platform, version, build_id):
     latest = target["attributes"]
     if latest["versionString"] != version:
         if version_state(latest) in DRAFT_STATES:
-            # A Mac draft from before a Sparkle release raised the project's version.
+            # A draft from before the project's version was raised.
             asc("versions", "update", "--version-id", target["id"], "--version", version)
         elif version_state(latest) in LIVE_STATES:
             asc("versions", "create", "--app", APP, "--platform", platform.id, "--version", version,
@@ -186,26 +168,27 @@ def main():
                            or os.getenv("GITHUB_REF") != "refs/heads/main"
                            or os.getenv("GITHUB_REPOSITORY") != "SilverMarcs/Diffs"):
         parser.error("Use the App Store release workflow on main or --check")
-    versions = choose_versions()
-    for platform, version in versions.items():
+    version = project_version()
+    platforms = platforms_to_release(version)
+    for platform in platforms:
         asc("xcode-cloud", "build-runs", "--workflow-id", platform.workflow, "--limit", "1")
         print(f"Selected {platform.name} {version} for Xcode Cloud workflow {platform.workflow}", flush=True)
     if args.check:
         return
 
     # Only touch the shared iOS setting. Sparkle checks project.pbxproj for concurrent edits.
-    contents = f"MARKETING_VERSION = {versions[IOS]}\n" if IOS in versions else IOS_CONFIG.read_text()
-    if IOS_CONFIG.read_text() != contents:
+    contents = f"MARKETING_VERSION = {version}\n"
+    if IOS in platforms and IOS_CONFIG.read_text() != contents:
         IOS_CONFIG.write_text(contents)
-        git("commit", "-m", f"Release iOS {versions[IOS]}", "--", str(IOS_CONFIG))
+        git("commit", "-m", f"Release iOS {version}", "--", str(IOS_CONFIG))
         git("push", "origin", "HEAD:main")
     sha = git("rev-parse", "HEAD")
     # Both archive the same commit, before a Sparkle release can move main.
-    runs = {platform: cloud_run(platform, sha) for platform in versions}
+    runs = {platform: cloud_run(platform, sha) for platform in platforms}
     failed = []
     for platform, run_id in runs.items():
         try:
-            release(platform, versions[platform], sha, run_id)
+            release(platform, version, sha, run_id)
         except (SystemExit, subprocess.CalledProcessError) as error:
             print(f"::error::{platform.name}: {error}", flush=True)
             failed.append(platform.name)
