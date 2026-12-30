@@ -298,7 +298,7 @@ struct ComposerBar<Accessory: View>: View {
                     }
 
                     if dictationSettings.isEnabled {
-                        ComposerDictationButton(composer: composer, isInline: true, symbolScale: .large)
+                        ComposerDictationButton(composer: composer, isExpanded: isExpanded)
                             .buttonStyle(.plain)
                             .composerBarPart(.dictation)
                     }

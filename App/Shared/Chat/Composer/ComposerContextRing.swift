@@ -7,7 +7,7 @@ struct ComposerContextRing: View {
     let usage: WireContextUsage
     @State private var showsDetails = false
 
-    // On the Mac, about as tall as the dictation waveform. On iPhone and
+    // On the Mac, about as tall as the microphone. On iPhone and
     // iPad, a little smaller than the model menu's 22pt gauge symbol beside
     // it, following Dynamic Type at title2 up to the xxxLarge cap
     // ComposerModelMenu sets.

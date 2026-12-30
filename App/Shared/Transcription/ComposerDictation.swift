@@ -25,19 +25,22 @@ final class DictationMicrophone {
 @MainActor
 @Observable
 final class ComposerDictation {
-    private(set) var isRecording = false {
+    enum Phase { case idle, starting, recording, transcribing }
+
+    private(set) var phase: Phase = .idle {
         didSet {
             #if os(iOS)
-            guard isRecording != oldValue else { return }
+            guard isRecording != (oldValue == .recording) else { return }
             UIApplication.shared.isIdleTimerDisabled = isRecording
             #endif
         }
     }
-    private(set) var isBusy = false
+    var isRecording: Bool { phase == .recording }
+    private var isBusy: Bool { phase == .starting || phase == .transcribing }
     var error: String?
     private var pendingAudio: Data?
     /// Send waits only while dictation is recording or processing.
-    var isActive: Bool { isRecording || isBusy }
+    var isActive: Bool { phase != .idle }
     var canRetry: Bool { pendingAudio != nil && !isActive }
     /// A failed recording still belongs to this composer until retry or discard.
     var hasSession: Bool { isActive || pendingAudio != nil }
@@ -81,28 +84,30 @@ final class ComposerDictation {
                 finishRecording = nil
                 recorder?.stop()
                 recorder = nil
-                isRecording = false
                 recordingEnded()
             }
-            isBusy = true
+            phase = .transcribing
             // Leaving the app right after finishing still gets the transcript.
             let hold = BackgroundHold("Transcribe Dictation")
             operation = Task {
                 defer {
-                    isBusy = false
+                    // A cancelled task may finish after another recording starts.
+                    if !Task.isCancelled { phase = .idle }
                     hold.end()
                 }
                 do {
-                    if let url {
-                        let audio = try await Self.readRecording(at: url)
-                        try Task.checkCancellation()
-                        pendingAudio = audio
+                    let audio = if let url {
+                        try await Self.readRecording(at: url)
+                    } else {
+                        pendingAudio
                     }
-                    guard let pendingAudio else {
+                    try Task.checkCancellation()
+                    guard let audio else {
                         cancel()
                         return
                     }
-                    let text = try await provider.transcribe(audio: pendingAudio)
+                    pendingAudio = audio
+                    let text = try await provider.transcribe(audio: audio)
                         .trimmingCharacters(in: .whitespacesAndNewlines)
                     try Task.checkCancellation()
                     guard !text.isEmpty else {
@@ -122,9 +127,8 @@ final class ComposerDictation {
             finishRecording = { [weak self] in
                 self?.toggle(provider: provider, feedback: feedback, append: append)
             }
-            isBusy = true
+            phase = .starting
             operation = Task {
-                defer { isBusy = false }
                 do {
                     #if os(macOS)
                     let allowed = await AVCaptureDevice.requestAccess(for: .audio)
@@ -155,13 +159,13 @@ final class ComposerDictation {
                     ])
                     self.recorder = recorder
                     guard recorder.record() else { throw CocoaError(.fileWriteUnknown) }
-                    isRecording = true
+                    phase = .recording
                     recordingStarted()
                     feedback(.recordingStarted)
                 } catch {
-                    let wasCancelled = Task.isCancelled
+                    guard !Task.isCancelled else { return }
                     cancel()
-                    if !wasCancelled { self.error = error.localizedDescription }
+                    self.error = error.localizedDescription
                 }
             }
         }
@@ -214,7 +218,7 @@ final class ComposerDictation {
             try? FileManager.default.removeItem(at: recorder.url)
         }
         recorder = nil
-        isRecording = false
+        phase = .idle
         recordingEnded()
     }
 

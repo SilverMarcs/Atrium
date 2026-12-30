@@ -1,21 +1,35 @@
-/// Sending owns its progress indicator; finishing dictation on its own
-/// shows progress in the dictation button instead.
-nonisolated enum ComposerDictationButtonState {
-    case ready, recording, transcribing, retry
+/// Send takes over progress while it waits for a transcript. A failed
+/// recording remains available for Retry when dictation is idle.
+enum ComposerDictationButtonState {
+    case ready, starting, recording, transcribing, sending, retry
 
-    init(isRecording: Bool, isBusy: Bool, isSending: Bool, canRetry: Bool) {
-        if isSending { self = .ready }
-        else if isBusy { self = .transcribing }
-        else if isRecording { self = .recording }
-        else if canRetry { self = .retry }
-        else { self = .ready }
+    init(dictation: ComposerDictation, isSending: Bool) {
+        if isSending {
+            self = .sending
+            return
+        }
+        switch dictation.phase {
+        case .idle: self = dictation.canRetry ? .retry : .ready
+        case .starting: self = .starting
+        case .recording: self = .recording
+        case .transcribing: self = .transcribing
+        }
+    }
+
+    var isEnabled: Bool {
+        switch self {
+        case .ready, .recording, .retry: true
+        case .starting, .transcribing, .sending: false
+        }
     }
 
     var label: String {
         switch self {
         case .ready: "Dictate"
+        case .starting: "Starting Microphone"
         case .recording: "Finish Dictation"
         case .transcribing: "Transcribing"
+        case .sending: "Sending Dictation"
         case .retry: "Retry Transcription"
         }
     }
@@ -24,7 +38,7 @@ nonisolated enum ComposerDictationButtonState {
         switch self {
         case .ready: "Ready"
         case .recording: "Recording"
-        case .transcribing: "Processing"
+        case .starting, .transcribing, .sending: ""
         case .retry: "Recording available"
         }
     }

@@ -37,7 +37,11 @@ struct TaskRowContent<ProjectIcon: View>: View {
                 Spacer()
 
                 if isDictating {
-                    DictatingIndicator()
+                    RecordingMic()
+                        .font(.caption)
+                        .foregroundStyle(.tint)
+                        .accessibilityLabel("Dictating")
+                        .help("Dictating")
                 }
 
                 TaskStatusIndicator(status: status, hasUnreadResult: hasUnreadResult, isSettled: isSettled, waitingOn: waitingOn)
@@ -105,17 +109,5 @@ private struct ShellPromptGlyph: Shape {
         path.addLine(to: CGPoint(x: 13, y: 9.5))
 
         return path.applying(CGAffineTransform(scaleX: rect.width / 15, y: rect.height / 12))
-    }
-}
-
-/// The composer's recording waveform, for a chat that's recording while closed.
-private struct DictatingIndicator: View {
-    var body: some View {
-        Label("Dictating", systemImage: "waveform")
-            .labelStyle(.iconOnly)
-            .font(.caption)
-            .foregroundStyle(.tint)
-            .symbolEffect(.variableColor.iterative.dimInactiveLayers.reversing, options: .repeat(.continuous))
-            .help("Dictating")
     }
 }
