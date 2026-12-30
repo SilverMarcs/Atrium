@@ -6,6 +6,23 @@
         <description>Diffs updates</description>
         <language>en</language>
         <item>
+            <title>Version 1.5.3</title>
+            <pubDate>Wed, 30 Dec 2026 02:38:44 +0000</pubDate>
+            <sparkle:version>2003</sparkle:version>
+            <sparkle:shortVersionString>1.5.3</sparkle:shortVersionString>
+            <sparkle:minimumSystemVersion>26.0</sparkle:minimumSystemVersion>
+            <description><![CDATA[<ul>
+<li>Submit the Mac app for review along with iOS</li>
+<li>Add a demo with sample chats for when no Mac is connected</li>
+<li>Fade newly appended assistant text without pacing the stream</li>
+</ul>]]></description>
+            <enclosure
+                url="https://github.com/SilverMarcs/Diffs/releases/download/v1.5.3/Diffs.dmg"
+                length="19344447"
+                type="application/x-apple-diskimage"
+                sparkle:edSignature="0N6gao8Wse5wFESfhb026Bxynz68Jzi8LZEMIOWSLbrHTuiurjP+UmeIRF40UsmK/cnIzrkh9swMwmWyqxc6AQ==" />
+        </item>
+        <item>
             <title>Version 1.5.2</title>
             <pubDate>Wed, 30 Dec 2026 01:52:26 +0000</pubDate>
             <sparkle:version>2002</sparkle:version>
@@ -2103,6 +2120,6 @@
     </channel>
 </rss>
 <!-- sparkle-signatures:
-edSignature: 1zTEIM2y2FMpOTGxJZ+IT49N76/W1tLA4hbj47PxQUorDtPblwuO6Xha9YwALiZ8ZCQH1AVfxYc2/gVeoGEoBQ==
-length: 120470
+edSignature: NGg6CN/rBiGZ/CazSkDDXjDTMZ6H+rhJZK5xu2i9iIP+xK40g1gHJJAOwz2d+jTxTdceRyqdZYZDsHN+9CRZAQ==
+length: 121397
 -->
