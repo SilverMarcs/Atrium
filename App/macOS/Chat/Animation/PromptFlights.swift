@@ -166,7 +166,6 @@ extension PromptFlights {
   func styled(_ part: some View) -> some View {
     let dark = scrollView?.effectiveAppearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
     return part.font(.system(size: fontSize))
-      .environment(\.promptPreviewLength, promptPreviewLength)
       .environment(\.colorScheme, dark ? .dark : .light)
   }
 

@@ -15,6 +15,7 @@ final class PromptFlights {
     @ObservationIgnored var imageFrames: [Int: CGRect] = [:]
     @ObservationIgnored var reduceMotion = false
     @ObservationIgnored var skillNames: Set<String> = []
+    @ObservationIgnored var promptPreviewLines = EnvironmentValues().promptPreviewLines
     @ObservationIgnored var rowWidth: CGFloat = 0
     @ObservationIgnored weak var overlay: FlightOverlayView?
     @ObservationIgnored var snapshot: TimelineSnapshot?
@@ -29,7 +30,6 @@ final class PromptFlights {
     @ObservationIgnored var awaitsRoomScroll = false
     #else
     @ObservationIgnored var fontSize: CGFloat = 13
-    @ObservationIgnored var promptPreviewLength = EnvironmentValues().promptPreviewLength
     @ObservationIgnored weak var scrollView: NSScrollView?
     @ObservationIgnored var rowsMaxX: CGFloat = 0
     @ObservationIgnored var timelineTop: CGFloat = 0
@@ -278,7 +278,15 @@ final class PromptFlights {
         _ bubble: PromptBubble, width: CGFloat, editorHeight: CGFloat, timelineTop: CGFloat
     ) -> (RenderedPart, CGFloat?)? {
         guard width > 0 else { return nil }
+        // Let the bubble resolve Show More at the proposed width before either
+        // reading the held height or drawing the copy.
         let limited = renderer(for: bubble.lineLimit(TimelineAnchorSpace.heldLines), width: width)
+        limited.render { _, _ in }
+        // When the timeline holds the whole preview, this is already the final copy.
+        if promptPreviewLines <= TimelineAnchorSpace.heldLines {
+            return renderedPart(limited).map { ($0, nil) }
+        }
+
         var heldHeight: CGFloat = 0
         limited.render { size, _ in heldHeight = size.height }
         guard heldHeight > 0 else { return nil }
@@ -289,12 +297,16 @@ final class PromptFlights {
         let copy = bubble.fixedSize(horizontal: false, vertical: true)
             .frame(maxHeight: limit, alignment: .bottom)
             .clipped()
-        guard let image = render(copy, width: width) else { return nil }
+        let full = renderer(for: copy, width: width)
+        full.render { _, _ in }
+        guard let image = renderedPart(full) else { return nil }
         return (image, image.size.height > heldHeight + 0.5 ? bottom : nil)
     }
 
     private func renderer(for part: some View, width: CGFloat) -> ImageRenderer<some View> {
-        let renderer = ImageRenderer(content: styled(part).environment(\.skillNames, skillNames))
+        let renderer = ImageRenderer(content: styled(part)
+            .environment(\.skillNames, skillNames)
+            .environment(\.promptPreviewLines, promptPreviewLines))
         renderer.proposedSize = ProposedViewSize(width: width, height: nil)
         renderer.scale = displayScale
         return renderer
@@ -302,7 +314,10 @@ final class PromptFlights {
 
     private func render(_ part: some View, width: CGFloat) -> RenderedPart? {
         guard width > 0 else { return nil }
-        let renderer = renderer(for: part, width: width)
+        return renderedPart(renderer(for: part, width: width))
+    }
+
+    private func renderedPart(_ renderer: ImageRenderer<some View>) -> RenderedPart? {
         guard let image = renderer.cgImage else { return nil }
         let size = CGSize(width: CGFloat(image.width) / renderer.scale, height: CGFloat(image.height) / renderer.scale)
         return (image, size, renderer.scale)

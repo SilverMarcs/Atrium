@@ -21,7 +21,6 @@ struct PromptBubble: View {
     /// The moving composer draws the background separately as it changes size.
     var showsBackground = true
     @Environment(\.skillNames) private var skillNames
-    @Environment(\.promptPreviewLength) private var previewLength
 
     var body: some View {
         Group {
@@ -38,7 +37,7 @@ struct PromptBubble: View {
                 }
                 .textSelection(.enabled)
             } else {
-                ExpandableText(text: text, maxCharacters: previewLength, skillNames: skillNames, skillTint: accent)
+                ExpandableText(text: text, skillNames: skillNames, skillTint: accent)
             }
         }
             .padding(.horizontal, Self.inset)

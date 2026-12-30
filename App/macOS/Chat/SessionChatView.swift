@@ -22,7 +22,7 @@ struct SessionChatView: View {
   /// Replaced to lay the lazy stack out afresh; see `TimelineEndCheck`.
   @State private var stackID = 0
   @Environment(\.accessibilityReduceMotion) private var reduceMotion
-  @Environment(\.promptPreviewLength) private var promptPreviewLength
+  @Environment(\.promptPreviewLines) private var promptPreviewLines
   /// Only the composer shows, in the card over the chat area's stage.
   @Environment(\.showsComposerOnly) private var composerOnly
   /// The card over the stage, which opens up from the composer.
@@ -317,7 +317,7 @@ struct SessionChatView: View {
       .onChange(of: chatFontSize, initial: true) { flights.fontSize = chatFontSize }
       // Nor does a sent prompt fly anywhere with only the composer showing.
       .onChange(of: reduceMotion || composerOnly, initial: true) { _, still in flights.reduceMotion = still }
-      .onChange(of: promptPreviewLength, initial: true) { flights.promptPreviewLength = promptPreviewLength }
+      .onChange(of: promptPreviewLines, initial: true) { flights.promptPreviewLines = promptPreviewLines }
       .task(id: task.id) {
         // A draft has no conversation on the host until its first prompt creates it.
         guard !TaskDraft.isDraftID(task.id) else { return }

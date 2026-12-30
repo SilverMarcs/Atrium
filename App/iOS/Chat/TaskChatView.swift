@@ -3,6 +3,7 @@ import SwiftUI
 /// A task's conversation, scrolled to the latest message, with the agent's state below it.
 struct TaskChatView: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.horizontalSizeClass) private var horizontalSizeClass
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @Environment(\.colorScheme) private var colorScheme
     @Environment(PromptFlights.self) private var flights
@@ -24,6 +25,7 @@ struct TaskChatView: View {
     private static let footerID = "footer"
     private static let refreshID = "refresh"
 
+    private var promptPreviewLines: Int { horizontalSizeClass == .compact ? 12 : 6 }
     private var task: WireTask { item.task }
     private var host: HostClient { item.host }
     /// The skills its prompts tint, once the composer has listed them.
@@ -265,6 +267,8 @@ struct TaskChatView: View {
                 holdLatestPrompt(with: proxy)
             }
             .onChange(of: reduceMotion, initial: true) { flights.reduceMotion = reduceMotion }
+            .environment(\.promptPreviewLines, promptPreviewLines)
+            .onChange(of: promptPreviewLines, initial: true) { flights.promptPreviewLines = promptPreviewLines }
             .onChange(of: dynamicTypeSize, initial: true) { flights.dynamicTypeSize = dynamicTypeSize }
             .onChange(of: colorScheme, initial: true) { flights.colorScheme = colorScheme }
             .onChange(of: skillNames, initial: true) { flights.skillNames = skillNames }

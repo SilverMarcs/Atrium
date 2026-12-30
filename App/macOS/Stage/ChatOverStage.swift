@@ -40,7 +40,7 @@ struct ChatOverStageCard: ViewModifier {
     private static let widthRange: ClosedRange<CGFloat> = 420...760
     private static let heightFraction: CGFloat = 0.75
     private static let heightRange: ClosedRange<CGFloat> = 520...900
-    private static let promptPreviewLength = 180
+    private static let promptPreviewLines = 4
     /// The smallest a drag leaves the card: its composer and a reply or two.
     private static let minimumSize = CGSize(width: 340, height: 300)
     /// How far the drag handles reach either side of the card's edges.
@@ -89,7 +89,7 @@ struct ChatOverStageCard: ViewModifier {
             .environment(composerHeight)
             // A long prompt shows less of itself in the card, which it
             // would otherwise fill.
-            .transformEnvironment(\.promptPreviewLength) { if isCard { $0 = Self.promptPreviewLength } }
+            .transformEnvironment(\.promptPreviewLines) { if isCard { $0 = Self.promptPreviewLines } }
             .environment(\.showsComposerOnly, isCard && !showsChat)
             // The composer on its own grows out of the button as one piece
             // of glass, and folds back into it.
