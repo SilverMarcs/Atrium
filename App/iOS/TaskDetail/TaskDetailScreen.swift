@@ -16,6 +16,7 @@ struct TaskDetailScreen: View {
     /// The task last read while on screen, so a change to the one open isn't
     /// taken as opening it.
     @State private var readRef: TaskRef?
+    @State private var timelineLogs = TimelineLogs()
     @State private var links = PullRequestLinkOpener()
     @AppStorage(SendMode.key) private var sendMode = SendMode.steer
 
@@ -52,9 +53,10 @@ struct TaskDetailScreen: View {
 
     var body: some View {
         let composer = composer
+        let log = timelineLogs.log(for: resolvedRef)
         Group {
             if let item {
-                TaskChatView(item: item)
+                TaskChatView(item: item, log: log)
                     .environment(\.openURL, links.action)
                     // On iPhone the composer inset can leave very little room
                     // for the picker. Use the empty timeline up to the toolbar.
@@ -120,14 +122,10 @@ struct TaskDetailScreen: View {
                     }
                 }
                 if let item {
-                    let hasMenu = !task.isSideChat && (task.workspaceID != nil || item.hasSubagents
-                        || item.sideChat != nil || task.actions.contains(.sideChat) || !task.pullRequests.isEmpty)
-                    if hasMenu || MediaSaves.shared.hasActivity(for: item.id) {
-                        let running = hasMenu ? item.workingSubagents + item.runningCount : 0
-                        ToolbarItem(placement: .primaryAction) {
-                            TaskMoreMenu(host: item.host, taskID: task.id, running: running)
-                                .id(item.id)
-                        }
+                    let running = task.isSideChat ? 0 : item.workingSubagents + item.runningCount
+                    ToolbarItem(placement: .primaryAction) {
+                        TaskMoreMenu(host: item.host, taskID: task.id, running: running, log: log)
+                            .id(item.id)
                     }
                 }
             }

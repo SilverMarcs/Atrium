@@ -40,15 +40,16 @@ final class TimelineHistory {
     var viewport: CGFloat = 0
     fileprivate var frames: [String: CGRect] = [:]
 
-    func restore(with proxy: ScrollViewProxy) {
+    func restore(with proxy: ScrollViewProxy, log: TimelineLog) {
         // Prefer a row near the center. A long reply may be the
         // only visible row and extend past both edges.
         guard let row = frames.filter({ $0.value.maxY > 0 && $0.value.minY < viewport }).min(by: {
             abs($0.value.midY - viewport / 2) < abs($1.value.midY - viewport / 2)
-        }) else { return }
+        }) else { return log.note("restore skipped: no visible history anchor") }
         // scrollTo aligns the same fraction of the row and the viewport.
         let travel = viewport - row.value.height
         let y = abs(travel) < 1 ? 0 : row.value.minY / travel
+        log.note("restore row=\(TimelineLog.tag(row.key)) anchor=\(y) viewport=\(viewport)")
         var transaction = Transaction()
         transaction.disablesAnimations = true
         withTransaction(transaction) {

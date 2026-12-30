@@ -110,7 +110,7 @@ struct TaskDetailView: View {
         // toolbar would otherwise take it, and rebuild every item on each
         // chat opened.
         ZStack {
-            SessionChatView(item: item, project: project, isChatVisible: isVisible)
+            SessionChatView(item: item, project: project, log: app.timelineLogs.log(for: item.id), isChatVisible: isVisible)
                 // A new chat's task keeps its draft's timeline once the host creates it.
                 .id(app.hosts.screenID(for: item.id))
         }

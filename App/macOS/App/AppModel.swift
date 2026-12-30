@@ -9,6 +9,8 @@ import SwiftUI
 @Observable
 final class AppModel {
     let hosts: HostDirectory
+    let timelineLogs = TimelineLogs()
+    let tabTimelineLogs = TimelineLogs()
     /// This Mac's own host, for what only this app does with it.
     let mac = MacHost()
     /// What Settings → Integrations turns on for this Mac's agents.

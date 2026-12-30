@@ -60,6 +60,9 @@ struct TaskActivityMenu: View {
                         }
                     }
                 }
+                Section {
+                    Button("Copy Timeline Logs", systemImage: "doc.on.doc") { copyTimelineLogs() }
+                }
             }
             // Mac menus leave out item icons unless asked.
             .labelStyle(.titleAndIcon)
@@ -70,6 +73,19 @@ struct TaskActivityMenu: View {
         .popover(isPresented: $showsSaves) {
             SaveActivityDetails(ref: item.id)
         }
+    }
+
+    private func copyTimelineLogs() {
+        var report = app.timelineLogs.report(for: item.id) ?? "Timeline unavailable"
+        let tab: HostTask? = switch app.visibleStageTab {
+        case .sideChat(let chat): chat.item
+        case .subagents(let agents): agents.shown
+        default: nil
+        }
+        if let tab, let tabReport = app.tabTimelineLogs.report(for: tab.id) {
+            report += "\n\nChat tab\n" + tabReport
+        }
+        Pasteboard.copy(report)
     }
 }
 
@@ -152,16 +168,5 @@ extension GitInspectorState {
     /// commit, push or pull.
     var unsettledRepositories: [GitRepositoryStatus] {
         listedRepositories.filter(\.isUnsettled)
-    }
-}
-
-extension HostTask {
-    /// Whether the Activity menu has anything to show for the chat. A
-    /// project's commands count even before the chat's first prompt, and
-    /// before they load, so the item isn't added as they arrive. Changes
-    /// count while there are any, so the item comes and goes with them.
-    func hasActivity(in project: Project?) -> Bool {
-        project?.mayHaveCommands == true || project?.git.unsettledRepositories.isEmpty == false
-            || !task.pullRequests.isEmpty || hasSubagents || sideChat != nil
     }
 }

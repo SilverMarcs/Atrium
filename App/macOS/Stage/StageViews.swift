@@ -217,7 +217,7 @@ struct ChatTabView: View {
 
     var body: some View {
         ZStack {
-            SessionChatView(item: item, project: project)
+            SessionChatView(item: item, project: project, log: app.tabTimelineLogs.log(for: item.id))
                 // A replacement side chat is a new chat.
                 .id(item.id)
         }

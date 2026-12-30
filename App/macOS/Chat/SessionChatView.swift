@@ -5,6 +5,7 @@ import SwiftUI
 struct SessionChatView: View {
   let item: HostTask
   let project: Project?
+  let log: TimelineLog
   var isChatVisible = true
   @Environment(AppModel.self) private var app
   @Environment(\.scenePhase) private var scenePhase
@@ -90,6 +91,7 @@ struct SessionChatView: View {
               replyFork: replyForks[row.id]
             )
             .equatable()
+            .timelineRow(row.id, log: log)
             // The first message has the usual gap above it too, so held at
             // the top it sits as far below the toolbar as a later prompt.
             .padding(.top, index == 0 ? ChatMessageSpacing.standard : ChatMessageSpacing.before(row.message.role, after: rows[index - 1].message.role))
@@ -141,6 +143,8 @@ struct SessionChatView: View {
         .frame(maxWidth: SessionChatLayout.maximumWidth)
         .frame(maxWidth: .infinity)
       }
+      .modifier(TimelineDiagnostics(log: log, item: item, flights: flights, pin: pin, anchor: anchorSpace,
+                                    rows: rows.count, lastRow: rows.last?.id, stack: stackID))
       // Resolve media in replies against this task’s host for viewing and saving.
       .modifier(SaveMediaMenu())
       .transcriptProgress(for: refresh, showing: $visibleRefresh)
@@ -156,6 +160,7 @@ struct SessionChatView: View {
       // Checking the position as content grows would unpin it whenever growth
       // lands mid-scroll.
       .onScrollPhaseChange { _, phase, context in
+        defer { log.phase(phase, geometry: context.geometry, pin: pin) }
         switch phase {
         case .tracking, .interacting, .decelerating:
           pin.isReaderScrolling = true
@@ -177,11 +182,11 @@ struct SessionChatView: View {
         guard top != nil, anchorSpace.promptOffset > 0, let anchorID, pin.isPinned,
               !pin.isReaderScrolling, composer.messageEdit == nil,
               turnFill.height(minimum: anchorSpace.restingViewportHeight - Self.bottomGap) > 0 else { return }
-        scrollToLatest(proxy, holding: anchorID, animated: false)
+        scrollToLatest("turn", proxy, holding: anchorID, animated: false)
       }
       .onChange(of: rows.first?.id) { old, _ in
         guard !pin.isPinned, let old, rows.contains(where: { $0.id == old }) else { return }
-        history.restore(with: proxy)
+        history.restore(with: proxy, log: log)
       }
       // Where a sent prompt is held, which its copy flies to before its row lays out.
       .onGeometryChange(for: CGFloat.self) { $0.frame(in: .global).minY } action: { flights.timelineTop = $0 }
@@ -198,7 +203,7 @@ struct SessionChatView: View {
         pin.contentFits = new.height <= new.width
         guard composer.messageEdit == nil, new != old, pin.isPinned, !pin.isReaderScrolling, anchorID == nil else { return }
         let grew = new.height > old.height || new.width < old.width
-        scrollToLatest(proxy, holding: nil, animated: grew && scrollPolicy.animatesGrowth && !flights.isSending)
+        scrollToLatest("resize", proxy, holding: nil, animated: grew && scrollPolicy.animatesGrowth && !flights.isSending)
       }
       // A jump to the end is checked once the timeline stops moving.
       .onScrollGeometryChange(for: CGSize.self) { geometry in
@@ -217,7 +222,7 @@ struct SessionChatView: View {
         }
       }
       .modifier(JumpToLatest(enabled: transcript != nil && composer.messageEdit == nil && !composerOnly) {
-        scrollToLatest(proxy, holding: nil)
+        scrollToLatest("jump", proxy, holding: nil)
       })
       .font(.system(size: chatFontSize))
       // With only the composer showing, over the stage, once the card's
@@ -258,6 +263,7 @@ struct SessionChatView: View {
           queuedRowID: queuedRowID
         ), initial: true
       ) { old, new in
+        log.note("track count=\(new.count) last=\(TimelineLog.tag(new.lastID)) editing=\(composer.messageEdit != nil)")
         guard composer.messageEdit == nil else { return }
         // A draft's first prompt carries on in the task the host creates for it.
         if host.drafts[old.taskID]?.taskID == new.taskID, anchorSpace.anchorID == nil {
@@ -268,11 +274,12 @@ struct SessionChatView: View {
           conversation.containsTimelineID($0, in: task.id)
         } == true
         if scrollPolicy.observe(from: old, to: new, preservingTurn: preservesTurn) {
+          log.note("reset stack=\(stackID) continues=\(continuesConversation)")
           pin = TimelinePin()
           anchorSpace.reset()
           turnFill.reset()
           endCheck.hasRebuilt = false
-          scrollToLatest(proxy, holding: nil, animated: false)
+          scrollToLatest("reset", proxy, holding: nil, animated: false)
           checkEnd(rows.last?.id, proxy)
           return
         }
@@ -299,10 +306,11 @@ struct SessionChatView: View {
         // A reader who scrolled back through the conversation stays where
         // they are, as they do while a reply streams.
         guard pin.isPinned, !pin.isReaderScrolling else { return }
-        scrollToLatest(proxy, holding: nil)
+        scrollToLatest("message", proxy, holding: nil)
       }
       .onChange(of: composer.messageEdit?.id) { _, id in
         guard id != nil, let messageID = composer.messageEdit?.messageID else { return }
+        log.note("edit row=\(TimelineLog.tag(messageID)) center")
         pin.isPinned = false
         withAnimation(reduceMotion ? nil : .easeOut(duration: 0.25)) {
           proxy.scrollTo(messageID, anchor: .center)
@@ -323,7 +331,10 @@ struct SessionChatView: View {
         guard !TaskDraft.isDraftID(task.id) else { return }
         await host.follow(.transcript(taskID: task.id))
       }
-      .onChange(of: isChatVisible ? item.id : nil, initial: true) { flights.visibleTask = $1 }
+      .onChange(of: isChatVisible ? item.id : nil, initial: true) { _, visible in
+        log.note("chat visible=\(visible != nil)")
+        flights.visibleTask = visible
+      }
       .onDisappear {
         flights.visibleTask = nil
         flights.cancelAll()
@@ -423,8 +434,8 @@ struct SessionChatView: View {
     scrollPolicy.noteSend()
     anchorSpace.anchorID = promptID
     turnFill.reset()
-    guard flights.isSending else { return scrollToLatest(proxy, holding: promptID) }
-    flights.makeRoom { scrollToLatest(proxy, holding: promptID, animated: false) }
+    guard flights.isSending else { return scrollToLatest("hold", proxy, holding: promptID) }
+    flights.makeRoom { scrollToLatest("send", proxy, holding: promptID, animated: false) }
   }
 
   /// Lays the lazy stack out afresh when a jump to the end, once the
@@ -434,34 +445,43 @@ struct SessionChatView: View {
     endCheck.pending = Task {
       guard (try? await Task.sleep(for: .milliseconds(150))) != nil else { return }
       endCheck.isArmed = false
-      guard let lastRowID, !endCheck.laidOut.contains(lastRowID), !endCheck.hasRebuilt, !pin.contentFits,
+      let present = lastRowID.map(endCheck.laidOut.contains) == true
+      log.note("end check laidOut=\(endCheck.laidOut.count) last=\(TimelineLog.tag(lastRowID))"
+        + " present=\(present) fits=\(pin.contentFits) pinned=\(pin.isPinned)")
+      guard lastRowID != nil, !present, !endCheck.hasRebuilt, !pin.contentFits,
             pin.isPinned, !pin.isReaderScrolling, anchorSpace.anchorID == nil else { return }
       endCheck.hasRebuilt = true
       stackID += 1
-      DispatchQueue.main.async { scrollToLatest(proxy, holding: nil, animated: false) }
+      log.note("rebuild stack=\(stackID)")
+      DispatchQueue.main.async { scrollToLatest("rebuild", proxy, holding: nil, animated: false) }
     }
   }
 
   /// Scrolls to the newest message: to `holding`, a prompt held at the top
   /// of the timeline, or else to the end. A sent prompt's scroll jumps, and
   /// its copy and the content slide on the render server instead.
-  private func scrollToLatest(_ proxy: ScrollViewProxy, holding promptID: String?, animated: Bool = true) {
+  private func scrollToLatest(_ reason: String, _ proxy: ScrollViewProxy, holding promptID: String?, animated: Bool = true) {
     pin.isPinned = true
     let animates = animated && !reduceMotion
+    func scroll(to id: String, anchor: UnitPoint) {
+      let target = id == promptID ? "prompt" : id
+      log.note("request \(reason) target=\(target) animated=\(animates) anchor=\(TimelineLog.tag(promptID))")
+      proxy.scrollTo(id, anchor: anchor)
+    }
     var transaction = Transaction(animation: animates ? .easeOut(duration: 0.25) : nil)
     transaction.disablesAnimations = !animates
     withTransaction(transaction) {
       if let promptID {
         if anchorSpace.promptOffset > 0 {
-          proxy.scrollTo(Self.bottomID, anchor: .bottom)
+          scroll(to: Self.bottomID, anchor: .bottom)
         } else {
-          proxy.scrollTo(promptID, anchor: .top)
+          scroll(to: promptID, anchor: .top)
         }
       } else {
         // SwiftUI takes a short chat asked to show its end past its top, by
         // as much as the top inset, as the composer resizes.
         if !animates, !pin.contentFits { endCheck.isArmed = true }
-        proxy.scrollTo(pin.contentFits ? Self.topID : Self.bottomID, anchor: pin.contentFits ? .top : .bottom)
+        scroll(to: pin.contentFits ? Self.topID : Self.bottomID, anchor: pin.contentFits ? .top : .bottom)
       }
     }
   }

@@ -98,10 +98,6 @@ final class MediaSaves: NSObject {
         }
     }
 
-    func hasActivity(for ref: TaskRef) -> Bool {
-        items.contains { $0.ref == ref }
-    }
-
     func saving(_ source: MediaSource, in ref: TaskRef) -> Bool {
         items.contains { $0.ref == ref && $0.source == source && $0.active }
     }

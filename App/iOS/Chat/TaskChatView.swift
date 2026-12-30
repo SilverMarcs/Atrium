@@ -8,6 +8,7 @@ struct TaskChatView: View {
     @Environment(\.colorScheme) private var colorScheme
     @Environment(PromptFlights.self) private var flights
     let item: HostTask
+    let log: TimelineLog
     @Environment(TaskComposer.self) private var composer
     @Environment(HostDirectory.self) private var hosts
     @State private var pin = TimelinePin()
@@ -108,6 +109,7 @@ struct TaskChatView: View {
                         }
                         ForEach(sections.historyMessages.enumerated(), id: \.element.id) { index, message in
                             messageRow(message)
+                            .timelineRow(message.id, log: log)
                             .transition(turns.liveIDs.contains(message.id) && !reduceMotion ? .replyArrival : .identity)
                             // Leave the usual gap below the history button so
                             // the first row keeps its inset when a page arrives.
@@ -117,12 +119,14 @@ struct TaskChatView: View {
                         }
                         ForEach(sections.historyPendingPrompts.enumerated(), id: \.element.id) { index, prompt in
                             UserMessageView(text: prompt.text, images: prompt.images, flightRowID: prompt.timelineID)
+                                .timelineRow(prompt.timelineID, log: log)
                                 .padding(.top, ChatMessageSpacing.before(.user, after: index > 0 ? .user : sections.historyMessages.last?.role))
                         }
                         if !sections.hasTurn {
                             timelineEnd
                             if let queuedPrompt {
                                 QueuedPromptView(prompt: queuedPrompt, item: item)
+                                    .timelineRow(PendingPrompt.timelineID(queuedPrompt.id), log: log)
                                     .id(PendingPrompt.timelineID(queuedPrompt.id))
                                     .padding(.top, ChatMessageSpacing.before(
                                         .user, after: sections.historyPendingPrompts.isEmpty ? sections.historyMessages.last?.role : .user))
@@ -141,10 +145,11 @@ struct TaskChatView: View {
                     .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { flights.rowWidth = $0 }
                     // A lazy history resize moves the entire turn. Correct it
                     // in this layout update, before the old offset is drawn.
-                    .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { _ in
+                    .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { height in
+                        log.note("history height=\(height) held=\(sections.hasTurn)")
                         guard sections.hasTurn, anchorID == anchorSpace.anchorID,
                               pin.isPinned, !pin.isReaderScrolling, composer.messageEdit == nil else { return }
-                        scrollToPin(with: proxy, animated: false)
+                        scrollToPin("history", with: proxy, animated: false)
                     }
                     // Keep the latest turn mounted even when the lazy stack's
                     // estimate puts it far outside the viewport.
@@ -161,18 +166,21 @@ struct TaskChatView: View {
                         VStack(alignment: .leading, spacing: 0) {
                             ForEach(sections.turnMessages.enumerated(), id: \.element.id) { index, message in
                                 messageRow(message)
+                                    .timelineRow(message.id, log: log)
                                     .transition(turns.liveIDs.contains(message.id) && !reduceMotion ? .replyArrival : .identity)
                                     .promptAnchor(message.id == anchorID ? anchorSpace : nil)
                                     .padding(.top, ChatMessageSpacing.before(message.role, after: index > 0 ? sections.turnMessages[index - 1].role : nil))
                             }
                             ForEach(sections.turnPendingPrompts.enumerated(), id: \.element.id) { index, prompt in
                                 UserMessageView(text: prompt.text, images: prompt.images, flightRowID: prompt.timelineID)
+                                    .timelineRow(prompt.timelineID, log: log)
                                     .promptAnchor(prompt.timelineID == anchorID ? anchorSpace : nil)
                                     .padding(.top, ChatMessageSpacing.before(.user, after: index > 0 ? .user : sections.turnMessages.last?.role))
                             }
                             timelineEnd
                             if let queuedPrompt {
                                 QueuedPromptView(prompt: queuedPrompt, item: item)
+                                    .timelineRow(PendingPrompt.timelineID(queuedPrompt.id), log: log)
                                     .id(PendingPrompt.timelineID(queuedPrompt.id))
                                     .padding(.top, ChatMessageSpacing.before(
                                         .user, after: sections.turnPendingPrompts.isEmpty ? sections.turnMessages.last?.role : .user))
@@ -198,7 +206,7 @@ struct TaskChatView: View {
                         .onChange(of: anchorSpace.promptOffset) {
                             guard pin.isPinned, !pin.isReaderScrolling, pin.turnAnchor != nil,
                                   composer.messageEdit == nil else { return }
-                            scrollToPin(with: proxy, animated: false)
+                            scrollToPin("prompt offset", with: proxy, animated: false)
                         }
                         bottomTarget
                     }
@@ -220,6 +228,8 @@ struct TaskChatView: View {
                     UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
                 }
             }
+            .modifier(TimelineDiagnostics(log: log, item: item, flights: flights, pin: pin, anchor: anchorSpace,
+                                          rows: turns.messages.count + pendingPrompts.count, lastRow: endRowID, stack: timelineID))
             // The container is what shows between the bars and keyboard. The
             // latest turn is sized for it with the keyboard hidden, so its
             // prompt holds still as the keyboard comes and goes. Before the
@@ -234,9 +244,10 @@ struct TaskChatView: View {
             }
             .onChange(of: turns.messages.first?.id) { old, _ in
                 guard !pin.isPinned, let old, turns.messages.contains(where: { $0.id == old }) else { return }
-                history.restore(with: proxy)
+                history.restore(with: proxy, log: log)
             }
             .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardDidHideNotification)) { _ in
+                log.note("keyboard hidden")
                 anchorSpace.keyboardDidHide()
             }
             // Resolve media in replies against this task’s host for viewing and saving.
@@ -259,7 +270,7 @@ struct TaskChatView: View {
                 // A reader who scrolled more than a screen back through the
                 // conversation, or is still scrolling, stays where they are.
                 guard pin.isPinned || pin.isNearEnd, !pin.isReaderScrolling else { return }
-                scrollToLatest(with: proxy, animated: scrollPolicy.animatesGrowth)
+                scrollToLatest("focus", with: proxy, animated: scrollPolicy.animatesGrowth)
             } scrollToEditingMessage: { id in
                 scrollToEditingMessage(id, with: proxy)
             }
@@ -300,6 +311,7 @@ struct TaskChatView: View {
                 // Ignore the cached transcript shrinking while it is offscreen.
                 if oldTracker.taskID == newTracker.taskID, oldTracker.visit != nil, newTracker.visit == nil { return }
                 let reopened = newTracker.reopens(oldTracker)
+                log.note("track count=\(newTracker.count) last=\(TimelineLog.tag(newTracker.lastID)) reopened=\(reopened) editing=\(composer.messageEdit != nil)")
                 lastTracker = newTracker
                 guard composer.messageEdit == nil else { return }
                 if host.drafts[oldTracker.taskID]?.taskID == newTracker.taskID, anchorSpace.anchorID == nil {
@@ -316,9 +328,10 @@ struct TaskChatView: View {
                     if !continuesConversation {
                         timelineID += 1
                     }
+                    log.note("reset stack=\(timelineID) continues=\(continuesConversation)")
                     pin = TimelinePin()
                     anchorSpace.reset()
-                    scrollToLatest(with: proxy, animated: false)
+                    scrollToLatest("reset", with: proxy, animated: false)
                     return
                 }
                 // Scroll when a new message arrives. A shrinking transcript
@@ -346,7 +359,7 @@ struct TaskChatView: View {
                 // A reader who scrolled back through the conversation stays
                 // where they are, as they do while a reply streams.
                 guard pin.isPinned, !pin.isReaderScrolling else { return }
-                scrollToLatest(with: proxy)
+                scrollToLatest("message", with: proxy)
             }
             // Let the flying prompt follow its row once the scroll settles.
             .onScrollGeometryChange(for: CGFloat.self, of: \.contentOffset.y) { old, new in
@@ -365,7 +378,7 @@ struct TaskChatView: View {
                 // `scrollToLatest`.
                 guard new.value > old.value || (new.fits && !old.fits), composer.messageEdit == nil, pin.isPinned,
                       !pin.isReaderScrolling, !sections.hasTurn else { return }
-                scrollToLatest(with: proxy, animated: false)
+                scrollToLatest("inset", with: proxy, animated: false)
             }
             // Dragging the keyboard away scrolls the timeline a little off its
             // end, which shouldn't keep the composer from taking it back there.
@@ -379,6 +392,7 @@ struct TaskChatView: View {
             // whenever growth lands mid-scroll, such as the working indicator
             // appearing while a sent prompt is still sliding up.
             .onScrollPhaseChange { _, phase, context in
+                defer { log.phase(phase, geometry: context.geometry, pin: pin) }
                 switch phase {
                 case .tracking:
                     pin.isReaderScrolling = true
@@ -424,7 +438,7 @@ struct TaskChatView: View {
                 guard !sections.hasTurn else { return }
                 // Markdown can finish measuring after initial placement. Keep
                 // those corrections immediate until a same-task update arrives.
-                scrollToLatest(with: proxy, animated: newHeight > oldHeight && scrollPolicy.animatesGrowth)
+                scrollToLatest("resize", with: proxy, animated: newHeight > oldHeight && scrollPolicy.animatesGrowth)
             }
             .overlay {
                 if messages == nil, let error = host.transcriptErrors[task.id] {
@@ -452,7 +466,7 @@ struct TaskChatView: View {
             }
             .modifier(JumpToLatest(enabled: messages != nil && composer.messageEdit == nil,
                                    turn: sections.hasTurn ? anchorSpace : nil) {
-                scrollToLatest(with: proxy, holdingPrompt: sections.hasTurn && anchorSpace.isHolding,
+                scrollToLatest("jump", with: proxy, holdingPrompt: sections.hasTurn && anchorSpace.isHolding,
                                turnAnchor: anchorSpace.jumpAnchor)
             })
         }
@@ -471,13 +485,17 @@ struct TaskChatView: View {
     /// Puts a pinned timeline's last row at the end of the view, which lays
     /// out the rows above it.
     private func settleAtEnd(_ endRowID: String?, sections: TimelineSections, with proxy: ScrollViewProxy) {
-        guard let endRowID, pin.isPinned, !pin.isReaderScrolling, !sections.hasTurn, composer.messageEdit == nil else { return }
+        guard let endRowID, pin.isPinned, !pin.isReaderScrolling, !sections.hasTurn, composer.messageEdit == nil else {
+            return log.note("settle skipped checks=\(pin.endChecks)")
+        }
+        log.note("settle row=\(TimelineLog.tag(endRowID)) bottom checks=\(pin.endChecks)")
         var transaction = Transaction(animation: nil)
         transaction.disablesAnimations = true
         withTransaction(transaction) { proxy.scrollTo(endRowID, anchor: .bottom) }
     }
 
     private func scrollToEditingMessage(_ id: String, with proxy: ScrollViewProxy) {
+        log.note("edit row=\(TimelineLog.tag(id)) fits=\(pin.contentFits)")
         pin.isPinned = false
         pin.turnAnchor = nil
         withAnimation(reduceMotion ? nil : .easeOut(duration: 0.25)) {
@@ -491,22 +509,24 @@ struct TaskChatView: View {
     /// from here jumps there, and its copy and the content slide on the
     /// render server instead.
     private func holdLatestPrompt(with proxy: ScrollViewProxy) {
-        guard flights.isSending else { return scrollToLatest(with: proxy, holdingPrompt: true) }
-        flights.makeRoom { scrollToLatest(with: proxy, holdingPrompt: true, animated: false) }
+        guard flights.isSending else { return scrollToLatest("hold", with: proxy, holdingPrompt: true) }
+        flights.makeRoom { scrollToLatest("send", with: proxy, holdingPrompt: true, animated: false) }
     }
 
     /// Scrolls to the newest message: to the prompt held at the top, while
     /// its turn fits below it, else to the end.
-    private func scrollToLatest(with proxy: ScrollViewProxy, holdingPrompt: Bool? = nil, turnAnchor: UnitPoint = .top, animated: Bool = true) {
+    private func scrollToLatest(_ reason: String, with proxy: ScrollViewProxy, holdingPrompt: Bool? = nil, turnAnchor: UnitPoint = .top, animated: Bool = true) {
         pin.isPinned = true
         let holdsPrompt = holdingPrompt ?? anchorSpace.isHolding
         pin.turnAnchor = holdsPrompt ? turnAnchor : nil
-        scrollToPin(with: proxy, animated: animated)
+        scrollToPin(reason, with: proxy, animated: animated)
     }
 
     /// Reapply the chosen destination when the history above it changes.
-    private func scrollToPin(with proxy: ScrollViewProxy, animated: Bool) {
+    private func scrollToPin(_ reason: String, with proxy: ScrollViewProxy, animated: Bool) {
         let shouldAnimate = animated && !reduceMotion
+        let target = pin.turnAnchor.map { "turn@\($0.y)" } ?? (pin.contentFits ? "top" : "bottom")
+        log.note("request \(reason) target=\(target) animated=\(shouldAnimate) anchor=\(TimelineLog.tag(anchorSpace.anchorID))")
         var transaction = Transaction(animation: shouldAnimate ? .easeOut(duration: 0.25) : nil)
         transaction.disablesAnimations = !shouldAnimate
         withTransaction(transaction) {

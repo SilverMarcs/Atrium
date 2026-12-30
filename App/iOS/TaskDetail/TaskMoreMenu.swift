@@ -4,13 +4,14 @@ struct TaskMoreMenu: View {
     let host: HostClient
     let taskID: String
     let running: Int
+    let log: TimelineLog
     @State private var showsSaves = false
 
     var body: some View {
         let ref = TaskRef(hostID: host.id, taskID: taskID)
         let saves = SaveActivity(for: ref)
         let count = running + saves.count
-        TaskMenuButton(host: host, taskID: taskID, saves: saves, showSaves: { showsSaves = true })
+        TaskMenuButton(host: host, taskID: taskID, saves: saves, log: log, showSaves: { showsSaves = true })
             .frame(width: 38, height: 44)
             .accessibilityValue([running > 0 ? "\(running) running" : nil, saves.count > 0 ? saves.title : nil]
                 .compactMap { $0 }.joined(separator: ", "))
@@ -40,6 +41,7 @@ private struct TaskMenuButton: UIViewRepresentable {
     let host: HostClient
     let taskID: String
     let saves: SaveActivity
+    let log: TimelineLog
     let showSaves: () -> Void
     @Environment(\.openRoute) private var open
 
@@ -69,13 +71,16 @@ private struct TaskMenuButton: UIViewRepresentable {
     }
 
     private func sections() -> [UIMenuElement] {
-        guard let task = host.displayedTask(taskID) else { return [] }
+        let copyLogs = UIAction(title: "Copy Timeline Logs", image: UIImage(systemName: "doc.on.doc")) { _ in
+            Pasteboard.copy(log.report())
+        }
+        let diagnostics = UIMenu(options: .displayInline, children: [copyLogs])
         var sections: [UIMenuElement] = []
         if !saves.items.isEmpty {
             let action = UIAction(title: saves.title, image: UIImage(systemName: saves.icon)) { _ in showSaves() }
             sections.append(UIMenu(options: .displayInline, children: [action]))
         }
-        guard !task.isSideChat else { return sections }
+        guard let task = host.displayedTask(taskID), !task.isSideChat else { return sections + [diagnostics] }
         let item = TaskMenu(HostTask(host: host, task: task))
         if let lead = item.pullRequests.mostPressing {
             let requests = item.pullRequests
@@ -131,7 +136,7 @@ private struct TaskMenuButton: UIViewRepresentable {
                                   count: working.count + finished.count,
                                   activity: working.isEmpty ? nil : "\(working.count) working", children: children))
         }
-        return sections
+        return sections + [diagnostics]
     }
 
     /// A single item shows inline, several in a submenu with a summary.
