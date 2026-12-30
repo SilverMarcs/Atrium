@@ -13,9 +13,9 @@ struct TaskChatStatusFooter: View {
         let movingID = promptID.flatMap { flights.flight(for: $0)?.rowID }
         let hidden = movingID != nil && movingID != revealedID
         ZStack(alignment: .leading) { content }
-            // Slides down to make room for the reply's first text. Other
-            // moves, as below a prompt just sent, belong to the timeline.
-            .animation(isBelowReply && !reduceMotion ? .smooth(duration: 0.4) : nil, value: isBelowReply)
+            // A refreshed transcript can insert several rows at once. Let the
+            // timeline place the footer and keep label animations inside it.
+            .geometryGroup()
             .opacity(hidden ? 0 : 1)
             .onChange(of: movingID, initial: true) {
                 guard let movingID else { return }
@@ -24,11 +24,6 @@ struct TaskChatStatusFooter: View {
                     revealedID = movingID
                 }
             }
-    }
-
-    /// The reply above has the clock once it has something to show.
-    private var isBelowReply: Bool {
-        if case .activity(_, nil) = footer { true } else { false }
     }
 
     @ViewBuilder private var content: some View {
@@ -88,7 +83,7 @@ extension AnyTransition {
         (reduceMotion ? .opacity : AnyTransition(.blurReplace(.downUp))).animation(.smooth(duration: 0.4))
     }
 
-    /// A live reply's first text, as the activity moves down to make room for it.
+    /// A live reply's first text fades in above the activity.
     static var replyArrival: AnyTransition {
         .asymmetric(insertion: .opacity.animation(.easeOut(duration: 0.2)), removal: .identity)
     }
