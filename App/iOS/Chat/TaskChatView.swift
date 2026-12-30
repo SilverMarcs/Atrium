@@ -99,7 +99,7 @@ struct TaskChatView: View {
                         }
                         ForEach(sections.historyMessages.enumerated(), id: \.element.id) { index, message in
                             messageRow(message)
-                            .transition(turns.liveIDs.contains(message.id) ? .replyArrival : .identity)
+                            .transition(turns.liveIDs.contains(message.id) && !reduceMotion ? .replyArrival : .identity)
                             // Leave the usual gap below the history button so
                             // the first row keeps its inset when a page arrives.
                             .padding(.top, index == 0 && hasEarlier ? ChatMessageSpacing.standard :
@@ -151,7 +151,7 @@ struct TaskChatView: View {
                         VStack(alignment: .leading, spacing: 0) {
                             ForEach(sections.turnMessages.enumerated(), id: \.element.id) { index, message in
                                 messageRow(message)
-                                    .transition(turns.liveIDs.contains(message.id) ? .replyArrival : .identity)
+                                    .transition(turns.liveIDs.contains(message.id) && !reduceMotion ? .replyArrival : .identity)
                                     .promptAnchor(message.id == anchorID ? anchorSpace : nil)
                                     .padding(.top, ChatMessageSpacing.before(message.role, after: index > 0 ? sections.turnMessages[index - 1].role : nil))
                             }

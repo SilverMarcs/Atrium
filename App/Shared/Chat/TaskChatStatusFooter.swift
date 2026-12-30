@@ -73,9 +73,9 @@ extension AnyTransition {
         (reduceMotion ? .opacity : AnyTransition(.blurReplace(.downUp))).animation(.smooth(duration: 0.4))
     }
 
-    /// A live reply's first text, once the activity it takes the place of has moved down.
+    /// A live reply's first text, as the activity moves down to make room for it.
     static var replyArrival: AnyTransition {
-        .asymmetric(insertion: .opacity.animation(.easeOut(duration: 0.25).delay(0.12)), removal: .identity)
+        .asymmetric(insertion: .opacity.animation(.easeOut(duration: 0.2)), removal: .identity)
     }
 
     /// The activity below a reply, which fades as its turn ends.

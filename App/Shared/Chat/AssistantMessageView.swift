@@ -45,7 +45,10 @@ struct AssistantMessageView: View {
                             if let page = block.page {
                                 ChatPageView(page: page)
                             } else if let text = block.text {
-                                MarkdownText(text: text, reply: .init(sections: reply.sections, blockID: block.id))
+                                let live = isStreaming && section.id == reply.sections.last?.id && block.id == section.content.last?.id
+                                MarkdownText(text: live ? LiveReplyMarkdown.display(text) : text,
+                                             reply: .init(sections: reply.sections, blockID: block.id))
+                                    .fadeReplyAppends(isLive: live)
                             }
                         }
                         // Moves with the fold, though Markdown animates nothing itself.
