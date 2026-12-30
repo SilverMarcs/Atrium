@@ -81,51 +81,63 @@ To make it stable, merge the branch into `main` with a merge commit.
 `--promote` refuses a release whose source isn't on `main`. A branch that is
 dropped instead leaves its Nightly Macs to reinstall the stable release by hand.
 
-## Optional iOS App Review
+## Optional App Store release
 
-Ordinary pushes to `main` release macOS only. To request both releases,
-run this **instead of** `git push` from the main checkout with the intended
+Ordinary pushes to `main` release macOS through Sparkle only. To also submit
+the iOS app and the Mac app for the App Store (`DiffsStore`) for review, run
+this **instead of** `git push` from the main checkout with the intended
 changes committed and GitHub CLI authenticated.
 
 ```sh
-./scripts/push.sh --ios
+./scripts/push.sh --app-store
 ```
 
-The push starts Sparkle. The flag also dispatches the [iOS workflow](.github/workflows/ios-release.yml)
+The push starts Sparkle. The flag also dispatches the [App Store workflow](.github/workflows/app-store.yml)
 for the pushed SHA. The command returns after dispatch. The workflows have
-separate concurrency groups, so later macOS pushes cannot cancel iOS submission.
+separate concurrency groups, so later pushes cannot cancel a submission.
 
-For **iOS only** or to retry, check the current `main` commit and dispatch
-a fresh run for that revision. Pull any bot commits first. Re-running an old
-Actions job can reference the commit before the version bump.
+For the **App Store only** or to retry, check the current `main` commit and
+dispatch a fresh run for that revision. Pull any bot commits first. Re-running
+an old Actions job can reference the commit before the version bump.
 
 ```sh
 git pull --ff-only
-gh workflow run ios-release.yml --ref main -f sha="$(git rev-parse HEAD)"
-gh run list --workflow ios-release.yml
+gh workflow run app-store.yml --ref main -f sha="$(git rev-parse HEAD)"
+gh run list --workflow app-store.yml
 gh run watch RUN_ID --exit-status
 ```
 
-The workflow checks App Store Connect for Diffs (`6765783787`). It keeps
-a higher project version or increments the last component of the live iOS
-version. Only `iOSVersion.xcconfig` changes, shared by the iOS app and
-notification service. The built-in GitHub token pushes this change without
-triggering Sparkle. Xcode Cloud assigns the build number.
+The workflow checks App Store Connect for Diffs (`6765783787`), where both
+apps are one listing with a version for each platform.
 
-Keep **Diffs iOS App Store** in Xcode Cloud configured for manual starts on
-`main`, archiving scheme `DiffsiOS` from `Diffs.xcodeproj` for App Store
-distribution. CI reuses a matching
-run or starts a new one. It verifies the commit, app, platform, version and
-processed build before tagging the source as `ios/VERSION-BUILD` for the manual
-Sparkle compatibility check. If the branch moved before checkout, inspect the
-new revision before dispatching again.
+- **iOS** uses the version of a draft in App Store Connect, else a higher
+  project version, else the next patch after the live one. Only
+  `iOSVersion.xcconfig` changes, shared by the iOS app and notification
+  service. The built-in GitHub token pushes this change without triggering
+  Sparkle.
+- **The Mac** uses the project's version, that of the last Sparkle release. It's
+  skipped while that version is live.
+- **A platform with a review under way** or a rejected version is skipped with
+  a warning and stays in place. The other one is still released.
+
+Keep **Diffs iOS App Store** (scheme `DiffsiOS`) and **Diffs Mac App Store**
+(scheme `DiffsStore`) in Xcode Cloud configured for manual starts on `main`,
+archiving `Diffs.xcodeproj` for App Store distribution. Xcode Cloud assigns the
+build numbers. A Mac build's number must be higher than every earlier one's,
+across versions; if it isn't, raise Next Build Number under Xcode Cloud →
+Settings in App Store Connect.
+
+CI reuses a matching run or starts a new one, both for the same commit. It
+verifies the commit, app, platform, version and processed build. It tags the
+iOS source as `ios/VERSION-BUILD` for the manual Sparkle compatibility check. If
+the branch moved before checkout, inspect the new revision before dispatching
+again.
 
 For a new version CI copies the previous listing metadata, localized What's New
-and release setting. It can resume a matching draft. An existing review blocks
-a new release and stays in place. Check the submission ID and
+and release setting. It can resume a draft. Check the submission IDs and
 `WAITING_FOR_REVIEW` (or `IN_REVIEW`) in the job log.
 
-The iOS job uses the three existing `DIFFS_NOTARY_*` App Store Connect secrets.
+The job uses the three existing `DIFFS_NOTARY_*` App Store Connect secrets.
 The key must be able to start Xcode Cloud builds and submit Diffs for review.
-Run `python3 scripts/ios_release.py --check` with an authenticated local
-`asc` to read the proposed version and check Cloud access without writing.
+Run `python3 scripts/app_store_release.py --check` with an authenticated local
+`asc` to read the proposed versions and check Cloud access without writing.

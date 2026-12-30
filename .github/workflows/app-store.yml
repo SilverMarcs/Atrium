@@ -1,4 +1,4 @@
-name: iOS App Store release
+name: App Store release
 
 on:
   workflow_dispatch:
@@ -10,7 +10,7 @@ on:
 
 # Sparkle has its own cancellation policy. A new Mac push must never cancel App Review.
 concurrency:
-  group: diffs-ios-release
+  group: diffs-app-store-release
   cancel-in-progress: false
 
 permissions:
@@ -27,7 +27,7 @@ jobs:
           EXPECTED_SHA: ${{ inputs.sha }}
         run: |
           if [[ -n "$EXPECTED_SHA" && "$EXPECTED_SHA" != "$GITHUB_SHA" ]]; then
-            echo "::error::main moved before dispatch. Check the new commit before requesting iOS again."
+            echo "::error::main moved before dispatch. Check the new commit before requesting the App Store again."
             exit 1
           fi
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
@@ -38,7 +38,7 @@ jobs:
           echo "485ba99b68ea06fb0361a93718ac3adf01665d3a912a87b7cd2a64273a934dab  asc" | sha256sum -c -
           chmod +x asc
           echo "$RUNNER_TEMP" >> "$GITHUB_PATH"
-      - name: Archive in Xcode Cloud and submit iOS for review
+      - name: Archive in Xcode Cloud and submit iOS and the Mac for review
         env:
           ASC_KEY_ID: ${{ secrets.DIFFS_NOTARY_KEY_ID }}
           ASC_ISSUER_ID: ${{ secrets.DIFFS_NOTARY_ISSUER_ID }}
@@ -47,4 +47,4 @@ jobs:
         run: |
           git config user.name 'github-actions[bot]'
           git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
-          python3 scripts/ios_release.py
+          python3 scripts/app_store_release.py
