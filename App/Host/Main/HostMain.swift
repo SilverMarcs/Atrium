@@ -81,7 +81,7 @@ final class HostDelegate: NSObject, NSApplicationDelegate {
             lifecycle.start()
             clients.start()
             menuBarItem.start()
-            HostProgram.recordCurrent()
+            HostProgram.record(Bundle.main.bundleURL)
             HostMain.package.started(server, lifecycle)
             HostMain.logger.notice("Started \(lifecycle.version, privacy: .public)")
         }
@@ -121,12 +121,14 @@ final class HostDelegate: NSObject, NSApplicationDelegate {
         }
     }
 
-    /// Told by having no host inside. An app that never brings one, such as
-    /// from the App Store, would need telling apart.
+    /// Until 1.4, Diffs was the host itself. Having none inside doesn't tell:
+    /// Diffs from the App Store brings none either.
     static var isOlderDiffsRunning: Bool {
         NSRunningApplication.runningApplications(withBundleIdentifier: HostLink.bundleIdentifier).contains { app in
-            guard !HostProgram.isHost(app), !app.isTerminated, let bundle = app.bundleURL else { return false }
-            return !FileManager.default.fileExists(atPath: bundle.appending(path: HostProgram.embeddedPath).path)
+            guard !HostProgram.isHost(app), !app.isTerminated, let bundle = app.bundleURL,
+                  let info = NSDictionary(contentsOf: bundle.appending(path: "Contents/Info.plist")),
+                  let version = info["CFBundleShortVersionString"] as? String else { return false }
+            return version.compare("1.4", options: .numeric) == .orderedAscending
         }
     }
 

@@ -48,7 +48,11 @@ enum SettingsPane: String, CaseIterable, Identifiable {
         }
     }
 
+    #if APP_STORE
+    static let appPanes: [SettingsPane] = [.general, .background, .remote]
+    #else
     static let appPanes: [SettingsPane] = [.general, .background, .remote, .updates]
+    #endif
     static let agentPanes: [SettingsPane] = [.agents, .globalAgents, .integrations]
 }
 
@@ -94,7 +98,9 @@ struct SettingsView: View {
                 case .remote:
                     RemoteSettingsView()
                 case .updates:
+                    #if !APP_STORE
                     UpdatesSettingsView()
+                    #endif
                 case .agents:
                     AgentsSettingsView(globalAgents: globalAgents)
                 case .globalAgents:

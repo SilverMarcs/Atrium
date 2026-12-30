@@ -7,6 +7,7 @@
 ## Builds
 
 - Build only the app your change reaches: `App/macOS`, `App/Host`, `App/MacShared` or `App/MacUI` → `Diffs`, which includes the background host; `App/StandaloneHost` → `StandaloneHost`, the host as an app of its own; `App/iOS` or `App/NotificationService` → `DiffsiOS`; `App/Shared` or `App/Protocol` → both. Don't build iOS for a macOS-only change.
+- `DiffsStore` is the Mac app for the App Store, from the same files: sandboxed, without Sparkle or the background host. Build it too when a change touches Sparkle, `APP_STORE`, `HostLauncher`, entitlements or the project file.
 - Don't rebuild when no source file changed since the last successful build of that scheme.
 - When both schemes need a build, run them as separate commands, so the first failure shows without waiting on the second.
 - Keep xcslot's own `xcslot:` lines visible (don't filter them out with `tail` or `grep`): they say when a build waited for a slot.

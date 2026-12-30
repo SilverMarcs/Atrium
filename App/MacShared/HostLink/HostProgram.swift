@@ -31,9 +31,10 @@ nonisolated enum HostProgram {
 
     private static let pathKey = "host.path"
 
-    /// Every host that starts says that it's the one now.
-    static func recordCurrent() {
-        UserDefaults.standard.set(Bundle.main.bundleURL.standardizedFileURL.path, forKey: pathKey)
+    /// Every host that starts says that it's the one now. Diffs from the App
+    /// Store doesn't see that from its sandbox, and notes which one answered.
+    static func record(_ bundle: URL) {
+        UserDefaults.standard.set(bundle.standardizedFileURL.path, forKey: pathKey)
     }
 
     /// launchd doesn't know it any more.
@@ -43,6 +44,15 @@ nonisolated enum HostProgram {
     /// was none, or it's gone since.
     static var installed: URL? {
         recorded.flatMap { FileManager.default.fileExists(atPath: $0.path) ? $0 : nil }
+    }
+
+    /// Any host on this Mac, for a Diffs that brings none. The sandbox only
+    /// lets it look into apps in the Applications folder.
+    static var onThisMac: URL? {
+        if let known = running.first?.bundleURL ?? installed { return known }
+        return NSWorkspace.shared.urlsForApplications(withBundleIdentifier: HostLink.bundleIdentifier)
+            .flatMap { [$0, $0.appending(path: embeddedPath)] }
+            .first { isHost(at: $0) }
     }
 
     /// launchd still looks for a host where it isn't any more, such as in a Diffs that was removed.

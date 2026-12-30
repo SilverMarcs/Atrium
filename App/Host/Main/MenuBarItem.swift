@@ -67,7 +67,7 @@ final class MenuBarItem: NSObject, NSMenuDelegate {
         menu.addItem(.separator())
         let restart = add("Restart", #selector(restart), to: menu)
         if lifecycle.isUpdatePending { restart.subtitle = "Finishes updating Diffs" }
-        add("Stop Everything and Quit…", #selector(stopEverything), to: menu)
+        add("Quit", #selector(stopEverything), to: menu)
     }
 
     @discardableResult

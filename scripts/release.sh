@@ -494,15 +494,15 @@ import pathlib, sys, re
 path = pathlib.Path(sys.argv[1])
 new_version, new_build = sys.argv[2:]
 text = path.read_text()
-# The app's configurations, its background host's, and those of the host on its own.
-pattern = r'((?:08D10C5[67]2F64897300754649|0A7C0000000000000000[AB]00[78]) /\* (?:Debug|Release) \*/ = \{.*?\n\t\t\};)'
+# The app's configurations, its background host's, those of the host on its own, and of the App Store's app.
+pattern = r'((?:08D10C5[67]2F64897300754649|0A7C0000000000000000(?:[AB]00[78]|C00[67])) /\* (?:Debug|Release) \*/ = \{.*?\n\t\t\};)'
 def update(match):
     # Whatever they had: a merge can leave the host's behind the app's.
     config = re.sub(r'(MARKETING_VERSION = )[^;]*;', rf'\g<1>{new_version};', match[0])
     return re.sub(r'(CURRENT_PROJECT_VERSION = )[^;]*;', rf'\g<1>{new_build};', config)
 text, count = re.subn(pattern, update, text, flags=re.S)
-assert count == 6, 'Expected two macOS build configurations each for the app, its host and the host on its own'
-assert text.count(f'MARKETING_VERSION = {new_version};') == 6, 'The app and its hosts need the same version'
+assert count == 8, 'Expected two macOS build configurations each for the app, its host, the host on its own and the App Store app'
+assert text.count(f'MARKETING_VERSION = {new_version};') == 8, 'The apps and their hosts need the same version'
 path.write_text(text)
 PYVERSION
 

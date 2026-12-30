@@ -24,6 +24,9 @@
 		0A7C00000000000000000222 /* RelayIconDownloader.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0A7C00000000000000000212 /* RelayIconDownloader.swift */; };
 		0A7C00000000000000000223 /* ProjectNotificationContent.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0A7C00000000000000000215 /* ProjectNotificationContent.swift */; };
 		0A7C00000000000000000224 /* DiffsNotificationService.appex in Embed App Extensions */ = {isa = PBXBuildFile; fileRef = 0A7C00000000000000000201 /* DiffsNotificationService.appex */; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
+		0A7C0000000000000000C011 /* SwiftMarkdownView in Frameworks */ = {isa = PBXBuildFile; productRef = 0A7C00000000000000000103 /* SwiftMarkdownView */; };
+		0A7C0000000000000000C012 /* SwiftMediaViewer in Frameworks */ = {isa = PBXBuildFile; productRef = 0A7C00000000000000000504 /* SwiftMediaViewer */; };
+		0A7C0000000000000000C013 /* Highlightr in Frameworks */ = {isa = PBXBuildFile; productRef = 08BEFC312F74722D009C3710 /* Highlightr */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
@@ -81,6 +84,7 @@
 		0A7C00000000000000000213 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>"; };
 		0A7C00000000000000000215 /* ProjectNotificationContent.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = App/Shared/Notifications/ProjectNotificationContent.swift; sourceTree = SOURCE_ROOT; };
 		0A7C00000000000000000801 /* iOSVersion.xcconfig */ = {isa = PBXFileReference; lastKnownFileType = text.xcconfig; path = iOSVersion.xcconfig; sourceTree = "<group>"; };
+		0A7C0000000000000000C008 /* Diffs.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = Diffs.app; sourceTree = BUILT_PRODUCTS_DIR; };
 /* End PBXFileReference section */
 
 /* Begin PBXFileSystemSynchronizedBuildFileExceptionSet section */
@@ -112,9 +116,30 @@
 			isa = PBXFileSystemSynchronizedBuildFileExceptionSet;
 			membershipExceptions = (
 				Diffs.entitlements,
+				DiffsStore.entitlements,
 				Info.plist,
 			);
 			target = 08D10C492F64897100754649 /* Diffs */;
+		};
+		0A7C0000000000000000C009 /* Exceptions for "macOS" folder in "DiffsStore" target */ = {
+			isa = PBXFileSystemSynchronizedBuildFileExceptionSet;
+			membershipExceptions = (
+				App/UpdateCommands.swift,
+				Diffs.entitlements,
+				DiffsStore.entitlements,
+				HostLink/AppUpdateDelegate.swift,
+				Info.plist,
+				Settings/UpdatesSettingsView.swift,
+			);
+			target = 0A7C0000000000000000C001 /* DiffsStore */;
+		};
+		0A7C0000000000000000C010 /* Exceptions for "MacUI" folder in "DiffsStore" target */ = {
+			isa = PBXFileSystemSynchronizedBuildFileExceptionSet;
+			membershipExceptions = (
+				Updater/UpdateChannel.swift,
+				Updater/UpdaterManager.swift,
+			);
+			target = 0A7C0000000000000000C001 /* DiffsStore */;
 		};
 		0A7C0000000000000000A00D /* Exceptions for "Host" folder in "DiffsHost" target */ = {
 			isa = PBXFileSystemSynchronizedBuildFileExceptionSet;
@@ -129,6 +154,9 @@
 /* Begin PBXFileSystemSynchronizedRootGroup section */
 		0A7C0000000000000000B00C /* MacUI */ = {
 			isa = PBXFileSystemSynchronizedRootGroup;
+			exceptions = (
+				0A7C0000000000000000C010 /* Exceptions for "MacUI" folder in "DiffsStore" target */,
+			);
 			path = MacUI;
 			sourceTree = "<group>";
 		};
@@ -176,6 +204,7 @@
 			isa = PBXFileSystemSynchronizedRootGroup;
 			exceptions = (
 				0A7C00000000000000000703 /* Exceptions for "macOS" folder in "Diffs" target */,
+				0A7C0000000000000000C009 /* Exceptions for "macOS" folder in "DiffsStore" target */,
 			);
 			path = macOS;
 			sourceTree = "<group>";
@@ -225,6 +254,16 @@
 			files = ();
 			runOnlyForDeploymentPostprocessing = 0;
 		};
+		0A7C0000000000000000C003 /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				0A7C0000000000000000C011 /* SwiftMarkdownView in Frameworks */,
+				0A7C0000000000000000C012 /* SwiftMediaViewer in Frameworks */,
+				0A7C0000000000000000C013 /* Highlightr in Frameworks */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
 /* End PBXFrameworksBuildPhase section */
 
 /* Begin PBXGroup section */
@@ -259,6 +298,7 @@
 				0A7C0000000000000000A002 /* DiffsHost.app */,
 				0A7C0000000000000000B002 /* Diffs Host.app */,
 				08D10C4A2F64897100754649 /* Diffs.app */,
+				0A7C0000000000000000C008 /* Diffs.app */,
 				0A7C00000000000000000001 /* Diffs.app */,
 				0A7C00000000000000000201 /* DiffsNotificationService.appex */,
 			);
@@ -407,6 +447,35 @@
 			productReference = 0A7C00000000000000000201 /* DiffsNotificationService.appex */;
 			productType = "com.apple.product-type.app-extension";
 		};
+		0A7C0000000000000000C001 /* DiffsStore */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = 0A7C0000000000000000C005 /* Build configuration list for PBXNativeTarget "DiffsStore" */;
+			buildPhases = (
+				0A7C0000000000000000C002 /* Sources */,
+				0A7C0000000000000000C003 /* Frameworks */,
+				0A7C0000000000000000C004 /* Resources */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+			);
+			fileSystemSynchronizedGroups = (
+				08D10C4C2F64897100754649 /* macOS */,
+				0A7C00000000000000000002 /* Shared */,
+				0A7C0000000000000000B00C /* MacUI */,
+				0A7C0000000000000000A011 /* MacShared */,
+				0A7C0000000000000000A012 /* Protocol */,
+			);
+			name = DiffsStore;
+			packageProductDependencies = (
+				0A7C00000000000000000103 /* SwiftMarkdownView */,
+				0A7C00000000000000000504 /* SwiftMediaViewer */,
+				08BEFC312F74722D009C3710 /* Highlightr */,
+			);
+			productName = DiffsStore;
+			productReference = 0A7C0000000000000000C008 /* Diffs.app */;
+			productType = "com.apple.product-type.application";
+		};
 /* End PBXNativeTarget section */
 
 /* Begin PBXProject section */
@@ -431,6 +500,12 @@
 					};
 					0A7C00000000000000000200 = {
 						CreatedOnToolsVersion = 27.1;
+						SystemCapabilities = {
+							com.apple.CommunicationNotifications = { enabled = 1; };
+						};
+					};
+					0A7C0000000000000000C001 = {
+						CreatedOnToolsVersion = 27.3;
 						SystemCapabilities = {
 							com.apple.CommunicationNotifications = { enabled = 1; };
 						};
@@ -474,6 +549,7 @@
 				0A7C00000000000000000200 /* DiffsNotificationService */,
 				0A7C0000000000000000A001 /* DiffsHost */,
 				0A7C0000000000000000B001 /* StandaloneHost */,
+				0A7C0000000000000000C001 /* DiffsStore */,
 			);
 		};
 /* End PBXProject section */
@@ -512,6 +588,13 @@
 			isa = PBXResourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = ();
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		0A7C0000000000000000C004 /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
 /* End PBXResourcesBuildPhase section */
@@ -590,6 +673,13 @@
 				0A7C00000000000000000221 /* NotificationDelivery.swift in Sources */,
 				0A7C00000000000000000222 /* RelayIconDownloader.swift in Sources */,
 				0A7C00000000000000000223 /* ProjectNotificationContent.swift in Sources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		0A7C0000000000000000C002 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -1156,6 +1246,111 @@
 			};
 			name = Release;
 		};
+		0A7C0000000000000000C006 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
+				AUTOMATION_APPLE_EVENTS = NO;
+				CODE_SIGN_ENTITLEMENTS = App/macOS/DiffsStore.entitlements;
+				CODE_SIGN_IDENTITY = "Apple Development";
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 2001;
+				DEVELOPMENT_TEAM = J52QUTREBS;
+				ENABLE_APP_SANDBOX = YES;
+				ENABLE_HARDENED_RUNTIME = YES;
+				ENABLE_PREVIEWS = YES;
+				ENABLE_RESOURCE_ACCESS_AUDIO_INPUT = YES;
+				ENABLE_RESOURCE_ACCESS_CALENDARS = NO;
+				ENABLE_RESOURCE_ACCESS_CAMERA = NO;
+				ENABLE_RESOURCE_ACCESS_CONTACTS = NO;
+				ENABLE_RESOURCE_ACCESS_LOCATION = NO;
+				ENABLE_RESOURCE_ACCESS_PHOTO_LIBRARY = NO;
+				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_FILE = App/macOS/Info.plist;
+				INFOPLIST_KEY_CFBundleDisplayName = Diffs;
+				INFOPLIST_KEY_LSApplicationCategoryType = "public.app-category.developer-tools";
+				LD_RUNPATH_SEARCH_PATHS = "@executable_path/Frameworks";
+				"LD_RUNPATH_SEARCH_PATHS[sdk=macosx*]" = "@executable_path/../Frameworks";
+				LIBRARY_SEARCH_PATHS = "$(inherited)";
+				MACOSX_DEPLOYMENT_TARGET = 26.0;
+				MARKETING_VERSION = 1.5.1;
+				PRODUCT_BUNDLE_IDENTIFIER = com.SilverMarcs.Atrium.hostA;
+				PRODUCT_MODULE_NAME = Diffs;
+				PRODUCT_NAME = "Diffs Store";
+				PROVISIONING_PROFILE_SPECIFIER = "";
+				REGISTER_APP_GROUPS = YES;
+				RUNTIME_EXCEPTION_ALLOW_DYLD_ENVIRONMENT_VARIABLES = NO;
+				RUNTIME_EXCEPTION_ALLOW_JIT = NO;
+				RUNTIME_EXCEPTION_ALLOW_UNSIGNED_EXECUTABLE_MEMORY = NO;
+				RUNTIME_EXCEPTION_DEBUGGING_TOOL = NO;
+				RUNTIME_EXCEPTION_DISABLE_EXECUTABLE_PAGE_PROTECTION = NO;
+				RUNTIME_EXCEPTION_DISABLE_LIBRARY_VALIDATION = NO;
+				SDKROOT = auto;
+				STRING_CATALOG_GENERATE_SYMBOLS = YES;
+				SUPPORTED_PLATFORMS = macosx;
+				SUPPORTS_MACCATALYST = NO;
+				SWIFT_ACTIVE_COMPILATION_CONDITIONS = "$(inherited) APP_STORE";
+				SWIFT_APPROACHABLE_CONCURRENCY = YES;
+				SWIFT_DEFAULT_ACTOR_ISOLATION = MainActor;
+				SWIFT_EMIT_LOC_STRINGS = YES;
+				SWIFT_UPCOMING_FEATURE_MEMBER_IMPORT_VISIBILITY = YES;
+				SWIFT_VERSION = 5.0;
+			};
+			name = Debug;
+		};
+		0A7C0000000000000000C007 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
+				AUTOMATION_APPLE_EVENTS = NO;
+				CODE_SIGN_ENTITLEMENTS = App/macOS/DiffsStore.entitlements;
+				CODE_SIGN_IDENTITY = "Apple Development";
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 2001;
+				DEVELOPMENT_TEAM = J52QUTREBS;
+				ENABLE_APP_SANDBOX = YES;
+				ENABLE_HARDENED_RUNTIME = YES;
+				ENABLE_PREVIEWS = YES;
+				ENABLE_RESOURCE_ACCESS_AUDIO_INPUT = YES;
+				ENABLE_RESOURCE_ACCESS_CALENDARS = NO;
+				ENABLE_RESOURCE_ACCESS_CAMERA = NO;
+				ENABLE_RESOURCE_ACCESS_CONTACTS = NO;
+				ENABLE_RESOURCE_ACCESS_LOCATION = NO;
+				ENABLE_RESOURCE_ACCESS_PHOTO_LIBRARY = NO;
+				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_FILE = App/macOS/Info.plist;
+				INFOPLIST_KEY_CFBundleDisplayName = Diffs;
+				INFOPLIST_KEY_LSApplicationCategoryType = "public.app-category.developer-tools";
+				LD_RUNPATH_SEARCH_PATHS = "@executable_path/Frameworks";
+				"LD_RUNPATH_SEARCH_PATHS[sdk=macosx*]" = "@executable_path/../Frameworks";
+				LIBRARY_SEARCH_PATHS = "$(inherited)";
+				MACOSX_DEPLOYMENT_TARGET = 26.0;
+				MARKETING_VERSION = 1.5.1;
+				PRODUCT_BUNDLE_IDENTIFIER = com.SilverMarcs.Atrium;
+				PRODUCT_NAME = Diffs;
+				PROVISIONING_PROFILE_SPECIFIER = "";
+				REGISTER_APP_GROUPS = YES;
+				RUNTIME_EXCEPTION_ALLOW_DYLD_ENVIRONMENT_VARIABLES = NO;
+				RUNTIME_EXCEPTION_ALLOW_JIT = NO;
+				RUNTIME_EXCEPTION_ALLOW_UNSIGNED_EXECUTABLE_MEMORY = NO;
+				RUNTIME_EXCEPTION_DEBUGGING_TOOL = NO;
+				RUNTIME_EXCEPTION_DISABLE_EXECUTABLE_PAGE_PROTECTION = NO;
+				RUNTIME_EXCEPTION_DISABLE_LIBRARY_VALIDATION = NO;
+				SDKROOT = auto;
+				STRING_CATALOG_GENERATE_SYMBOLS = YES;
+				SUPPORTED_PLATFORMS = macosx;
+				SUPPORTS_MACCATALYST = NO;
+				SWIFT_ACTIVE_COMPILATION_CONDITIONS = "$(inherited) APP_STORE";
+				SWIFT_APPROACHABLE_CONCURRENCY = YES;
+				SWIFT_DEFAULT_ACTOR_ISOLATION = MainActor;
+				SWIFT_EMIT_LOC_STRINGS = YES;
+				SWIFT_UPCOMING_FEATURE_MEMBER_IMPORT_VISIBILITY = YES;
+				SWIFT_VERSION = 5.0;
+			};
+			name = Release;
+		};
 /* End XCBuildConfiguration section */
 
 /* Begin XCConfigurationList section */
@@ -1209,6 +1404,15 @@
 			buildConfigurations = (
 				0A7C00000000000000000204 /* Debug */,
 				0A7C00000000000000000205 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+		0A7C0000000000000000C005 /* Build configuration list for PBXNativeTarget "DiffsStore" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				0A7C0000000000000000C006 /* Debug */,
+				0A7C0000000000000000C007 /* Release */,
 			);
 			defaultConfigurationIsVisible = 0;
 			defaultConfigurationName = Release;

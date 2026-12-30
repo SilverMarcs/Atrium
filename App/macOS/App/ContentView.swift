@@ -2,7 +2,9 @@ import SwiftUI
 
 struct ContentView: View {
     @Environment(AppModel.self) private var app
+    #if !APP_STORE
     @Environment(UpdaterManager.self) private var updater
+    #endif
     @Environment(\.scenePhase) private var scenePhase
     @State private var searchText = ""
     @AppStorage("hasCompletedOnboarding") private var hasCompletedOnboarding = false
@@ -99,7 +101,10 @@ struct ContentView: View {
         // and ChatGPT's request to connect asks first. The menu bar item's
         // Check for Updates comes as a link too.
         .onOpenURL { url in
-            if url == HostLink.checkForUpdatesURL { updater.checkForUpdates() } else { app.handle(url) }
+            #if !APP_STORE
+            if url == HostLink.checkForUpdatesURL { return updater.checkForUpdates() }
+            #endif
+            app.handle(url)
         }
         .alert(
             "Connect ChatGPT to Diffs?",

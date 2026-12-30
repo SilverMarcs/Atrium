@@ -17,6 +17,10 @@ off, so for a while an updated app talks to the previous release's host. Only
 add to what they say to each other, never change or remove it, and make new
 fields of an existing message optional, as the other side may not send them.
 
+Hosts up to 1.5.1 take the App Store's Diffs, which brings no host, for the
+Diffs before 1.4, and wait for it to quit. Release a newer `DiffsHost.dmg` on
+Stable before that app goes live.
+
 Installed clients continue to read `appcast.xml` from `main`. The version and
 feed are committed and pushed after the release goes public. The workflow uses
 the built-in GitHub token with `contents: write`, so that push does not start

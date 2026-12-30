@@ -35,10 +35,13 @@ final class HostLauncher {
     private static let appName = Bundle.main.object(forInfoDictionaryKey: "CFBundleDisplayName") as? String ?? "Diffs"
     /// The host this app brings, or is.
     private static let hostURL = HostProgram.isCurrent ? Bundle.main.bundleURL : Bundle.main.bundleURL.appending(path: HostProgram.embeddedPath)
+    /// Diffs from the App Store brings none, and uses one that was installed on its own.
+    private static var bringsHost: Bool { FileManager.default.fileExists(atPath: hostURL.path) }
 
     private(set) var problem: Problem?
     @ObservationIgnored private let service = SMAppService.agent(plistName: HostLink.agentLabel + ".plist")
     @ObservationIgnored private var hasRepaired = false
+    @ObservationIgnored private var hasOpenedHost = false
     @ObservationIgnored private var moving: Task<Void, Never>?
     @ObservationIgnored private let logger = Logger(subsystem: "Diffs", category: "Local")
 
@@ -54,11 +57,7 @@ final class HostLauncher {
             try? await Task.sleep(for: .seconds(1))
         }
         #endif
-        guard FileManager.default.fileExists(atPath: Self.hostURL.path) else {
-            // launchd knows the one installed on its own already.
-            problem = HostProgram.installed == nil ? .notInstalled : nil
-            return problem == nil
-        }
+        guard Self.bringsHost else { return await prepareInstalledHost() }
         guard !Self.runsFromTemporaryPlace else {
             problem = .failed("Move \(Self.appName) to your Applications folder, then open it again.")
             return false
@@ -81,6 +80,32 @@ final class HostLauncher {
         return problem == nil
     }
 
+    /// launchd knows a host that was installed on its own already, but it stays
+    /// stopped after Stop Everything, which this app can't undo from its
+    /// sandbox. Opening the host does.
+    private func prepareInstalledHost() async -> Bool {
+        guard let host = HostProgram.onThisMac else {
+            problem = .notInstalled
+            return false
+        }
+        problem = nil
+        guard !hasOpenedHost, HostProgram.running.isEmpty else { return true }
+        // One that restarts is back within moments.
+        try? await Task.sleep(for: .seconds(1))
+        guard !hasOpenedHost, HostProgram.running.isEmpty else { return true }
+        hasOpenedHost = true
+        logger.notice("The host doesn't run; opening it")
+        let configuration = NSWorkspace.OpenConfiguration()
+        // It shares Diffs' bundle identifier, so macOS takes it for running already.
+        configuration.createsNewApplicationInstance = true
+        do {
+            _ = try await NSWorkspace.shared.openApplication(at: host, configuration: configuration)
+        } catch {
+            logger.error("Couldn't open the host: \(error.localizedDescription, privacy: .public)")
+        }
+        return true
+    }
+
     /// The host didn't answer. If it isn't running at all, launchd may be
     /// looking for it where Diffs was before it moved: has it look here.
     func repair() async {
@@ -96,7 +121,7 @@ final class HostLauncher {
     /// one's instead. Once is enough, so two copies open together don't take
     /// turns. Call it while the host is idle.
     func moveHostHere() {
-        guard moving == nil, FileManager.default.fileExists(atPath: Self.hostURL.path),
+        guard moving == nil, Self.bringsHost,
               let host = HostProgram.running.first?.bundleURL?.standardizedFileURL.path,
               !host.hasPrefix(Bundle.main.bundleURL.standardizedFileURL.path + "/") else { return }
         logger.notice("The host runs from \(host, privacy: .public); moving it to this copy")
@@ -114,6 +139,8 @@ final class HostLauncher {
     func hostAnswered() {
         problem = nil
         hasRepaired = false
+        hasOpenedHost = false
+        if !Self.bringsHost, let host = HostProgram.running.first?.bundleURL { HostProgram.record(host) }
     }
 
     func openSystemSettings() { SMAppService.openSystemSettingsLoginItems() }

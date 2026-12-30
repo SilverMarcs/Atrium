@@ -39,9 +39,10 @@ The host is a program of its own, `Diffs.app/Contents/Helpers/DiffsHost.app`, wh
 - **It comes back.** launchd restarts it after a crash. Claude and Codex agents run apart from it and carry on; Antigravity turns, commands, side chats, recordings and browser tabs end with it.
 - **Updates wait for work.** An update replaces the app at once, and the host moves to the new version once nothing it would end is open or running. Claude and Codex turns don't hold it back. Until then the new app talks to the old host, so what they say to each other (`MacRequest`, `MacEvent`) only ever grows.
 - **It shows in the menu bar**, with the chats at work and Check for Updates, unless that's off in Settings → Background.
-- **Stop Everything**, in the Diffs menu, the menu bar item and Settings → Background, ends every agent, command and the host. It stays stopped, also at login, until Diffs is opened again. Plain Quit leaves the host running.
+- **Stop Everything**, in the Diffs menu and Settings → Background, or Quit in the menu bar item, ends every agent, command and the host. It stays stopped, also at login, until Diffs is opened again. Quitting Diffs itself leaves the host running.
 - **Only Diffs reaches it.** Both ends have the system check that the other is Diffs, signed by the same team, so there's nothing to pair.
 - **It also comes on its own**, as `Diffs Host.app` (`DiffsHost.dmg`), for a Mac only used from other devices. Opening it sets it up, and its window has remote access and pairing. It updates itself. A Diffs installed later takes over with the host it brings.
+- **Diffs for the App Store brings none.** It's the `DiffsStore` target: the same app in the sandbox, without Sparkle or a host, so it needs `Diffs Host.app`.
 - **The Mac stays awake** while remote access is on, with Diffs open or not.
 - **Browser and simulator tabs** run in the host, which sends the app live pictures of them and takes the user's input.
 
