@@ -16,6 +16,7 @@ struct HostLabel: View {
 
     private var status: String {
         if host.isLocal { return "This Mac" }
+        if host.isDemo { return "Sample chats" }
         if host.needsAppUpdate { return "Update Diffs to use this host" }
         switch host.state {
         case .connected: return host.route == .localNetwork ? "Connected on this network" : "Connected through the relay"

@@ -39,8 +39,7 @@ struct CodeLine: Identifiable {
         func column(_ line: (SideBySideDiff.Row<DiffHunkLine>) -> DiffHunkLine?, number: (DiffHunkLine) -> Int?) -> [CodeLine] {
             rows.enumerated().map { index, row in
                 guard let line = line(row) else {
-                    // A space, so the blank row is as tall as the others.
-                    return CodeLine(id: index, text: " ", isFiller: true)
+                    return CodeLine(id: index, text: displayed(""), isFiller: true)
                 }
                 return CodeLine(id: index, number: number(line), text: displayed(line.content[...]), kind: line.kind)
             }
@@ -48,8 +47,9 @@ struct CodeLine: Identifiable {
         return (column(\.old, number: \.oldLineNumber), column(\.new, number: \.newLineNumber))
     }
 
-    /// Tabs become spaces, so every line is as wide as its characters.
+    /// Tabs become spaces, so every line is as wide as its characters. An
+    /// empty line becomes a space, so it's as tall as the others.
     private static func displayed(_ line: Substring) -> String {
-        String(line.replacing("\t", with: "    "))
+        line.isEmpty ? " " : String(line.replacing("\t", with: "    "))
     }
 }

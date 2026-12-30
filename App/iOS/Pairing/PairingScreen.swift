@@ -33,6 +33,9 @@ struct PairingScreen: View {
                         Label("Download Diffs for Mac", systemImage: "arrow.down.circle")
                     }
                 }
+                if hosts.hosts.isEmpty {
+                    Button("Try the Demo", systemImage: "play.circle") { hosts.startDemo() }
+                }
             }
 
             Section {

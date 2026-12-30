@@ -9,11 +9,19 @@ struct HostsScreen: View {
         List {
             Section("Paired Hosts") {
                 ForEach(hosts.hosts) { host in
-                    HostLabel(host: host)
-                        .swipeActions {
-                            Button("Forget", systemImage: "trash") { hostToForget = host }
-                                .tint(.red)
+                    if host.isDemo {
+                        LabeledContent {
+                            Button("End Demo") { hosts.forget(host) }
+                        } label: {
+                            HostLabel(host: host)
                         }
+                    } else {
+                        HostLabel(host: host)
+                            .swipeActions {
+                                Button("Forget", systemImage: "trash") { hostToForget = host }
+                                    .tint(.red)
+                            }
+                    }
                 }
             }
             Section {

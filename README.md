@@ -43,6 +43,7 @@ The host is a program of its own, `Diffs.app/Contents/Helpers/DiffsHost.app`, wh
 - **Only Diffs reaches it.** Both ends have the system check that the other is Diffs, signed by the same team, so there's nothing to pair.
 - **It also comes on its own**, as `Diffs Host.app` (`DiffsHost.dmg`), for a Mac only used from other devices. Opening it sets it up, and its window has remote access and pairing. It updates itself. A Diffs installed later takes over with the host it brings.
 - **Diffs for the App Store brings none.** It's the `DiffsStore` target: the same app in the sandbox, without Sparkle or a host, so it needs `Diffs Host.app`.
+- **The demo needs none either.** **Try the Demo**, offered while nothing is connected, plays sample chats and projects from memory (`App/Shared/Demo`).
 - **The Mac stays awake** while remote access is on, with Diffs open or not.
 - **Browser and simulator tabs** run in the host, which sends the app live pictures of them and takes the user's input.
 

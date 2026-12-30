@@ -90,6 +90,7 @@ final class HostDirectory {
     var hosts: [HostClient] { connections.hosts }
     var localHost: HostClient? { connections.localHost }
     var remoteHosts: [HostClient] { connections.remoteHosts }
+    var hasPairedHost: Bool { hosts.contains { $0.pairedHost != nil } }
 
     func host(_ id: String?) -> HostClient? {
         connections.host(id)
@@ -431,6 +432,14 @@ final class HostDirectory {
     func pairingFailed(message: String) {
         linkError = message
     }
+
+    /// Shows sample chats and projects, so Diffs can be tried before a Mac is
+    /// connected. Forgetting its host ends it.
+    func startDemo() {
+        filter = connections.startDemo().id
+    }
+
+    var demo: HostClient? { connections.demo }
 
     /// Forgets a host. Pairing it again needs a fresh link from its Settings.
     func forget(_ host: HostClient) {

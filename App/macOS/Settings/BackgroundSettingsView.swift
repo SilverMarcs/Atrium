@@ -68,6 +68,7 @@ struct BackgroundSettingsView: View {
 /// Fills the window while the background host can't run and there's nothing else to show.
 struct HostProblemView: View {
     let launcher: HostLauncher
+    @Environment(AppModel.self) private var app
 
     var body: some View {
         if let problem = launcher.problem {
@@ -77,17 +78,28 @@ struct HostProblemView: View {
                 Text(problem.advice)
             } actions: {
                 HostProblemButton(launcher: launcher)
+                Button("Try the Demo") { app.hosts.startDemo() }
             }
         }
     }
 }
 
-/// Says why this Mac's own agents don't work, below whatever else the window shows.
+/// Says why this Mac's own agents don't work, below whatever else the window
+/// shows, or how to end a demo started because of it.
 struct HostProblemBanner: View {
     let launcher: HostLauncher
+    @Environment(AppModel.self) private var app
 
     var body: some View {
-        if let problem = launcher.problem {
+        if let problem = launcher.problem, let demo = app.hosts.demo {
+            HStack {
+                Text("These are sample chats. \(problem.advice)")
+                Spacer(minLength: 0)
+                Button("End Demo") { app.hosts.forget(demo) }
+            }
+            .padding(12)
+            .background(.regularMaterial)
+        } else if let problem = launcher.problem {
             HStack(spacing: 10) {
                 Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(.orange)
                 VStack(alignment: .leading, spacing: 2) {

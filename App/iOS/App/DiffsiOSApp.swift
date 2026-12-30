@@ -19,14 +19,14 @@ struct DiffsiOSApp: App {
                     await hosts.applyDebugLaunch()
                     #endif
                 }
-                .task(id: hosts.hosts.isEmpty) {
+                .task(id: hosts.hasPairedHost) {
                     // Asks once to show alerts, then registers with APNs, which
                     // answers through the app delegate on every launch. A local
                     // development relay can't deliver pushes.
                     #if DEBUG
                     guard ProcessInfo.processInfo.environment["DIFFS_RELAY_URL"] == nil else { return }
                     #endif
-                    guard !hosts.hosts.isEmpty,
+                    guard hosts.hasPairedHost,
                           (try? await UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound, .badge])) == true else { return }
                     UIApplication.shared.registerForRemoteNotifications()
                 }

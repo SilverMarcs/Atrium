@@ -28,7 +28,7 @@ final class HostClient: Identifiable {
     }
 
     enum Authentication {
-        /// The Mac's own host, which the system vouches for.
+        /// The Mac's own host, which the system vouches for, or the demo's.
         case none
         case pair(secret: String)
         case token(String)
@@ -37,6 +37,8 @@ final class HostClient: Identifiable {
     let id: String
     /// Whether this is the host running in this app.
     let isLocal: Bool
+    /// Whether this is the demo's, which plays sample chats.
+    let isDemo: Bool
     private(set) var pairedHost: PairedHost?
     private(set) var state: State = .connecting {
         didSet { if state != oldValue { notify(.state(state)) } }
@@ -90,7 +92,7 @@ final class HostClient: Identifiable {
 
     @ObservationIgnored weak var connections: HostConnections?
 
-    /// Connects to the Mac's own host; nil for a paired host.
+    /// Connects to the Mac's own host or the demo's; nil for a paired host.
     @ObservationIgnored private let loopback: (@MainActor () -> any HostConnection)?
     @ObservationIgnored private var connectingRoute: Route?
     /// Set after the local network failed, until the host is found there again.
@@ -125,6 +127,20 @@ final class HostClient: Identifiable {
     ) {
         id = localID
         isLocal = true
+        isDemo = false
+        localName = name
+        localIcon = icon
+        loopback = connection
+        authentication = .none
+        takeBackUnsentPrompts()
+    }
+
+    /// The demo's host. Apart from not being paired, it's one like any other
+    /// that isn't this Mac's own.
+    init(demoID: String, name: String, icon: HostIcon, connection: @escaping @MainActor () -> any HostConnection) {
+        id = demoID
+        isLocal = false
+        isDemo = true
         localName = name
         localIcon = icon
         loopback = connection
@@ -136,6 +152,7 @@ final class HostClient: Identifiable {
     init(paired host: PairedHost, authentication: Authentication) {
         id = host.id
         isLocal = false
+        isDemo = false
         pairedHost = host
         localName = host.hostName
         localIcon = host.hostIcon
@@ -298,7 +315,7 @@ final class HostClient: Identifiable {
     private func connect() {
         guard connection == nil, reconnectTask == nil else { return }
         // Nothing to try without a network; the connections retry once there is one.
-        if !isLocal, connections?.hasNetwork == false {
+        if loopback == nil, connections?.hasNetwork == false {
             let reason = "No network connection"
             if isPairing { connections?.pairingFailed(self, message: reason) } else { state = .offline(reason) }
             return

@@ -91,6 +91,7 @@ final class HostConnections {
 
     var localHost: HostClient? { hosts.first(where: \.isLocal) }
     var remoteHosts: [HostClient] { hosts.filter { !$0.isLocal } }
+    var demo: HostClient? { hosts.first(where: \.isDemo) }
 
     func host(_ id: String?) -> HostClient? {
         hosts.first { $0.id == id }
@@ -119,6 +120,8 @@ final class HostConnections {
     func didPair(_ host: HostClient) {
         guard pairing === host else { return }
         pairing = nil
+        // The real thing takes the demo's place.
+        if let demo { forget(demo) }
         if let existing = self.host(host.id) {
             existing.stop()
             hosts.removeAll { $0 === existing }
@@ -137,11 +140,22 @@ final class HostConnections {
         pairingResult = nil
     }
 
+    /// Adds a host that plays sample chats, until it's forgotten or Diffs quits.
+    @discardableResult
+    func startDemo() -> HostClient {
+        if let demo { return demo }
+        let host = DemoHost.client()
+        host.connections = self
+        hosts.append(host)
+        host.start()
+        return host
+    }
+
     /// Forgets a host. Pairing it again needs a fresh link from its Settings.
     func forget(_ host: HostClient, reason: String? = nil) {
-        guard let paired = host.pairedHost else { return }
+        guard !host.isLocal else { return }
         host.stop()
-        credentials.forget(paired)
+        if let paired = host.pairedHost { credentials.forget(paired) }
         hosts.removeAll { $0 === host }
         if let reason { forgottenReason = reason }
         delegate?.hostWasForgotten(host)
