@@ -48,6 +48,9 @@ struct ReplyMediaViewer: View {
             default: break
             }
         }
+        #else
+        // In landscape, inset pages leave room for a neighboring page beside the current one.
+        .ignoresSafeArea(.container)
         #endif
     }
 
