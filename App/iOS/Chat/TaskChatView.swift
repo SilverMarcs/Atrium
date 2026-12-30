@@ -118,7 +118,7 @@ struct TaskChatView: View {
                                         .user, after: sections.historyPendingPrompts.isEmpty ? sections.historyMessages.last?.role : .user))
                             }
                             if let footer {
-                                TaskChatStatusFooter(footer: footer)
+                                TimelineStatusFooter(footer: footer)
                                     .padding(.top, ChatMessageSpacing.standard)
                                     .transition(.replyActivity)
                                     .id(Self.footerID)
@@ -167,7 +167,7 @@ struct TaskChatView: View {
                                         .user, after: sections.turnPendingPrompts.isEmpty ? sections.turnMessages.last?.role : .user))
                             }
                             if let footer {
-                                TaskChatStatusFooter(footer: footer)
+                                TimelineStatusFooter(footer: footer, promptID: anchorID)
                                     .padding(.top, ChatMessageSpacing.standard)
                                     .transition(.replyActivity)
                             }

@@ -86,6 +86,9 @@ extension PromptFlights {
         cover.backgroundColor = scrollView.backgroundColor ?? .systemBackground
         snapshot.view.frame = cover.bounds
         cover.addSubview(snapshot.view)
+        if let frame = snapshot.activityFrame {
+            cover.fadeActivity(in: frame)
+        }
         scrollView.insertSubview(cover, aboveSubview: content)
         return cover
     }
@@ -101,7 +104,15 @@ extension PromptFlights {
         guard let view = content.resizableSnapshotView(
             from: content.convert(visible, from: scrollView), afterScreenUpdates: false, withCapInsets: .zero
         ) else { return nil }
-        return TimelineSnapshot(view: view, visibleRect: visible, viewport: viewport)
+        // Measure before the scroll. The same footer can move below the new
+        // prompt as soon as it enters the timeline.
+        let activityFrame = activityView.flatMap { activity -> CGRect? in
+            guard activity.isDescendant(of: content) else { return nil }
+            let frame = activity.convert(activity.bounds, to: scrollView)
+            guard visible.intersects(frame) else { return nil }
+            return frame.offsetBy(dx: -visible.minX, dy: -visible.minY)
+        }
+        return TimelineSnapshot(view: view, visibleRect: visible, viewport: viewport, activityFrame: activityFrame)
     }
 
     /// The top trailing corner of a prompt held below the bars.
@@ -166,10 +177,31 @@ struct TimelineSnapshot {
     let view: UIView
     let visibleRect: CGRect
     let viewport: UIView?
+    let activityFrame: CGRect?
 }
 
 /// Covers rows leaving the timeline while its content slides.
 private final class SlideCoverView: UIView {
+    /// Keep the reply and its working time opaque. Fade the snapshot from
+    /// the gap above the activity down, uncovering the new label beneath it.
+    func fadeActivity(in frame: CGRect) {
+        let mask = CALayer()
+        mask.frame = bounds
+        let reply = CALayer()
+        reply.frame = CGRect(x: 0, y: 0, width: bounds.width, height: max(0, frame.minY - ChatMessageSpacing.standard / 2))
+        reply.backgroundColor = UIColor.black.cgColor
+        mask.addSublayer(reply)
+        layer.mask = mask
+
+        let fade = CABasicAnimation(keyPath: "backgroundColor")
+        fade.fromValue = UIColor.black.cgColor
+        fade.toValue = UIColor.clear.cgColor
+        fade.duration = 0.1
+        fade.speed = PromptFlights.speed
+        fade.timingFunction = CAMediaTimingFunction(name: .easeOut)
+        mask.add(fade, forKey: "fade")
+    }
+
     override init(frame: CGRect) {
         super.init(frame: frame)
         isUserInteractionEnabled = false
@@ -219,4 +251,51 @@ struct TimelineScrollViewFinder: View {
         }
         .accessibilityHidden(true)
     }
+}
+
+/// Only the live activity moves from above a sent prompt to below it.
+/// Keep its space while the old copy fades and the prompt flies in.
+struct TimelineStatusFooter: View {
+    @Environment(PromptFlights.self) private var flights
+    @State private var revealedID: String?
+    let footer: ConversationTurns.Footer
+    var promptID: String?
+
+    private var movingPromptID: String? {
+        guard case .activity = footer, let promptID, flights.flight(for: promptID)?.movesActivity == true else { return nil }
+        return promptID
+    }
+
+    var body: some View {
+        let id = movingPromptID
+        let hidden = id != nil && id != revealedID
+        TaskChatStatusFooter(footer: footer)
+            .background {
+                if case .activity = footer { ActivityMarker(flights: flights) }
+            }
+            .opacity(hidden ? 0 : 1)
+            .offset(y: hidden ? 5 : 0)
+            .onChange(of: id, initial: true) {
+                guard let id else { return }
+                let speed = Double(PromptFlights.speed)
+                withAnimation(.easeOut(duration: 0.18 / speed).delay(0.215 / speed)) {
+                    revealedID = id
+                }
+            }
+    }
+}
+
+/// A weak reference lets the snapshot locate the label at send time
+/// without tracking its position on every scroll.
+private struct ActivityMarker: UIViewRepresentable {
+    let flights: PromptFlights
+
+    func makeUIView(context: Context) -> UIView {
+        let view = UIView()
+        view.isUserInteractionEnabled = false
+        flights.activityView = view
+        return view
+    }
+
+    func updateUIView(_ uiView: UIView, context: Context) {}
 }

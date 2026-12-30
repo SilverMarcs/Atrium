@@ -24,6 +24,7 @@ final class PromptFlights {
     @ObservationIgnored var dynamicTypeSize: DynamicTypeSize = .large
     @ObservationIgnored var colorScheme: ColorScheme = .light
     @ObservationIgnored weak var scrollView: UIScrollView?
+    @ObservationIgnored weak var activityView: UIView?
     @ObservationIgnored var room: Task<Void, Never>?
     @ObservationIgnored var awaitsRoomScroll = false
     #else
@@ -72,6 +73,9 @@ final class PromptFlights {
         // Register before drawing. Rendering the copy can lay out the row,
         // which needs to know it's already flying to stay hidden.
         let flight = PromptFlight(rowID: PendingPrompt.timelineID(promptID), destination: destination)
+        #if os(iOS)
+        flight.movesActivity = snapshot?.activityFrame != nil
+        #endif
         flights.append(flight)
         // Capture the visible draft before rendering the row can clear it.
         if !text.isEmpty { flight.panel = snapshotPanel(source, in: overlay) }
@@ -328,6 +332,7 @@ final class PromptFlight {
     let layer = CALayer()
     #if os(iOS)
     var panel: UIView?
+    var movesActivity = false
     #else
     var panel: NSView?
     #endif
