@@ -199,18 +199,19 @@ final class FlightOverlayView: UIView {
     required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
 }
 
-/// Finds the timeline’s scroll view for the send animation.
-struct TimelineScrollViewFinder: View {
+/// The outgoing timeline can still lay out or detach after the new one appears.
+/// Only the newest observer supplies the scroll view for sends.
+struct TimelineScrollViewFinder: UIViewRepresentable {
     let flights: PromptFlights
 
-    var body: some View {
-        EnclosingScrollViewIntrospector { scrollView in
-            flights.scrollView = scrollView
-        } onDetach: { scrollView in
-            if flights.scrollView === scrollView { flights.scrollView = nil }
-        }
-        .accessibilityHidden(true)
+    func makeUIView(context: Context) -> EnclosingScrollViewObserverView {
+        let view = EnclosingScrollViewObserverView()
+        view.isUserInteractionEnabled = false
+        flights.timelineObserver = view
+        return view
     }
+
+    func updateUIView(_ uiView: EnclosingScrollViewObserverView, context: Context) {}
 }
 
 /// A weak reference lets the snapshot locate the next prompt at send time

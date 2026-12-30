@@ -44,6 +44,15 @@ struct AssistantReply {
         return texts.isEmpty ? nil : texts.joined(separator: "\n\n")
     }
 
+    /// Preserve the live document's block IDs and grouping for a reader.
+    /// Notes that were already folded before this turn stay out of the text.
+    func displaySections(blocks: [TranscriptBlock], outline: ReplyOutline, keeping foldedIDs: Set<String>?) -> [Section] {
+        guard let foldedIDs, !outline.progressIDs.isSubset(of: foldedIDs) else { return sections }
+        var visible = outline
+        visible.progressIDs.formIntersection(foldedIDs)
+        return AssistantReply(blocks: blocks, outline: visible, isLive: false).sections
+    }
+
     init(blocks: [TranscriptBlock], outline: ReplyOutline, isLive: Bool) {
         var steps: [TranscriptBlock] = []
         var stepsAbove: [String: [TranscriptBlock]] = [:]

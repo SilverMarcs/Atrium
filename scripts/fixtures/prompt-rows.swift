@@ -55,7 +55,16 @@ struct PromptRowTests {
         space.anchorID = "second"
         check(space.promptOffset == 0, "A short prompt must not inherit the preceding prompt's offset")
         space.promptOffset = 50
+        space.setTurnHeight(194)
+        space.reset(pendingPromptID: "second")
+        check(space.anchorID == "second" && space.promptOffset == 50 && space.turnHeight == 194,
+              "Reopening a pending turn must preserve its anchor and measured prompt")
+        space.reset(pendingPromptID: "third")
+        check(space.anchorID == "third" && space.promptOffset == 0 && space.turnHeight == 0,
+              "A different pending prompt must start with its own measurements")
+        space.promptOffset = 50
         space.reset()
+        check(space.anchorID == nil, "Opening without a pending prompt must return to the bottom")
         check(space.promptOffset == 0, "Reopening a chat must clear its prompt offset")
 
         let fill = TurnFill()

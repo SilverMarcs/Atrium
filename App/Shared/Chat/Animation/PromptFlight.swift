@@ -24,7 +24,8 @@ final class PromptFlights {
     #if os(iOS)
     @ObservationIgnored var dynamicTypeSize: DynamicTypeSize = .large
     @ObservationIgnored var colorScheme: ColorScheme = .light
-    @ObservationIgnored weak var scrollView: UIScrollView?
+    @ObservationIgnored weak var timelineObserver: EnclosingScrollViewObserverView?
+    var scrollView: UIScrollView? { timelineObserver?.resolvedScrollView }
     @ObservationIgnored weak var timelineEnd: UIView?
     @ObservationIgnored var room: Task<Void, Never>?
     @ObservationIgnored var awaitsRoomScroll = false

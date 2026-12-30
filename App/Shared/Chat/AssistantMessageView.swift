@@ -5,37 +5,45 @@ struct AssistantMessageView: View {
     let blocks: [TranscriptBlock]
     let isStreaming: Bool
     let outline: ReplyOutline
+    let isReading: Bool
     /// Forks the chat through this reply; nil where it can't be forked.
     var fork: (() -> Void)?
     @State private var showsSteps = false
     /// The notes already in the steps while the reply is live. As it finishes,
     /// the rest show once more, to fold up under the header.
     @State private var foldedWhileLive: Set<String>?
+    @State private var keepNotesInline = false
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     #if os(macOS)
     /// Written here, read only by the actions, so hovering doesn't redraw the reply.
     @State private var hover = ReplyHover()
     #endif
 
-    init(blocks: [TranscriptBlock], isStreaming: Bool, outline: ReplyOutline, fork: (() -> Void)? = nil) {
+    init(blocks: [TranscriptBlock], isStreaming: Bool, outline: ReplyOutline, isReading: Bool = false, fork: (() -> Void)? = nil) {
         self.blocks = blocks
         self.isStreaming = isStreaming
         self.outline = outline
+        self.isReading = isReading
         self.fork = fork
         _foldedWhileLive = State(initialValue: isStreaming ? outline.progressIDs : nil)
     }
 
     var body: some View {
         let reply = AssistantReply(blocks: blocks, outline: outline, isLive: isStreaming)
+        // Removing commentary above the reader moves the answer even at a
+        // fixed scroll offset. Keep the live document together for this visit,
+        // including the first layout before onChange. Copy still uses the answer.
+        let inline = !isStreaming && (isReading || keepNotesInline) ? foldedWhileLive : nil
+        let sections = reply.displaySections(blocks: blocks, outline: outline, keeping: inline)
         VStack(alignment: .leading, spacing: 10) {
             ReplyProgressHeader(timing: outline.timing, noteCount: reply.steps.count) {
                 showsSteps = true
             }
-            ForEach(reply.sections) { section in
+            ForEach(sections) { section in
                 ReplyDivider(blocks: section.opening)
                 ForEach(section.content) { block in
                     VStack(alignment: .leading, spacing: 0) {
-                        if let notes = foldingNotes(reply.stepsAbove[block.id]) {
+                        if inline == nil, let notes = foldingNotes(reply.stepsAbove[block.id]) {
                             MarkdownText(text: notes)
                                 .padding(.bottom, 10)
                                 .accessibilityHidden(true)
@@ -45,9 +53,9 @@ struct AssistantMessageView: View {
                             if let page = block.page {
                                 ChatPageView(page: page)
                             } else if let text = block.text {
-                                let live = isStreaming && section.id == reply.sections.last?.id && block.id == section.content.last?.id
+                                let live = isStreaming && section.id == sections.last?.id && block.id == section.content.last?.id
                                 MarkdownText(text: live ? LiveReplyMarkdown.display(text) : text,
-                                             reply: .init(sections: reply.sections, blockID: block.id))
+                                             reply: .init(sections: sections, blockID: block.id))
                                     .fadeReplyAppends(isLive: live)
                             }
                         }
@@ -79,6 +87,9 @@ struct AssistantMessageView: View {
         .onChange(of: isStreaming) {
             if isStreaming {
                 foldedWhileLive = outline.progressIDs
+                keepNotesInline = false
+            } else if isReading {
+                keepNotesInline = true
             } else {
                 var fold = Transaction(animation: reduceMotion ? nil : .smooth(duration: 0.5))
                 fold.foldsReplyNotes = true

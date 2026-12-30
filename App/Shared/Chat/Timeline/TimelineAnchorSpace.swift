@@ -97,9 +97,11 @@ final class TimelineAnchorSpace {
         setRestingHeight(viewportHeight)
     }
 
-    /// Lets the timeline end with its content again, as when another task opens.
-    func reset() {
-        anchorID = nil
+    /// A pending prompt still starts a separate turn on reopen. Keep its
+    /// measurements if the same row is already on screen.
+    func reset(pendingPromptID: String? = nil) {
+        if let pendingPromptID, pendingPromptID == anchorID { return }
+        anchorID = pendingPromptID
         turnHeight = 0
     }
 

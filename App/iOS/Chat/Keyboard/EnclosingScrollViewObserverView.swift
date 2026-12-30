@@ -5,7 +5,7 @@ import UIKit
 final class EnclosingScrollViewObserverView: UIView {
     var introspect: ((UIScrollView) -> Void)?
     var onDetach: ((UIScrollView) -> Void)?
-    private weak var resolvedScrollView: UIScrollView?
+    private(set) weak var resolvedScrollView: UIScrollView?
 
     override func didMoveToSuperview() {
         super.didMoveToSuperview()

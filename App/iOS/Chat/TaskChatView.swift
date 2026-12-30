@@ -17,8 +17,7 @@ struct TaskChatView: View {
     @State private var scrollPolicy = ConversationScrollPolicy()
     @State private var lastTracker: TranscriptTracker?
     @State private var visibleRefresh: TaskRef?
-    /// Counts the tasks the timeline has shown. Each starts a new lazy stack,
-    /// which otherwise sizes the rows it hasn't measured from the last task's.
+    /// Reopening the same retained chat invalidates its lazy row estimates.
     @State private var timelineID = 0
 
     private static let topID = "top"
@@ -77,6 +76,7 @@ struct TaskChatView: View {
         let messageRow = { (message: TranscriptMessage) in
             TranscriptMessageRow(
                 message: message, isStreaming: turns.liveIDs.contains(message.id), outline: turns.outline(of: message),
+                isReading: pin.isReaderScrolling || !pin.isPinned,
                 edit: message.editTarget != nil
                     ? PromptAction(isEnabled: { editEnabled && composer.canBeginEditing(message.id) }, perform: { composer.beginEditing(message, in: item) }) : nil,
                 fork: message.editTarget != nil
@@ -292,10 +292,7 @@ struct TaskChatView: View {
             .onChange(of: dynamicTypeSize, initial: true) { flights.dynamicTypeSize = dynamicTypeSize }
             .onChange(of: colorScheme, initial: true) { flights.colorScheme = colorScheme }
             .onChange(of: skillNames, initial: true) { flights.skillNames = skillNames }
-            // Another task, or a transcript arriving for the first time, opens
-            // at its newest message, pinned. The scroll view itself is kept
-            // rather than recreated with a new identity, so the keyboard
-            // follower stays attached to it.
+            // A reopened chat or a newly loaded transcript starts at its newest message.
             .onChange(of: TranscriptTracker(
                 taskID: task.id,
                 hasTranscript: messages != nil,
@@ -330,7 +327,7 @@ struct TaskChatView: View {
                     }
                     log.note("reset stack=\(timelineID) continues=\(continuesConversation)")
                     pin = TimelinePin()
-                    anchorSpace.reset()
+                    anchorSpace.reset(pendingPromptID: pendingPrompts.last?.timelineID)
                     scrollToLatest("reset", with: proxy, animated: false)
                     return
                 }

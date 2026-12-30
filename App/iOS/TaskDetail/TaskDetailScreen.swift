@@ -57,6 +57,10 @@ struct TaskDetailScreen: View {
         Group {
             if let item {
                 TaskChatView(item: item, log: log)
+                    // Replace the scroll view and its anchors together, before the first
+                    // layout can apply the previous chat's offset to the new rows.
+                    // A draft keeps its timeline when it becomes a task.
+                    .id(hosts.screenID(for: item.id))
                     .environment(\.openURL, links.action)
                     // On iPhone the composer inset can leave very little room
                     // for the picker. Use the empty timeline up to the toolbar.

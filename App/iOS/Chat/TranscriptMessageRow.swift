@@ -5,6 +5,7 @@ struct TranscriptMessageRow: View {
     let message: TranscriptMessage
     let isStreaming: Bool
     let outline: ReplyOutline
+    let isReading: Bool
     var edit: PromptAction?
     var fork: PromptAction?
     /// Forks the chat through a finished reply.
@@ -24,7 +25,7 @@ struct TranscriptMessageRow: View {
                 flightRowID: message.id.hasPrefix("pending-") ? message.id : nil
             )
         case .assistant:
-            AssistantMessageView(blocks: message.blocks, isStreaming: isStreaming, outline: outline, fork: forkReply)
+            AssistantMessageView(blocks: message.blocks, isStreaming: isStreaming, outline: outline, isReading: isReading, fork: forkReply)
                 .transformEnvironment(\.chatMedia) { $0?.sizes = message.mediaSizes ?? [:] }
         }
     }
