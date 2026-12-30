@@ -103,7 +103,7 @@ struct SessionChatView: View {
             .historyAnchor(row.id, in: history, enabled: loadingEarlier || (hasEarlier && index == 0))
             .onAppear { endCheck.laidOut.insert(row.id) }
             .onDisappear { endCheck.laidOut.remove(row.id) }
-            .transition(turns.liveIDs.contains(row.id) ? .replyArrival : .identity)
+            .transition(turns.liveIDs.contains(row.id) && !reduceMotion ? .replyArrival : .identity)
           }
           if let footer = turns.footer(status: footerStatus) {
             TaskChatStatusFooter(footer: footer)

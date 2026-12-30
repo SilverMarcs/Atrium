@@ -1,0 +1,23 @@
+{
+  "provider": "claude",
+  "model": "claude-sonnet-5-5",
+  "prompt": "No tools, no preamble. Explain how a chat app keeps your reading position steady as new messages arrive. Write about 200 words in Markdown, with two short paragraphs, a three-item list, a small fenced Swift example, then one closing sentence. Use a little bold and inline code. Keep it practical.",
+  "source": "Claude Code 2.1.347 --bg MessageDisplay",
+  "completedMS": 8226,
+  "deltas": [
+    {"ms": 3592, "text": "A chat app keeps your place by anchoring the scroll position to a **specific message**, not to a pixel offset. When new messages arrive, the app notes which visible message sits nearest the top and how far it is from the edge. After the list updates, it scrolls so that message lands at the same distance again.\n\n"},
+    {"ms": 4192, "text": "The exception is when you're already at the bottom. Then the app should follow the newest message, because you're reading live. If you've scrolled up, it leaves you alone and usually shows a \"new messages\" pill.\n\n"},
+    {"ms": 4305, "text": "Three things make this work:\n\n"},
+    {"ms": 4526, "text": "1. **Stable IDs:** each message has a unique ID, so the app can find your anchor after the data changes.\n"},
+    {"ms": 4726, "text": "2. **Offset capture:** record the anchor's distance from the viewport edge *before* the update.\n"},
+    {"ms": 4992, "text": "3. **Bottom detection:** check whether you're within a small threshold of the bottom, so auto-follow turns on and off correctly.\n\n"},
+    {"ms": 5094, "text": "```swift\n"},
+    {"ms": 5195, "text": "struct Anchor { let id: Message.ID; let offset: CGFloat }\n\n"},
+    {"ms": 5360, "text": "func apply(_ new: [Message], anchor: Anchor?, atBottom: Bool) {\n"},
+    {"ms": 5460, "text": "    messages = new\n    if atBottom {\n"},
+    {"ms": 5561, "text": "        scrollToBottom()\n    } else if let a = anchor {\n"},
+    {"ms": 5663, "text": "        scroll(to: a.id, offset: a.offset)\n    }\n}\n"},
+    {"ms": 5763, "text": "```\n\n"},
+    {"ms": 6113, "text": "In short, the app restores position relative to a message you were reading, so incoming content never shoves your view around."}
+  ]
+}
