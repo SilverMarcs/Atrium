@@ -2,13 +2,28 @@ import SwiftUI
 
 struct TaskChatStatusFooter: View {
     let footer: ConversationTurns.Footer
+    let promptID: String?
+    @Environment(PromptFlights.self) private var flights
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var revealedID: String?
 
     var body: some View {
+        // The old label may be offscreen, or the first tool may start mid-send.
+        // Reserve its space but reveal it only once the new prompt is in place.
+        let movingID = promptID.flatMap { flights.flight(for: $0)?.rowID }
+        let hidden = movingID != nil && movingID != revealedID
         ZStack(alignment: .leading) { content }
             // Slides down to make room for the reply's first text. Other
             // moves, as below a prompt just sent, belong to the timeline.
             .animation(isBelowReply && !reduceMotion ? .smooth(duration: 0.4) : nil, value: isBelowReply)
+            .opacity(hidden ? 0 : 1)
+            .onChange(of: movingID, initial: true) {
+                guard let movingID else { return }
+                let speed = Double(PromptFlights.speed)
+                withAnimation(.easeOut(duration: 0.18 / speed).delay(PromptFlights.slideDuration / speed)) {
+                    revealedID = movingID
+                }
+            }
     }
 
     /// The reply above has the clock once it has something to show.

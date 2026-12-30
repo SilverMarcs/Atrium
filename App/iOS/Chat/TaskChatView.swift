@@ -61,6 +61,13 @@ struct TaskChatView: View {
         let turns = ConversationTurns(provider: task.provider, messages: messages ?? [], pendingPrompts: pendingPrompts, status: task.status)
         let footer = turns.footer(status: footerStatus)
         let sections = TimelineSections(messages: turns.messages, pendingPrompts: pendingPrompts, anchorID: anchorID)
+        // Mark where a follow-up would start, before the activity and the
+        // blank space that holds the current turn at the top.
+        let lastRole = pendingPrompts.isEmpty ? turns.messages.last?.role : .user
+        let timelineEnd = TimelineEndMarker(flights: flights)
+            .frame(height: 0)
+            .offset(y: ChatMessageSpacing.before(.user, after: lastRole))
+            .accessibilityHidden(true)
         let editEnabled = task.actions.contains(.editMessage) && pendingPrompts.isEmpty
         let forkEnabled = task.actions.contains(.fork)
         let replyForks = forkEnabled
@@ -113,6 +120,7 @@ struct TaskChatView: View {
                                 .padding(.top, ChatMessageSpacing.before(.user, after: index > 0 ? .user : sections.historyMessages.last?.role))
                         }
                         if !sections.hasTurn {
+                            timelineEnd
                             if let queuedPrompt {
                                 QueuedPromptView(prompt: queuedPrompt, item: item)
                                     .id(PendingPrompt.timelineID(queuedPrompt.id))
@@ -120,7 +128,7 @@ struct TaskChatView: View {
                                         .user, after: sections.historyPendingPrompts.isEmpty ? sections.historyMessages.last?.role : .user))
                             }
                             if let footer {
-                                TimelineStatusFooter(footer: footer)
+                                TaskChatStatusFooter(footer: footer, promptID: newestPromptID)
                                     .padding(.top, ChatMessageSpacing.standard)
                                     .transition(.replyActivity)
                                     .id(Self.footerID)
@@ -162,6 +170,7 @@ struct TaskChatView: View {
                                     .promptAnchor(prompt.timelineID == anchorID ? anchorSpace : nil)
                                     .padding(.top, ChatMessageSpacing.before(.user, after: index > 0 ? .user : sections.turnMessages.last?.role))
                             }
+                            timelineEnd
                             if let queuedPrompt {
                                 QueuedPromptView(prompt: queuedPrompt, item: item)
                                     .id(PendingPrompt.timelineID(queuedPrompt.id))
@@ -169,7 +178,7 @@ struct TaskChatView: View {
                                         .user, after: sections.turnPendingPrompts.isEmpty ? sections.turnMessages.last?.role : .user))
                             }
                             if let footer {
-                                TimelineStatusFooter(footer: footer, promptID: anchorID)
+                                TaskChatStatusFooter(footer: footer, promptID: newestPromptID)
                                     .padding(.top, ChatMessageSpacing.standard)
                                     .transition(.replyActivity)
                             }
@@ -339,7 +348,7 @@ struct TaskChatView: View {
                 guard pin.isPinned, !pin.isReaderScrolling else { return }
                 scrollToLatest(with: proxy)
             }
-            // The jump that makes room for a sent prompt slides on the render server.
+            // Let the flying prompt follow its row once the scroll settles.
             .onScrollGeometryChange(for: CGFloat.self, of: \.contentOffset.y) { old, new in
                 guard !pin.isReaderScrolling else { return }
                 flights.noteScroll(by: new - old)

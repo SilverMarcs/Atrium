@@ -106,7 +106,7 @@ struct SessionChatView: View {
             .transition(turns.liveIDs.contains(row.id) && !reduceMotion ? .replyArrival : .identity)
           }
           if let footer = turns.footer(status: footerStatus) {
-            TaskChatStatusFooter(footer: footer)
+            TaskChatStatusFooter(footer: footer, promptID: newestPromptID)
               .padding(.top, ChatMessageSpacing.standard)
               .transition(.replyActivity)
           }

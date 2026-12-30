@@ -25,7 +25,7 @@ final class PromptFlights {
     @ObservationIgnored var dynamicTypeSize: DynamicTypeSize = .large
     @ObservationIgnored var colorScheme: ColorScheme = .light
     @ObservationIgnored weak var scrollView: UIScrollView?
-    @ObservationIgnored weak var activityView: UIView?
+    @ObservationIgnored weak var timelineEnd: UIView?
     @ObservationIgnored var room: Task<Void, Never>?
     @ObservationIgnored var awaitsRoomScroll = false
     #else
@@ -45,14 +45,17 @@ final class PromptFlights {
         snapshot = reduceMotion ? nil : snapshotTimeline()
     }
 
-    /// The timeline slides out ahead of the prompt's slower spring.
+    static let slideDuration: TimeInterval = 0.25
+
+    /// The transcript and each part of the outgoing prompt travel different
+    /// distances, but share the same vertical progress without overshooting.
     func slide(from offset: CGFloat) -> CABasicAnimation {
         let slide = CABasicAnimation(keyPath: "transform.translation.y")
         slide.isAdditive = true
         slide.fromValue = offset
         slide.toValue = 0
-        slide.duration = 0.25
-        slide.timingFunction = CAMediaTimingFunction(name: .easeOut)
+        slide.duration = Self.slideDuration
+        slide.timingFunction = CAMediaTimingFunction(name: .default)
         slide.speed = Self.speed
         return slide
     }
@@ -73,9 +76,6 @@ final class PromptFlights {
         // Register before drawing. Rendering the copy can lay out the row,
         // which needs to know it's already flying to stay hidden.
         let flight = PromptFlight(rowID: PendingPrompt.timelineID(promptID), destination: destination)
-        #if os(iOS)
-        flight.movesActivity = snapshot?.activityFrame != nil
-        #endif
         flights.append(flight)
         // Capture the visible draft before rendering the row can clear it.
         if !text.isEmpty { flight.panel = snapshotPanel(source, in: overlay) }
@@ -114,7 +114,6 @@ final class PromptFlights {
                 let height = top + image.size.height
                 flight.copyHeight = height
                 layer.position.y = anchoredBottom - height
-                layer.speed = 0.75
             }
             fly(image, in: layer, from: source, to: CGPoint(x: 0, y: top), panel: flight.panel?.layer)
         }
@@ -159,12 +158,14 @@ final class PromptFlights {
         layer.position = target
         container.addSublayer(layer)
 
-        let lift = spring("position.y", from: source.minY - container.position.y, to: target.y)
+        let lift = slide(from: source.minY - container.position.y - target.y)
+        lift.speed = 1 // The group applies the playback speed.
         let delay = panel == nil ? 0 : 0.04
+        let resize = spring("bounds.size", from: source.size, to: image.size, delay: delay)
         var animations: [CAAnimation] = [
             lift,
             spring("position.x", from: source.maxX - container.position.x, to: target.x, delay: delay),
-            spring("bounds.size", from: source.size, to: image.size, delay: delay)
+            resize
         ]
         if let panel {
             morph(panel, into: image, on: layer, after: delay)
@@ -173,7 +174,7 @@ final class PromptFlights {
             let backdrop = CABasicAnimation(keyPath: "backgroundColor")
             backdrop.fromValue = flightBackground
             backdrop.toValue = CGColor(gray: 0, alpha: 0)
-            backdrop.duration = 0.25
+            backdrop.duration = Self.slideDuration
             backdrop.timingFunction = CAMediaTimingFunction(name: .easeIn)
             animations.append(backdrop)
             animations.append(spring("cornerRadius", from: ComposerBarLayout.cornerRadius, to: layer.cornerRadius, delay: delay))
@@ -183,7 +184,7 @@ final class PromptFlights {
         }
         let group = CAAnimationGroup()
         group.animations = animations
-        group.duration = lift.settlingDuration + delay
+        group.duration = max(lift.duration, resize.duration + delay)
         group.speed = Self.speed
         layer.add(group, forKey: "flight")
     }
@@ -347,7 +348,6 @@ final class PromptFlight {
     let layer = CALayer()
     #if os(iOS)
     var panel: UIView?
-    var movesActivity = false
     #else
     var panel: NSView?
     #endif

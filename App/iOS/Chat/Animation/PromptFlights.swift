@@ -8,7 +8,13 @@ extension PromptFlights {
     }
 
     func show(_ flight: PromptFlight, in overlay: FlightOverlayView) {
-        if let viewport = snapshot?.viewport { overlay.hold(viewport) }
+        // Keyboard dismissal and moving the working timer can cause several
+        // offset corrections. The old messages and the prompt instead start
+        // together and meet at the same gap they will have in the live rows.
+        if let snapshot = snapshot.take() {
+            let distance = snapshot.promptTop - flight.layer.position.y
+            overlay.slide(snapshot, by: distance, animation: slide(from: distance))
+        }
         overlay.layer.addSublayer(flight.layer)
         if room == nil {
             awaitsRoomScroll = true
@@ -35,11 +41,8 @@ extension PromptFlights {
         }
     }
 
-    /// The timeline's offset moved by `delta` points. While a sent prompt's
-    /// scroll is landing, the content slides from where it was instead.
     func noteScroll(by delta: CGFloat) {
         guard room != nil, abs(delta) > 0.5 else { return }
-        if !reduceMotion { slide(by: delta) }
         // Landed once the update that moved it has laid out the rows there.
         if !awaitsRoomScroll { settleRoom(after: nil) }
     }
@@ -52,67 +55,28 @@ extension PromptFlights {
             guard !Task.isCancelled, let self else { return }
             room = nil
             awaitsRoomScroll = false
-            overlay?.releaseViewport()
             for flight in flights { flight.awaitsRoom = false }
         }
     }
 
-    /// Only the conversation and any rows leaving the lazy stack slide.
-    /// The scroll view's glass stays put and the prompt flies independently.
-    private func slide(by delta: CGFloat) {
-        guard let scrollView, let content = contentView(of: scrollView) else { return }
-        // SwiftUI can report a positive correction while UIKit is still
-        // resting at the top. Only uncover the rows once the glass is back.
-        if delta > 0, scrollView.contentOffset.y > -scrollView.adjustedContentInset.top {
-            overlay?.releaseViewport()
-        }
-        let key = "diffs.sendSlide-\(CACurrentMediaTime())"
-        let slide = slide(from: delta)
-        CATransaction.begin()
-        if let cover = cover(in: scrollView, above: content) {
-            CATransaction.setCompletionBlock { cover.removeFromSuperview() }
-        }
-        for view in scrollView.subviews where view === content || view is SlideCoverView {
-            view.layer.add(slide, forKey: key)
-        }
-        CATransaction.commit()
-    }
-
-    /// Rows the lazy stack has already discarded still need to slide out.
-    private func cover(in scrollView: UIScrollView, above content: UIView) -> UIView? {
-        guard let snapshot = snapshot.take() else { return nil }
-        let cover = SlideCoverView(frame: snapshot.visibleRect)
-        cover.clipsToBounds = true
-        cover.backgroundColor = scrollView.backgroundColor ?? .systemBackground
-        snapshot.view.frame = cover.bounds
-        cover.addSubview(snapshot.view)
-        if let frame = snapshot.activityFrame {
-            cover.fadeActivity(in: frame)
-        }
-        scrollView.insertSubview(cover, aboveSubview: content)
-        return cover
-    }
-
-    /// Capture just the rows. A snapshot of the scroll view would bake a
-    /// second copy of the toolbar blur into the moving content.
+    /// Capture just the rows. The toolbar and scroll edge stay live.
     func snapshotTimeline() -> TimelineSnapshot? {
-        guard let scrollView, let content = contentView(of: scrollView) else { return nil }
+        guard let scrollView, let window = scrollView.window,
+              let content = contentView(of: scrollView) else { return nil }
         let visible = scrollView.bounds
-        let atTop = visible.minY <= -scrollView.adjustedContentInset.top
-        let viewport = atTop ? nil : scrollView.snapshotView(afterScreenUpdates: false)
-        viewport?.backgroundColor = scrollView.backgroundColor ?? .systemBackground
         guard let view = content.resizableSnapshotView(
             from: content.convert(visible, from: scrollView), afterScreenUpdates: false, withCapInsets: .zero
         ) else { return nil }
-        // Measure before the scroll. The same footer can move below the new
-        // prompt as soon as it enters the timeline.
-        let activityFrame = activityView.flatMap { activity -> CGRect? in
-            guard activity.isDescendant(of: content) else { return nil }
-            let frame = activity.convert(activity.bounds, to: scrollView)
-            guard visible.intersects(frame) else { return nil }
-            return frame.offsetBy(dx: -visible.minX, dy: -visible.minY)
+        // When scrolled back, the lazy stack can discard the end marker.
+        // In that case all the visible rows should leave the screen.
+        let viewport = scrollView.convert(visible, to: window)
+        let promptTop: CGFloat
+        if let timelineEnd, timelineEnd.isDescendant(of: content) {
+            promptTop = timelineEnd.convert(timelineEnd.bounds, to: window).minY
+        } else {
+            promptTop = viewport.maxY + scrollView.adjustedContentInset.top
         }
-        return TimelineSnapshot(view: view, visibleRect: visible, viewport: viewport, activityFrame: activityFrame)
+        return TimelineSnapshot(view: view, promptTop: promptTop)
     }
 
     /// The top trailing corner of a prompt held below the bars.
@@ -125,7 +89,7 @@ extension PromptFlights {
 
     /// The SwiftUI content of the timeline's scroll view.
     private func contentView(of scrollView: UIScrollView) -> UIView? {
-        scrollView.subviews.first { !($0 is SlideCoverView) && !$0.isPinnedToTimelineViewport }
+        scrollView.subviews.first { !$0.isPinnedToTimelineViewport }
     }
 
     func cancelAll() {
@@ -172,26 +136,23 @@ extension PromptFlights {
     }
 }
 
-/// A picture of the timeline's visible content, and where in the content it was.
+/// The rows before a send, with the next prompt's starting line in window coordinates.
 struct TimelineSnapshot {
     let view: UIView
-    let visibleRect: CGRect
-    let viewport: UIView?
-    let activityFrame: CGRect?
-}
+    let promptTop: CGFloat
 
-/// Covers rows leaving the timeline while its content slides.
-private final class SlideCoverView: UIView {
-    /// Keep the reply and its working time opaque. Fade the snapshot from
-    /// the gap above the activity down, uncovering the new label beneath it.
-    func fadeActivity(in frame: CGRect) {
+    /// The live activity moves below the new prompt. Fade just the part of
+    /// the picture below the previous message while it slides away.
+    @MainActor
+    func fadeActivity(below y: CGFloat) {
+        guard y < view.bounds.height else { return }
         let mask = CALayer()
-        mask.frame = bounds
+        mask.frame = view.bounds
         let reply = CALayer()
-        reply.frame = CGRect(x: 0, y: 0, width: bounds.width, height: max(0, frame.minY - ChatMessageSpacing.standard / 2))
+        reply.frame = CGRect(x: 0, y: 0, width: view.bounds.width, height: max(0, y))
         reply.backgroundColor = UIColor.black.cgColor
         mask.addSublayer(reply)
-        layer.mask = mask
+        view.layer.mask = mask
 
         let fade = CABasicAnimation(keyPath: "backgroundColor")
         fade.fromValue = UIColor.black.cgColor
@@ -201,28 +162,27 @@ private final class SlideCoverView: UIView {
         fade.timingFunction = CAMediaTimingFunction(name: .easeOut)
         mask.add(fade, forKey: "fade")
     }
-
-    override init(frame: CGRect) {
-        super.init(frame: frame)
-        isUserInteractionEnabled = false
-    }
-
-    @available(*, unavailable)
-    required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
 }
 
 /// Holds flying copies above the messages in window coordinates; touches pass through.
 final class FlightOverlayView: UIView {
     private weak var viewport: UIView?
 
-    /// The shrinking composer can briefly return a short conversation to
-    /// its top, where UIKit drops the blur. Hold the old viewport still
-    /// until the scroll to the new prompt restores the live effect.
-    func hold(_ view: UIView) {
+    func slide(_ snapshot: TimelineSnapshot, by distance: CGFloat, animation: CAAnimation) {
         releaseViewport()
-        view.frame = bounds
-        addSubview(view)
-        viewport = view
+        let cover = UIView(frame: bounds)
+        cover.backgroundColor = superview?.backgroundColor ?? .systemBackground
+        cover.clipsToBounds = true
+        snapshot.view.frame = cover.bounds.offsetBy(dx: 0, dy: -distance)
+        cover.addSubview(snapshot.view)
+        addSubview(cover)
+        viewport = cover
+
+        CATransaction.begin()
+        CATransaction.setCompletionBlock { cover.removeFromSuperview() }
+        snapshot.fadeActivity(below: snapshot.promptTop - bounds.minY)
+        snapshot.view.layer.add(animation, forKey: "diffs.sendSlide")
+        CATransaction.commit()
     }
 
     func releaseViewport() {
@@ -239,7 +199,7 @@ final class FlightOverlayView: UIView {
     required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
 }
 
-/// Finds the timeline's `UIScrollView`, whose content slides on the render server.
+/// Finds the timeline’s scroll view for the send animation.
 struct TimelineScrollViewFinder: View {
     let flights: PromptFlights
 
@@ -253,47 +213,15 @@ struct TimelineScrollViewFinder: View {
     }
 }
 
-/// Only the live activity moves from above a sent prompt to below it.
-/// Keep its space while the old copy fades and the prompt flies in.
-struct TimelineStatusFooter: View {
-    @Environment(PromptFlights.self) private var flights
-    @State private var revealedID: String?
-    let footer: ConversationTurns.Footer
-    var promptID: String?
-
-    private var movingPromptID: String? {
-        guard case .activity = footer, let promptID, flights.flight(for: promptID)?.movesActivity == true else { return nil }
-        return promptID
-    }
-
-    var body: some View {
-        let id = movingPromptID
-        let hidden = id != nil && id != revealedID
-        TaskChatStatusFooter(footer: footer)
-            .background {
-                if case .activity = footer { ActivityMarker(flights: flights) }
-            }
-            .opacity(hidden ? 0 : 1)
-            .offset(y: hidden ? 5 : 0)
-            .onChange(of: id, initial: true) {
-                guard let id else { return }
-                let speed = Double(PromptFlights.speed)
-                withAnimation(.easeOut(duration: 0.18 / speed).delay(0.215 / speed)) {
-                    revealedID = id
-                }
-            }
-    }
-}
-
-/// A weak reference lets the snapshot locate the label at send time
+/// A weak reference lets the snapshot locate the next prompt at send time
 /// without tracking its position on every scroll.
-private struct ActivityMarker: UIViewRepresentable {
+struct TimelineEndMarker: UIViewRepresentable {
     let flights: PromptFlights
 
     func makeUIView(context: Context) -> UIView {
         let view = UIView()
         view.isUserInteractionEnabled = false
-        flights.activityView = view
+        flights.timelineEnd = view
         return view
     }
 
