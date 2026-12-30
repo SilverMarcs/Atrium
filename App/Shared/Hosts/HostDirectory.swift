@@ -455,16 +455,23 @@ final class HostDirectory {
         }
     }
 
-    /// Opens a task from a notification once its host has sent its tasks, never
-    /// resolving against cached tasks.
+    /// A listed chat can open while its host reconnects and updates the transcript.
+    /// Only ask for a fresh list when the chat is missing from one we already have.
     func openNotification(hostID: String, taskID: String) {
+        notificationDestination = nil
         guard let host = host(hostID) else {
             error = "The host that sent this notification is no longer paired."
             return
         }
         filter = filter == nil ? nil : hostID
-        notificationDestination = TaskRef(hostID: hostID, taskID: taskID)
-        if host.isConnected { host.send(.subscribe(.tasks)) } else { host.retryNow() }
+        let destination = TaskRef(hostID: hostID, taskID: taskID)
+        if host.task(taskID) != nil {
+            open(destination)
+        } else {
+            notificationDestination = destination
+            if host.tasks != nil { host.reload(.tasks) }
+        }
+        if !host.isConnected { host.retryNow() }
     }
 }
 
@@ -473,14 +480,16 @@ extension HostDirectory: HostConnectionsDelegate {
         if !host.isLocal, let pushRegistration { host.send(.registerPush(pushRegistration)) }
     }
 
-    func hostDidLoadTasks(_ host: HostClient) {
+    func hostDidUpdateTasks(_ host: HostClient, isFullSnapshot: Bool) {
         guard let destination = notificationDestination, destination.hostID == host.id else { return }
-        notificationDestination = nil
-        guard host.task(destination.taskID) != nil else {
+        if host.task(destination.taskID) != nil {
+            open(destination)
+        } else if isFullSnapshot {
             host.actionError = "This task is no longer available on \(host.name)."
+        } else {
             return
         }
-        pendingTask = destination
+        notificationDestination = nil
     }
 
     func host(_ host: HostClient, didGiveBack prompt: PendingPrompt, to taskID: String) {
@@ -513,5 +522,6 @@ extension HostDirectory: HostConnectionsDelegate {
     func hostWasForgotten(_ host: HostClient) {
         if filter == host.id { filter = nil }
         if visibleTask?.hostID == host.id { visibleTask = nil }
+        if notificationDestination?.hostID == host.id { notificationDestination = nil }
     }
 }

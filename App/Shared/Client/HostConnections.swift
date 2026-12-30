@@ -174,8 +174,8 @@ nonisolated struct PairingError: LocalizedError, Sendable {
 protocol HostConnectionsDelegate: AnyObject {
     /// A host accepted this device's connection; requests can follow.
     func hostDidConnect(_ host: HostClient)
-    /// A host sent its tasks in full, as it does on every connection.
-    func hostDidLoadTasks(_ host: HostClient)
+    /// An incremental update can reveal a chat, but only a full list confirms its absence.
+    func hostDidUpdateTasks(_ host: HostClient, isFullSnapshot: Bool)
     /// A host created a draft's task for its first prompt.
     func host(_ host: HostClient, didCreateTask taskID: String, from draft: TaskDraft)
     /// A host couldn't take a prompt, which goes back to its task's composer.

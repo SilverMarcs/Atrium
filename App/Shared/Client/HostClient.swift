@@ -771,7 +771,7 @@ final class HostClient: Identifiable {
             hostTasks = snapshot
             applyTaskUpdates()
             tasksDidChange(from: previous)
-            connections?.delegate?.hostDidLoadTasks(self)
+            connections?.delegate?.hostDidUpdateTasks(self, isFullSnapshot: true)
         case .tasksChanged(let delta):
             guard var snapshot = hostTasks else { return }
             let previous = snapshot
@@ -779,6 +779,7 @@ final class HostClient: Identifiable {
             hostTasks = snapshot
             applyTaskUpdates(delta)
             tasksDidChange(from: previous)
+            connections?.delegate?.hostDidUpdateTasks(self, isFullSnapshot: false)
         case .transcript(let taskID, let messages):
             applyLegacyTranscript(messages, in: taskID)
         case .transcriptChanged(let taskID, let delta):
