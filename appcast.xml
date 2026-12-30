@@ -6,6 +6,26 @@
         <description>Diffs updates</description>
         <language>en</language>
         <item>
+            <title>Version 2.0.0</title>
+            <pubDate>Wed, 30 Dec 2026 11:40:08 +0000</pubDate>
+            <sparkle:version>2004</sparkle:version>
+            <sparkle:shortVersionString>2.0.0</sparkle:shortVersionString>
+            <sparkle:minimumSystemVersion>26.0</sparkle:minimumSystemVersion>
+            <description><![CDATA[<ul>
+<li>Set version 2.0.0</li>
+<li>Give every app the same version in an App Store release</li>
+<li>Size prompt previews by rendered lines on Mac and iOS</li>
+<li>Open listed chats immediately from iOS notifications</li>
+<li>Fade live activity around follow-up prompts on iOS</li>
+<li>Show dictation states with a microphone in the composer and task list</li>
+</ul>]]></description>
+            <enclosure
+                url="https://github.com/SilverMarcs/Diffs/releases/download/v2.0.0/Diffs.dmg"
+                length="20090722"
+                type="application/x-apple-diskimage"
+                sparkle:edSignature="C+VOvDhxIgxHR6YpsixikqPioGNPkRIQ5/pVaC5WrUfPCxiGp/9wggVXOhZxrWQuB4rRJZDQKiPDORs/5nbKDw==" />
+        </item>
+        <item>
             <title>Version 1.5.3</title>
             <pubDate>Wed, 30 Dec 2026 02:38:44 +0000</pubDate>
             <sparkle:version>2003</sparkle:version>
@@ -2120,6 +2140,6 @@
     </channel>
 </rss>
 <!-- sparkle-signatures:
-edSignature: NGg6CN/rBiGZ/CazSkDDXjDTMZ6H+rhJZK5xu2i9iIP+xK40g1gHJJAOwz2d+jTxTdceRyqdZYZDsHN+9CRZAQ==
-length: 121397
+edSignature: aqUtWzl3D08nrWv2Zzo3RXdcHLQIkZ41/xlBzUv+pVeVq1DWsR9E/T96sgSSFYlPhxB8M6qY18E+yd673B2iCQ==
+length: 122489
 -->
