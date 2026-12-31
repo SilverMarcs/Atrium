@@ -72,8 +72,12 @@ private struct DictationSymbol: View {
     // during keyboard movement. Scale the same glyph with the composer instead.
     #if os(macOS)
     private let inlineScale: CGFloat = 13.0 / 18
+    private let expandedScale: CGFloat = 1
     #else
     private let inlineScale: CGFloat = 18.0 / 23
+    /// A touch under full size, so the microphone sits level with the
+    /// expanded row's other controls.
+    private let expandedScale: CGFloat = 0.95
     #endif
 
     var body: some View {
@@ -95,7 +99,7 @@ private struct DictationSymbol: View {
                     }
                 }
                 .font(.body.weight(.medium))
-                .scaleEffect(isExpanded ? 1 : inlineScale)
+                .scaleEffect(isExpanded ? expandedScale : inlineScale)
             case .retry:
                 Image(systemName: "arrow.clockwise")
             }
