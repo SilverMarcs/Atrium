@@ -80,11 +80,11 @@ struct TaskService {
     /// Sends a prompt to the task's agent, or with `queueID`, queues it while the
     /// agent works. A prompt from another session's agent goes through the
     /// orchestrator, which reports the turn back to that session.
-    func prompt(_ text: String, images: [Data], toTask id: String, queueID: UUID? = nil, from caller: String? = nil) async -> HostReply {
+    func prompt(_ text: String, images: [Data], toTask id: String, queueID: UUID? = nil, from caller: String? = nil, ceiling: PermissionMode? = nil) async -> HostReply {
         if let caller {
-            return await orchestrator.delegate(text, images: images, to: id, from: caller, queueID: queueID, using: self)
+            return await orchestrator.delegate(text, images: images, to: id, from: caller, queueID: queueID, ceiling: ceiling, using: self)
         }
-        return await send(text, images: images, toTask: id, queueID: queueID)
+        return await send(text, images: images, toTask: id, queueID: queueID, ceiling: ceiling)
     }
 
     /// Stops the task's turn, and everything working for it. The prompt queued
@@ -111,13 +111,13 @@ struct TaskService {
     }
 
     /// Sends a prompt as its sender wrote it, or queues it; `prompt` decides who sends.
-    func send(_ text: String, images: [Data], toTask id: String, queueID: UUID? = nil) async -> HostReply {
+    func send(_ text: String, images: [Data], toTask id: String, queueID: UUID? = nil, ceiling: PermissionMode? = nil) async -> HostReply {
         guard let thread = integrations.thread(id) else { return .failed(message: "This task no longer exists.") }
         if let queueID, thread.status.isWorking {
             if queue.entries[id]?.requiresReview == true {
                 return .failed(message: "Check the previous message’s delivery before queuing another.")
             }
-            guard queue.add(text, images: images, to: id, as: queueID) else {
+            guard queue.add(text, images: images, to: id, as: queueID, ceiling: ceiling) else {
                 return .failed(message: "Another session’s message is waiting for this turn to end. Send yours once it has gone.")
             }
             integrations.resurface(thread)

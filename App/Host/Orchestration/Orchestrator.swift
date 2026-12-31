@@ -123,7 +123,7 @@ final class Orchestrator {
     /// With `queueID`, a prompt to a session that's working waits for its turn
     /// to end, and is relayed then.
     func delegate(
-        _ text: String, images: [Data], to id: String, from callerID: String, queueID: UUID? = nil, using tasks: TaskService
+        _ text: String, images: [Data], to id: String, from callerID: String, queueID: UUID? = nil, ceiling: PermissionMode? = nil, using tasks: TaskService
     ) async -> HostReply {
         guard self.integrations.thread(id) != nil, let caller = self.integrations.thread(callerID) else { return .failed(message: "That session no longer exists.") }
         guard id != callerID, !requesters(of: callerID).contains(id) else {
@@ -143,7 +143,7 @@ final class Orchestrator {
             if tasks.queue.entries[id]?.requiresReview == true {
                 return .failed(message: "Check delivery of the previous message before queuing another.")
             }
-            guard tasks.queue.add(text, images: images, to: id, as: queueID, from: callerID) else {
+            guard tasks.queue.add(text, images: images, to: id, as: queueID, from: callerID, ceiling: ceiling) else {
                 return .failed(message: """
                     That session already has a message from someone else waiting for its turn to end. Set `steer` to true to \
                     join its current turn instead, or send yours once that message has gone.

@@ -19,6 +19,8 @@ final class PromptQueue {
         /// The session whose agent queued it, which gets its turn's result;
         /// nil for the user's own.
         var requester: String?
+        /// Paired tools also have a permission ceiling, even without a local requester.
+        var ceiling: PermissionMode?
         /// Also saved while dispatching. A crash after a write must never
         /// turn an unacknowledged prompt into an automatic retry.
         var requiresReview: Bool?
@@ -64,13 +66,13 @@ final class PromptQueue {
     /// Queues a prompt for the task, added to any prompt already waiting
     /// from the same sender. One that starts waiting takes `id`.
     /// - Returns: False if the previous message is held, in flight or belongs to another sender.
-    func add(_ text: String, images: [Data], to taskID: String, as id: UUID, from requester: String? = nil) -> Bool {
+    func add(_ text: String, images: [Data], to taskID: String, as id: UUID, from requester: String? = nil, ceiling: PermissionMode? = nil) -> Bool {
         guard let waiting = entries[taskID] else {
             entries[taskID] = Entry(
-                id: id, text: text, images: images, previews: images.compactMap(TranscriptImage.thumbnail), requester: requester)
+                id: id, text: text, images: images, previews: images.compactMap(TranscriptImage.thumbnail), requester: requester, ceiling: ceiling)
             return true
         }
-        guard waiting.requiresReview != true, waiting.requester == requester else { return false }
+        guard waiting.requiresReview != true, waiting.requester == requester, waiting.ceiling == ceiling else { return false }
         entries[taskID]?.add(text, images: images)
         return true
     }
@@ -86,7 +88,7 @@ final class PromptQueue {
     func putBack(_ entry: Entry, to taskID: String) {
         var restored = entry
         if let queued = entries[taskID] {
-            guard queued.requester == entry.requester else { return }
+            guard queued.requester == entry.requester, queued.ceiling == entry.ceiling else { return }
             restored.add(queued.text, images: queued.images)
         }
         entries[taskID] = restored

@@ -28,6 +28,8 @@ nonisolated struct WireTask: Codable, Sendable, Hashable, Identifiable {
     var isFastMode: Bool?
     /// How freely the agent acts without asking, when known.
     var permissionMode: PermissionMode?
+    /// Requested but not yet confirmed by Claude.
+    var pendingPermissionMode: PermissionMode?
     /// Modes the chat can switch to only by restarting it, which ends a running turn.
     var permissionModesNeedingRestart: [PermissionMode]?
     /// How much of its model's context the conversation uses, when its provider says.
@@ -68,6 +70,7 @@ nonisolated struct WireTask: Codable, Sendable, Hashable, Identifiable {
         reasoningEffort: String? = nil,
         isFastMode: Bool? = nil,
         permissionMode: PermissionMode? = nil,
+        pendingPermissionMode: PermissionMode? = nil,
         permissionModesNeedingRestart: [PermissionMode]? = nil,
         contextUsage: WireContextUsage? = nil,
         interactions: [AgentInteraction] = [],
@@ -96,6 +99,7 @@ nonisolated struct WireTask: Codable, Sendable, Hashable, Identifiable {
         self.reasoningEffort = reasoningEffort
         self.isFastMode = isFastMode
         self.permissionMode = permissionMode
+        self.pendingPermissionMode = pendingPermissionMode
         self.permissionModesNeedingRestart = permissionModesNeedingRestart
         self.contextUsage = contextUsage
         self.interactions = interactions
@@ -127,6 +131,7 @@ nonisolated struct WireTask: Codable, Sendable, Hashable, Identifiable {
         reasoningEffort = container.lenient(.reasoningEffort, or: nil)
         isFastMode = container.lenient(.isFastMode, or: nil)
         permissionMode = container.lenient(.permissionMode, or: nil)
+        pendingPermissionMode = container.lenient(.pendingPermissionMode, or: nil)
         permissionModesNeedingRestart = container.lenient(.permissionModesNeedingRestart, or: nil)
         contextUsage = container.lenient(.contextUsage, or: nil)
         interactions = container.lenient(.interactions, or: [])

@@ -6,6 +6,7 @@ import Foundation
 @MainActor
 final class ClaudeDaemonClient {
     private let directory: URL
+    private var optionsBeforeRestart: [String: [String]] = [:]
 
     init(configDirectory: URL) { directory = configDirectory }
 
@@ -36,7 +37,8 @@ final class ClaudeDaemonClient {
 
     /// The command-line options a job was launched with, which Claude saves to restart it.
     func launchOptions(jobID: String) throws -> [String] {
-        try jobState(jobID: jobID)["respawnFlags"] as? [String] ?? []
+        if let original = optionsBeforeRestart[jobID] { return original }
+        return try jobState(jobID: jobID)["respawnFlags"] as? [String] ?? []
     }
 
     /// Whether the job is between turns with only shells and watches still running,
@@ -57,11 +59,30 @@ final class ClaudeDaemonClient {
         return needs
     }
 
-    /// Changes the options Claude restarts a job with, which `claude respawn` applies.
-    func setLaunchOptions(_ options: [String], jobID: String) throws {
+    /// Claude reads the next worker's flags from the current job file.
+    /// Don't report them as active until the new worker has started.
+    func withLaunchOptions(_ options: [String], jobID: String, replacing pid: Int32, restart: () async throws -> Void) async throws {
+        guard optionsBeforeRestart[jobID] == nil else {
+            throw IntegrationError(message: "Claude is already restarting this chat.")
+        }
         var state = try jobState(jobID: jobID)
+        let original = state["respawnFlags"]
+        optionsBeforeRestart[jobID] = original as? [String] ?? []
+        defer { optionsBeforeRestart[jobID] = nil }
         state["respawnFlags"] = options
         try JSONSerialization.data(withJSONObject: state).write(to: stateFile(jobID: jobID), options: .atomic)
+        do {
+            try await restart()
+        } catch {
+            // Only roll back if the old worker is still running.
+            guard kill(pid, 0) == 0 else { throw error }
+            var latest = try jobState(jobID: jobID)
+            if latest["respawnFlags"] as? [String] == options {
+                latest["respawnFlags"] = original
+                try JSONSerialization.data(withJSONObject: latest).write(to: stateFile(jobID: jobID), options: .atomic)
+            }
+            throw error
+        }
     }
 
     /// Claude's saved record of a job.
@@ -98,22 +119,33 @@ final class ClaudeDaemonClient {
     }
 
     func interrupt(jobID: String) async throws {
-        try await press([0x1b], jobID: jobID)
+        _ = try await press([0x1b], jobID: jobID) { true }
+    }
+
+    /// Shift+Tab has a different meaning while a dialog owns the terminal.
+    func canCyclePermissionMode(jobID: String) throws -> Bool {
+        let state = try jobState(jobID: jobID)
+        return state["tempo"] as? String != "blocked" && state["state"] as? String != "blocked"
     }
 
     /// Moves the session to its next permission mode, as Shift+Tab does in its terminal.
-    func cyclePermissionMode(jobID: String) async throws {
-        try await press([0x1b, 0x5b, 0x5a], jobID: jobID)
+    func cyclePermissionMode(jobID: String, ifRequested: () -> Bool) async throws -> Bool {
+        try await press([0x1b, 0x5b, 0x5a], jobID: jobID) {
+            try ifRequested() && canCyclePermissionMode(jobID: jobID)
+        }
     }
 
-    private func press(_ keys: [UInt8], jobID: String) async throws {
+    private func press(_ keys: [UInt8], jobID: String, when ready: () throws -> Bool) async throws -> Bool {
         let connection = UnixJSONConnection()
         defer { connection.close() }
         let data = try await connection.request(path: socketPath, data: request("attach", jobID: jobID, values: ["cols": 120, "rows": 40]), rawAfterFirstLine: true)
         try validate(data)
         // The attach channel accepts raw terminal input after its JSON handshake.
         // This does not launch a terminal process or render a terminal view.
+        // A prompt may have taken focus during the attach handshake.
+        guard try ready() else { return false }
         try await connection.sendRaw(Data(keys))
+        return true
     }
 
     private func validate(_ data: Data) throws {

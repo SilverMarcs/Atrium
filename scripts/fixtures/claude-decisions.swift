@@ -84,11 +84,11 @@ struct ClaudeDecisionTests {
         try await waitUntil { !client.isRunning }
         precondition(client.terminationStatus != 0 && output.fileHandleForReading.readDataToEndOfFile().isEmpty)
         precondition(received.count == 3)
-        try checkSavedPrompt()
+        try await checkSavedPrompt()
         print("Claude decision reconnect and saved dialog checks passed")
     }
 
-    static func checkSavedPrompt() throws {
+    static func checkSavedPrompt() async throws {
         let directory = HostStorage.directory.appending(path: "jobs/1234abcd")
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
         let daemon = ClaudeDaemonClient(configDirectory: HostStorage.directory)
@@ -105,19 +105,47 @@ struct ClaudeDecisionTests {
         }
         // A relaunch has no turn-start event and the dialog may be the worker's only activity.
         try Data(#"{"state":"working","tempo":"blocked","needs":"approve Bash","inFlight":{"tasks":0}}"#.utf8).write(to: file)
+        let canCycleWithPrompt = try daemon.canCyclePermissionMode(jobID: "1234abcd")
+        precondition(!canCycleWithPrompt)
         let waiting = try listing("blocked", status: "waiting", waitingFor: "permission prompt")
-        precondition(waiting.terminalPrompt == "approve Bash" && !waiting.canRestartForHooks)
+        precondition(waiting.terminalPrompt == "approve Bash" && !waiting.canRestart)
         let stopped = try listing("stopped")
-        precondition(stopped.terminalPrompt == nil && !stopped.canRestartForHooks)
+        precondition(stopped.terminalPrompt == nil && !stopped.canRestart)
         let idle = try listing("working", status: "idle")
-        precondition(idle.terminalPrompt == nil && idle.canRestartForHooks)
+        precondition(idle.terminalPrompt == nil && idle.canRestart)
+        try Data(#"{"state":"working","tempo":"active"}"#.utf8).write(to: file)
+        let canCycleWhileWorking = try daemon.canCyclePermissionMode(jobID: "1234abcd")
+        precondition(canCycleWhileWorking)
         let busy = try listing("working", status: "busy")
-        precondition(!busy.canRestartForHooks)
+        precondition(!busy.canRestart)
         try Data(#"{"state":"blocked","tempo":"blocked","needs":"login required"}"#.utf8).write(to: file)
         let login = try listing("blocked")
         precondition(login.terminalPrompt == nil)
         let both = try listing("blocked", status: "waiting", waitingFor: "permission prompt")
         precondition(both.terminalPrompt == "permission prompt")
+
+        // The chat looks done but a surviving shell still belongs to the worker.
+        try Data(#"{"state":"done","tempo":"idle","inFlight":{"kinds":["local_bash"]}}"#.utf8).write(to: file)
+        let shells = try listing("done", status: "busy")
+        precondition(shells.shownStatus == .done && !shells.canRestart)
+
+        // Staged respawn flags must never claim a failed switch succeeded.
+        let original = ["--permission-mode", "default"]
+        let updated = ["--permission-mode", "bypassPermissions"]
+        try JSONSerialization.data(withJSONObject: ["respawnFlags": original]).write(to: file)
+        do {
+            try await daemon.withLaunchOptions(updated, jobID: "1234abcd", replacing: getpid()) {
+                let reported = try daemon.launchOptions(jobID: "1234abcd")
+                precondition(reported == original)
+                throw CancellationError()
+            }
+            preconditionFailure("Expected failed restart")
+        } catch is CancellationError {}
+        let restored = try daemon.launchOptions(jobID: "1234abcd")
+        precondition(restored == original)
+        try await daemon.withLaunchOptions(updated, jobID: "1234abcd", replacing: getpid()) {}
+        let confirmed = try daemon.launchOptions(jobID: "1234abcd")
+        precondition(confirmed == updated)
     }
 
     static func waitUntil(_ ready: () -> Bool) async throws {

@@ -21,6 +21,7 @@ nonisolated struct SessionJSON: Encodable {
     var fastMode: Bool?
     /// How freely its agent acts without asking: supervised, acceptEdits, auto or fullAccess.
     var permissionMode: String?
+    var pendingPermissionMode: String?
     /// The prompt waiting for the agent's turn to end.
     var queuedPrompt: String?
     var queuedPromptRequiresReview: Bool?
@@ -54,6 +55,7 @@ nonisolated struct SessionJSON: Encodable {
         reasoningEffort = task.reasoningEffort
         fastMode = task.isFastMode
         permissionMode = task.permissionMode?.rawValue
+        pendingPermissionMode = task.pendingPermissionMode?.rawValue
         queuedPrompt = task.queuedPrompt?.text
         queuedPromptRequiresReview = task.queuedPrompt?.requiresReview
         interactions = task.interactions.map(InteractionJSON.init)

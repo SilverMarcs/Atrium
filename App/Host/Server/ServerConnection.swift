@@ -24,6 +24,7 @@ final class ServerConnection {
     /// The session an agent on this Mac calls a tool from, which what it
     /// starts and prompts reports back to.
     var caller: String?
+    var promptCeiling: PermissionMode?
 
     var isAuthenticated: Bool { isLocal || device != nil }
 

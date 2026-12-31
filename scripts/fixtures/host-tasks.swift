@@ -25,6 +25,30 @@ enum HostTasksTests {
             precondition(store.tasks == snapshot.tasks)
             for task in snapshot.tasks { precondition(store.task(task.id) == task) }
         }
+        // A mid-turn choice is visible without changing the current turn's permissions.
+        let claude = AgentModel(id: "opus", resolvedID: "opus", name: "Opus", summary: "",
+                                reasoningEfforts: [], supportsFastMode: false, permissionModes: PermissionMode.allCases)
+        change {
+            $0.tasks[0].provider = .claude
+            $0.tasks[0].permissionMode = .supervised
+            $0.tasks[0].pendingPermissionMode = .fullAccess
+        }
+        let ceiling = PermissionMode.supervised
+        precondition(ceiling.allows(.supervised, pending: nil))
+        precondition(!ceiling.allows(.supervised, pending: .fullAccess))
+        precondition(!ceiling.allows(.fullAccess, pending: .supervised))
+        precondition(PermissionMode.fullAccess.allows(.supervised, pending: .fullAccess))
+        let encoded = try! JSONEncoder().encode(snapshot.tasks[0])
+        let restored = try! JSONDecoder().decode(WireTask.self, from: encoded)
+        let selection = restored.permissionSelection(using: [claude])
+        precondition(selection?.mode == .supervised && selection?.pendingMode == .fullAccess)
+        change {
+            $0.tasks[0].permissionMode = .fullAccess
+            $0.tasks[0].pendingPermissionMode = nil
+        }
+        let applied = store.task("chat")?.permissionSelection(using: [claude])
+        precondition(applied?.mode == .fullAccess && applied?.pendingMode == nil)
+
         let presence = observe { _ = store.contains("chat") }
         let chat = observe { _ = store.task("chat") }
         let tree = observe { _ = store.descendants(of: "chat") }

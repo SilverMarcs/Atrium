@@ -1315,7 +1315,12 @@ final class AgentIntegrationStore {
 
     func changeSettings(_ change: AgentSettingsChange, of thread: AgentThread) async throws {
         try await availableAdapter(for: thread.provider).changeSettings(change, of: thread)
-        record(change, for: thread.id)
+        // Claude may have queued the change until its turn finishes.
+        if thread.provider == .claude, case .permissionMode = change {
+            await refreshMetadata(thread.id)
+        } else {
+            record(change, for: thread.id)
+        }
     }
 
     /// Shows a settings change right away. Its adapter reports it from then on,

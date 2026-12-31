@@ -19,6 +19,11 @@ extension PermissionMode {
         return (order.firstIndex(of: self) ?? 0) > (order.firstIndex(of: other) ?? 0)
     }
 
+    /// A prompt may run either before or after a pending permission change.
+    nonisolated func allows(_ mode: PermissionMode, pending: PermissionMode?) -> Bool {
+        !mode.isBroader(than: self) && pending?.isBroader(than: self) != true
+    }
+
     /// This mode, or `ceiling` when this one is broader.
     nonisolated func capped(at ceiling: PermissionMode) -> PermissionMode {
         isBroader(than: ceiling) ? ceiling : self

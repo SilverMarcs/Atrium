@@ -174,6 +174,7 @@ final class TasksFeed: TopicFeed {
             reasoningEffort: thread.reasoningEffort,
             isFastMode: thread.isFastMode,
             permissionMode: thread.permissionMode,
+            pendingPermissionMode: thread.pendingPermissionMode,
             permissionModesNeedingRestart: thread.permissionModesNeedingRestart,
             contextUsage: thread.contextUsage?.wire,
             interactions: integrations.interactions.filter { $0.taskID == thread.id },

@@ -206,6 +206,10 @@ final class HostServer {
         }
         queue.deliver = { [weak self] entry, thread in
             guard let self else { return }
+            if let ceiling = entry.ceiling,
+               !ceiling.allows(thread.permissionMode ?? integrations.defaultPermissionMode, pending: thread.pendingPermissionMode) {
+                throw IntegrationError(message: "The chat’s permissions changed. Review the queued message before sending it.")
+            }
             let reply = await tasks.prompt(entry.text, images: entry.images, toTask: thread.id, from: entry.requester)
             if case .failed(let message) = reply { throw IntegrationError(message: message) }
             feeds[.transcript(taskID: thread.id)]?.refresh()
@@ -439,6 +443,7 @@ final class HostServer {
         let connection = ServerConnection(isLocal: false, send: { _ in })
         connection.authenticated(as: actor.device)
         connection.caller = actor.caller
+        connection.promptCeiling = actor.promptCeiling
         return await handleAuthenticated(request, from: connection)
     }
 
@@ -575,7 +580,7 @@ final class HostServer {
         case .prompt(let taskID, let text, let images, let queueID):
             // Anyone else's prompt takes the session back up, as it would once settled.
             orchestrator.cancelSettling(taskID)
-            let reply = await tasks.prompt(text, images: images, toTask: taskID, queueID: queueID, from: connection.caller)
+            let reply = await tasks.prompt(text, images: images, toTask: taskID, queueID: queueID, from: connection.caller, ceiling: connection.promptCeiling)
             publishTasks()
             feeds[.transcript(taskID: taskID)]?.refresh()
             return reply

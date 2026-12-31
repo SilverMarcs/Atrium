@@ -341,9 +341,10 @@ struct HostTools {
 
     private func sendPrompt(_ call: ToolCall) async throws -> String {
         let task = try session(try call.required("session"))
-        try checkMode(of: task, for: call)
+        let ceiling = try checkMode(of: task, for: call)
         let prompt = try call.required("prompt")
-        let actor = try actingAs(call)
+        var actor = try actingAs(call)
+        actor.promptCeiling = ceiling
         let steer = call.bool("steer") ?? false
         let reply = await perform(.prompt(taskID: task.id, text: prompt, images: [], queue: steer ? nil : UUID()), actor)
         if case .failed = reply { throw failure(reply) }
@@ -595,6 +596,7 @@ struct HostTools {
     struct Actor {
         let device: ClientDevice
         let caller: String?
+        var promptCeiling: PermissionMode?
     }
 
     private func actingAs(_ call: ToolCall, linksCaller: Bool = true) throws -> Actor {
@@ -631,12 +633,14 @@ struct HostTools {
     }
 
     /// Refuses a session that runs with broader permissions than the caller's.
-    private func checkMode(of task: WireTask, for call: ToolCall) throws {
+    @discardableResult
+    private func checkMode(of task: WireTask, for call: ToolCall) throws -> PermissionMode {
         let ceiling = try ceiling(of: call)
-        let mode = task.permissionMode ?? defaultMode()
-        guard !mode.isBroader(than: ceiling) else {
-            throw Failure("That session runs with broader permissions (\(mode.rawValue)) than yours (\(ceiling.rawValue)), so you can't hand it work.")
+        // A queued prompt can run after the permission change takes effect.
+        guard ceiling.allows(task.permissionMode ?? defaultMode(), pending: task.pendingPermissionMode) else {
+            throw Failure("That session has broader permissions than yours (\(ceiling.rawValue)), so you can't hand it work.")
         }
+        return ceiling
     }
 
     /// A side chat matches only its whole ID, as fork_session returns it.

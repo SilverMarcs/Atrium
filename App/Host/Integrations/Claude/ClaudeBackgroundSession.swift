@@ -24,8 +24,8 @@ struct ClaudeBackgroundSession: Decodable, Sendable, Equatable {
     /// Whether the job's process is still up, rather than a record Claude keeps after it exits.
     nonisolated var isRunning: Bool { pid != nil && state != "stopped" && state != "failed" }
 
-    /// Installing hooks must neither interrupt a turn nor revive a stopped worker.
-    nonisolated var canRestartForHooks: Bool { isRunning && !threadStatus.isWorking }
+    /// Restarting must neither interrupt a turn nor revive a stopped worker.
+    nonisolated var canRestart: Bool { isRunning && !threadStatus.isWorking }
 
     /// Only a live worker can be waiting for an answer. Its job file can still
     /// contain a dialog or an error from a previous turn.

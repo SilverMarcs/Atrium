@@ -59,10 +59,9 @@ final class ClaudeAgentAdapter: AgentProviderAdapter {
     /// Each model's context window as Claude reported it, and the models whose window was asked for.
     private var contextWindows: [String: Int] = [:]
     private var askedContextWindows: Set<String> = []
-    /// Permission modes chosen for sessions, shown until Claude switches to
-    /// them, which waits for a running turn to end.
+    /// Choices Claude has yet to confirm, separate from the mode in effect.
     private var pendingPermissionModes: [String: PermissionMode] = [:]
-    private var switchingPermissionModes: Set<String> = []
+    private var permissionSwitches: [String: Task<Void, Error>] = [:]
     /// The modes Claude's settings on this Mac allow, as last checked.
     private var allowedPermissionModes = PermissionMode.allCases
     /// Chats without hooks that were sent a prompt mid-turn, connected once the turn ends.
@@ -379,7 +378,16 @@ final class ClaudeAgentAdapter: AgentProviderAdapter {
             let sideChat = try sideChat(thread)
             return try sideChat.ask(text, options: sideQuestionOptions(about: sessionID, model: sideChat.thread.model))
         }
+        // Don't reconnect while a permission switch is restarting the worker.
+        if let switching = permissionSwitches[thread.sessionID] { try await switching.value }
         guard let id = try await connect(to: thread, resumeIfNeeded: true) else { throw IntegrationError(message: "Claude is not connected.") }
+        // A follow-up can arrive before the delayed Stop hook switches modes.
+        if pendingPermissionModes[thread.sessionID] != nil, !isTurnRunning(thread.sessionID) {
+            try await switchPermissionMode(of: thread.sessionID)
+            guard pendingPermissionModes[thread.sessionID] == nil else {
+                throw IntegrationError(message: "Claude is still switching permissions. Try sending again.")
+            }
+        }
         // A chat without hooks still takes the prompt; its turn shows from history once saved.
         // One without Diffs’ tools gets them too, once it isn't busy.
         let missing = try await missingLaunchOptions(jobID: id)
@@ -564,7 +572,8 @@ final class ClaudeAgentAdapter: AgentProviderAdapter {
     func changeSettings(_ change: AgentSettingsChange, of thread: AgentThread) async throws {
         guard let id = try await connect(to: thread, resumeIfNeeded: true) else { return }
         if case .permissionMode(let mode) = change {
-            pendingPermissionModes[thread.sessionID] = mode
+            let current = ClaudePermissions.launchedMode(try daemon.launchOptions(jobID: id))
+            pendingPermissionModes[thread.sessionID] = current == mode && permissionSwitches[thread.sessionID] == nil ? nil : mode
             onEvent?(.threadInvalidated(sessionID: thread.sessionID))
             return try await switchPermissionMode(of: thread.sessionID)
         }
@@ -931,12 +940,11 @@ final class ClaudeAgentAdapter: AgentProviderAdapter {
             let previous = backgroundSessions.updateValue(session, forKey: sessionID)
             reconcileTerminalPrompt(session)
             // Only a turn seen ending, as a listing can predate the turn a prompt just started.
-            if previous?.threadStatus.isWorking == true, !session.threadStatus.isWorking {
-                if let thread = awaitingHooks.removeValue(forKey: sessionID), session.isRunning {
-                    Task { _ = await connectHooks(to: thread, jobID: id) }
-                }
-                if session.isRunning { switchPermissionModeLater(of: sessionID) }
+            let turnEnded = previous?.threadStatus.isWorking == true && !session.threadStatus.isWorking
+            if turnEnded, let thread = awaitingHooks.removeValue(forKey: sessionID), session.isRunning {
+                Task { _ = await connectHooks(to: thread, jobID: id) }
             }
+            if turnEnded, session.isRunning { switchPermissionModeLater(of: sessionID) }
             guard previous != session else { continue }
             let status = conversationStatus(session.shownStatus, sessionID: sessionID)
             onEvent?(.threadUpdated(sessionID: sessionID, update: AgentThreadUpdate(status: status)))
@@ -1044,8 +1052,10 @@ final class ClaudeAgentAdapter: AgentProviderAdapter {
     /// time, or the end of the turn, can still come in.
     private func setTerminalPrompt(_ prompt: String?, sessionID: String) {
         guard let prompt else {
+            let wasWaiting = needsInput(sessionID)
             pendingTerminalPrompts.removeValue(forKey: sessionID)?.task.cancel()
             showTerminalPrompt(nil, sessionID: sessionID)
+            if wasWaiting, !needsInput(sessionID) { switchPermissionModeLater(of: sessionID) }
             return
         }
         guard pendingTerminalPrompts[sessionID]?.prompt != prompt else { return }
@@ -1182,6 +1192,7 @@ final class ClaudeAgentAdapter: AgentProviderAdapter {
                 pending.continuation.resume(throwing: CancellationError())
                 self.onEvent?(.interactionResolved(id: id))
                 self.requestStatusRefresh()
+                if !self.needsInput(sessionID) { self.switchPermissionModeLater(of: sessionID) }
             }
         }
     }
@@ -1206,7 +1217,10 @@ final class ClaudeAgentAdapter: AgentProviderAdapter {
         onEvent?(.interactionResolved(id: interactionID))
         reportStatus(.processing, sessionID: pending.sessionID)
         // A second, terminal-only dialog may have been hidden by the native one.
-        if !hasDecision(pending.sessionID) { requestStatusRefresh() }
+        if !hasDecision(pending.sessionID) {
+            requestStatusRefresh()
+            switchPermissionModeLater(of: pending.sessionID)
+        }
     }
 
     /// Nothing the turn waited for is still asked once it ends or stops. A turn that ends on
@@ -1265,7 +1279,7 @@ final class ClaudeAgentAdapter: AgentProviderAdapter {
     }
 
     private func restartWithHooks(_ thread: AgentThread, jobID: String) async throws -> Bool {
-        guard backgroundSessions[thread.sessionID]?.canRestartForHooks == true, !needsInput(thread.sessionID) else { return false }
+        guard backgroundSessions[thread.sessionID]?.canRestart == true, !needsInput(thread.sessionID) else { return false }
         var options = try daemon.launchOptions(jobID: jobID) + (try await missingLaunchOptions(jobID: jobID))
         // The chat's instructions as they are now: a job from before Diffs’
         // tools was told about the command-line client they replace.
@@ -1276,22 +1290,28 @@ final class ClaudeAgentAdapter: AgentProviderAdapter {
             options += ["--append-system-prompt", text]
         }
         if !options.contains(ClaudePermissions.allowBypassFlag) { options.append(ClaudePermissions.allowBypassFlag) }
-        try await respawn(thread.sessionID, jobID: jobID, options: options)
-        guard try await hasHooks(jobID: jobID) else { return false }
+        guard try await respawn(thread.sessionID, jobID: jobID, options: options),
+              try await hasHooks(jobID: jobID) else { return false }
         liveStatuses[thread.sessionID] = backgroundSessions[thread.sessionID]?.shownStatus
         _ = try await liveTranscript(thread.sessionID)
         onEvent?(.transcriptChanged(sessionID: thread.sessionID))
         return true
     }
 
-    /// Restarts a job with new launch options, in the same conversation. It ends a running turn.
-    private func respawn(_ sessionID: String, jobID: String, options: [String]) async throws {
-        let pid = backgroundSessions[sessionID]?.pid
+    /// A Stop hook can precede the last background task finishing. Check
+    /// the worker itself before a restart, which would terminate that work.
+    private func respawn(_ sessionID: String, jobID: String, options: [String], mode: PermissionMode? = nil) async throws -> Bool {
+        let sessions = try await Self.backgroundSessions(daemon: daemon)
+        guard let worker = sessions.first(where: { $0.id == jobID && $0.sessionID == sessionID }),
+              worker.canRestart, let pid = worker.pid, !isTurnRunning(sessionID),
+              mode == nil || pendingPermissionModes[sessionID] == mode else { return false }
         try ClaudePermissionPrompts.accept(configDirectory: configDirectory)
-        try daemon.setLaunchOptions(options, jobID: jobID)
-        _ = try await IntegrationProcess.run("claude", arguments: ["respawn", jobID])
-        if let pid { try await AgentProcessExit.wait(for: pid) }
-        backgroundSessions[sessionID] = try await runningSession(jobID: jobID)
+        try await daemon.withLaunchOptions(options, jobID: jobID, replacing: pid) {
+            _ = try await IntegrationProcess.run("claude", arguments: ["respawn", jobID])
+            try await AgentProcessExit.wait(for: pid)
+            backgroundSessions[sessionID] = try await runningSession(jobID: jobID)
+        }
+        return true
     }
 
     // MARK: - Permission modes
@@ -1301,22 +1321,37 @@ final class ClaudeAgentAdapter: AgentProviderAdapter {
         return runningTurns.contains(sessionID) || needsInput(sessionID) || status?.isWorking == true
     }
 
-    /// Switches a session to the mode chosen for it, unless a turn is running,
-    /// whose end switches it instead. Claude switches with Shift+Tab, which
-    /// steps through the modes the session can use; one launched without
-    /// leave to bypass permissions restarts bypassing them.
+    /// The queue and the Stop hook may both wake up to apply the same
+    /// choice. Wait for the existing operation before sending a follow-up.
     private func switchPermissionMode(of sessionID: String) async throws {
-        guard let mode = pendingPermissionModes[sessionID], !isTurnRunning(sessionID),
-              switchingPermissionModes.insert(sessionID).inserted else { return }
-        defer { switchingPermissionModes.remove(sessionID) }
+        if let switching = permissionSwitches[sessionID] { return try await switching.value }
+        guard pendingPermissionModes[sessionID] != nil, !needsInput(sessionID) else { return }
+        let switching = Task {
+            defer { permissionSwitches[sessionID] = nil }
+            while let mode = pendingPermissionModes[sessionID], !needsInput(sessionID) {
+                try await applyPermissionMode(mode, to: sessionID)
+                // The same choice is still pending if the worker was busy.
+                if pendingPermissionModes[sessionID] == mode { return }
+            }
+        }
+        permissionSwitches[sessionID] = switching
+        try await switching.value
+    }
+
+    /// Other changes may cycle through broader modes or restart the worker.
+    /// Only an explicit Full Access choice can switch during a turn.
+    private func applyPermissionMode(_ mode: PermissionMode, to sessionID: String) async throws {
         do {
             guard let jobID = backgroundIDs[sessionID] else { throw IntegrationError(message: "Claude is not connected.") }
             let options = try daemon.launchOptions(jobID: jobID)
-            if mode == .fullAccess, !ClaudePermissions.canBypass(options) {
-                try await respawn(sessionID, jobID: jobID, options: ClaudePermissions.options(options, launchingIn: mode))
+            let needsRestart = mode == .fullAccess && !ClaudePermissions.canBypass(options)
+            if isTurnRunning(sessionID), mode != .fullAccess || needsRestart { return }
+            if needsRestart {
+                let updated = ClaudePermissions.options(options, launchingIn: mode)
+                guard try await respawn(sessionID, jobID: jobID, options: updated, mode: mode) else { return }
                 if liveStatuses[sessionID] != nil { liveStatuses[sessionID] = backgroundSessions[sessionID]?.shownStatus }
             } else {
-                try await cyclePermissionMode(to: mode, jobID: jobID)
+                guard try await cyclePermissionMode(to: mode, sessionID: sessionID, jobID: jobID) else { return }
             }
         } catch {
             if pendingPermissionModes[sessionID] == mode { pendingPermissionModes[sessionID] = nil }
@@ -1324,12 +1359,10 @@ final class ClaudeAgentAdapter: AgentProviderAdapter {
             throw error
         }
         if pendingPermissionModes[sessionID] == mode { pendingPermissionModes[sessionID] = nil }
-        // Another mode chosen meanwhile follows.
-        else { switchPermissionModeLater(of: sessionID) }
         onEvent?(.threadInvalidated(sessionID: sessionID))
     }
 
-    /// Switches to a mode chosen during a turn once that turn has ended.
+    /// Retry once Claude has finished handling a decision or ending a turn.
     private func switchPermissionModeLater(of sessionID: String) {
         guard pendingPermissionModes[sessionID] != nil else { return }
         Task {
@@ -1341,11 +1374,15 @@ final class ClaudeAgentAdapter: AgentProviderAdapter {
     }
 
     /// Presses Shift+Tab until the job runs in the mode, as its saved options record it.
-    private func cyclePermissionMode(to mode: PermissionMode, jobID: String) async throws {
+    private func cyclePermissionMode(to mode: PermissionMode, sessionID: String, jobID: String) async throws -> Bool {
         for _ in 0..<ClaudePermissions.cycleLength {
             let options = try daemon.launchOptions(jobID: jobID)
-            guard ClaudePermissions.launchedMode(options) != mode else { return }
-            try await daemon.cyclePermissionMode(jobID: jobID)
+            if ClaudePermissions.launchedMode(options) == mode { return true }
+            // A dialog can take focus between key presses. Leave it to the user.
+            let sent = try await daemon.cyclePermissionMode(jobID: jobID) {
+                pendingPermissionModes[sessionID] == mode && !needsInput(sessionID)
+            }
+            guard sent else { return false }
             // Claude saves the mode it switched to with the job's options.
             for _ in 0..<20 where (try? daemon.launchOptions(jobID: jobID)) == options {
                 try await Task.sleep(for: .milliseconds(100))
@@ -1354,6 +1391,7 @@ final class ClaudeAgentAdapter: AgentProviderAdapter {
         guard ClaudePermissions.launchedMode(try daemon.launchOptions(jobID: jobID)) == mode else {
             throw IntegrationError(message: "Claude couldn’t switch to that permission mode.")
         }
+        return true
     }
 
     /// The files a job launches with to reach Diffs: the settings that send
@@ -1440,7 +1478,7 @@ final class ClaudeAgentAdapter: AgentProviderAdapter {
             thread.permissionMode = ClaudePermissions.launchedMode(options) ?? thread.permissionMode
             thread.permissionModesNeedingRestart = ClaudePermissions.canBypass(options) ? [] : [.fullAccess]
         }
-        if let mode = pendingPermissionModes[thread.sessionID] { thread.permissionMode = mode }
+        thread.pendingPermissionMode = pendingPermissionModes[thread.sessionID]
         if let model = thread.model, thread.contextUsage != nil {
             thread.contextUsage?.window = contextWindows[model]
             if thread.contextUsage?.window == nil { requestContextWindow(for: thread) }

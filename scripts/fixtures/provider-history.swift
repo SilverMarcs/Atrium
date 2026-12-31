@@ -117,7 +117,11 @@ enum ProviderHistoryTests {
                 socket.send(Data(#"{"method":"turn/start","params":{"threadId":"test"}}"#.utf8))
             }
         }
-        precondition(queue.add("Check", images: [], to: thread.id, as: UUID()))
+        // A paired tool has no local requester ID. Its permissions still
+        // survive a relaunch and its prompt cannot merge with a user's.
+        precondition(queue.add("Check", images: [], to: thread.id, as: UUID(), ceiling: .supervised))
+        precondition(!queue.add("Other", images: [], to: thread.id, as: UUID()))
+        precondition(!queue.add("Other", images: [], to: thread.id, as: UUID(), ceiling: .fullAccess))
         queue.observe(thread)
         for _ in 0..<100 where store.actionError == nil { try await Task.sleep(for: .milliseconds(50)) }
         precondition(store.actionError?.contains("did not confirm") == true)
@@ -127,7 +131,8 @@ enum ProviderHistoryTests {
         restored.deliver = queue.deliver
         restored.observe(thread)
         try await Task.sleep(for: .milliseconds(1200))
-        precondition(restored.take(from: thread.id)?.text == "Check")
+        let entry = restored.take(from: thread.id)
+        precondition(entry?.text == "Check" && entry?.ceiling == .supervised)
     }
 
     static func savedItems() async throws {

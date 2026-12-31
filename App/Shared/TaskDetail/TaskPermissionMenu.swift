@@ -10,10 +10,21 @@ struct TaskPermissionMenu: View {
     var isComposerRow = false
 
     var body: some View {
-        let title = selection.mode?.title ?? "Permissions"
-        let symbol = selection.mode?.symbolName ?? "shield"
+        let current = selection.mode?.title ?? "Permissions"
+        let pendingTitle = selection.pendingMode.map { mode in
+            mode == .fullAccess && !selection.needingRestart.contains(mode)
+                ? "Switching to \(mode.title)" : "\(mode.title) after this turn"
+        }
+        let title = pendingTitle.map { "\(current), \($0)" } ?? current
+        let symbol = selection.pendingMode == nil ? selection.mode?.symbolName ?? "shield" : "clock"
 
         Menu {
+            if let pendingTitle {
+                Text(pendingTitle)
+                if let current = selection.mode {
+                    Button("Cancel Change") { perform(.setPermissionMode(current)) }
+                }
+            }
             Picker("Permissions", selection: Binding(get: { selection.mode }, set: { $0.map(choose) })) {
                 ForEach(PermissionMode.allCases, id: \.self) { mode in
                     Label(mode.title, systemImage: mode.symbolName)
@@ -50,7 +61,7 @@ struct TaskPermissionMenu: View {
     }
 
     private func choose(_ mode: PermissionMode) {
-        guard mode != selection.mode else { return }
+        guard mode != selection.mode, mode != selection.pendingMode else { return }
         if selection.needingRestart.contains(mode) { restartMode = mode }
         else { perform(.setPermissionMode(mode)) }
     }

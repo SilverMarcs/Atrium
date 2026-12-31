@@ -22,6 +22,8 @@ struct AgentThread: Identifiable, Codable, Sendable, Equatable {
     var isFastMode: Bool?
     /// How freely the agent acts without asking, when the provider reports it.
     var permissionMode: PermissionMode?
+    /// Requested but not yet confirmed by Claude.
+    var pendingPermissionMode: PermissionMode?
     /// Modes the thread can switch to only by restarting its session.
     var permissionModesNeedingRestart: [PermissionMode]?
     /// For a subagent the provider runs itself, the session whose agent started
