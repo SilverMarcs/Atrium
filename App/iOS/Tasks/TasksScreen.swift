@@ -6,6 +6,7 @@ import SwiftUI
 struct TasksScreen: View {
     @Environment(\.chatSync) private var sync
     @Environment(HostDirectory.self) private var hosts
+    @Environment(\.colorScheme) private var colorScheme
     @Binding var selection: TaskRef?
     /// Whether a chat covers the list, as on iPhone from the moment one
     /// starts opening until going back starts.
@@ -162,10 +163,13 @@ struct TasksScreen: View {
 
     private var settingsButton: some View {
         let hasWarning = !hosts.overloadedHosts.isEmpty
+        // The toolbar keeps a palette's colors as first drawn, so the gear's
+        // follows the appearance from here rather than adapting by itself.
+        let gear: Color = colorScheme == .dark ? .white : .black
         return Button("Settings", systemImage: hasWarning ? "gear.badge" : "gear") {
             onShowSettings(.settings)
         }
-        .foregroundStyle(hasWarning ? Color.orange : Color.primary, .primary)
+        .foregroundStyle(hasWarning ? Color.orange : gear, gear)
         .accessibilityValue(hasWarning ? "Host overload warning" : "")
     }
 
