@@ -14,7 +14,6 @@ final class ServerConnection {
     /// one that alerts are routed by.
     var activity: ClientActivity?
     var reportsActivity: Bool { activity != nil }
-    private var sentHello: HostHello?
     private var sentTasks: WireTasksSnapshot?
     private var streams: [String: TranscriptStream] = [:]
     private var sentTranscripts: [String: [TranscriptMessage]] = [:]
@@ -35,10 +34,8 @@ final class ServerConnection {
         closeChannel = close
     }
 
-    func authenticated(as device: ClientDevice, hello: HostHello? = nil) {
+    func authenticated(as device: ClientDevice) {
         self.device = device
-        // The host may have changed since the client received its initial hello.
-        if let hello { sendHello(hello) }
     }
 
     func close() {
@@ -86,8 +83,6 @@ final class ServerConnection {
     }
 
     func sendHello(_ hello: HostHello) {
-        guard hello != sentHello else { return }
-        sentHello = hello
         send(.hello(hello))
     }
 

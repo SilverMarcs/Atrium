@@ -84,7 +84,6 @@ enum TransportTests {
         let key = Curve25519.KeyAgreement.PrivateKey()
         let link = PairingLink(hostID: "test", publicKey: key.publicKey.rawRepresentation, secret: "", hostName: "test")
         let large = Data(repeating: 11, count: HostProtocol.maxMessageBytes + 1)
-        let recording = Data(repeating: 13, count: 2 * 1024 * 1024)
         let modern = version >= HostProtocol.binaryFrameVersion
         var server: NoiseChannel<ClientFrame>?
         listener.newConnectionHandler = { connection in
@@ -94,8 +93,7 @@ enum TransportTests {
                     role: .responder(staticKey: key), prologue: PairingLink.prologue(hostID: "test"))
                 server = channel
                 channel.onReady = { [weak channel] in
-                    let hello = HostHello(hostID: "test", hostName: "test", protocolVersion: version, homeDirectory: "/",
-                                          dictation: modern ? .ready : nil)
+                    let hello = HostHello(hostID: "test", hostName: "test", protocolVersion: version, homeDirectory: "/")
                     channel?.send(ServerFrame.event(.hello(hello)))
                 }
                 channel.onMessage = { [weak channel] frame in
@@ -105,9 +103,6 @@ enum TransportTests {
                     case .authenticate:
                         precondition(!channel.binary && frame.protocolVersion == HostProtocol.version)
                         reply = .done
-                    case .transcribe(let clip):
-                        precondition(clip == recording && modern && channel.binary)
-                        reply = .transcription("Hello from the host.")
                     case .prompt(_, "test", [large], _):
                         precondition(modern && channel.binary)
                         reply = .done
@@ -152,11 +147,9 @@ enum TransportTests {
         let client = RemoteHostConnection(host: PairedHost(link: link), over: transport)
         defer { client.close(); server?.close(); listener.cancel() }
         client.onClose = { reason in fatalError(reason ?? "Disconnected") }
-        var dictation: HostDictationState?
         var events: [String] = []
         client.onEvent = { event in
             switch event {
-            case .hello(let hello): dictation = hello.dictation
             case .fileChanged(_, let path): events.append(path)
             case .transcriptUnavailable: events.append("unavailable")
             case .transcript: events.append("snapshot")
@@ -169,11 +162,6 @@ enum TransportTests {
             client.start()
         }
         guard case .done = try await client.request(.authenticate(token: "test", deviceID: UUID()), key: nil) else { fatalError() }
-        precondition(dictation == (modern ? .ready : nil))
-        if modern {
-            let result = try await client.request(.transcribe(audio: recording), key: nil)
-            guard case .transcription("Hello from the host.") = result else { fatalError("Lost dictation reply") }
-        }
         let upload = HostRequest.prompt(taskID: "t", text: "test", images: [large])
         do {
             guard case .done = try await client.request(upload, key: UUID()), modern else { fatalError() }

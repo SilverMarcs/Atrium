@@ -40,10 +40,6 @@ nonisolated enum HostRequest: Codable, Sendable {
     /// scaled down to fit `maxPixelSize`.
     case scratchpadImage(key: String, maxPixelSize: Int)
     case agentUsage(AgentProvider)
-    /// The host's own settings install or remove its optional speech model.
-    case setDictationEnabled(Bool)
-    /// One finished mono AAC recording, sent only to the dictation host.
-    case transcribe(audio: Data)
     case refreshTasks
     /// The client opened a linked pull request, so its task's PR badges need an update.
     case openedPullRequest(taskID: String)

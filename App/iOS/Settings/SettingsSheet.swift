@@ -10,6 +10,7 @@ struct SettingsSheet: View {
     let page: Page
     @Environment(\.dismiss) private var dismiss
     @Environment(HostDirectory.self) private var hosts
+    @Environment(DictationSettings.self) private var dictation
 
     var body: some View {
         NavigationStack {
@@ -33,17 +34,6 @@ struct SettingsSheet: View {
         }
     }
 
-    private func dictationStatus(_ host: HostClient) -> String {
-        guard host.isConnected else { return "Offline" }
-        switch host.hello?.dictation {
-        case .ready: return "Installed"
-        case .downloading: return "Downloading…"
-        case .removing: return "Removing…"
-        case .notInstalled: return "Not installed"
-        case nil: return "Unavailable"
-        }
-    }
-
     private var settings: some View {
         Form {
             Section {
@@ -61,24 +51,12 @@ struct SettingsSheet: View {
             }
             Section {
                 NavigationLink {
-                    Form {
-                        Section {
-                            ForEach(hosts.hosts, id: \.id) { host in
-                                LabeledContent(host.name, value: dictationStatus(host))
-                            }
-                        } footer: {
-                            if hosts.hosts.contains(where: { $0.isConnected && $0.hello?.dictation == .notInstalled }) {
-                                Text("Download TinyASR in Dictation settings on your Mac.")
-                            } else {
-                                Text("Dictation runs on the Mac hosting each chat.")
-                            }
-                        }
-                    }
-                    .contentMargins(.top, 10)
-                    .navigationTitle("Dictation")
+                    Form { DictationSettingsSection(showsHeader: false) }
+                        .contentMargins(.top, 10)
+                        .navigationTitle("Dictation")
                 } label: {
                     LabeledContent {
-                        Text(hosts.hosts.contains(where: \.canDictate) ? "On" : "Off")
+                        Text(dictation.isEnabled ? "On" : "Off")
                     } label: {
                         Label("Dictation", systemImage: "mic")
                     }

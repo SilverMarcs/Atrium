@@ -17,15 +17,7 @@ import SwiftUI
 struct ComposerBar<Accessory: View>: View {
     @Environment(TaskComposer.self) private var composer
     @Environment(PromptFlights.self) private var flights
-    @Environment(HostDirectory.self) private var hosts
-
-    private var dictationHostID: String? {
-        if let id = composer.dictation.hostID { return id }
-        // The Mac always uses its own host. A phone uses the Mac running this chat.
-        guard let host = hosts.localHost ?? item?.host, host.canDictate else { return nil }
-        return host.id
-    }
-
+    @Environment(DictationSettings.self) private var dictationSettings
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.composerCollapsedEdge) private var collapsedEdge
     private var isCollapsed: Bool { collapsedEdge != nil }
@@ -234,7 +226,7 @@ struct ComposerBar<Accessory: View>: View {
                                     .composerBarPart(.permissions)
                             }
                         }
-                        if dictationHostID != nil {
+                        if dictationSettings.isEnabled {
                             Color.clear.frame(width: 44).composerBarPart(.dictation)
                         }
                         #endif
@@ -305,8 +297,8 @@ struct ComposerBar<Accessory: View>: View {
                         }
                     }
 
-                    if let dictationHostID {
-                        ComposerDictationButton(composer: composer, isExpanded: isExpanded, hostID: dictationHostID)
+                    if dictationSettings.isEnabled {
+                        ComposerDictationButton(composer: composer, isExpanded: isExpanded)
                             .buttonStyle(.plain)
                             .composerBarPart(.dictation)
                     }

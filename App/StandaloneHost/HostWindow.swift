@@ -24,7 +24,7 @@ final class HostWindow: NSObject, NSWindowDelegate {
     private func open() {
         let connection = server.connectLocally { _ in }
         self.connection = connection
-        let content = HostSettingsView(server: server, connection: connection) { [weak self] in self?.send($0) }
+        let content = HostSettingsView(server: server) { [weak self] in self?.send($0) }
         let window = NSWindow(contentViewController: NSHostingController(rootView: content))
         window.title = StandaloneHost.name
         window.styleMask = [.titled, .closable, .miniaturizable, .resizable]
@@ -69,7 +69,6 @@ final class HostWindow: NSObject, NSWindowDelegate {
 
 private struct HostSettingsView: View {
     let server: HostServer
-    let connection: ServerConnection
     let send: (HostRequest) -> Void
 
     var body: some View {
@@ -89,9 +88,6 @@ private struct HostSettingsView: View {
                     Text("Install one and sign in to it in Terminal.")
                         .frame(maxWidth: .infinity, alignment: .leading)
                 }
-            }
-            DictationSettingsSection(state: server.dictation, connected: true) { request in
-                await server.handle(request, from: connection)
             }
             RemoteAccessSections(access: server.remoteAccess, icon: server.hostIcon, send: send)
         }

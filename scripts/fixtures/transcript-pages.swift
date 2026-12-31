@@ -118,23 +118,7 @@ enum TranscriptPageTests {
         precondition(b.apply(other.update(next, earlier: true)!, to: &second) && second == next)
     }
 
-    static func checkHelloUpdates() {
-        var received: [HostDictationState?] = []
-        let client = ServerConnection(isLocal: false, send: { event in
-            if case .hello(let hello) = event { received.append(hello.dictation) }
-        })
-        var hello = HostHello(hostID: "mac", hostName: "Mac", protocolVersion: HostProtocol.version,
-                              homeDirectory: "/", dictation: .downloading)
-        client.sendHello(hello)
-        hello.dictation = .ready
-        client.authenticated(as: ClientDevice(id: UUID(), name: "iPhone"), hello: hello)
-        precondition(received == [.downloading, .ready])
-        client.sendHello(hello)
-        precondition(received == [.downloading, .ready])
-    }
-
     static func main() throws {
-        checkHelloUpdates()
         checkUpstreamPaging()
         checkScrollPolicy()
         try checkPageBudgets()

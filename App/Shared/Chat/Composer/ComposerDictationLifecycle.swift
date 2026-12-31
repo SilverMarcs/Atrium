@@ -5,13 +5,19 @@ import SwiftUI
 /// the screen, and finishes when the chat is opened again.
 struct ComposerDictationLifecycle: ViewModifier {
     let composer: TaskComposer
-    @Environment(HostDirectory.self) private var hosts
+    @Environment(DictationSettings.self) private var settings
     #if os(macOS)
     @Environment(\.scenePhase) private var scenePhase
     #endif
 
     func body(content: Content) -> some View {
         content
+            .onChange(of: settings.isEnabled, initial: true) {
+                guard !settings.isEnabled else { return }
+                composer.dictation.cancel()
+                // Including a recording for a chat that isn't open.
+                DictationMicrophone.shared.owner?.cancel()
+            }
             #if os(macOS)
             .onChange(of: scenePhase) {
                 if scenePhase == .background { composer.dictation.cancel(keepingAudio: true) }
@@ -22,14 +28,14 @@ struct ComposerDictationLifecycle: ViewModifier {
                 get: { composer.dictation.error != nil },
                 set: { if !$0 { composer.dictation.error = nil } }
             )) {
-                if composer.dictation.canRetry, let hostID = composer.dictation.hostID {
-                    Button("Retry") { composer.toggleDictation(on: hostID, in: hosts.connections) }
+                if composer.dictation.canRetry {
+                    Button("Retry") { composer.toggleDictation(using: settings) }
                     Button("Cancel", role: .cancel) {}
                 } else {
                     Button("OK") {}
                 }
             } message: {
-                if let error = composer.dictation.error {
+                if !composer.dictation.canRetry, let error = composer.dictation.error {
                     Text(error)
                 }
             }

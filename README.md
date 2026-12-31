@@ -49,16 +49,6 @@ The host is a program of its own, `Diffs.app/Contents/Helpers/DiffsHost.app`, wh
 
 Turn on remote access in Settings → Remote, then scan the pairing QR code with an iPhone or paste the pairing link into Settings → Remote on another Mac.
 
-### Dictation
-
-Choose **Settings → General → Dictation → Download Model** on your Mac, or **Download Model** in the standalone Diffs Host window. The optional English TinyASR model and voice detector come from Telegram’s Hugging Face repository (35 MB download, 40 MB installed). Choose **Remove Model** to turn off dictation on that host and delete the files.
-
-The Mac uses its own host for dictation. On iPhone and iPad, the microphone appears in chats on a connected host with the model installed. **Settings → Dictation** shows each host’s status. Tap the microphone to record, then tap it again to insert the text or press Send to finish and send. Recordings stop after four minutes.
-
-The finished clip travels over XPC on the Mac or the existing end-to-end encrypted connection from a paired device, directly on the local network when available and through the relay otherwise. The host transcribes it in memory. If the connection fails, you can retry or discard the recording in the composer.
-
-Only the host targets link the universal static library in `Vendor/TinyASR`. Run `scripts/build-tinyasr.sh` to rebuild it from the pinned upstream source. Run `scripts/test-dictation.sh` to check model download, transcription and removal in an isolated directory.
-
 ## What Diffs tells agents
 
 Diffs appends a short, fixed set of instructions to every session it runs (Claude's system prompt, Codex's developer instructions, the system prompt Antigravity appends for a new conversation): showing images as Markdown pointing at files on the Mac, asking for secrets with `request_secret`, and, with Visualizations on in Settings → Integrations, pages (charts, diagrams, mockups) written to an HTML file, checked with `preview_page` and shown inline with `show_page`. The private WebKit preview returns a screenshot, height and horizontal overflow at the requested width. Agents check desktop and phone layouts before publishing. Preview assets must be embedded in the HTML. Agents revise a page by editing its file, not rewriting it; the host copies the file the first time it reads each reply that shows it (Application Support `Pages/`, dropped after 30 days), so earlier replies keep their versions. Pages that older chats wrote as fenced HTML blocks still show. Each chat keeps the instructions it was created with on every resume, relaunch and fork, so it stays in the cached prompt prefix; the switches in Settings → Integrations change new chats' instructions, take tools away from every agent at once, and give them to chats as they start or reconnect.
