@@ -39,6 +39,8 @@ final class ComposerDictation {
     private var isBusy: Bool { phase == .starting || phase == .transcribing }
     var error: String?
     private var pendingAudio: Data?
+    /// Retries stay on the Mac this recording started with, even after switching chats.
+    private(set) var hostID: String?
     /// Send waits only while dictation is recording or processing.
     var isActive: Bool { phase != .idle }
     var canRetry: Bool { pendingAudio != nil && !isActive }
@@ -67,13 +69,15 @@ final class ComposerDictation {
     }
 
     func toggle(
-        provider: OpenAITranscriber,
+        hostID: String,
+        connections: HostConnections,
         feedback: @escaping @MainActor (ComposerFeedback.Kind) -> Void,
         append: @escaping @MainActor (String) -> Void
     ) {
         guard !isBusy else { return }
         error = nil
         if isRecording || canRetry {
+            guard let hostID = self.hostID else { return }
             let url = recorder?.url
             if isRecording {
                 // A quick second tap can leave an M4A with only a header.
@@ -92,7 +96,10 @@ final class ComposerDictation {
             operation = Task {
                 defer {
                     // A cancelled task may finish after another recording starts.
-                    if !Task.isCancelled { phase = .idle }
+                    if !Task.isCancelled {
+                        phase = .idle
+                        if pendingAudio == nil { self.hostID = nil }
+                    }
                     hold.end()
                 }
                 do {
@@ -107,7 +114,9 @@ final class ComposerDictation {
                         return
                     }
                     pendingAudio = audio
-                    let text = try await provider.transcribe(audio: audio)
+                    // Pairing the same Mac again replaces its client.
+                    guard let host = connections.host(hostID) else { throw HostClientError.notConnected }
+                    let text = try await host.transcribe(audio: audio)
                         .trimmingCharacters(in: .whitespacesAndNewlines)
                     try Task.checkCancellation()
                     guard !text.isEmpty else {
@@ -123,9 +132,10 @@ final class ComposerDictation {
             }
         } else {
             sessionID = UUID()
+            self.hostID = hostID
             takeMicrophone()
             finishRecording = { [weak self] in
-                self?.toggle(provider: provider, feedback: feedback, append: append)
+                self?.toggle(hostID: hostID, connections: connections, feedback: feedback, append: append)
             }
             phase = .starting
             operation = Task {
@@ -208,6 +218,7 @@ final class ComposerDictation {
 
     func cancel(keepingAudio: Bool = false) {
         if !keepingAudio { pendingAudio = nil }
+        if pendingAudio == nil { hostID = nil }
         error = nil
         sessionID = UUID()
         finishRecording = nil

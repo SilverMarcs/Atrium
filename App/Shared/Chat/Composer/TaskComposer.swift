@@ -142,9 +142,9 @@ final class TaskComposer {
     }
 
     /// Starts recording, or stops and inserts its transcript at the editor's selection.
-    func toggleDictation(using settings: DictationSettings) {
-        guard !isSubmittingDictation, settings.isEnabled else { return }
-        dictation.toggle(provider: OpenAITranscriber(apiKey: settings.apiKey), feedback: { [weak self] kind in
+    func toggleDictation(on hostID: String, in connections: HostConnections) {
+        guard !isSubmittingDictation else { return }
+        dictation.toggle(hostID: hostID, connections: connections, feedback: { [weak self] kind in
             self?.provideFeedback(kind)
         }) { [weak self] text in
             guard let self else { return }

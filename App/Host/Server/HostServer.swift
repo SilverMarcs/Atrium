@@ -29,6 +29,10 @@ final class HostServer {
     private(set) var connectedDevices: [ClientDevice] = []
     private let pairing = Pairing()
     private let ledger = RequestLedger()
+    private let transcriber = HostTranscriber()
+    private(set) var dictation: HostDictationState = DictationModel.isInstalled ? .ready : .notInstalled {
+        didSet { broadcastHello() }
+    }
 
     /// Reachable through the relay from any network. Keeps the Mac awake while on.
     var isRemoteAccessEnabled: Bool {
@@ -44,7 +48,7 @@ final class HostServer {
         didSet {
             guard customHostName != oldValue else { return }
             UserDefaults.standard.set(customHostName, forKey: Self.customHostNameKey)
-            hostIdentityDidChange()
+            broadcastHello()
             localListener.updateName(hostName)
         }
     }
@@ -54,7 +58,7 @@ final class HostServer {
         didSet {
             guard hostIcon != oldValue else { return }
             UserDefaults.standard.set(hostIcon.rawValue, forKey: Self.hostIconKey)
-            hostIdentityDidChange()
+            broadcastHello()
         }
     }
 
@@ -78,7 +82,8 @@ final class HostServer {
             hostName: hostName,
             hostIcon: hostIcon,
             protocolVersion: HostProtocol.version,
-            homeDirectory: homeDirectory
+            homeDirectory: homeDirectory,
+            dictation: dictation
         )
     }
 
@@ -381,7 +386,7 @@ final class HostServer {
             NotificationRouting.shared.remove(connectionID: other.id)
             other.close()
         }
-        connection.authenticated(as: device)
+        connection.authenticated(as: device, hello: hello)
         updateConnectedDevices()
     }
 
@@ -390,8 +395,8 @@ final class HostServer {
         connectedDevices = connections.values.compactMap(\.device).filter { seen.insert($0.id).inserted }
     }
 
-    /// Broadcasts this host's updated name and icon to every connected client.
-    private func hostIdentityDidChange() {
+    /// Broadcasts this host's updated details to every connected client.
+    private func broadcastHello() {
         let hello = self.hello
         for connection in connections.values where connection.isAuthenticated {
             connection.sendHello(hello)
@@ -467,6 +472,24 @@ final class HostServer {
             guard let device = connection.device, device.kind == .agent else { return .hostOnly }
             let access = pairing.devices.first { $0.id == device.id }?.access ?? .readOnly
             return .mcp(message: await tools.handle(message, as: .paired(device, access)) ?? Data())
+        case .setDictationEnabled(let enabled):
+            guard connection.isLocal else { return .hostOnly }
+            guard dictation == (enabled ? .notInstalled : .ready) else { return .done }
+            dictation = enabled ? .downloading : .removing
+            defer { dictation = DictationModel.isInstalled ? .ready : .notInstalled }
+            do {
+                if enabled { try await DictationModel.install() }
+                else { try await DictationModel.remove() }
+                return .done
+            } catch {
+                return .failed(message: error.localizedDescription)
+            }
+        case .transcribe(let audio):
+            guard dictation == .ready else {
+                return .failed(message: "Download the dictation model on this Mac first.")
+            }
+            do { return .transcription(try await transcriber.transcribe(audio)) }
+            catch { return .failed(message: error.localizedDescription) }
         case .unsupported:
             return .unsupported
         case .activity(let activity):
@@ -941,7 +964,7 @@ private extension HostRequest {
              .compose, .prompt, .interrupt, .page, .image, .mediaRange, .promptImage: true
         case .pair, .authenticate, .activity, .registerPush, .subscribe, .unsubscribe, .earlierTranscript, .icon, .scratchpadImage,
              .agentUsage, .refreshTasks, .pullRequest, .addWorkspace, .workspace, .command, .git, .files, .setRemoteAccess,
-             .setHostName, .setHostIcon, .forgetDevice, .unsupported: false
+             .setHostName, .setHostIcon, .forgetDevice, .setDictationEnabled, .transcribe, .unsupported: false
         }
     }
 }

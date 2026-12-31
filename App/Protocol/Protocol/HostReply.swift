@@ -2,6 +2,7 @@ import Foundation
 
 nonisolated enum HostReply: Codable, Sendable {
     case done
+    case transcription(String)
     /// Canonical retained history and the original prompt attachments, ready to resend.
     case rewound(messages: [TranscriptMessage], images: [Data])
     /// The retained history has already reached this client's paged feed.

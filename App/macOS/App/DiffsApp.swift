@@ -7,14 +7,12 @@ struct DiffsApp: App {
     #if !APP_STORE
     @State private var updater = UpdaterManager(delegate: AppUpdateDelegate())
     #endif
-    @State private var dictationSettings = DictationSettings()
 
     var body: some Scene {
         Window("Diffs", id: "diffs") {
             ContentView()
                 .environment(app)
                 .environment(app.hosts)
-                .environment(dictationSettings)
                 #if !APP_STORE
                 .environment(updater)
                 #endif
@@ -45,7 +43,6 @@ struct DiffsApp: App {
                 .environment(updater)
                 #endif
                 .environment(app)
-                .environment(dictationSettings)
         }
         .defaultSize(width: 760, height: 580)
     }

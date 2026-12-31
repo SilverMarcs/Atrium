@@ -54,7 +54,7 @@ struct RemoteAccessSections: View {
         } header: {
             Text("This Mac")
         } footer: {
-            Text("Your iPhone and other Macs running Diffs connect to this Mac with end-to-end encryption and show its name and icon.")
+            Text("Connections to this Mac are end-to-end encrypted.")
                 .frame(maxWidth: .infinity, alignment: .leading)
         }
         .sectionActions {

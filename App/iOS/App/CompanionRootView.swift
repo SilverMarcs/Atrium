@@ -3,7 +3,6 @@ import SwiftUI
 struct CompanionRootView: View {
     @Environment(HostDirectory.self) private var hosts
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
-    @State private var dictationSettings = DictationSettings()
     @State private var columnVisibility: NavigationSplitViewVisibility = .automatic
     @State private var selectedTask: TaskRef?
     /// The task the detail column keeps showing once going back on iPhone has
@@ -52,7 +51,6 @@ struct CompanionRootView: View {
             }
         }
         .modifier(ChatSyncStatus(hosts: hosts, chat: openChat, showsList: showsList || openChat == nil))
-        .environment(dictationSettings)
         .onChange(of: followedChats, initial: true) { _, chats in
             transcript.follow(chats, in: hosts)
         }
@@ -85,7 +83,6 @@ struct CompanionRootView: View {
         }
         .sheet(item: $settingsPage) { page in
             SettingsSheet(page: page)
-                .environment(dictationSettings)
         }
         .alert(
             "Couldn’t Complete Action",

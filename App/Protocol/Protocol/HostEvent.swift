@@ -2,7 +2,7 @@ import Foundation
 
 nonisolated enum HostEvent: Codable, Sendable {
     /// Who this host is: sent first on every connection, and again whenever its
-    /// name or icon changes.
+    /// name, icon or dictation availability changes.
     case hello(HostHello)
     case tasks(WireTasksSnapshot)
     case tasksChanged(WireTasksDelta)
@@ -26,6 +26,10 @@ nonisolated enum HostEvent: Codable, Sendable {
     case unknown
 }
 
+nonisolated enum HostDictationState: String, Codable, Sendable {
+    case notInstalled, downloading, ready, removing
+}
+
 /// Who a host is. Clients that are older than the host's protocol can tell
 /// their user to update instead of failing quietly.
 nonisolated struct HostHello: Codable, Sendable, Equatable {
@@ -33,6 +37,7 @@ nonisolated struct HostHello: Codable, Sendable, Equatable {
     var hostName: String
     var hostIcon: HostIcon
     var protocolVersion: Int
+    var dictation: HostDictationState?
     /// The host's home folder, which paths are abbreviated against for display.
     var homeDirectory: String
 
@@ -41,13 +46,15 @@ nonisolated struct HostHello: Codable, Sendable, Equatable {
         hostName: String,
         hostIcon: HostIcon = .default,
         protocolVersion: Int,
-        homeDirectory: String
+        homeDirectory: String,
+        dictation: HostDictationState? = nil
     ) {
         self.hostID = hostID
         self.hostName = hostName
         self.hostIcon = hostIcon
         self.protocolVersion = protocolVersion
         self.homeDirectory = homeDirectory
+        self.dictation = dictation
     }
 
     init(from decoder: any Decoder) throws {
@@ -56,6 +63,7 @@ nonisolated struct HostHello: Codable, Sendable, Equatable {
         hostName = try container.decode(String.self, forKey: .hostName)
         hostIcon = (try? container.decodeIfPresent(HostIcon.self, forKey: .hostIcon)) ?? .default
         protocolVersion = try container.decode(Int.self, forKey: .protocolVersion)
+        dictation = try? container.decode(HostDictationState.self, forKey: .dictation)
         homeDirectory = try container.decode(String.self, forKey: .homeDirectory)
     }
 }

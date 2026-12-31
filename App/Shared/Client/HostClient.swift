@@ -174,6 +174,7 @@ final class HostClient: Identifiable {
     var name: String { hello?.hostName ?? pairedHost?.hostName ?? localName }
     var icon: HostIcon { hello?.hostIcon ?? pairedHost?.hostIcon ?? localIcon }
     var isConnected: Bool { state == .connected }
+    var canDictate: Bool { isConnected && hello?.dictation == .ready }
     /// Whether the relay is holding a connection until the host comes online.
     private var isWaitingForHost: Bool {
         if case .offline = state { connection != nil } else { false }
@@ -690,6 +691,15 @@ final class HostClient: Identifiable {
         }
     }
 
+    /// Like other media, a clip can be in flight when a direct connection
+    /// replaces the relay. Retry once without caching the audio or transcript.
+    func transcribe(audio: Data) async throws -> String {
+        guard case .transcription(let text) = try await requestMedia(.transcribe(audio: audio)) else {
+            throw HostClientError.unexpectedReply
+        }
+        return text
+    }
+
     /// Part of an original media file an agent showed in a task's transcript,
     /// by the path it wrote, for streaming it. Never cached.
     func mediaRange(taskID: String, path: String, offset: Int64, length: Int) async throws -> MediaRange {
@@ -731,6 +741,7 @@ final class HostClient: Identifiable {
             return try await self.request(request)
         } catch HostClientError.notConnected, HostClientError.disconnected {
             await waitUntilConnected(seconds: 20)
+            try Task.checkCancellation()
             return try await self.request(request)
         }
     }

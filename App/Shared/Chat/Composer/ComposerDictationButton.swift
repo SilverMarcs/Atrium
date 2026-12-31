@@ -1,10 +1,11 @@
 import SwiftUI
 
-/// Dictates into the composer once an OpenAI key is saved in Settings.
+/// Start, finish or retry dictation on one Mac.
 struct ComposerDictationButton: View {
     let composer: TaskComposer
     let isExpanded: Bool
-    @Environment(DictationSettings.self) private var settings
+    let hostID: String
+    @Environment(HostDirectory.self) private var hosts
 
     #if os(macOS)
     static let inlineWidth: CGFloat = 36
@@ -25,7 +26,7 @@ struct ComposerDictationButton: View {
         let state = ComposerDictationButtonState(dictation: composer.dictation, isSending: composer.isSubmittingDictation)
         let color = color(for: state)
         Button {
-            composer.toggleDictation(using: settings)
+            composer.toggleDictation(on: hostID, in: hosts.connections)
         } label: {
             // Use the field's line height so the spinner can't make a one-line composer taller.
             Text("M")

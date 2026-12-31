@@ -19,7 +19,7 @@
 	<key>CFBundleShortVersionString</key>
 	<string>$(MARKETING_VERSION)</string>
 	<key>NSMicrophoneUsageDescription</key>
-	<string>Record your voice to transcribe a prompt with OpenAI.</string>
+	<string>Record your voice to transcribe a prompt on your Diffs host Mac.</string>
 	<key>NSPhotoLibraryAddUsageDescription</key>
 	<string>Save photos and videos you choose from chats to Photos.</string>
 	<key>NSCameraUsageDescription</key>

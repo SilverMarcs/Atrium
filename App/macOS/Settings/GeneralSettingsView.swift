@@ -36,7 +36,11 @@ struct GeneralSettingsView: View {
                 DiffLayoutPicker()
             }
 
-            DictationSettingsSection()
+            if let host = app.localHost {
+                DictationSettingsSection(state: host.hello?.dictation, connected: host.isConnected) { request in
+                    try await host.request(request)
+                }
+            }
         }
         .formStyle(.grouped)
         .navigationTitle("General")
