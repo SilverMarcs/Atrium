@@ -24,18 +24,29 @@ struct ComposerDictationLifecycle: ViewModifier {
             }
             .onDisappear { composer.dictation.cancel(keepingAudio: true) }
             #endif
-            .alert(composer.dictation.canRetry ? "Couldn’t Transcribe" : "Couldn’t Dictate", isPresented: Binding(
-                get: { composer.dictation.error != nil },
-                set: { if !$0 { composer.dictation.error = nil } }
+            .dictationErrorAlert(composer.dictation) { composer.toggleDictation(using: settings) }
+    }
+}
+
+/// Explains a failed recording, and offers to try a kept one again.
+struct DictationErrorAlert: ViewModifier {
+    let dictation: ComposerDictation
+    let retry: () -> Void
+
+    func body(content: Content) -> some View {
+        content
+            .alert(dictation.canRetry ? "Couldn’t Transcribe" : "Couldn’t Dictate", isPresented: Binding(
+                get: { dictation.error != nil },
+                set: { if !$0 { dictation.error = nil } }
             )) {
-                if composer.dictation.canRetry {
-                    Button("Retry") { composer.toggleDictation(using: settings) }
+                if dictation.canRetry {
+                    Button("Retry", action: retry)
                     Button("Cancel", role: .cancel) {}
                 } else {
                     Button("OK") {}
                 }
             } message: {
-                if !composer.dictation.canRetry, let error = composer.dictation.error {
+                if !dictation.canRetry, let error = dictation.error {
                     Text(error)
                 }
             }
@@ -43,6 +54,10 @@ struct ComposerDictationLifecycle: ViewModifier {
 }
 
 extension View {
+    func dictationErrorAlert(_ dictation: ComposerDictation, retry: @escaping () -> Void) -> some View {
+        modifier(DictationErrorAlert(dictation: dictation, retry: retry))
+    }
+
     func composerDictationLifecycle(_ composer: TaskComposer) -> some View {
         modifier(ComposerDictationLifecycle(composer: composer))
     }

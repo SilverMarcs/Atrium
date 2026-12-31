@@ -13,17 +13,8 @@ struct ComposerDictationButton: View {
     static let inlineWidth: CGFloat = 44
     #endif
 
-    private func color(for state: ComposerDictationButtonState) -> Color {
-        switch state {
-        case .recording: .accentColor
-        case .retry: .orange
-        default: .secondary
-        }
-    }
-
     var body: some View {
         let state = ComposerDictationButtonState(dictation: composer.dictation, isSending: composer.isSubmittingDictation)
-        let color = color(for: state)
         Button {
             composer.toggleDictation(using: settings)
         } label: {
@@ -36,19 +27,30 @@ struct ComposerDictationButton: View {
                 .padding(.vertical, 8)
                 .contentShape(.rect)
         }
-        .foregroundStyle(color)
-        .tint(color)
-        .disabled(!state.isEnabled)
-        .accessibilityLabel(state.label)
-        .accessibilityValue(state.value)
-        .help(state == .recording ? "Finish dictation and transcribe" : state.label)
-        .contextMenu {
-            if state == .retry {
-                Button("Discard Recording", systemImage: "trash", role: .destructive) {
-                    composer.dictation.cancel()
+        .dictationControl(state) { composer.dictation.cancel() }
+    }
+}
+
+extension View {
+    /// Colors, describes and enables a dictation button for its state, and
+    /// offers to discard a recording waiting to be retried.
+    func dictationControl(_ state: ComposerDictationButtonState, isEnabled: Bool = true, discard: @escaping () -> Void) -> some View {
+        let color: Color = switch state {
+        case .recording: .accentColor
+        case .retry: .orange
+        default: .secondary
+        }
+        return foregroundStyle(color)
+            .tint(color)
+            .disabled(!isEnabled || !state.isEnabled)
+            .accessibilityLabel(state.label)
+            .accessibilityValue(state.value)
+            .help(state == .recording ? "Finish dictation and transcribe" : state.label)
+            .contextMenu {
+                if state == .retry {
+                    Button("Discard Recording", systemImage: "trash", role: .destructive, action: discard)
                 }
             }
-        }
     }
 }
 
@@ -62,7 +64,8 @@ struct RecordingMic: View {
     }
 }
 
-private struct DictationSymbol: View {
+/// The microphone, or what dictation is doing instead.
+struct DictationSymbol: View {
     let state: ComposerDictationButtonState
     let isExpanded: Bool
     @ScaledMetric(relativeTo: .body) private var size = 20

@@ -11,6 +11,7 @@ struct AgentInteractionSheet: View {
     @State private var drafts: [AgentQuestionDraft]
     @State private var isResponding = false
     @State private var error: String?
+    @State private var dictation = FieldDictation()
     #if os(iOS)
     @FocusState private var focusedQuestion: String?
     @State private var isKeyboardVisible = false
@@ -84,22 +85,25 @@ struct AgentInteractionSheet: View {
                                 .frame(maxWidth: .infinity, alignment: .leading)
                                 #endif
                         } else {
-                            TextField(
-                                draft.question.options.isEmpty ? "Your answer" : "Another answer",
-                                text: $draft.text,
-                                prompt: Text(draft.question.options.isEmpty ? "Your answer" : "Another answer"),
-                                axis: .vertical
-                            )
-                                #if os(iOS)
-                                .focused($focusedQuestion, equals: draft.id)
-                                #endif
-                                #if os(macOS)
-                                .labelsHidden()
-                                .frame(maxWidth: .infinity, alignment: .leading)
-                                #endif
-                                .onChange(of: draft.text) {
-                                    if !draft.question.allowsMultiple, !draft.text.isEmpty { draft.selections.removeAll() }
-                                }
+                            HStack(alignment: .top) {
+                                TextField(
+                                    draft.question.options.isEmpty ? "Your answer" : "Another answer",
+                                    text: $draft.text,
+                                    prompt: Text(draft.question.options.isEmpty ? "Your answer" : "Another answer"),
+                                    axis: .vertical
+                                )
+                                    #if os(iOS)
+                                    .focused($focusedQuestion, equals: draft.id)
+                                    #endif
+                                    #if os(macOS)
+                                    .labelsHidden()
+                                    .frame(maxWidth: .infinity, alignment: .leading)
+                                    #endif
+                                    .onChange(of: draft.text) {
+                                        if !draft.question.allowsMultiple, !draft.text.isEmpty { draft.selections.removeAll() }
+                                    }
+                                FieldDictationButton(dictation: dictation, field: draft.id, text: $draft.text)
+                            }
                         }
                     } header: {
                         Text(draft.question.title)
@@ -130,13 +134,13 @@ struct AgentInteractionSheet: View {
                                 submit(AgentDecision(allowed: true, answers: Dictionary(uniqueKeysWithValues: drafts.map { ($0.id, $0.answers) })))
                             }
                             .labelStyle(.iconOnly)
-                            .disabled(!drafts.allSatisfy { !$0.answers.isEmpty })
+                            .disabled(dictation.isActive || !drafts.allSatisfy { !$0.answers.isEmpty })
                         }
                         #else
                         Button(drafts.isEmpty ? "Allow" : "Submit", role: .confirm) {
                             submit(AgentDecision(allowed: true, answers: Dictionary(uniqueKeysWithValues: drafts.map { ($0.id, $0.answers) })))
                         }
-                        .disabled(!drafts.allSatisfy { !$0.answers.isEmpty })
+                        .disabled(dictation.isActive || !drafts.allSatisfy { !$0.answers.isEmpty })
                         #endif
                     }
                 }
@@ -153,6 +157,7 @@ struct AgentInteractionSheet: View {
             }
             .disabled(isResponding)
         }
+        .fieldDictation(dictation)
         #if os(macOS)
         .frame(minWidth: 420, idealWidth: 520, minHeight: 300, idealHeight: 440)
         #else
