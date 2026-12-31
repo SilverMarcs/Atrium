@@ -5,7 +5,7 @@ import SwiftUI
 struct UserMessageView: View {
     static let imageGap: CGFloat = 6
     /// A prompt on its way is a little faint until its agent has it.
-    static let pendingOpacity: Float = 0.5
+    static let pendingOpacity: Float = 0.6
     #if os(macOS)
     static let bubbleInset: CGFloat = 160
     #else
