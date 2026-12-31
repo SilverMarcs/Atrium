@@ -10,7 +10,7 @@ struct ComposerDropHandler: ViewModifier {
 
     func body(content: Content) -> some View {
         content
-            .onDrop(of: [.image, .fileURL], isTargeted: nil, perform: handleDrop)
+            .onDrop(of: Self.types, isTargeted: nil, perform: handleDrop)
             .alert("Couldn’t Attach Item", isPresented: Binding(
                 get: { composer.attachmentError != nil },
                 set: { if !$0 { composer.attachmentError = nil } }
@@ -20,6 +20,13 @@ struct ComposerDropHandler: ViewModifier {
                 Text(composer.attachmentError ?? "")
             }
     }
+
+    #if os(iOS)
+    /// Files from other apps come as their data, without a URL.
+    private static let types: [UTType] = [.image, .fileURL, .data]
+    #else
+    private static let types: [UTType] = [.image, .fileURL]
+    #endif
 
     private func handleDrop(_ providers: [NSItemProvider]) -> Bool {
         guard isEnabled else { return false }

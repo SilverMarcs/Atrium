@@ -163,7 +163,7 @@ struct TaskDetailScreen: View {
                 _ = try await host?.request(.task(id: interaction.taskID, action: .respond(interactionID: interaction.id, decision: decision)))
             },
             canPresent: isOnScreen && scenePhase == .active && !composer.isShowingScratchpad
-                && !composer.isPickingPhotos && !composer.isTakingPhoto
+                && !composer.isPickingPhotos && !composer.isTakingPhoto && !composer.isImportingFiles
                 && composer.dictation.error == nil && !mediaPresentation.isPresented,
             prepareToPresent: { composer.isFocused = false }
         ))

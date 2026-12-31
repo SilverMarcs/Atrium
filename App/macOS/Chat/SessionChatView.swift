@@ -143,8 +143,8 @@ struct SessionChatView: View {
       }
       .modifier(TimelineDiagnostics(log: log, item: item, flights: flights, pin: pin, anchor: anchorSpace,
                                     rows: rows.count, lastRow: rows.last?.id, stack: stackID))
-      // Resolve media in replies against this task’s host for viewing and saving.
-      .modifier(SaveMediaMenu())
+      // Resolve media in replies against this task’s host for viewing, saving and dragging.
+      .modifier(ReplyMediaActions())
       .environment(\.chatMedia, ChatMedia(host: host, taskID: task.id, directory: task.path))
       .environment(\.skillNames, skillNames)
       .onChange(of: skillNames, initial: true) { flights.skillNames = skillNames }

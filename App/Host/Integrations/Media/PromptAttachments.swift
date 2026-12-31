@@ -1,16 +1,14 @@
 import Foundation
 
-/// Images attached to prompts from clients, written to files the agent can
-/// read. They're kept with the other media chats show, for a week.
+/// Images and other files attached to prompts from clients, written to files
+/// the agent can read. They're kept with the other media chats show, for a week.
 nonisolated enum PromptAttachments {
     private static let directory = HostStorage.media
+    /// Each file in a folder of its own, under the name it was sent with.
+    static let filesDirectory = directory.appending(path: PromptReference.filesFolder, directoryHint: .isDirectory)
     /// Where images were saved before, which older chats still refer to.
     private static let folders = [directory, URL.temporaryDirectory.appending(path: "PromptAttachments", directoryHint: .isDirectory)]
         .map { $0.standardizedFileURL.resolvingSymlinksInPath() }
-
-    static func reference(to url: URL) -> String {
-        "@\"" + url.path.replacing("\\", with: "\\\\").replacing("\"", with: "\\\"") + "\""
-    }
 
     /// Only the leading references Diffs adds, never paths in the user's prose
     /// or references to files elsewhere in their project. Recognition does not
@@ -19,8 +17,7 @@ nonisolated enum PromptAttachments {
         var remainder = text[...]
         var files: [URL] = []
         while let line = remainder.split(separator: "\n", maxSplits: 1, omittingEmptySubsequences: false).first,
-              line.hasPrefix("@\""), line.hasSuffix("\"") {
-            let path = String(line.dropFirst(2).dropLast()).replacing("\\\"", with: "\"").replacing("\\\\", with: "\\")
+              let path = PromptReference.path(in: line) {
             let url = URL(fileURLWithPath: path)
             guard path.hasPrefix("/"), url.pathExtension == "jpg",
                   UUID(uuidString: url.deletingPathExtension().lastPathComponent) != nil,
@@ -47,5 +44,49 @@ nonisolated enum PromptAttachments {
             try data.write(to: url, options: .atomic)
             return url
         }
+    }
+
+    /// Saves files other than images, each under its own name, and returns
+    /// their files, in order.
+    @concurrent
+    static func save(_ files: [PromptFile]) async throws -> [URL] {
+        guard files.count <= HostProtocol.maxPromptFiles else {
+            throw IntegrationError(message: "Attach up to \(HostProtocol.maxPromptFiles) files at a time.")
+        }
+        guard files.reduce(0, { $0 + $1.data.count }) <= HostProtocol.maxPromptFileBytes else {
+            throw IntegrationError(message: "Files attached to a message must be \(HostProtocol.maxPromptFileBytes / 1024 / 1024) MB or smaller together.")
+        }
+        var saved: [URL] = []
+        do {
+            for file in files {
+                let folder = filesDirectory.appending(path: UUID().uuidString, directoryHint: .isDirectory)
+                try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+                let url = folder.appending(path: fileName(file.name), directoryHint: .notDirectory)
+                saved.append(url)
+                try file.data.write(to: url, options: .atomic)
+            }
+        } catch {
+            for url in saved { try? FileManager.default.removeItem(at: url.deletingLastPathComponent()) }
+            throw error
+        }
+        return saved
+    }
+
+    /// A name that stays one file in its folder and one line in the prompt,
+    /// short enough for APFS, keeping its extension.
+    static func fileName(_ name: String) -> String {
+        let scalars = name.unicodeScalars.map { scalar -> Unicode.Scalar in
+            scalar == "/" || scalar == ":" || CharacterSet.controlCharacters.contains(scalar)
+                || CharacterSet.newlines.contains(scalar) ? "-" : scalar
+        }
+        let cleaned = String(String.UnicodeScalarView(scalars)).trimmingCharacters(in: .whitespaces)
+        guard !cleaned.isEmpty, cleaned != ".", cleaned != ".." else { return "File" }
+        let maxBytes = 200
+        guard cleaned.utf8.count > maxBytes else { return cleaned }
+        let pathExtension = (cleaned as NSString).pathExtension
+        let suffix = pathExtension.isEmpty || pathExtension.utf8.count > 20 ? "" : "." + pathExtension
+        var stem = suffix.isEmpty ? cleaned : String(cleaned.dropLast(suffix.count))
+        while stem.utf8.count + suffix.utf8.count > maxBytes { stem.removeLast() }
+        return stem + suffix
     }
 }

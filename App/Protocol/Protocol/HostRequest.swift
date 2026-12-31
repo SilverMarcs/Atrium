@@ -71,6 +71,10 @@ nonisolated enum HostRequest: Codable, Sendable {
     /// that starts waiting takes `queue` as its ID. An agent that isn't
     /// working gets it at once.
     case prompt(taskID: String, text: String, images: [Data], queue: UUID? = nil)
+    /// Saves files to attach to a prompt, such as PDFs or archives, each
+    /// under its own name. Replies `.promptFiles` with where, for the prompt
+    /// to reference with `PromptReference`.
+    case savePromptFiles([PromptFile])
     /// Stops the agent's current turn. The user's prompt queued behind it, if
     /// any, comes back as `.queuedPrompt` for the composer rather than
     /// starting the next turn, and an agent's is dropped, which that agent

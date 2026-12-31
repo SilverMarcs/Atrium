@@ -11,6 +11,8 @@ final class ConversationMessageEdit: Identifiable {
     let messageID: String
     let target: String
     let images: [Data]
+    /// The prompt's files, which go with the edited text as they are.
+    let filePaths: [String]
     var text: String
     var addedImages: [ComposerImage] = []
     private(set) var isSubmitting = false
@@ -23,11 +25,14 @@ final class ConversationMessageEdit: Identifiable {
         messageID = message.id
         self.target = target
         images = message.previewSlots
-        text = message.text
+        let attached = PromptReference.files(in: message.text)
+        filePaths = attached.paths
+        text = attached.text
     }
 
     var canSubmit: Bool {
-        !isSubmitting && (!text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || !images.isEmpty || !addedImages.isEmpty)
+        !isSubmitting && (!text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || !images.isEmpty
+            || !addedImages.isEmpty || !filePaths.isEmpty)
             && host.task(taskID)?.actions.contains(.editMessage) == true
             && host.conversations.pendingPrompts[taskID]?.isEmpty != false
     }
@@ -36,7 +41,7 @@ final class ConversationMessageEdit: Identifiable {
         guard canSubmit else { return false }
         isSubmitting = true
         errorMessage = nil
-        let replacementText = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        let replacementText = PromptReference.prompt(text.trimmingCharacters(in: .whitespacesAndNewlines), attaching: filePaths)
         let replacementImages = addedImages.map(\.data)
         defer { isSubmitting = false }
         do {

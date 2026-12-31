@@ -40,6 +40,16 @@ extension HostClient {
         _ = try await request(.prompt(taskID: taskID, text: text, images: images, queue: id))
     }
 
+    /// Has the host save files attached to a prompt, for its agent to read.
+    /// A host from before attachments says it needs an update.
+    /// - Returns: Where it saved each, in order.
+    func savePromptFiles(_ files: [PromptFile]) async throws -> [String] {
+        guard case .promptFiles(let paths) = try await request(.savePromptFiles(files)), paths.count == files.count else {
+            throw HostClientError.unexpectedReply
+        }
+        return paths
+    }
+
     /// Takes back the prompt waiting for the agent's turn to end, to edit it.
     /// - Returns: Its text and images as they were sent.
     func takeQueuedPrompt(from taskID: String) async throws -> (text: String, images: [Data]) {

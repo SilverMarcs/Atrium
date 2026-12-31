@@ -1,8 +1,11 @@
 import SwiftUI
 
-/// A prompt in the timeline, including the images that fly in with its bubble.
+/// A prompt in the timeline, including the images that fly in with its bubble
+/// and the files it was sent with.
 struct UserMessageView: View {
     static let imageGap: CGFloat = 6
+    /// A prompt on its way is a little faint until its agent has it.
+    static let pendingOpacity: Float = 0.5
     #if os(macOS)
     static let bubbleInset: CGFloat = 160
     #else
@@ -21,6 +24,8 @@ struct UserMessageView: View {
     var fork: PromptAction?
     /// The timeline row of a prompt sent from here, whose bubble can fly in.
     var flightRowID: String?
+    /// Sent from here, but not in the agent's transcript yet.
+    var isPending = false
     @Environment(\.chatMedia) private var media
     @State private var viewedImages: ViewedImages?
     /// Names a sending prompt's images for the viewer, which zooms out of their thumbnails.
@@ -28,6 +33,8 @@ struct UserMessageView: View {
     @Namespace private var namespace
 
     var body: some View {
+        // Files sent with the prompt are references in its text.
+        let attached = PromptReference.files(in: text)
         VStack(alignment: .trailing, spacing: Self.imageGap) {
             if !images.isEmpty {
                 HStack(spacing: PromptImageThumbnail.spacing) {
@@ -49,21 +56,29 @@ struct UserMessageView: View {
                         #endif
                     }
                 }
-                .contextMenu { PromptContextMenu(text: text, edit: edit, fork: fork) }
+                .contextMenu { PromptContextMenu(text: attached.text, edit: edit, fork: fork) }
                 .frame(maxWidth: .infinity, alignment: .trailing)
             }
-            if !text.isEmpty {
-                PromptBubble(text: text, questionAnswers: questionAnswers, isFromAgent: isFromAgent)
+            if !attached.paths.isEmpty {
+                PromptFileChips(paths: attached.paths, isFromAgent: isFromAgent)
+                    .contextMenu { PromptContextMenu(text: attached.text, edit: edit, fork: fork) }
+                    .frame(maxWidth: .infinity, alignment: .trailing)
+                    .padding(.leading, Self.bubbleInset)
+            }
+            if !attached.text.isEmpty {
+                PromptBubble(text: attached.text, questionAnswers: questionAnswers, isFromAgent: isFromAgent)
                 // Menu sits on the bubble itself so iOS lifts just the bubble, not the full-width row.
                 #if os(iOS)
                 .contentShape(.contextMenuPreview, .rect(cornerRadius: PromptBubble.cornerRadius))
                 #endif
-                .contextMenu { PromptContextMenu(text: text, edit: edit, fork: fork) }
+                .contextMenu { PromptContextMenu(text: attached.text, edit: edit, fork: fork) }
                 .frame(maxWidth: .infinity, alignment: .trailing)
                 .padding(.leading, Self.bubbleInset)
             }
         }
         .frame(maxWidth: .infinity, alignment: .trailing)
+        .opacity(isPending ? Double(Self.pendingOpacity) : 1)
+        .animation(.easeOut(duration: 0.25), value: isPending)
         .modifier(PromptFlightTarget(rowID: flightRowID))
         .textSelection(.enabled)
         .imageViewer($viewedImages, namespace: namespace)

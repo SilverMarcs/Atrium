@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// Quotes, large pastes and images attached to the draft.
+/// Quotes, large pastes, images and files attached to the draft.
 struct ComposerAttachmentStrip: View {
     let composer: TaskComposer
     /// Where the first image starts, to line it up with the prompt field
@@ -30,6 +30,11 @@ struct ComposerAttachmentStrip: View {
                     .modifier(ComposerAttachmentZoomSource(image: image, namespace: namespace))
                     #endif
                     .modifier(PromptImageSource(index: (composer.messageEdit?.images.count ?? 0) + index))
+                }
+                ForEach(composer.files) { file in
+                    ComposerFileThumbnail(file: file) {
+                        withAnimation { composer.remove(file) }
+                    }
                 }
             }
             .padding(leadingInset == nil ? .horizontal : .trailing)

@@ -44,6 +44,7 @@ final class TaskComposer {
 
     private(set) var isSubmittingDictation = false
     private(set) var isQueueingPrompt = false
+    private(set) var isUploadingFiles = false
     private(set) var feedback: ComposerFeedback?
     /// Changes when a transcript lands in the draft, so the field can take focus.
     private(set) var focusRequestID: UUID?
@@ -62,8 +63,12 @@ final class TaskComposer {
     /// The quote or paste being edited in its sheet.
     var presentedTextAttachment: ComposerTextAttachment?
 
-    /// Whether text or images sit above the composer.
-    var hasAttachments: Bool { !textAttachments.isEmpty || !images.isEmpty }
+    private var ordinaryFiles: [ComposerFile] = []
+    /// Files can't be added to a sent message, so they stay with the ordinary draft.
+    var files: [ComposerFile] { messageEdit == nil ? ordinaryFiles : [] }
+
+    /// Whether text, images or files sit above the composer.
+    var hasAttachments: Bool { !textAttachments.isEmpty || !images.isEmpty || !files.isEmpty }
 
     /// Starts a quote of `text`, to reply to in its sheet.
     func quote(_ text: String) {
@@ -102,6 +107,7 @@ final class TaskComposer {
     @ObservationIgnored lazy var pasteDelegate = ComposerPasteDelegate(composer: self)
     @ObservationIgnored weak var textEditor: (any ComposerTextInserting)?
     var isPickingPhotos = false
+    var isImportingFiles = false
     /// The project's scratchpad sheet, opened from the attachment menu.
     var isShowingScratchpad = false
     /// Mirrors the composer's focus, where the timeline observes it to scroll
@@ -111,13 +117,9 @@ final class TaskComposer {
     #if os(iOS)
     var isTakingPhoto = false
 
-    static let maxImages = 4
     /// As in Relay, context-menu dismissal must finish before it restores keyboard focus.
     static let contextMenuDismissalDelay: Duration = .milliseconds(200)
     #else
-    var isImportingFiles = false
-
-    static let maxImages = HostProtocol.maxPromptImages
     /// A Mac menu has closed by the time its action runs.
     static let contextMenuDismissalDelay: Duration = .zero
     #endif
@@ -162,15 +164,16 @@ final class TaskComposer {
         feedback = ComposerFeedback(kind: kind)
     }
 
-    var remainingImageSlots: Int { max(Self.maxImages - images.count - (messageEdit?.images.count ?? 0), 0) }
+    var remainingImageSlots: Int { max(HostProtocol.maxPromptImages - images.count - (messageEdit?.images.count ?? 0), 0) }
 
     /// Whether there's a prompt or an attachment to send.
     var hasContent: Bool {
-        !draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || hasAttachments || messageEdit?.images.isEmpty == false
+        !draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || hasAttachments
+            || messageEdit?.images.isEmpty == false || messageEdit?.filePaths.isEmpty == false
     }
 
     func sendState(for item: HostTask?) -> ComposerSendState {
-        if isSubmittingDictation || messageEdit?.isSubmitting == true || isQueueingPrompt {
+        if isSubmittingDictation || messageEdit?.isSubmitting == true || isQueueingPrompt || isUploadingFiles {
             return .sending
         }
         guard let item, !dictation.isActive else { return .send }
@@ -195,7 +198,7 @@ final class TaskComposer {
 
     /// Throws when the draft already has as many images as it can take.
     func checkImageSlot() throws {
-        guard remainingImageSlots > 0 else { throw ComposerPasteError.imageLimit(Self.maxImages) }
+        guard remainingImageSlots > 0 else { throw ComposerPasteError.imageLimit(HostProtocol.maxPromptImages) }
     }
 
     /// Attaches images picked from the photo library.
@@ -211,9 +214,32 @@ final class TaskComposer {
         await attachImages(sources) { await ComposerImage.prepare($0) }
     }
 
-    /// Attaches image files.
+    /// Attaches picked files: images as images, and any other file as it is.
+    /// Stops at the first that can't be attached, saying why.
     func attach(contentsOf urls: [URL]) async {
-        await attachImages(urls) { try await ComposerImage.prepare(contentsOf: $0) }
+        do {
+            for url in urls {
+                try receive(await ComposerPasteContent.loadAttachment(contentsOf: url))
+            }
+        } catch {
+            attachmentError = error.localizedDescription
+        }
+    }
+
+    /// Attaches a file, within what one prompt can carry.
+    func attach(_ file: ComposerFile) throws {
+        guard messageEdit == nil else { throw ComposerPasteError.fileDuringEdit }
+        guard ordinaryFiles.count < HostProtocol.maxPromptFiles else {
+            throw ComposerPasteError.fileCountLimit(HostProtocol.maxPromptFiles)
+        }
+        guard ordinaryFiles.reduce(file.byteCount, { $0 + $1.byteCount }) <= HostProtocol.maxPromptFileBytes else {
+            throw ComposerPasteError.fileLimit
+        }
+        ordinaryFiles.append(file)
+    }
+
+    func remove(_ file: ComposerFile) {
+        ordinaryFiles.removeAll { $0.id == file.id }
     }
 
     func attachPastedImage(_ image: ComposerImage) throws {
@@ -221,7 +247,7 @@ final class TaskComposer {
         images.append(image)
     }
 
-    /// Attaches images up to `maxImages`, stopping at the first that can't be
+    /// Attaches images up to `HostProtocol.maxPromptImages`, stopping at the first that can't be
     /// and saying why.
     private func attachImages<Source>(_ sources: [Source], load: (Source) async throws -> ComposerImage?) async {
         do {
@@ -235,13 +261,15 @@ final class TaskComposer {
         }
     }
 
-    /// Adds dropped text to the draft, or a dropped image to its attachments.
+    /// Adds dropped text to the draft, or a dropped image or file to its attachments.
     func receive(_ content: ComposerPasteContent) throws {
         switch content {
         case .text(let text):
             if !attachLargePaste(text) { draft += text }
         case .image(let image):
             try attachPastedImage(image)
+        case .file(let file):
+            try attach(file)
         }
     }
 
@@ -263,6 +291,24 @@ final class TaskComposer {
         mode: SendMode = .steer
     ) -> Bool {
         guard sendState(for: item) != .sending else { return false }
+        // Files go to the host first, so the prompt sends as usual with references to them.
+        if files.contains(where: { $0.upload != nil }) {
+            isUploadingFiles = true
+            Task {
+                let uploaded: Bool
+                do {
+                    try await uploadFiles(to: item.host)
+                    uploaded = true
+                } catch {
+                    item.host.actionError = error.localizedDescription
+                    uploaded = false
+                }
+                isUploadingFiles = false
+                guard uploaded, let current = item.host.displayedTask(item.task.id) else { return }
+                submit(to: HostTask(host: item.host, task: current), animator: animator, mode: mode)
+            }
+            return false
+        }
         if dictation.isActive {
             let session = dictation.sessionID
             provideFeedback(.send)
@@ -289,7 +335,10 @@ final class TaskComposer {
             return false
         }
         guard hasContent else { return false }
-        let text = ComposerTextAttachment.prompt(attachments: textAttachments, draft: draft)
+        let text = PromptReference.prompt(
+            ComposerTextAttachment.prompt(attachments: textAttachments, draft: draft),
+            attaching: files.compactMap(\.savedPath)
+        )
         let task = item.task
         guard task.actions.contains(.prompt) else {
             item.host.actionError = task.status == .waiting
@@ -305,20 +354,32 @@ final class TaskComposer {
         }
         draft = ""
         images = []
+        ordinaryFiles = []
         ordinaryTextAttachments = []
         return true
+    }
+
+    /// Has the host save the draft's files it doesn't have yet. They stay in
+    /// the draft as saved, so a retry doesn't upload them again.
+    private func uploadFiles(to host: HostClient) async throws {
+        let pending = ordinaryFiles.filter { $0.upload != nil }
+        let paths = try await host.savePromptFiles(pending.compactMap(\.upload))
+        let saved = Dictionary(uniqueKeysWithValues: zip(pending.map(\.id), paths))
+        ordinaryFiles = ordinaryFiles.map { file in
+            saved[file.id].map { ComposerFile(name: file.name, content: .saved(path: $0)) } ?? file
+        }
     }
 
     /// Has the prompt wait for the agent's turn to end. One the host turns
     /// down comes back to the composer, if it's still empty.
     private func queue(_ text: String, to item: HostTask) {
         isQueueingPrompt = true
-        Task { [draft, images, textAttachments] in
+        Task { [draft, images, files, textAttachments] in
             defer { isQueueingPrompt = false }
             do {
                 try await item.host.queuePrompt(text, images: images.map(\.data), to: item.task.id)
             } catch {
-                restoreIfEmpty(draft, images: images, attachments: textAttachments)
+                restoreIfEmpty(draft, images: images, files: files, attachments: textAttachments)
                 item.host.actionError = error.localizedDescription
             }
         }
@@ -352,9 +413,14 @@ final class TaskComposer {
 
     /// Moves the draft, its text attachments and its images into the project's
     /// scratchpad. One the host turns down comes back to the composer, if
-    /// it's still empty.
+    /// it's still empty. Files would outlive their week on the host there,
+    /// so a draft with files stays.
     func addToScratchpad(of item: HostTask) {
         guard hasScratchpadContent, let workspaceID = item.task.workspaceID else { return }
+        guard files.isEmpty else {
+            item.host.actionError = "The scratchpad keeps text and images only. Send or remove the attached files first."
+            return
+        }
         let (draft, images, textAttachments) = (draft, images, ordinaryTextAttachments)
         self.draft = ""
         self.images = []
@@ -372,9 +438,9 @@ final class TaskComposer {
     }
 
     /// Keep the original cards on failure, even if a message edit is now on screen.
-    private func restoreIfEmpty(_ text: String, images: [ComposerImage], attachments: [ComposerTextAttachment]) {
-        guard ordinaryDraft.isEmpty, ordinaryImages.isEmpty, ordinaryTextAttachments.isEmpty else { return }
-        (ordinaryDraft, ordinaryImages, ordinaryTextAttachments) = (text, images, attachments)
+    private func restoreIfEmpty(_ text: String, images: [ComposerImage], files: [ComposerFile] = [], attachments: [ComposerTextAttachment]) {
+        guard ordinaryDraft.isEmpty, ordinaryImages.isEmpty, ordinaryFiles.isEmpty, ordinaryTextAttachments.isEmpty else { return }
+        (ordinaryDraft, ordinaryImages, ordinaryFiles, ordinaryTextAttachments) = (text, images, files, attachments)
     }
 
     /// Puts text, such as a reply's selection or a draft written in the
@@ -435,10 +501,12 @@ final class TaskComposer {
     }
 
     /// Puts a prompt that couldn't be sent back in the draft, ahead of
-    /// anything typed since, to send again.
+    /// anything typed since, to send again. Its files are already on the host.
     func takeBack(_ text: String, images: [Data]) {
-        draft = QueuedPrompt.joined(draft, to: text)
+        let attached = PromptReference.files(in: text)
+        draft = QueuedPrompt.joined(draft, to: attached.text)
         self.images = images.map { ComposerImage(data: $0) } + self.images
+        ordinaryFiles = ComposerFile.saved(attached.paths) + ordinaryFiles
     }
 
     private func send(_ text: String, images: [Data], to item: HostTask, animator: PromptFlights) -> UUID {
@@ -447,7 +515,8 @@ final class TaskComposer {
         let flight = animator.visibleTask == item.id ? animator : nil
         flight?.willSend()
         let promptID = item.host.sendPrompt(text, images: images, to: item.task.id)
-        flight?.begin(promptID, text: text, images: images)
+        // An edited prompt keeps its files, which show beside its bubble rather than in it.
+        flight?.begin(promptID, text: PromptReference.files(in: text).text, images: images)
         return promptID
     }
 }

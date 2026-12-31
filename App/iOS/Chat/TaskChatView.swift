@@ -124,7 +124,7 @@ struct TaskChatView: View {
                             .historyAnchor(message.id, in: history, enabled: loadingEarlier || (hasEarlier && index == 0))
                         }
                         ForEach(sections.historyPendingPrompts.enumerated(), id: \.element.id) { index, prompt in
-                            UserMessageView(text: prompt.text, images: prompt.images, flightRowID: prompt.timelineID)
+                            UserMessageView(text: prompt.text, images: prompt.images, flightRowID: prompt.timelineID, isPending: true)
                                 .timelineRow(prompt.timelineID, log: log)
                                 .padding(.top, ChatMessageSpacing.before(.user, after: index > 0 ? .user : sections.historyMessages.last?.role))
                         }
@@ -176,7 +176,7 @@ struct TaskChatView: View {
                                     .padding(.top, ChatMessageSpacing.before(message.role, after: index > 0 ? sections.turnMessages[index - 1].role : nil))
                             }
                             ForEach(sections.turnPendingPrompts.enumerated(), id: \.element.id) { index, prompt in
-                                UserMessageView(text: prompt.text, images: prompt.images, flightRowID: prompt.timelineID)
+                                UserMessageView(text: prompt.text, images: prompt.images, flightRowID: prompt.timelineID, isPending: true)
                                     .timelineRow(prompt.timelineID, log: log)
                                     .promptAnchor(prompt.timelineID == anchorID ? anchorSpace : nil)
                                     .padding(.top, ChatMessageSpacing.before(.user, after: index > 0 ? .user : sections.turnMessages.last?.role))
@@ -253,8 +253,8 @@ struct TaskChatView: View {
                 log.note("keyboard hidden")
                 anchorSpace.keyboardDidHide()
             }
-            // Resolve media in replies against this task’s host for viewing and saving.
-            .modifier(SaveMediaMenu())
+            // Resolve media in replies against this task’s host for viewing, saving and dragging.
+            .modifier(ReplyMediaActions())
             .environment(\.chatMedia, ChatMedia(host: host, taskID: task.id, directory: task.path))
             .environment(\.skillNames, skillNames)
             // Opens at the end. Content shorter than the view rests at its

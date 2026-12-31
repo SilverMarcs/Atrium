@@ -124,6 +124,14 @@ final class PromptFlights {
             guard let image = render(PromptImageThumbnail(data: data), width: side) else { return land(flight) }
             fly(image, in: layer, from: frame, to: CGPoint(x: -distance, y: 0))
         }
+        // Fade to the pending row's opacity on the way, so the handoff doesn't blink.
+        let fade = CABasicAnimation(keyPath: "opacity")
+        fade.fromValue = 1
+        fade.toValue = UserMessageView.pendingOpacity
+        fade.duration = Self.slideDuration
+        fade.speed = Self.speed
+        layer.opacity = UserMessageView.pendingOpacity
+        layer.add(fade, forKey: "pending")
         show(flight, in: overlay)
         // A row that never lays out shows anyway.
         flight.expiry = Task { [weak self, weak flight] in

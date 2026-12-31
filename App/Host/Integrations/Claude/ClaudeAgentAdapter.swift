@@ -393,10 +393,7 @@ final class ClaudeAgentAdapter: AgentProviderAdapter {
         let missing = try await missingLaunchOptions(jobID: id)
         var hasHooks = !missing.contains("--settings")
         if !missing.isEmpty, await connectHooks(to: thread, jobID: id) { hasHooks = true }
-        let references = images.map { PromptAttachments.reference(to: $0) }
-        // Claude recognizes a skill only when its slash command begins the prompt.
-        let prompt = (text.first == "/" ? [text] + references : references + (text.isEmpty ? [] : [text]))
-            .joined(separator: "\n")
+        let prompt = PromptReference.prompt(text, attaching: images.map(\.path))
         let outgoingPrompt = ClaudeOutgoingPrompt(wireText: prompt, displayText: text, images: images)
         if hasHooks { outgoing[thread.sessionID, default: []].append(outgoingPrompt) }
         // Never retry an acknowledged write: a failed acknowledgement can still mean

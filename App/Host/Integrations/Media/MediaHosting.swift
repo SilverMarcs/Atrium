@@ -35,12 +35,18 @@ nonisolated struct MacMediaHosting: MediaHosting {
         return copy.path(percentEncoded: false)
     }
 
-    /// Deletes the media made more than a week ago.
+    /// Deletes the media made more than a week ago, and prompts' files, each
+    /// in its folder inside one that stays.
     private func removeExpired() {
+        removeExpired(in: directory, except: PromptReference.filesFolder)
+        removeExpired(in: directory.appending(path: PromptReference.filesFolder, directoryHint: .isDirectory))
+    }
+
+    private func removeExpired(in folder: URL, except kept: String? = nil) {
         let manager = FileManager.default
-        guard let items = try? manager.contentsOfDirectory(at: directory, includingPropertiesForKeys: [.creationDateKey]) else { return }
+        guard let items = try? manager.contentsOfDirectory(at: folder, includingPropertiesForKeys: [.creationDateKey]) else { return }
         let cutoff = Date.now.addingTimeInterval(-Self.lifetime)
-        for item in items {
+        for item in items where item.lastPathComponent != kept {
             guard let created = try? item.resourceValues(forKeys: [.creationDateKey]).creationDate, created < cutoff else { continue }
             do { try manager.removeItem(at: item) }
             catch { Self.logger.error("Couldn’t remove an expired media file: \(error.localizedDescription, privacy: .public)") }

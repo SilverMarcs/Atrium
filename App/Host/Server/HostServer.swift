@@ -607,6 +607,9 @@ final class HostServer {
             publishTasks()
             feeds[.transcript(taskID: taskID)]?.refresh()
             return reply
+        case .savePromptFiles(let files):
+            do { return .promptFiles(paths: try await PromptAttachments.save(files).map { $0.path(percentEncoded: false) }) }
+            catch { return .failed(message: error.localizedDescription) }
         case .skills(let taskID, let provider, let workspaceID):
             return await tasks.skills(forTask: taskID, provider: provider, workspaceID: workspaceID)
         case .interrupt(let taskID):
@@ -964,7 +967,7 @@ private extension HostRequest {
              .compose, .prompt, .interrupt, .page, .image, .mediaRange, .promptImage: true
         case .pair, .authenticate, .activity, .registerPush, .subscribe, .unsubscribe, .earlierTranscript, .icon, .scratchpadImage,
              .agentUsage, .refreshTasks, .pullRequest, .addWorkspace, .workspace, .command, .git, .files, .setRemoteAccess,
-             .setHostName, .setHostIcon, .forgetDevice, .setDictationEnabled, .transcribe, .unsupported: false
+             .setHostName, .setHostIcon, .forgetDevice, .setDictationEnabled, .transcribe, .savePromptFiles, .unsupported: false
         }
     }
 }

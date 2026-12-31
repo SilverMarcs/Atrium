@@ -154,7 +154,10 @@ extension HostClient {
             defer { hold.end() }
             do {
                 let preview = draft.checkout == .worktree
-                    ? conversations.pendingPrompts[draft.id]?.first.map { String($0.text.prefix(HostProtocol.maxNamingCharacters)) }
+                    ? conversations.pendingPrompts[draft.id]?.first.map {
+                        // Name it after what was asked, not the paths of attached files.
+                        String(PromptReference.files(in: $0.text).text.prefix(HostProtocol.maxNamingCharacters))
+                    }
                     : nil
                 let taskID = try await createTask(
                     provider: draft.provider, workspaceID: draft.workspaceID, settings: draft.settings,

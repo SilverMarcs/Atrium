@@ -50,8 +50,8 @@ final class ComposerPasteDelegate {
                         } else {
                             composer.draft += text
                         }
-                    case .image(let image):
-                        try composer.attachPastedImage(image)
+                    case .image, .file:
+                        try composer.receive(content)
                     }
                 } catch {
                     composer.attachmentError = error.localizedDescription
@@ -69,10 +69,7 @@ final class ComposerPasteDelegate {
 
     private static func attachableItems(on pasteboard: NSPasteboard) -> [NSPasteboardItem] {
         (pasteboard.pasteboardItems ?? []).filter { item in
-            if let url = fileURL(from: item) {
-                return ComposerPasteContent.supports(url)
-            }
-            return imageType(of: item) != nil
+            fileURL(from: item) != nil || imageType(of: item) != nil
         }
     }
 

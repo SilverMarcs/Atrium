@@ -1,4 +1,5 @@
 import SwiftUI
+import UniformTypeIdentifiers
 
 struct PromptImageThumbnail: View {
     static let defaultSize: CGFloat = 96
@@ -52,5 +53,26 @@ struct PromptPreview: View {
                 let bytes = await host.promptImage(taskID: taskID, messageID: messageID, index: index, maxPixelSize: 320)
                 if !Task.isCancelled { preview = bytes }
             }
+            .onDrag(dragItem)
     }
+
+    /// To other apps: the image as it was sent, which a sent prompt loads from
+    /// its host once the other app takes it.
+    private func dragItem() -> NSItemProvider {
+        let provider = NSItemProvider()
+        provider.registerDataRepresentation(for: .jpeg) { [data, host, taskID, messageID, index] completion in
+            Task { @MainActor in
+                var bytes: Data? = data.isEmpty ? nil : data
+                if bytes == nil, let host, let taskID, let messageID {
+                    bytes = await host.promptImage(taskID: taskID, messageID: messageID, index: index, maxPixelSize: Self.originalPixelSize)
+                }
+                completion(bytes, bytes == nil ? URLError(.fileDoesNotExist) : nil)
+            }
+            return nil
+        }
+        return provider
+    }
+
+    /// Large enough to leave a photo as it was sent.
+    private static let originalPixelSize = 8192
 }

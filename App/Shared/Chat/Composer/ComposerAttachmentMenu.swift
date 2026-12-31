@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// Attaches images to the prompt, beside the composer, and brings back
+/// Attaches images and files to the prompt, beside the composer, and brings back
 /// drafts from the project's scratchpad, the only way to its sheet. The pickers it opens are presented
 /// by `ComposerAttachmentPickers`.
 struct ComposerAttachmentMenu<MenuLabel: View>: View {
@@ -20,14 +20,17 @@ struct ComposerAttachmentMenu<MenuLabel: View>: View {
                     composer.isTakingPhoto = true
                 }
                 .disabled(!CameraPicker.isAvailable)
-                #else
-                Divider()
-                Button("Attach Images", systemImage: "paperclip") {
-                    composer.isImportingFiles = true
-                }
                 #endif
             }
             .disabled(composer.remainingImageSlots == 0)
+            #if os(macOS)
+            Divider()
+            #endif
+            // An edit takes only images, so there's nothing to pick once they're full.
+            Button(Self.filesTitle, systemImage: Self.filesSymbol) {
+                composer.isImportingFiles = true
+            }
+            .disabled(composer.messageEdit != nil && composer.remainingImageSlots == 0)
             if let item, item.task.workspaceID != nil {
                 Divider()
                 if item.scratchpad.isEmpty {
@@ -70,4 +73,12 @@ struct ComposerAttachmentMenu<MenuLabel: View>: View {
 
     /// The newest drafts the menu lists; Show All opens the rest in the sheet.
     private static var menuDraftLimit: Int { 5 }
+
+    #if os(iOS)
+    private static var filesTitle: String { "Files" }
+    private static var filesSymbol: String { "folder" }
+    #else
+    private static var filesTitle: String { "Attach Files…" }
+    private static var filesSymbol: String { "paperclip" }
+    #endif
 }

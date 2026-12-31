@@ -14,7 +14,7 @@ final class ComposerPasteDelegate: NSObject, UITextPasteDelegate {
         guard field.pasteDelegate !== self else { return }
         let originalTypes = field.pasteConfiguration?.acceptableTypeIdentifiers
             ?? [UTType.text.identifier, UTType.url.identifier]
-        let attachmentTypes = [UTType.image.identifier, UTType.fileURL.identifier]
+        let attachmentTypes = [UTType.image.identifier, UTType.fileURL.identifier, UTType.data.identifier]
         field.pasteConfiguration = UIPasteConfiguration(acceptableTypeIdentifiers:
             originalTypes + attachmentTypes.filter { !originalTypes.contains($0) }
         )
@@ -50,11 +50,10 @@ final class ComposerPasteDelegate: NSObject, UITextPasteDelegate {
                     item.setNoResult()
                     return
                 }
-                switch content {
-                case .text(let text):
+                if case .text(let text) = content {
                     item.setResult(string: text)
-                case .image(let image):
-                    try composer.attachPastedImage(image)
+                } else {
+                    try composer.receive(content)
                     item.setNoResult()
                 }
             } catch {

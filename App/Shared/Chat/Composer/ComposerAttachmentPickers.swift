@@ -2,8 +2,9 @@ import PhotosUI
 import SwiftUI
 import UniformTypeIdentifiers
 
-/// Presents the photo library and the file importer for the composer's
-/// attachment menu. The composer shows the images attached so far itself.
+/// Presents the photo library, the camera on iPhone and iPad, and the file
+/// importer for the composer's attachment menu. The composers show what's
+/// attached so far themselves.
 struct ComposerAttachmentPickers: ViewModifier {
     @Bindable var composer: TaskComposer
     @State private var selection: [PhotosPickerItem] = []
@@ -21,8 +22,16 @@ struct ComposerAttachmentPickers: ViewModifier {
                 selection = []
                 Task { await composer.attach(items) }
             }
+            #if os(iOS)
+            .fullScreenCover(isPresented: $composer.isTakingPhoto) {
+                CameraPicker { data in
+                    Task { await composer.attach([data]) }
+                }
+                .ignoresSafeArea()
+            }
+            #endif
             .fileImporter(
-                isPresented: $composer.isImportingFiles, allowedContentTypes: [.image], allowsMultipleSelection: true
+                isPresented: $composer.isImportingFiles, allowedContentTypes: [.item], allowsMultipleSelection: true
             ) { result in
                 switch result {
                 case .success(let urls):
@@ -35,7 +44,7 @@ struct ComposerAttachmentPickers: ViewModifier {
 }
 
 extension View {
-    /// Lets the composer's attachment menu pick images.
+    /// Lets the composer's attachment menu pick images and files.
     func composerAttachmentPickers(_ composer: TaskComposer) -> some View {
         modifier(ComposerAttachmentPickers(composer: composer))
     }

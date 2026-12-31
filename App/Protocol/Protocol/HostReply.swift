@@ -20,6 +20,8 @@ nonisolated enum HostReply: Codable, Sendable {
     /// sent: from a task's queue, to edit or because its turn was stopped, or
     /// from a project's scratchpad.
     case queuedPrompt(text: String, images: [Data])
+    /// Where the host saved a prompt's files, in the order they were sent.
+    case promptFiles(paths: [String])
     case workspace(id: UUID)
     case command(id: UUID)
     case icon(data: Data)
