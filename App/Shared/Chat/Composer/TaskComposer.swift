@@ -110,6 +110,8 @@ final class TaskComposer {
     var isImportingFiles = false
     /// The project's scratchpad sheet, opened from the attachment menu.
     var isShowingScratchpad = false
+    /// Answers to the task's pending questions, kept while one is set aside.
+    var questionDrafts: [AgentInteraction.ID: [AgentQuestionDraft]] = [:]
     /// Mirrors the composer's focus, where the timeline observes it to scroll
     /// to the latest message (`FocusState` is view-local).
     var isFocused = false

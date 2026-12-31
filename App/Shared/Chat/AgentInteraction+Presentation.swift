@@ -31,6 +31,17 @@ extension AgentInteraction.Kind {
         }
     }
 
+    /// What opening the request again lets the user do.
+    var reviewLabel: String {
+        switch self {
+        case .approval: "Review Request"
+        case .question: "Answer Question"
+        case .secret: "Enter Secret"
+        // Only the Mac can open a terminal, and not for every request.
+        case .terminal: "Review Request"
+        }
+    }
+
     var waitingLabel: String {
         switch self {
         case .approval: "Needs approval"
