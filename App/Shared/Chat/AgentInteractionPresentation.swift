@@ -12,6 +12,7 @@ struct AgentInteractionPresentation: ViewModifier {
     var prepareToPresent: () -> Void = {}
     @State private var presented: AgentInteraction?
     @State private var alerted: AgentInteraction?
+    @State private var deferredIDs: Set<AgentInteraction.ID> = []
     @State private var error: String?
 
     func body(content: Content) -> some View {
@@ -24,9 +25,11 @@ struct AgentInteractionPresentation: ViewModifier {
                     }
                 }
             }
-            .onChange(of: requests.first, initial: true) { _, request in present(request) }
+            // A parent request can temporarily move ahead of a deferred subagent.
+            .onChange(of: requests.map(\.id)) { _, ids in deferredIDs.formIntersection(ids) }
+            .onChange(of: requests.first, initial: true) { _, _ in presentIfNeeded() }
             .onChange(of: canPresent) { _, available in
-                if available { present(requests.first) }
+                if available { presentIfNeeded() }
             }
             .sheet(item: $presented) { request in
                 AgentInteractionSheet(request: request, respond: { decision in
@@ -43,10 +46,10 @@ struct AgentInteractionPresentation: ViewModifier {
                     Button("Allow", role: .confirm) { submit(AgentDecision(allowed: true), to: request) }
                     Button("Decline", role: .destructive) { submit(AgentDecision(allowed: false), to: request) }
                     // Leaves it pending; Review Request in the toolbar brings it back.
-                    Button("Not Now", role: .cancel) {}
+                    Button("Not Now", role: .cancel) { deferredIDs.insert(request.id) }
                 } else if let openTerminal {
                     Button("Open in Terminal", action: openTerminal)
-                    Button("Not Now", role: .cancel) {}
+                    Button("Not Now", role: .cancel) { deferredIDs.insert(request.id) }
                 } else {
                     Button("OK", role: .cancel) {}
                 }
@@ -58,6 +61,14 @@ struct AgentInteractionPresentation: ViewModifier {
             } message: {
                 Text(error ?? "")
             }
+    }
+
+    private func presentIfNeeded() {
+        if let first = requests.first, deferredIDs.contains(first.id) {
+            present(nil)
+        } else {
+            present(requests.first)
+        }
     }
 
     private func present(_ request: AgentInteraction?) {

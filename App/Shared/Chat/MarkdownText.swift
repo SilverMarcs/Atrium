@@ -18,6 +18,8 @@ struct MarkdownText: View {
     @State private var viewedImage: ViewedImages?
     #if os(macOS)
     @State private var gallery: ReplyGallery?
+    #else
+    @Environment(MediaPresentation.self) private var presentation: MediaPresentation?
     #endif
     @Namespace private var namespace
 
@@ -70,30 +72,30 @@ struct MarkdownText: View {
     private func open(_ tap: MarkdownImageTap) async {
         guard let source = MediaSource(tap.image.source) else { return }
         if source.playback == .audio {
-            MediaPlayer.play(source, from: tap.sourceView, in: media)
+            play(source, from: tap)
             return
         }
         guard let selection = await ReplyGallery(tap, reply: reply, in: media),
               !Task.isCancelled, tap.sourceView?.window != nil else { return }
         if selection.pages.count == 1, source.playback == .video {
-            MediaPlayer.play(source, from: tap.sourceView, in: media)
+            play(source, from: tap)
         } else if let images = selection.images {
             viewedImage = images
         } else {
             #if os(macOS)
             gallery = selection
             #else
-            let viewer = ReplyMediaViewer(gallery: selection, media: media)
-            let controller = UIHostingController(rootView: viewer)
-            controller.overrideUserInterfaceStyle = .dark
-            let options = UIViewController.Transition.ZoomOptions()
-            // A horizontal swipe at the first page should stay in the viewer.
-            options.interactiveDismissShouldBegin = {
-                $0.willBegin && abs($0.velocity.dy) >= abs($0.velocity.dx)
-            }
-            MediaPlayer.present(controller, from: tap.sourceView, options: options)
+            (presentation ?? MediaPresentation()).show(selection, from: tap.sourceView, in: media)
             #endif
         }
+    }
+
+    private func play(_ source: MediaSource, from tap: MarkdownImageTap) {
+        #if os(macOS)
+        MediaPlayer.play(source, from: tap.sourceView, in: media)
+        #else
+        (presentation ?? MediaPresentation()).play(source, from: tap.sourceView, in: media)
+        #endif
     }
 }
 

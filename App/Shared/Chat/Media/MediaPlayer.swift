@@ -80,23 +80,6 @@ final class MediaPlayer {
     #else
     private static weak var audioOwner: MediaPlayer?
 
-    static func play(_ source: MediaSource, from poster: UIView?, in media: ChatMedia?) {
-        guard poster?.window != nil, let playback = MediaPlayer(source, in: media) else { return }
-        let controller = PlayerController()
-        controller.playback = playback
-        controller.player = playback.player
-        present(controller, from: poster) { playback.start() }
-    }
-
-    static func present(_ controller: UIViewController, from poster: UIView?,
-                        options: UIViewController.Transition.ZoomOptions? = nil, completion: (() -> Void)? = nil) {
-        guard var presenter = poster?.window?.rootViewController else { return }
-        while let presented = presenter.presentedViewController { presenter = presented }
-        controller.modalPresentationStyle = .fullScreen
-        controller.preferredTransition = .zoom(options: options) { [weak poster] _ in poster }
-        presenter.present(controller, animated: true, completion: completion)
-    }
-
     /// Dictation can take the audio session before the dismissal animation ends.
     static func relinquishAudio() {
         audioOwner?.stop()
@@ -112,15 +95,6 @@ private final class InlinePlayerView: AVPlayerView {
     override func viewDidMoveToWindow() {
         super.viewDidMoveToWindow()
         if window == nil { playback?.stop() }
-    }
-}
-#else
-private final class PlayerController: AVPlayerViewController {
-    var playback: MediaPlayer?
-
-    override func viewDidDisappear(_ animated: Bool) {
-        super.viewDidDisappear(animated)
-        if isBeingDismissed { playback?.stop() }
     }
 }
 #endif

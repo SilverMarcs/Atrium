@@ -12,6 +12,7 @@ struct TaskDetailScreen: View {
     let ref: TaskRef
     /// Shared by every task the screen shows, so the composer's field
     /// geometry it tracks survives switching tasks.
+    @State private var mediaPresentation = MediaPresentation()
     @State private var sendAnimator = PromptFlights()
     /// The task last read while on screen, so a change to the one open isn't
     /// taken as opening it.
@@ -150,6 +151,7 @@ struct TaskDetailScreen: View {
         .composerDictationLifecycle(composer)
         .environment(composer)
         .environment(sendAnimator)
+        .environment(mediaPresentation)
         .sheet(isPresented: Bindable(composer).isShowingScratchpad) {
             if let item {
                 ScratchpadSheet(item: item, composer: composer)
@@ -162,7 +164,7 @@ struct TaskDetailScreen: View {
             },
             canPresent: isOnScreen && scenePhase == .active && !composer.isShowingScratchpad
                 && !composer.isPickingPhotos && !composer.isTakingPhoto
-                && composer.dictation.error == nil,
+                && composer.dictation.error == nil && !mediaPresentation.isPresented,
             prepareToPresent: { composer.isFocused = false }
         ))
         // The screen outlives its task when another opens, so the task it
