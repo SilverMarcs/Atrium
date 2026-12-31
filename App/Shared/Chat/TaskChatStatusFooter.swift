@@ -39,20 +39,14 @@ struct TaskChatStatusFooter: View {
         case .waiting:
             // A request set aside opens again from here, where reading ends.
             if let review {
-                // Quiet like the status it replaces: only the symbol says what kind.
-                Button(action: review.open) {
-                    Label {
-                        Text(review.kind.reviewLabel)
-                    } icon: {
-                        Image(systemName: review.kind.symbolName).foregroundStyle(review.kind.color)
-                    }
-                }
-                .font(.callout)
-                .buttonStyle(.bordered)
-                .buttonBorderShape(.capsule)
-                .tint(.secondary)
-                .disabled(!review.isEnabled)
-                .transition(.replyStatus(reduceMotion: reduceMotion))
+                // Text in the request's color, where the status was, rather than a chip.
+                Button(review.kind.reviewLabel, systemImage: review.kind.symbolName, action: review.open)
+                    .font(.callout)
+                    .buttonStyle(.plain)
+                    .foregroundStyle(review.kind.color)
+                    .opacity(review.isEnabled ? 1 : 0.5)
+                    .disabled(!review.isEnabled)
+                    .transition(.replyStatus(reduceMotion: reduceMotion))
             } else {
                 Label("Needs input", systemImage: "questionmark.bubble")
                     .font(.callout)

@@ -17,7 +17,7 @@ extension AgentInteraction.Kind {
     var symbolName: String {
         switch self {
         case .approval: "hand.raised.fill"
-        case .question: "questionmark.bubble.fill"
+        case .question: "questionmark.bubble"
         case .secret: "key.fill"
         case .terminal: "apple.terminal.fill"
         }

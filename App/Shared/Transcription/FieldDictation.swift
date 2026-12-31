@@ -57,8 +57,14 @@ struct FieldDictationButton: View {
             Button {
                 dictation.toggle(field, text: $text, using: settings)
             } label: {
+                // The composer's touch target, reaching past the symbol
+                // without pushing the field or the row out.
                 DictationSymbol(state: state, isExpanded: false)
+                    .frame(width: ComposerDictationButton.inlineWidth)
+                    .padding(.vertical, 8)
                     .contentShape(.rect)
+                    .padding(.horizontal, -(ComposerDictationButton.inlineWidth - 20) / 2)
+                    .padding(.vertical, -8)
             }
             .buttonStyle(.borderless)
             .dictationControl(state, isEnabled: !isBusyElsewhere) { dictation.cancel() }
