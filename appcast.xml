@@ -6,6 +6,33 @@
         <description>Diffs updates</description>
         <language>en</language>
         <item>
+            <title>Version 2.0.1</title>
+            <pubDate>Thu, 31 Dec 2026 07:05:23 +0000</pubDate>
+            <sparkle:version>2005</sparkle:version>
+            <sparkle:shortVersionString>2.0.1</sparkle:shortVersionString>
+            <sparkle:minimumSystemVersion>26.0</sparkle:minimumSystemVersion>
+            <description><![CDATA[<ul>
+<li>Use the native gear.badge symbol for an orange overload dot</li>
+<li>Use a native badge for host overload on the Settings gear</li>
+<li>Transcribe dictation on the Mac host with optional TinyASR models</li>
+<li>Show reconnects and chat refreshes in one delayed toolbar spinner</li>
+<li>Apply supported Claude Full Access changes during a turn and show pending modes</li>
+<li>Dismiss iOS video without depending on the timeline thumbnail</li>
+<li>Keep the selected timeline anchor through Mac reply reflow</li>
+<li>Preserve the reader’s position as tall replies resize on iOS and Mac</li>
+<li>Keep the iOS timeline stable across chat switches, reopens and reply completion</li>
+<li>Add Copy Timeline Logs to chat menus on iOS and macOS</li>
+<li>Keep tool activity below replies when switching chats</li>
+<li>Keep replies clear of sent prompts and fade in chat status on iOS and Mac</li>
+<li>Size iOS reply gallery pages to the full screen in landscape</li>
+</ul>]]></description>
+            <enclosure
+                url="https://github.com/SilverMarcs/Diffs/releases/download/v2.0.1/Diffs.dmg"
+                length="20519585"
+                type="application/x-apple-diskimage"
+                sparkle:edSignature="HzWSKFvxRHuwGb5avbRZRUY2nJ6DbWVW4lu/fGvcpb7vfKuoZevucwhAWjqZEy439pblE9DRf4xBb2ve+sVtBw==" />
+        </item>
+        <item>
             <title>Version 2.0.0</title>
             <pubDate>Wed, 30 Dec 2026 11:40:08 +0000</pubDate>
             <sparkle:version>2004</sparkle:version>
@@ -2140,6 +2167,6 @@
     </channel>
 </rss>
 <!-- sparkle-signatures:
-edSignature: aqUtWzl3D08nrWv2Zzo3RXdcHLQIkZ41/xlBzUv+pVeVq1DWsR9E/T96sgSSFYlPhxB8M6qY18E+yd673B2iCQ==
-length: 122489
+edSignature: 3wCAL6p/wfvn2hUo4ez8kXOg2ffmBRXlTcd59aUtDho3nw9gMKR06mXOL4t3c9oGZhwl68/n4+pRwQVFyb/hDw==
+length: 124187
 -->
