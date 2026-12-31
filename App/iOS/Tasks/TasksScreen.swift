@@ -162,10 +162,10 @@ struct TasksScreen: View {
 
     private var settingsButton: some View {
         let hasWarning = !hosts.overloadedHosts.isEmpty
-        return Button("Settings", systemImage: "gear") {
+        return Button("Settings", systemImage: hasWarning ? "gear.badge" : "gear") {
             onShowSettings(.settings)
         }
-        .badge(hasWarning ? "" : nil)
+        .foregroundStyle(hasWarning ? Color.orange : Color.primary, .primary)
         .accessibilityValue(hasWarning ? "Host overload warning" : "")
     }
 
