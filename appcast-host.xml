@@ -6,6 +6,29 @@
         <description>Diffs Host updates</description>
         <language>en</language>
         <item>
+            <title>Version 2.0.2</title>
+            <pubDate>Thu, 31 Dec 2026 13:09:33 +0000</pubDate>
+            <sparkle:version>2006</sparkle:version>
+            <sparkle:shortVersionString>2.0.2</sparkle:shortVersionString>
+            <sparkle:minimumSystemVersion>26.0</sparkle:minimumSystemVersion>
+            <description><![CDATA[<ul>
+<li>Name what agents are doing instead of &quot;Running commands&quot;</li>
+<li>Keep the Settings gear white in Dark Mode</li>
+<li>Fade unconfirmed prompts to 60%</li>
+<li>Restore OpenAI dictation and remove host-side TinyASR</li>
+<li>Attach any file to a prompt, drag chat media out, and dim unconfirmed prompts</li>
+<li>Shrink the expanded composer&#x27;s microphone on iPhone and iPad</li>
+<li>Zoom iOS videos open and closed again, without a close button</li>
+<li>Show Claude history from before its latest compaction</li>
+<li>Keep the iOS timeline anchored through keyboard dismissal and sends</li>
+</ul>]]></description>
+            <enclosure
+                url="https://github.com/SilverMarcs/Diffs/releases/download/v2.0.2/DiffsHost.dmg"
+                length="9714726"
+                type="application/x-apple-diskimage"
+                sparkle:edSignature="XWN6l3yBQBziB1Lo6dfN3UMEBtklRImR5xogrXlhfMPF6WV5N9CsZoY2yfbsixpLlCnBKyljtXU6S7tahZCxDg==" />
+        </item>
+        <item>
             <title>Version 2.0.1</title>
             <pubDate>Thu, 31 Dec 2026 07:11:52 +0000</pubDate>
             <sparkle:version>2005</sparkle:version>
@@ -144,6 +167,6 @@
     </channel>
 </rss>
 <!-- sparkle-signatures:
-edSignature: CtA1eAV3BKISRfbeIC+XY+byBNkXBuOduP6ER2p1n9quGiVkc0osNoiSaYx86SjzKelLcmairb7O+wb0+cgQAw==
-length: 8445
+edSignature: xRopUo4F8tDymY7kgk5wB6DAIP8cMER+jUgOVy1DBvXM8a6Bo2A48dBsQadSf7ypA2kphe/tvraC1JnTUJZ3DA==
+length: 9788
 -->
