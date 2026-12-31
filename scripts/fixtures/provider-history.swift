@@ -208,6 +208,19 @@ enum ProviderHistoryTests {
         precondition(images == [Data([97])])
         let missing = try await history.promptImages(id, messageID: "u3", only: 1)
         precondition(missing.isEmpty)
+
+        // The chain before a compaction is followed from its logical parent,
+        // even when a `last-prompt` record before it names a later leaf.
+        let compacted = UUID().uuidString
+        try [
+            #"{"type":"user","uuid":"before","parentUuid":null,"message":{"content":"Before"}}"#,
+            #"{"type":"assistant","uuid":"reply","parentUuid":"before","message":{"content":[{"type":"text","text":"Reply"}]}}"#,
+            #"{"type":"last-prompt","leafUuid":"after"}"#,
+            #"{"type":"system","subtype":"compact_boundary","uuid":"boundary","parentUuid":null,"logicalParentUuid":"reply"}"#,
+            #"{"type":"user","uuid":"after","parentUuid":"boundary","message":{"content":"After"}}"#
+        ].joined(separator: "\n").write(to: project.appending(path: compacted + ".jsonl"), atomically: true, encoding: .utf8)
+        let resumed = try await history.page(compacted)!.page
+        precondition(resumed.messages.filter { $0.role == .user }.map(\.id) == ["before", "after"])
     }
 
     static func antigravity() throws {

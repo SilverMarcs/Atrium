@@ -461,8 +461,8 @@ actor ClaudeSessionHistory {
                 attachmentRanges.removeAll()
             } else if record.type == "attachment" { attachmentRanges.append(range) }
             if !isResult && (!attachmentsOnly || isPrompt || record.type == "attachment") { lines.append(line) }
-            // A compaction starts a chain of its own, after the one that was active until then.
-            if record.isCompaction { hasLeaf = false; return false }
+            // A compaction starts a chain of its own; its logical parent ends the one active until then.
+            if record.isCompaction { expectedID = record.logicalParentID; return expectedID == nil }
             expectedID = record.parentID
             // A prompt steered into a turn is saved as an attachment and doesn't start one.
             if record.type == "user", isPrompt {
@@ -932,9 +932,11 @@ private nonisolated struct ChainLink: Decodable {
     let hasLeaf: Bool
     let leafID: String?
     let isCompaction: Bool
+    /// The record a compaction follows in the chain it ends.
+    let logicalParentID: String?
 
     private enum CodingKeys: String, CodingKey {
-        case type, subtype, uuid, parentUuid, isSidechain, leafUuid
+        case type, subtype, uuid, parentUuid, isSidechain, leafUuid, logicalParentUuid
     }
 
     init(from decoder: any Decoder) throws {
@@ -947,6 +949,7 @@ private nonisolated struct ChainLink: Decodable {
         hasLeaf = container.contains(.leafUuid)
         leafID = try? container.decodeIfPresent(String.self, forKey: .leafUuid)
         isCompaction = (try? container.decodeIfPresent(String.self, forKey: .subtype)) == "compact_boundary"
+        logicalParentID = try? container.decodeIfPresent(String.self, forKey: .logicalParentUuid)
     }
 }
 
