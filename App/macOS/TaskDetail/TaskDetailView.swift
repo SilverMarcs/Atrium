@@ -6,6 +6,7 @@ import SwiftUI
 struct TaskDetailView: View {
     let item: HostTask
     @Environment(AppModel.self) private var app
+    @Environment(\.chatSync) private var sync
     /// The task last read here, so a change to the one open isn't taken as
     /// opening it.
     @State private var readRef: TaskRef?
@@ -89,10 +90,7 @@ struct TaskDetailView: View {
         // A page's address takes the title's place, as in Safari, and a
         // simulator's picker does too.
         .toolbar(removing: shown?.replacesTitle == true ? .title : nil)
-        .modifier(ConnectionStatusSubtitle(
-            hosts: [item.host],
-            subtitle: shown?.subtitle ?? app.hosts.navigationSubtitle(for: item)
-        ))
+        .navigationSubtitle(sync.failure ?? shown?.subtitle ?? app.hosts.navigationSubtitle(for: item))
     }
 
     @ViewBuilder

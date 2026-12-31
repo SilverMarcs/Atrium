@@ -11,6 +11,16 @@ struct ContentView: View {
     @State private var showingOnboarding = false
     @FocusState private var isSearchFocused: Bool
 
+    private var syncChat: TaskRef? {
+        if app.showsChatOverStage && app.chatCardShowsChat { return app.selection }
+        switch app.shownStageTab {
+        case .sideChat(let tab): return tab.item?.id
+        case .subagents(let tab): return tab.shown?.id
+        case nil: return app.selection
+        default: return nil
+        }
+    }
+
     var body: some View {
         @Bindable var app = app
         NavigationSplitView(columnVisibility: $app.sidebarVisibility) {
@@ -35,11 +45,13 @@ struct ContentView: View {
             // The sidebar's own control goes with it, so a hidden sidebar
             // leaves the same control at the window's leading edge.
             if app.sidebarVisibility == .detailOnly {
+                ChatSyncProgress(placement: .navigation)
                 ToolbarItem(placement: .navigation) {
                     SidebarMenu(listsChats: true)
                 }
             }
         }
+        .modifier(ChatSyncStatus(hosts: app.hosts, chat: syncChat, showsList: app.sidebarVisibility != .detailOnly))
         .task(id: app.sidebarSearchFocusRequest) {
             guard app.sidebarSearchFocusRequest > 0 else { return }
             if app.sidebarVisibility == .detailOnly {

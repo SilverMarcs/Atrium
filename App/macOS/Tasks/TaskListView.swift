@@ -3,6 +3,7 @@ import SwiftUI
 /// Every connected host's tasks in one list, narrowed by the host filter.
 struct TaskListView: View {
     @Environment(AppModel.self) private var app
+    @Environment(\.chatSync) private var sync
     @Environment(\.undoManager) private var undoManager
     let searchText: String
     @State private var tasksToDelete: [HostTask] = []
@@ -74,6 +75,7 @@ struct TaskListView: View {
                 if !hosts.overloadedHosts.isEmpty {
                     ToolbarItem { HostLoadButton(hosts: hosts.overloadedHosts) }
                 }
+                ChatSyncProgress(placement: .automatic)
                 ToolbarItem {
                     SidebarMenu()
                 }
@@ -132,7 +134,7 @@ struct TaskListView: View {
         } else if isEmpty {
             if !hosts.hasLoadedTasks || hosts.visibleHosts.contains(where: { $0.tasks?.isRefreshing == true }) {
                 // Nothing's coming while this Mac's host can't run, which the window says.
-                if app.mac.launcher.problem == nil { ProgressView() }
+                if app.mac.launcher.problem == nil, sync == .idle { ProgressView() }
             } else if !hosts.visibleHosts.contains(where: { $0.tasks?.providers.contains(where: \.isAvailable) == true }) {
                 ContentUnavailableView {
                     Label("No Agents Found", systemImage: "puzzlepiece.extension")

@@ -16,7 +16,6 @@ struct SessionChatView: View {
   @State private var anchorSpace = TimelineAnchorSpace()
   @State private var turnFill = TurnFill()
   @State private var scrollPolicy = ConversationScrollPolicy()
-  @State private var visibleRefresh: TaskRef?
   @State private var flights = PromptFlights()
   @State private var links = ChatLinkOpener()
   /// Reset measured heights when the detail view switches conversations.
@@ -45,7 +44,6 @@ struct SessionChatView: View {
     let composer = app.hosts.composer(for: item.id)
     let actions = promptActions(composer)
     let transcript = conversation.transcripts[task.id]
-    let refresh = transcript != nil && !composerOnly && host.isRefreshingTranscript(in: task.id) ? item.id : nil
     let hasEarlier = host.hasEarlierMessages(in: task.id)
     let loadingEarlier = host.isLoadingEarlierMessages(in: task.id)
     let prompts = conversation.pendingPrompts[task.id] ?? []
@@ -125,8 +123,6 @@ struct SessionChatView: View {
 
             Button("Retry") { host.reload(.transcript(taskID: task.id)) }
               .padding(.top, ChatMessageSpacing.standard)
-          } else if let refresh, refresh == visibleRefresh {
-            TranscriptProgress()
           }
           TurnFiller(fill: turnFill, anchorSpace: anchorSpace, isHolding: anchorID != nil, bottomGap: Self.bottomGap)
           Color.clear
@@ -149,7 +145,6 @@ struct SessionChatView: View {
                                     rows: rows.count, lastRow: rows.last?.id, stack: stackID))
       // Resolve media in replies against this task’s host for viewing and saving.
       .modifier(SaveMediaMenu())
-      .transcriptProgress(for: refresh, showing: $visibleRefresh)
       .environment(\.chatMedia, ChatMedia(host: host, taskID: task.id, directory: task.path))
       .environment(\.skillNames, skillNames)
       .onChange(of: skillNames, initial: true) { flights.skillNames = skillNames }
@@ -194,11 +189,6 @@ struct SessionChatView: View {
       .onScrollGeometryChange(for: CGFloat.self, of: \.contentOffset.y) { old, new in
         guard !pin.isReaderScrolling else { return }
         flights.noteScroll(by: new - old)
-      }
-      .overlay {
-        if transcript == nil, rows.isEmpty, transcriptError == nil {
-          ProgressView()
-        }
       }
       .modifier(JumpToLatest(enabled: transcript != nil && composer.messageEdit == nil && !composerOnly) {
         scrollToLatest("jump", proxy)

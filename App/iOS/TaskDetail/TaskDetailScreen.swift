@@ -4,6 +4,8 @@ import SwiftUI
 struct TaskDetailScreen: View {
     @Environment(\.scenePhase) private var scenePhase
     @Environment(HostDirectory.self) private var hosts
+    @Environment(\.isTaskListVisible) private var isTaskListVisible
+    @Environment(\.chatSync) private var sync
     @Environment(\.replaceSideChat) private var replaceSideChat
     @Environment(\.openRoute) private var openRoute
     @Environment(\.openURL) private var openURL
@@ -72,8 +74,7 @@ struct TaskDetailScreen: View {
                         }
                     }
             } else if host?.tasks == nil || host?.isConnected != true {
-                ProgressView()
-                    .controlSize(.large)
+                if sync == .idle { ProgressView().controlSize(.large) }
             } else {
                 ContentUnavailableView(
                     "Task Unavailable",
@@ -106,14 +107,13 @@ struct TaskDetailScreen: View {
             }
         }
         .navigationTitle(title)
-        .modifier(ConnectionStatusSubtitle(
-            hosts: host.map { [$0] } ?? [],
-            subtitle: subtitle,
-            showsStatus: isPhone
-        ))
+        .navigationSubtitle(isTaskListVisible ? subtitle : sync.failure ?? subtitle)
         .toolbarTitleDisplayMode(.inline)
         .modifier(LeadingToolbarTitle())
         .toolbar {
+            if !isTaskListVisible {
+                ChatSyncProgress(placement: newChatPlacement)
+            }
             if let task {
                 // On iPhone the new-chat button sits just left of the More menu;
                 // iPad keeps it at the leading edge.

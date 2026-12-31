@@ -507,8 +507,9 @@ final class HostClient: Identifiable {
     }
 
     func isRefreshingTranscript(in taskID: String) -> Bool {
-        guard let pages = transcriptPages[taskID], pages.visit != nil, transcriptErrors[taskID] == nil else { return false }
-        return state == .connecting || (isConnected && pages.refreshing)
+        // Connection progress is shared by all the chats on this host.
+        guard isConnected, let pages = transcriptPages[taskID], pages.visit != nil, transcriptErrors[taskID] == nil else { return false }
+        return pages.refreshing
     }
 
     func transcriptVisit(in taskID: String) -> UUID? { transcriptPages[taskID]?.visit }

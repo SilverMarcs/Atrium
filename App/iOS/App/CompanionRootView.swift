@@ -4,6 +4,7 @@ struct CompanionRootView: View {
     @Environment(HostDirectory.self) private var hosts
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
     @State private var dictationSettings = DictationSettings()
+    @State private var columnVisibility: NavigationSplitViewVisibility = .automatic
     @State private var selectedTask: TaskRef?
     /// The task the detail column keeps showing once going back on iPhone has
     /// cleared the selection. See `detailTask`.
@@ -13,11 +14,12 @@ struct CompanionRootView: View {
     @State private var settingsPage: SettingsSheet.Page?
 
     var body: some View {
+        let showsList = horizontalSizeClass != .compact && columnVisibility != .detailOnly
         Group {
             if !hosts.hosts.isEmpty {
                 // Tasks in the sidebar and the selected task in the detail column on
                 // iPad; on iPhone the split view collapses into a single stack.
-                NavigationSplitView {
+                NavigationSplitView(columnVisibility: $columnVisibility) {
                     TasksScreen(
                         selection: $selectedTask,
                         isCoveredByChat: horizontalSizeClass == .compact && hosts.visibleTask != nil
@@ -36,6 +38,7 @@ struct CompanionRootView: View {
                             RouteDestination(route: route)
                         }
                     }
+                    .environment(\.isTaskListVisible, showsList)
                     .environment(\.openRoute) { detailPath.append($0) }
                     .environment(\.replaceSideChat) { ref in
                         if !detailPath.isEmpty { detailPath.removeLast() }
@@ -48,6 +51,7 @@ struct CompanionRootView: View {
                 }
             }
         }
+        .modifier(ChatSyncStatus(hosts: hosts, chat: openChat, showsList: showsList || openChat == nil))
         .environment(dictationSettings)
         .onChange(of: followedChats, initial: true) { _, chats in
             transcript.follow(chats, in: hosts)
@@ -98,7 +102,7 @@ struct CompanionRootView: View {
     /// new subscription as the destination becomes the selected chat.
     private var followedChats: Set<TaskRef> {
         var chats = Set<TaskRef>()
-        if let openChat { chats.insert(openChat) }
+        if let openChat, !TaskDraft.isDraftID(openChat.taskID) { chats.insert(openChat) }
         if let next = hosts.notificationDestination ?? hosts.pendingTask,
            !TaskDraft.isDraftID(next.taskID), hosts.host(next.hostID) != nil {
             chats.insert(next)
@@ -118,7 +122,6 @@ struct CompanionRootView: View {
         }
         guard let ref, let host = hosts.host(ref.hostID) else { return nil }
         let id = host.resolvedTaskID(ref.taskID)
-        guard !TaskDraft.isDraftID(id) else { return nil }
         return TaskRef(hostID: ref.hostID, taskID: id)
     }
 

@@ -5,6 +5,7 @@ import UniformTypeIdentifiers
 struct NewChatUnavailableView: View {
     let showDraft: (TaskRef) -> Void
     @Environment(HostDirectory.self) private var hosts
+    @Environment(\.chatSync) private var sync
     @State private var showingFolderImporter = false
 
     /// This Mac's host while it has no projects, so its first can be added here.
@@ -15,7 +16,7 @@ struct NewChatUnavailableView: View {
     var body: some View {
         Group {
             if !hosts.hasLoadedTasks || hosts.canStartNewChat {
-                ProgressView()
+                if sync == .idle { ProgressView() }
             } else if let host = hostWithoutProjects {
                 ContentUnavailableView {
                     Label("No Projects", systemImage: "folder")

@@ -130,12 +130,6 @@ final class HostDirectory {
         visibleHosts.allSatisfy { $0.tasks != nil || !($0.isConnected || $0.isLocal) }
     }
 
-    /// Visible hosts that haven't sent their tasks because they aren't
-    /// connected yet, by ID.
-    var unconnectedHostIDsWithoutTasks: [String] {
-        visibleHosts.filter { $0.tasks == nil && !$0.isConnected }.map(\.id)
-    }
-
     /// Whether a visible host is still loading its threads.
     var isRefreshingTasks: Bool {
         visibleHosts.contains { $0.tasks?.isRefreshing == true }

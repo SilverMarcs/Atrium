@@ -16,14 +16,12 @@ struct TaskChatView: View {
     @State private var anchorSpace = TimelineAnchorSpace()
     @State private var scrollPolicy = ConversationScrollPolicy()
     @State private var lastTracker: TranscriptTracker?
-    @State private var visibleRefresh: TaskRef?
     /// New visits start with fresh per-row state, including folded progress.
     @State private var timelineID = 0
 
     private static let topID = "top"
     private static let bottomID = "bottom"
     private static let footerID = "footer"
-    private static let refreshID = "refresh"
 
     private var promptPreviewLines: Int { horizontalSizeClass == .compact ? 12 : 6 }
     private var task: WireTask { item.task }
@@ -35,8 +33,6 @@ struct TaskChatView: View {
         // A prompt the transcript shows keeps its pending row's ID, so the
         // row stays put and its turn isn't held at the top again.
         let messages = host.conversations.transcripts[task.id].map { _ in host.conversations.displayMessages(for: task.id) }
-        let refresh = messages != nil && host.isRefreshingTranscript(in: task.id) ? item.id : nil
-        let showsRefresh = refresh != nil && refresh == visibleRefresh
         let hasEarlier = host.hasEarlierMessages(in: task.id)
         let loadingEarlier = host.isLoadingEarlierMessages(in: task.id)
         let pendingPrompts = host.conversations.pendingPrompts[task.id] ?? []
@@ -85,9 +81,7 @@ struct TaskChatView: View {
             )
         }
         // The last visible row for timeline diagnostics.
-        let endRowID: String? = if showsRefresh {
-            Self.refreshID
-        } else if footer != nil {
+        let endRowID: String? = if footer != nil {
             Self.footerID
         } else {
             queuedPrompt.map { PendingPrompt.timelineID($0.id) }
@@ -142,7 +136,6 @@ struct TaskChatView: View {
                                     .transition(.replyActivity)
                                     .id(Self.footerID)
                             }
-                            if showsRefresh { TranscriptProgress().id(Self.refreshID) }
                             bottomTarget
                         }
                     }
@@ -194,7 +187,6 @@ struct TaskChatView: View {
                                     .padding(.top, ChatMessageSpacing.standard)
                                     .transition(.replyActivity)
                             }
-                            if showsRefresh { TranscriptProgress().id(Self.refreshID) }
                         }
                         // The scroll target starts at the held lines. Keep the rest of
                         // the prompt in the scrollable area above it.
@@ -256,7 +248,6 @@ struct TaskChatView: View {
             }
             // Resolve media in replies against this task’s host for viewing and saving.
             .modifier(SaveMediaMenu())
-            .transcriptProgress(for: refresh, showing: $visibleRefresh)
             .environment(\.chatMedia, ChatMedia(host: host, taskID: task.id, directory: task.path))
             .environment(\.skillNames, skillNames)
             // Opens at the end. Content shorter than the view rests at its
@@ -412,9 +403,6 @@ struct TaskChatView: View {
                     } actions: {
                         Button("Retry") { host.reload(.transcript(taskID: task.id)) }
                     }
-                } else if messages == nil {
-                    ProgressView()
-                        .controlSize(.large)
                 } else if messages?.isEmpty == true, pendingPrompts.isEmpty, host.drafts[task.id] == nil {
                     ContentUnavailableView("No Messages Yet", systemImage: "bubble.left", description: Text("Send a prompt to start."))
                 }

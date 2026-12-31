@@ -4,6 +4,7 @@ import SwiftUI
 /// Snoozed and Settled sections. The filter shows a single section instead,
 /// and the title menu narrows the list to one host.
 struct TasksScreen: View {
+    @Environment(\.chatSync) private var sync
     @Environment(HostDirectory.self) private var hosts
     @Binding var selection: TaskRef?
     /// Whether a chat covers the list, as on iPhone from the moment one
@@ -95,7 +96,7 @@ struct TasksScreen: View {
         .searchable(text: $searchText, placement: .toolbar, prompt: "Search tasks")
         .searchPresentationToolbarBehavior(.avoidHidingContent)
         .navigationTitle(hosts.filterTitle)
-        .modifier(ConnectionStatusSubtitle(hosts: hosts.visibleHosts))
+        .navigationSubtitle(sync.failure ?? "")
         .navigationBarTitleDisplayMode(.inline)
         .toolbarTitleMenu {
             hostChoice(nil, title: "All Hosts", icon: "square.stack.3d.up")
@@ -122,6 +123,7 @@ struct TasksScreen: View {
                     settingsButton
                 }
             }
+            ChatSyncProgress(placement: .topBarTrailing)
             if editMode.isEditing {
                 ToolbarItem(placement: .topBarTrailing) {
                     Button("Done", systemImage: "checkmark", role: .confirm) {
@@ -151,7 +153,6 @@ struct TasksScreen: View {
         }
         .overlay {
             TasksPlaceholder(isLoaded: hosts.hasLoadedTasks,
-                             connectingHostIDs: hosts.unconnectedHostIDsWithoutTasks,
                              isRefreshing: hosts.isRefreshingTasks,
                              isSearching: isSearching,
                              isEmpty: visibleTasksAreEmpty(sections))
