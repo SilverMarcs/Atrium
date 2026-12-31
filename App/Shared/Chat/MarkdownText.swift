@@ -77,17 +77,17 @@ struct MarkdownText: View {
         }
         guard let selection = await ReplyGallery(tap, reply: reply, in: media),
               !Task.isCancelled, tap.sourceView?.window != nil else { return }
-        if selection.pages.count == 1, source.playback == .video {
-            play(source, from: tap)
-        } else if let images = selection.images {
+        if let images = selection.images {
             viewedImage = images
-        } else {
-            #if os(macOS)
-            gallery = selection
-            #else
-            (presentation ?? MediaPresentation()).show(selection, from: tap.sourceView, in: media)
-            #endif
+            return
         }
+        #if os(macOS)
+        if selection.pages.count == 1 { play(source, from: tap) }
+        else { gallery = selection }
+        #else
+        // A lone video opens in the same viewer as a reply's gallery, without AVKit's close button.
+        (presentation ?? MediaPresentation()).show(selection, from: tap.sourceView, in: media)
+        #endif
     }
 
     private func play(_ source: MediaSource, from tap: MarkdownImageTap) {

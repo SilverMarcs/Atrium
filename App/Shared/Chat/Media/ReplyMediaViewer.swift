@@ -51,14 +51,6 @@ struct ReplyMediaViewer: View {
         #else
         // In landscape, inset pages leave room for a neighboring page beside the current one.
         .ignoresSafeArea(.container)
-        .overlay(alignment: .topTrailing) {
-            Button("Close", systemImage: "xmark") { dismiss() }
-                .labelStyle(.iconOnly)
-                .buttonStyle(.glass)
-                .buttonBorderShape(.circle)
-                .controlSize(.large)
-                .padding()
-        }
         #endif
     }
 
