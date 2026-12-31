@@ -5,6 +5,7 @@ struct TaskChatStatusFooter: View {
     let promptID: String?
     @Environment(PromptFlights.self) private var flights
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.agentRequestReview) private var review
     @State private var revealedID: String?
 
     var body: some View {
@@ -36,9 +37,27 @@ struct TaskChatStatusFooter: View {
                 .accessibilityLabel("In progress")
                 .transition(.replyStatus(reduceMotion: reduceMotion))
         case .waiting:
-            Label("Needs input", systemImage: "questionmark.bubble")
+            // A request set aside opens again from here, where reading ends.
+            if let review {
+                // Quiet like the status it replaces: only the symbol says what kind.
+                Button(action: review.open) {
+                    Label {
+                        Text(review.kind.reviewLabel)
+                    } icon: {
+                        Image(systemName: review.kind.symbolName).foregroundStyle(review.kind.color)
+                    }
+                }
                 .font(.callout)
-                .foregroundStyle(.secondary)
+                .buttonStyle(.bordered)
+                .buttonBorderShape(.capsule)
+                .tint(.secondary)
+                .disabled(!review.isEnabled)
+                .transition(.replyStatus(reduceMotion: reduceMotion))
+            } else {
+                Label("Needs input", systemImage: "questionmark.bubble")
+                    .font(.callout)
+                    .foregroundStyle(.secondary)
+            }
         case .activity(let name, let start):
             HStack(spacing: 4) {
                 activity(name)

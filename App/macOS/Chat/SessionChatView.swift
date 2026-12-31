@@ -311,6 +311,7 @@ struct SessionChatView: View {
     }
     .modifier(AgentInteractionPresentation(
       requests: item.pendingRequests,
+      drafts: Bindable(composer).questionDrafts,
       respond: { request, decision in
         _ = try await host.request(.task(id: request.taskID, action: .respond(interactionID: request.id, decision: decision)))
       },
