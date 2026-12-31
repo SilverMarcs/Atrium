@@ -19,8 +19,7 @@ struct SessionChatView: View {
   @State private var visibleRefresh: TaskRef?
   @State private var flights = PromptFlights()
   @State private var links = ChatLinkOpener()
-  @State private var endCheck = TimelineEndCheck()
-  /// Replaced to lay the lazy stack out afresh; see `TimelineEndCheck`.
+  /// Reset measured heights when the detail view switches conversations.
   @State private var stackID = 0
   @Environment(\.accessibilityReduceMotion) private var reduceMotion
   @Environment(\.promptPreviewLines) private var promptPreviewLines
@@ -66,11 +65,12 @@ struct SessionChatView: View {
       rows.contains { $0.id == id } ? id
         : rows.last { $0.message.role == .user && !$0.message.isSteer && $0.queuedPrompt == nil }?.id
     }
+    let turnStart = rows.firstIndex { $0.id == anchorID } ?? rows.endIndex
     ScrollViewReader { proxy in
       ScrollView {
         // A chat shorter than the view rests at its top, so the composer
         // growing or shrinking below it leaves its rows where they are.
-        LazyVStack(alignment: .leading, spacing: 0) {
+        VStack(alignment: .leading, spacing: 0) {
           // Where a chat shorter than the view rests, as a row rather than
           // padding so scrolling to it lands at the top exactly.
           Color.clear
@@ -81,17 +81,24 @@ struct SessionChatView: View {
             EarlierMessagesButton(host: host, taskID: task.id, pin: pin)
           }
           ForEach(rows.enumerated(), id: \.element.id) { index, row in
-            SessionChatMessageRow(
-              message: row.message,
-              isStreaming: turns.liveIDs.contains(row.id),
-              outline: turns.outline(of: row.message),
-              isRewindable: row.pendingPrompt == nil && row.message.editTarget != nil,
-              pendingPrompt: row.pendingPrompt,
-              queuedPrompt: row.queuedPrompt,
-              replyFork: replyForks[row.id]
-            )
-            .equatable()
-            .timelineRow(row.id, log: log)
+            let live = turns.liveIDs.contains(row.id)
+            // The held turn and newest prompt are scroll targets even
+            // before the reader reaches them (send, jump, or keyboard edit).
+            let keep = live || index >= turnStart || row.id == newestPromptID || index == rows.count - 1
+            HistoryRow(keepMounted: keep, pin: pin, taskID: item.id, log: log) {
+              SessionChatMessageRow(
+                message: row.message,
+                isStreaming: live,
+                isReading: pin.isReading,
+                outline: turns.outline(of: row.message),
+                isRewindable: row.pendingPrompt == nil && row.message.editTarget != nil,
+                pendingPrompt: row.pendingPrompt,
+                queuedPrompt: row.queuedPrompt,
+                replyFork: replyForks[row.id]
+              )
+              .equatable()
+              .timelineRow(row.id, log: log)
+            }
             // The first message has the usual gap above it too, so held at
             // the top it sits as far below the toolbar as a later prompt.
             .padding(.top, index == 0 ? ChatMessageSpacing.standard : ChatMessageSpacing.before(row.message.role, after: rows[index - 1].message.role))
@@ -103,9 +110,7 @@ struct SessionChatView: View {
               }
             }
             .historyAnchor(row.id, in: history, enabled: loadingEarlier || (hasEarlier && index == 0))
-            .onAppear { endCheck.laidOut.insert(row.id) }
-            .onDisappear { endCheck.laidOut.remove(row.id) }
-            .transition(turns.liveIDs.contains(row.id) && !reduceMotion ? .replyArrival : .identity)
+            .transition(live && !reduceMotion ? .replyArrival : .identity)
           }
           if let footer = turns.footer(status: footerStatus) {
             TaskChatStatusFooter(footer: footer, promptID: newestPromptID)
@@ -125,8 +130,6 @@ struct SessionChatView: View {
             TranscriptProgress()
           }
           TurnFiller(fill: turnFill, anchorSpace: anchorSpace, isHolding: anchorID != nil, bottomGap: Self.bottomGap)
-          // The end is a row of the lazy stack, so scrolling to it lays out
-          // the rows above it from the end.
           Color.clear
             .frame(height: Self.bottomGap)
             .id(Self.bottomID)
@@ -156,21 +159,9 @@ struct SessionChatView: View {
       .scrollEdgeEffectHidden(TaskDraft.isDraftID(task.id), for: .top)
       .scrollEdgeEffectStyle(.soft, for: .top)
       .defaultScrollAnchor(.bottom, for: .initialOffset)
-      // Only the reader scrolling decides whether the timeline stays pinned.
-      // Checking the position as content grows would unpin it whenever growth
-      // lands mid-scroll.
       .onScrollPhaseChange { _, phase, context in
-        defer { log.phase(phase, geometry: context.geometry, pin: pin) }
-        switch phase {
-        case .tracking, .interacting, .decelerating:
-          pin.isReaderScrolling = true
-          endCheck.cancel()
-        case .idle where pin.isReaderScrolling:
-          pin.isReaderScrolling = false
-          pin.isPinned = context.geometry.isAtBottom
-        default:
-          break
-        }
+        pin.notePhase(phase, atBottom: context.geometry.isAtBottom)
+        log.phase(phase, geometry: context.geometry, pin: pin)
       }
       .onScrollGeometryChange(for: CGSize.self, of: \.containerSize) { _, size in
         history.viewport = size.height
@@ -178,8 +169,8 @@ struct SessionChatView: View {
       }
       // The bottom aligns with the held lines only while there is filler.
       // Once a reply outgrows the viewport, reflow mustn't jump to its end.
-      .onChange(of: turnFill.turnTop) { _, top in
-        guard top != nil, anchorSpace.promptOffset > 0, let anchorID, pin.isPinned,
+      .onChange(of: turnFill.turnTop) { old, top in
+        guard top != nil, old != nil || anchorSpace.promptOffset > 0, let anchorID, pin.isPinned,
               !pin.isReaderScrolling, composer.messageEdit == nil,
               turnFill.height(minimum: anchorSpace.restingViewportHeight - Self.bottomGap) > 0 else { return }
         scrollToLatest("turn", proxy, holding: anchorID, animated: false)
@@ -190,12 +181,8 @@ struct SessionChatView: View {
       }
       // Where a sent prompt is held, which its copy flies to before its row lays out.
       .onGeometryChange(for: CGFloat.self) { $0.frame(in: .global).minY } action: { flights.timelineTop = $0 }
-      // Content growing below a pinned timeline (a streaming reply, the
-      // working indicator) carries it along; content shrinking under it, as
-      // the lazy stack measures rows it had estimated, puts it straight back
-      // at the end. A reply below a prompt held at the top grows into the
-      // space under it instead, and once it outgrows that the reader reads
-      // down from the prompt.
+      // A held prompt stays at the top while the reply fills the space
+      // below it. Otherwise a pinned chat follows the end as it changes.
       .onScrollGeometryChange(for: CGSize.self) { geometry in
         CGSize(width: geometry.containerSize.height, height: geometry.contentSize.height)
       } action: { old, new in
@@ -204,12 +191,6 @@ struct SessionChatView: View {
         guard composer.messageEdit == nil, new != old, pin.isPinned, !pin.isReaderScrolling, anchorID == nil else { return }
         let grew = new.height > old.height || new.width < old.width
         scrollToLatest("resize", proxy, holding: nil, animated: grew && scrollPolicy.animatesGrowth && !flights.isSending)
-      }
-      // A jump to the end is checked once the timeline stops moving.
-      .onScrollGeometryChange(for: CGSize.self) { geometry in
-        CGSize(width: geometry.contentOffset.y, height: geometry.contentSize.height)
-      } action: { _, _ in
-        if endCheck.isArmed { checkEnd(rows.last?.id, proxy) }
       }
       // The jump that makes room for a sent prompt slides on the render server.
       .onScrollGeometryChange(for: CGFloat.self, of: \.contentOffset.y) { old, new in
@@ -274,13 +255,12 @@ struct SessionChatView: View {
           conversation.containsTimelineID($0, in: task.id)
         } == true
         if scrollPolicy.observe(from: old, to: new, preservingTurn: preservesTurn) {
+          if !continuesConversation { stackID += 1 }
           log.note("reset stack=\(stackID) continues=\(continuesConversation)")
           pin = TimelinePin()
           anchorSpace.reset()
           turnFill.reset()
-          endCheck.hasRebuilt = false
           scrollToLatest("reset", proxy, holding: nil, animated: false)
-          checkEnd(rows.last?.id, proxy)
           return
         }
         // A queued prompt the host sends starts the next turn in its own row,
@@ -338,7 +318,6 @@ struct SessionChatView: View {
       .onDisappear {
         flights.visibleTask = nil
         flights.cancelAll()
-        endCheck.cancel()
         app.hosts.releaseComposer(for: item.id)
       }
     }
@@ -438,25 +417,6 @@ struct SessionChatView: View {
     flights.makeRoom { scrollToLatest("send", proxy, holding: promptID, animated: false) }
   }
 
-  /// Lays the lazy stack out afresh when a jump to the end, once the
-  /// timeline stops moving, left its last row out; see `TimelineEndCheck`.
-  private func checkEnd(_ lastRowID: String?, _ proxy: ScrollViewProxy) {
-    endCheck.pending?.cancel()
-    endCheck.pending = Task {
-      guard (try? await Task.sleep(for: .milliseconds(150))) != nil else { return }
-      endCheck.isArmed = false
-      let present = lastRowID.map(endCheck.laidOut.contains) == true
-      log.note("end check laidOut=\(endCheck.laidOut.count) last=\(TimelineLog.tag(lastRowID))"
-        + " present=\(present) fits=\(pin.contentFits) pinned=\(pin.isPinned)")
-      guard lastRowID != nil, !present, !endCheck.hasRebuilt, !pin.contentFits,
-            pin.isPinned, !pin.isReaderScrolling, anchorSpace.anchorID == nil else { return }
-      endCheck.hasRebuilt = true
-      stackID += 1
-      log.note("rebuild stack=\(stackID)")
-      DispatchQueue.main.async { scrollToLatest("rebuild", proxy, holding: nil, animated: false) }
-    }
-  }
-
   /// Scrolls to the newest message: to `holding`, a prompt held at the top
   /// of the timeline, or else to the end. A sent prompt's scroll jumps, and
   /// its copy and the content slide on the render server instead.
@@ -480,31 +440,9 @@ struct SessionChatView: View {
       } else {
         // SwiftUI takes a short chat asked to show its end past its top, by
         // as much as the top inset, as the composer resizes.
-        if !animates, !pin.contentFits { endCheck.isArmed = true }
         scroll(to: pin.contentFits ? Self.topID : Self.bottomID, anchor: pin.contentFits ? .top : .bottom)
       }
     }
-  }
-}
-
-/// Whether a jump to the end left the timeline blank. The jump lands where
-/// the lazy stack estimated the newest rows; when they measure shorter,
-/// SwiftUI pulls the offset in but can lay out none of the rows now in view,
-/// and the chat stays blank until the reader scrolls. Scrolling again doesn't
-/// lay them out, but a new lazy stack does.
-@MainActor
-final class TimelineEndCheck {
-  /// The rows the lazy stack has laid out.
-  var laidOut: Set<String> = []
-  /// A jump to the end is waiting for the timeline to stop moving.
-  var isArmed = false
-  /// The stack was laid out afresh since the chat opened, which is enough.
-  var hasRebuilt = false
-  var pending: Task<Void, Never>?
-
-  func cancel() {
-    isArmed = false
-    pending?.cancel()
   }
 }
 

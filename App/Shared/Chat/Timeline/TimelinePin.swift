@@ -15,12 +15,29 @@ final class TimelinePin {
     /// The reader's finger is down, or the scroll they started is still
     /// coasting. Content growing meanwhile mustn't scroll under them.
     var isReaderScrolling = false
+    /// A gesture takes over before the timeline decides its pin at rest.
+    var isReading: Bool { isReaderScrolling || !isPinned }
+
     /// The end is within a screen of what the reader sees, close enough that
     /// opening the composer takes the timeline there.
     var isNearEnd = true
-    /// How many more times the timeline moving is a jump to the end landing,
-    /// to check against its last row.
-    var endChecks = 0
     /// The content fits in the view, which then rests at its top.
     var contentFits = false
+
+    /// A touch pauses automatic scrolling. Only actual movement releases
+    /// the held prompt, and only a reader finishing a gesture changes the pin.
+    func notePhase(_ phase: ScrollPhase, atBottom: Bool) {
+        switch phase {
+        case .tracking:
+            isReaderScrolling = true
+        case .interacting, .decelerating:
+            isReaderScrolling = true
+            turnAnchor = nil
+        case .idle where isReaderScrolling:
+            isReaderScrolling = false
+            isPinned = atBottom
+        default:
+            break
+        }
+    }
 }

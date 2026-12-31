@@ -87,7 +87,7 @@ extension PromptFlights {
   /// `delta` points, the scroll that made room for a sent prompt, to where it
   /// is now.
   ///
-  /// A lazy stack only keeps rows near its scroll view's visible rect, and
+  /// The timeline only keeps content near its visible rect, and
   /// the jump has already moved that rect, so the rows leaving at the top are
   /// gone by the time they'd slide out. A picture of the timeline taken just
   /// before the send covers them, sliding with the content.

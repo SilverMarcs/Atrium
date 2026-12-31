@@ -17,7 +17,7 @@ struct TaskChatView: View {
     @State private var scrollPolicy = ConversationScrollPolicy()
     @State private var lastTracker: TranscriptTracker?
     @State private var visibleRefresh: TaskRef?
-    /// Reopening the same retained chat invalidates its lazy row estimates.
+    /// New visits start with fresh per-row state, including folded progress.
     @State private var timelineID = 0
 
     private static let topID = "top"
@@ -76,7 +76,7 @@ struct TaskChatView: View {
         let messageRow = { (message: TranscriptMessage) in
             TranscriptMessageRow(
                 message: message, isStreaming: turns.liveIDs.contains(message.id), outline: turns.outline(of: message),
-                isReading: pin.isReaderScrolling || !pin.isPinned,
+                isReading: pin.isReading,
                 edit: message.editTarget != nil
                     ? PromptAction(isEnabled: { editEnabled && composer.canBeginEditing(message.id) }, perform: { composer.beginEditing(message, in: item) }) : nil,
                 fork: message.editTarget != nil
@@ -84,8 +84,7 @@ struct TaskChatView: View {
                 forkReply: replyForks[message.id].map { point in { hosts.fork(item, into: task.provider, after: point) } }
             )
         }
-        // The last row that shows anything, which a jump to the end is
-        // checked against.
+        // The last visible row for timeline diagnostics.
         let endRowID: String? = if showsRefresh {
             Self.refreshID
         } else if footer != nil {
@@ -98,7 +97,9 @@ struct TaskChatView: View {
         ScrollViewReader { proxy in
             ScrollView {
                 VStack(spacing: 0) {
-                    LazyVStack(alignment: .leading, spacing: 0) {
+                    // Keep row positions independent of LazyVStack's running
+                    // estimate. Only HistoryRow decides when to release content.
+                    VStack(alignment: .leading, spacing: 0) {
                         // Where a timeline shorter than the view rests.
                         Color.clear
                             .frame(height: 0)
@@ -108,9 +109,13 @@ struct TaskChatView: View {
                             EarlierMessagesButton(host: host, taskID: task.id, pin: pin)
                         }
                         ForEach(sections.historyMessages.enumerated(), id: \.element.id) { index, message in
-                            messageRow(message)
-                            .timelineRow(message.id, log: log)
-                            .transition(turns.liveIDs.contains(message.id) && !reduceMotion ? .replyArrival : .identity)
+                            let live = turns.liveIDs.contains(message.id)
+                            HistoryRow(keepMounted: live || index == sections.historyMessages.count - 1,
+                                       pin: pin, taskID: item.id, log: log) {
+                                messageRow(message)
+                                    .timelineRow(message.id, log: log)
+                            }
+                            .transition(live && !reduceMotion ? .replyArrival : .identity)
                             // Leave the usual gap below the history button so
                             // the first row keeps its inset when a page arrives.
                             .padding(.top, index == 0 && hasEarlier ? ChatMessageSpacing.standard :
@@ -143,7 +148,7 @@ struct TaskChatView: View {
                     }
                     .id(timelineID)
                     .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { flights.rowWidth = $0 }
-                    // A lazy history resize moves the entire turn. Correct it
+                    // A history resize moves the entire turn. Correct it
                     // in this layout update, before the old offset is drawn.
                     .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { height in
                         log.note("history height=\(height) held=\(sections.hasTurn)")
@@ -151,8 +156,7 @@ struct TaskChatView: View {
                               pin.isPinned, !pin.isReaderScrolling, composer.messageEdit == nil else { return }
                         scrollToPin("history", with: proxy, animated: false)
                     }
-                    // Keep the latest turn mounted even when the lazy stack's
-                    // estimate puts it far outside the viewport.
+                    // The latest turn has its own minimum height and scroll target.
                     if sections.hasTurn {
                         // Keep the gap outside the scroll target.
                         Color.clear
@@ -384,48 +388,10 @@ struct TaskChatView: View {
             } action: { _, isNearEnd in
                 pin.isNearEnd = isNearEnd
             }
-            // Only the reader scrolling decides whether the timeline stays
-            // pinned. Checking the position as content grows would unpin it
-            // whenever growth lands mid-scroll, such as the working indicator
-            // appearing while a sent prompt is still sliding up.
             .onScrollPhaseChange { _, phase, context in
-                defer { log.phase(phase, geometry: context.geometry, pin: pin) }
-                switch phase {
-                case .tracking:
-                    pin.isReaderScrolling = true
-                case .interacting, .decelerating:
-                    pin.isReaderScrolling = true
-                    // A jump's layout corrections expire when the reader takes over.
-                    pin.endChecks = 0
-                    pin.turnAnchor = nil
-                case .idle where pin.isReaderScrolling:
-                    pin.isReaderScrolling = false
-                    pin.isPinned = context.geometry.isAtBottom
-                default:
-                    break
-                }
+                pin.notePhase(phase, atBottom: context.geometry.isAtBottom)
+                log.phase(phase, geometry: context.geometry, pin: pin)
             }
-            // A jump to the end lands where the lazy stack estimated it, which
-            // can be past rows it then measures shorter, as when a task opens
-            // with its transcript already loaded: SwiftUI pulls the offset in
-            // but lays out none of the rows now in view, leaving the timeline
-            // blank until the reader scrolls. Scrolling to the last row that
-            // shows anything once the jump moves the timeline lays them out;
-            // the end target can't, as the stack already has it where it's
-            // asked to go. SwiftUI can move the offset a few times before the
-            // jump settles. A timeline shorter than the view shows all its rows.
-            .onScrollGeometryChange(for: CGFloat?.self) { geometry in
-                geometry.contentFits ? nil : geometry.contentOffset.y
-            } action: { _, offset in
-                guard offset != nil, pin.endChecks > 0 else { return }
-                pin.endChecks -= 1
-                settleAtEnd(endRowID, sections: sections, with: proxy)
-            }
-            // Content growing below a pinned timeline (a streaming reply, the
-            // working indicator) carries it along, retargeting any scroll
-            // already on its way. Content shrinking under it, as the lazy stack
-            // measures rows it had estimated, puts it straight back at the end:
-            // SwiftUI pulls the offset in, but leaves the rows now in view hidden.
             .onScrollGeometryChange(for: FittingValue.self) { geometry in
                 FittingValue(geometry.contentSize.height, in: geometry)
             } action: { old, new in
@@ -470,25 +436,11 @@ struct TaskChatView: View {
 
     }
 
-    // Keep the end target in the lazy stack when opening history and
-    // next to the latest turn when it is held.
     private var bottomTarget: some View {
         Color.clear
             .frame(height: TimelineAnchorSpace.bottomTargetHeight)
             .accessibilityHidden(true)
             .id(Self.bottomID)
-    }
-
-    /// Puts a pinned timeline's last row at the end of the view, which lays
-    /// out the rows above it.
-    private func settleAtEnd(_ endRowID: String?, sections: TimelineSections, with proxy: ScrollViewProxy) {
-        guard let endRowID, pin.isPinned, !pin.isReaderScrolling, !sections.hasTurn, composer.messageEdit == nil else {
-            return log.note("settle skipped checks=\(pin.endChecks)")
-        }
-        log.note("settle row=\(TimelineLog.tag(endRowID)) bottom checks=\(pin.endChecks)")
-        var transaction = Transaction(animation: nil)
-        transaction.disablesAnimations = true
-        withTransaction(transaction) { proxy.scrollTo(endRowID, anchor: .bottom) }
     }
 
     private func scrollToEditingMessage(_ id: String, with proxy: ScrollViewProxy) {
@@ -535,7 +487,6 @@ struct TaskChatView: View {
                 // again as the insets change.
                 proxy.scrollTo(Self.topID, anchor: .top)
             } else {
-                if !shouldAnimate { pin.endChecks = 3 }
                 proxy.scrollTo(Self.bottomID, anchor: .bottom)
             }
         }

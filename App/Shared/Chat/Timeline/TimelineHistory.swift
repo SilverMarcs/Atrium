@@ -28,13 +28,12 @@ struct EarlierMessagesButton: View {
     private func load() {
         guard host.canLoadEarlierMessages(in: taskID) else { return }
         pin.isPinned = false
-        pin.endChecks = 0
         Task { await host.loadEarlierMessages(in: taskID) }
     }
 }
 
-/// A lazy stack estimates offscreen heights. Restoring a row by ID and
-/// where it was in the viewport avoids depending on those estimates.
+/// Restore a row by ID and its position in the viewport when a page
+/// arrives, without needing to know the heights of the new rows.
 @MainActor
 final class TimelineHistory {
     var viewport: CGFloat = 0

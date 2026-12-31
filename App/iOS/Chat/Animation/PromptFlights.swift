@@ -67,14 +67,12 @@ extension PromptFlights {
         guard let view = content.resizableSnapshotView(
             from: content.convert(visible, from: scrollView), afterScreenUpdates: false, withCapInsets: .zero
         ) else { return nil }
-        // When scrolled back, the lazy stack can discard the end marker.
-        // In that case all the visible rows should leave the screen.
+        // The end marker can be many screens below the reader. Slide
+        // just far enough for all the visible rows to leave the screen.
         let viewport = scrollView.convert(visible, to: window)
-        let promptTop: CGFloat
+        var promptTop = viewport.maxY + scrollView.adjustedContentInset.top
         if let timelineEnd, timelineEnd.isDescendant(of: content) {
-            promptTop = timelineEnd.convert(timelineEnd.bounds, to: window).minY
-        } else {
-            promptTop = viewport.maxY + scrollView.adjustedContentInset.top
+            promptTop = min(promptTop, timelineEnd.convert(timelineEnd.bounds, to: window).minY)
         }
         return TimelineSnapshot(view: view, promptTop: promptTop)
     }

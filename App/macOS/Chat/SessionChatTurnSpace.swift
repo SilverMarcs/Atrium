@@ -3,7 +3,7 @@ import SwiftUI
 /// Keeps room below the latest turn on the Mac, so its prompt can be held at
 /// the top of the timeline while the reply fills in under it, as on iPhone.
 ///
-/// The turn's rows stay in the timeline's one lazy stack, rather than moving
+/// The turn's rows stay in the timeline's stack, rather than moving
 /// into a container of their own each time a prompt starts a turn, which
 /// would rebuild every row of the previous turn mid-send. Instead a filler
 /// after the turn makes up whatever the turn lacks of the viewport's height.
@@ -25,7 +25,7 @@ final class TurnFill {
   }
 
   var turnHeight: CGFloat? {
-    // The lazy stack can report a new top before updating the end.
+    // Layout can report a new top before updating the end.
     // Treat an inverted pair as unmeasured so the gap never exceeds a screen.
     guard let turnTop, let turnEnd, turnEnd >= turnTop else { return nil }
     return turnEnd - turnTop

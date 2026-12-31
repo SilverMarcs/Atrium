@@ -9,6 +9,7 @@ import SwiftUI
 struct SessionChatMessageRow: View, Equatable {
   let message: TranscriptMessage
   let isStreaming: Bool
+  let isReading: Bool
   let outline: ReplyOutline
   /// A prompt in the transcript the agent can rewind or fork at; pending ones can't be yet.
   let isRewindable: Bool
@@ -20,7 +21,8 @@ struct SessionChatMessageRow: View, Equatable {
   @Environment(\.promptActions) private var actions
 
   nonisolated static func == (lhs: Self, rhs: Self) -> Bool {
-    lhs.isStreaming == rhs.isStreaming && lhs.outline == rhs.outline && lhs.isRewindable == rhs.isRewindable
+    lhs.isStreaming == rhs.isStreaming && lhs.isReading == rhs.isReading
+      && lhs.outline == rhs.outline && lhs.isRewindable == rhs.isRewindable
       && lhs.pendingPrompt == rhs.pendingPrompt && lhs.queuedPrompt == rhs.queuedPrompt
       && lhs.replyFork == rhs.replyFork && lhs.message == rhs.message
   }
@@ -50,7 +52,7 @@ struct SessionChatMessageRow: View, Equatable {
     case .assistant:
       VStack(alignment: .leading, spacing: 8) {
         AssistantMessageView(
-          blocks: message.blocks, isStreaming: isStreaming, outline: outline,
+          blocks: message.blocks, isStreaming: isStreaming, outline: outline, isReading: isReading,
           fork: replyFork.map { point in { actions.forkAfter(point) } })
           .transformEnvironment(\.chatMedia) { $0?.sizes = message.mediaSizes ?? [:] }
       }

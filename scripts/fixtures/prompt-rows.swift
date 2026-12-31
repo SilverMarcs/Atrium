@@ -78,10 +78,44 @@ struct PromptRowTests {
         check(fill.height(minimum: 600) == 0, "A long reply needs no extra space")
     }
 
+    @MainActor
+    static func checkHistoryRows() {
+        func row(_ top: CGFloat, _ height: CGFloat) -> HistoryRowPlacement {
+            HistoryRowPlacement(top: top, height: height, viewportHeight: 595)
+        }
+
+        // A long reply is measured twice while the reader is swiping up.
+        let estimate = row(-600, 160)
+        let plain = row(-600, 7064.7)
+        let formatted = row(-7504.7, 4541.7)
+        check(estimate.isNearby && !row(-800, 160).isNearby, "Prepare the preceding screen before it appears")
+        check(row(-3000, 7064.7).isNearby, "Keep a reply spanning the whole viewport mounted")
+        let pin = TimelinePin()
+        pin.turnAnchor = .top
+        pin.notePhase(.tracking, atBottom: true)
+        check(pin.isReading && pin.turnAnchor != nil, "A touch pauses following without releasing a prompt")
+        pin.notePhase(.interacting, atBottom: false)
+        check(pin.turnAnchor == nil, "Scrolling takes over from a held prompt")
+        let growth = plain.adjustment(from: estimate, isReading: pin.isReading)
+        check(abs(growth - 6904.7) < 0.01, "Use the previous position even when growth crosses the viewport")
+        let above = row(-600 - growth, 7064.7)
+        pin.notePhase(.decelerating, atBottom: false)
+        pin.notePhase(.idle, atBottom: false)
+        let shrink = formatted.adjustment(from: above, isReading: pin.isReading)
+        check(abs(shrink + 2523) < 0.01, "Formatting above a stationary reader must preserve the line being read")
+        check(formatted.adjustment(from: plain, isReading: pin.isReading) == 0, "Do not move a visible reply")
+        check(row(800, 900).adjustment(from: row(800, 44), isReading: pin.isReading) == 0,
+              "Streaming below the reader must not change the offset")
+        pin.notePhase(.interacting, atBottom: false)
+        pin.notePhase(.idle, atBottom: true)
+        check(formatted.adjustment(from: above, isReading: pin.isReading) == 0, "The end pin already handles resizes")
+    }
+
     /// Claude shows a turn's prompts under live IDs and gives them new ones once it saves the turn.
     @MainActor
     static func main() {
         checkTurnSpace()
+        checkHistoryRows()
         for history in [[], [user("old"), agent("old-reply")]] {
             let chat = Chat()
             let old = history.filter { $0.role == .user }.map(\.id)
