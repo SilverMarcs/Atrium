@@ -117,6 +117,15 @@ struct ConversationTurns {
         case .image: return "Viewing images"
         case .agent: return "Working with agents"
         case .command: return "Running commands"
+        case .build: return "Building"
+        case .test: return "Testing"
+        case .install: return "Installing"
+        case .git: return "Using Git"
+        case .wait: return "Waiting"
+        case .browse: return "Browsing"
+        case .simulator: return "Using the simulator"
+        case .computer: return "Using the computer"
+        case .plan: return "Planning"
         case .tool: return "Using tools"
         // Text that may be the answer itself promises nothing after it.
         case nil: return isAwaited || last?.phase == .commentary || last?.text == nil ? "Thinking" : nil

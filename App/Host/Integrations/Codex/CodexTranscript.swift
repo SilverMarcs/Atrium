@@ -96,13 +96,11 @@ nonisolated enum CodexTranscript {
     static func displayItem(_ item: [String: Any]) -> [String: Any]? {
         guard let type = item["type"] as? String, let id = item["id"] as? String else { return nil }
         var result: [String: Any] = ["type": type, "id": id]
-        if type == "commandExecution", let actions = item["commandActions"] as? [[String: Any]] {
-            // Retain only the classification. Actions can duplicate entire scripts.
-            switch actions.last?["type"] as? String {
-            case "read", "listFiles": result["activityKind"] = ToolActivity.read
-            case "search": result["activityKind"] = ToolActivity.search
-            default: break
-            }
+        // Retain only the classification. Commands and their actions can hold
+        // entire scripts. A command saved without its script keeps the one merged before.
+        if toolTypes.contains(type), type != "commandExecution" || item["command"] != nil {
+            let tool = ["mcpToolCall", "dynamicToolCall"].contains(type) ? "\(item["server"] as? String ?? "")/\(item["tool"] as? String ?? "")" : type
+            result["activityKind"] = ToolActivity(tool: tool, input: item)
         }
         switch type {
         case "userMessage":

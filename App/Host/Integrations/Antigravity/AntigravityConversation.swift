@@ -214,7 +214,7 @@ nonisolated struct AntigravityConversation {
             case "execute": .command
             default: .tool
             }
-            appendToReply { $0.append(.tool(ToolActivity(tool: update["name"] as? String, otherwise: kind))) }
+            appendToReply { $0.append(.tool(ToolActivity(tool: update["name"] as? String, input: update["rawInput"], otherwise: kind))) }
             return true
         default:
             return false

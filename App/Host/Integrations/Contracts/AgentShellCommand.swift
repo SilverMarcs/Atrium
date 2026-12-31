@@ -26,9 +26,14 @@ nonisolated struct AgentShellCommand: Codable, Equatable, Sendable {
 
     /// A command as Codex records it: its arguments, often a shell running a script.
     init(arguments: [String], directory: String?) {
+        self.init(Self.script(arguments: arguments), directory: directory)
+    }
+
+    /// The script a command as Codex records it runs.
+    static func script(arguments: [String]) -> String {
         let isShell = arguments.count == 3 && ["-c", "-lc"].contains(arguments[1])
             && ["sh", "bash", "zsh"].contains(URL(filePath: arguments[0]).lastPathComponent)
-        self.init(isShell ? arguments[2] : arguments.joined(separator: " "), directory: directory)
+        return isShell ? arguments[2] : arguments.joined(separator: " ")
     }
 
     /// Whether it might do anything read here, cheaply, before it's parsed.
@@ -110,12 +115,24 @@ nonisolated struct AgentShellCommand: Codable, Equatable, Sendable {
 
     // MARK: - Commands
 
+    /// The words of each command a script runs, past assignments and
+    /// wrappers, leaving out quoted text, comments and heredoc bodies.
+    static func commands(in script: String) -> [ArraySlice<String>] {
+        segments(of: withoutHeredocBodies(script)).map { command($0.words) }
+    }
+
+    /// A `git` command's words from its subcommand on, past its global options.
+    static func gitSubcommand(_ words: ArraySlice<String>) -> ArraySlice<String>? {
+        gitOptions(words, in: nil)?.rest
+    }
+
     /// The words that run, past assignments and wrappers such as `env` or `timeout 60`.
     private static func command(_ words: [String]) -> ArraySlice<String> {
         var words = words[...]
         while let first = words.first {
-            if ["env", "time", "nohup", "command", "exec", "do", "then", "else", "{", "!"].contains(first)
-                || first.wholeMatch(of: /\w+=.*/) != nil {
+            if ["env", "time", "nohup", "command", "exec", "sudo", "if", "elif", "while", "until", "do", "then", "else", "{", "!"]
+                .contains(first)
+                || isAssignment(first) {
                 words = words.dropFirst()
             } else if first == "timeout" {
                 words = words.dropFirst(2)
@@ -124,6 +141,12 @@ nonisolated struct AgentShellCommand: Codable, Equatable, Sendable {
             }
         }
         return words
+    }
+
+    /// Whether a word sets a variable, as `NAME=value` does.
+    private static func isAssignment(_ word: String) -> Bool {
+        guard let equals = word.firstIndex(of: "="), equals != word.startIndex else { return false }
+        return word[..<equals].allSatisfy { $0.isLetter || $0.isNumber || $0 == "_" }
     }
 
     private static func isGitHub(_ words: ArraySlice<String>) -> Bool {
@@ -192,7 +215,7 @@ nonisolated struct AgentShellCommand: Codable, Equatable, Sendable {
                 continue
             }
             kept.append(line)
-            delimiter = line.firstMatch(of: /<<-?[ \t]*['"]?(\w+)/).map { String($0.output.1) }
+            delimiter = line.contains("<<") ? line.firstMatch(of: /<<-?[ \t]*['"]?(\w+)/).map { String($0.output.1) } : nil
         }
         return kept.joined(separator: "\n")
     }

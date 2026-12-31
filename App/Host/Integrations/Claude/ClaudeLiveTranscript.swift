@@ -45,7 +45,7 @@ final class ClaudeLiveTranscript {
             messages[messages.count - 1].blocks.append(block)
         } else {
             messages[messages.count - 1].blocks.append(.tools(count: 1, id: id))
-            messages[messages.count - 1].lastToolKind = ToolActivity(tool: event["tool_name"] as? String)
+            messages[messages.count - 1].lastToolKind = ToolActivity(tool: event["tool_name"] as? String, input: event["tool_input"])
         }
     }
 
