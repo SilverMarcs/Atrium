@@ -19,7 +19,7 @@ struct AssistantMessageView: View {
     @State private var hover = ReplyHover()
     #endif
 
-    init(blocks: [TranscriptBlock], isStreaming: Bool, outline: ReplyOutline, isReading: Bool = false, fork: (() -> Void)? = nil) {
+    init(blocks: [TranscriptBlock], isStreaming: Bool, outline: ReplyOutline, isReading: Bool, fork: (() -> Void)? = nil) {
         self.blocks = blocks
         self.isStreaming = isStreaming
         self.outline = outline

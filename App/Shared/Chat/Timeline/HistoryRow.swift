@@ -11,6 +11,10 @@ struct HistoryRow<Content: View>: View {
     @Environment(PromptFlights.self) private var flights
     @ViewBuilder let content: () -> Content
 
+    #if os(macOS)
+    // Show More survives unloading a prompt far outside the viewport.
+    @State private var promptExpanded = false
+    #endif
     @State private var nearby = false
     // Only used until this row is measured for the first time.
     @State private var reservedHeight: CGFloat = 160
@@ -20,6 +24,9 @@ struct HistoryRow<Content: View>: View {
         VStack(spacing: 0) {
             if mounted {
                 content()
+                    #if os(macOS)
+                    .environment(\.promptExpansion, $promptExpanded)
+                    #endif
             } else {
                 Color.clear.frame(height: reservedHeight)
                     .accessibilityHidden(true)

@@ -12,8 +12,11 @@ struct ExpandableText: View {
     @Environment(TimelineAnchorSpace.self) private var anchor: TimelineAnchorSpace?
     @Environment(\.promptPreviewLines) private var previewLines
     @Environment(\.lineLimit) private var lineLimit
-    @State private var isExpanded = false
-    #if os(iOS)
+    #if os(macOS)
+    @Environment(\.promptExpansion) private var expansion
+    private var isExpanded: Bool { expansion.wrappedValue }
+    #else
+    private let isExpanded = false
     @State private var showingFullText = false
     #endif
     @State private var needsExpansion = false
@@ -56,10 +59,10 @@ struct ExpandableText: View {
                 }
                 .coordinateSpace(.named(TimelineAnchorSpace.Space.text))
 
-            if needsExpansion {
+            if isExpanded || needsExpansion {
                 #if os(macOS)
                 Button(isExpanded ? "Show Less" : "Show More") {
-                    isExpanded.toggle()
+                    expansion.wrappedValue.toggle()
                 }
                 .buttonBorderShape(.capsule)
                 // Plain on the bubble's colour, rather than in its accent.
@@ -82,6 +85,9 @@ struct ExpandableText: View {
 }
 
 extension EnvironmentValues {
+    #if os(macOS)
+    @Entry var promptExpansion: Binding<Bool> = .constant(false)
+    #endif
     /// How many lines of a long prompt its bubble shows before Show More.
     @Entry var promptPreviewLines = 6
 }

@@ -153,7 +153,7 @@ struct TaskChatView: View {
                     .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { height in
                         log.note("history height=\(height) held=\(sections.hasTurn)")
                         guard sections.hasTurn, anchorID == anchorSpace.anchorID,
-                              pin.isPinned, !pin.isReaderScrolling, composer.messageEdit == nil else { return }
+                              !pin.isReading, composer.messageEdit == nil else { return }
                         scrollToPin("history", with: proxy, animated: false)
                     }
                     // The latest turn has its own minimum height and scroll target.
@@ -208,7 +208,7 @@ struct TaskChatView: View {
                         .historyAnchor(TimelineAnchorSpace.turnID, in: history, enabled: loadingEarlier || (hasEarlier && sections.historyMessages.isEmpty))
                         .id(TimelineAnchorSpace.turnID)
                         .onChange(of: anchorSpace.promptOffset) {
-                            guard pin.isPinned, !pin.isReaderScrolling, pin.turnAnchor != nil,
+                            guard !pin.isReading, pin.turnAnchor != nil,
                                   composer.messageEdit == nil else { return }
                             scrollToPin("prompt offset", with: proxy, animated: false)
                         }
@@ -359,7 +359,7 @@ struct TaskChatView: View {
                 guard !sections.hasTurn else { return }
                 // A reader who scrolled back through the conversation stays
                 // where they are, as they do while a reply streams.
-                guard pin.isPinned, !pin.isReaderScrolling else { return }
+                guard !pin.isReading else { return }
                 scrollToLatest("message", with: proxy)
             }
             // Let the flying prompt follow its row once the scroll settles.
@@ -377,8 +377,8 @@ struct TaskChatView: View {
                 // Shrinking until the timeline fits, SwiftUI puts it where its
                 // last scroll to the end now lands, past its top; see
                 // `scrollToLatest`.
-                guard new.value > old.value || (new.fits && !old.fits), composer.messageEdit == nil, pin.isPinned,
-                      !pin.isReaderScrolling, !sections.hasTurn else { return }
+                guard new.value > old.value || (new.fits && !old.fits), composer.messageEdit == nil, !pin.isReading,
+                      !sections.hasTurn else { return }
                 scrollToLatest("inset", with: proxy, animated: false)
             }
             // Dragging the keyboard away scrolls the timeline a little off its
@@ -397,7 +397,7 @@ struct TaskChatView: View {
             } action: { old, new in
                 pin.contentFits = new.fits
                 let oldHeight = old.value, newHeight = new.value
-                guard composer.messageEdit == nil, newHeight != oldHeight, pin.isPinned, !pin.isReaderScrolling else { return }
+                guard composer.messageEdit == nil, newHeight != oldHeight, !pin.isReading else { return }
                 guard !sections.hasTurn else { return }
                 // Markdown can finish measuring after initial placement. Keep
                 // those corrections immediate until a same-task update arrives.
@@ -445,8 +445,7 @@ struct TaskChatView: View {
 
     private func scrollToEditingMessage(_ id: String, with proxy: ScrollViewProxy) {
         log.note("edit row=\(TimelineLog.tag(id)) fits=\(pin.contentFits)")
-        pin.isPinned = false
-        pin.turnAnchor = nil
+        pin.release()
         withAnimation(reduceMotion ? nil : .easeOut(duration: 0.25)) {
             // A timeline that fits shows the message where it rests; see
             // `scrollToLatest`.
@@ -465,9 +464,8 @@ struct TaskChatView: View {
     /// Scrolls to the newest message: to the prompt held at the top, while
     /// its turn fits below it, else to the end.
     private func scrollToLatest(_ reason: String, with proxy: ScrollViewProxy, holdingPrompt: Bool? = nil, turnAnchor: UnitPoint = .top, animated: Bool = true) {
-        pin.isPinned = true
         let holdsPrompt = holdingPrompt ?? anchorSpace.isHolding
-        pin.turnAnchor = holdsPrompt ? turnAnchor : nil
+        pin.follow(turnAt: holdsPrompt ? turnAnchor : nil)
         scrollToPin(reason, with: proxy, animated: animated)
     }
 

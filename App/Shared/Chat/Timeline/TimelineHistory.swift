@@ -27,7 +27,7 @@ struct EarlierMessagesButton: View {
 
     private func load() {
         guard host.canLoadEarlierMessages(in: taskID) else { return }
-        pin.isPinned = false
+        pin.release()
         Task { await host.loadEarlierMessages(in: taskID) }
     }
 }

@@ -7,14 +7,14 @@ import SwiftUI
 /// It's a plain class rather than view state, so scrolling never re-renders
 /// the timeline's rows.
 final class TimelinePin {
-    var isPinned = true
+    private(set) var isPinned = true
     /// The requested alignment of the latest turn, until the reader scrolls
     /// or a jump targets the end instead. A reply can outgrow the viewport
     /// while the reader is still at its prompt.
-    var turnAnchor: UnitPoint?
+    private(set) var turnAnchor: UnitPoint?
     /// The reader's finger is down, or the scroll they started is still
     /// coasting. Content growing meanwhile mustn't scroll under them.
-    var isReaderScrolling = false
+    private(set) var isReaderScrolling = false
     /// A gesture takes over before the timeline decides its pin at rest.
     var isReading: Bool { isReaderScrolling || !isPinned }
 
@@ -23,6 +23,17 @@ final class TimelinePin {
     var isNearEnd = true
     /// The content fits in the view, which then rests at its top.
     var contentFits = false
+
+    /// Remember where a resize should land, even once a reply fills the window.
+    func follow(turnAt anchor: UnitPoint? = nil) {
+        isPinned = true
+        turnAnchor = anchor
+    }
+
+    func release() {
+        isPinned = false
+        turnAnchor = nil
+    }
 
     /// A touch pauses automatic scrolling. Only actual movement releases
     /// the held prompt, and only a reader finishing a gesture changes the pin.
@@ -35,7 +46,8 @@ final class TimelinePin {
             turnAnchor = nil
         case .idle where isReaderScrolling:
             isReaderScrolling = false
-            isPinned = atBottom
+            // A touch without a drag leaves a held prompt above the end.
+            isPinned = turnAnchor != nil || atBottom
         default:
             break
         }

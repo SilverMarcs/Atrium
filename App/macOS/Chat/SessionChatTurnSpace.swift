@@ -48,12 +48,19 @@ final class TurnFill {
 /// Reports the top of the row that starts the latest turn.
 struct TurnTopReporter: View {
   let fill: TurnFill
+  let promptOffset: CGFloat
 
   var body: some View {
-    Color.clear
-      .onGeometryChange(for: CGFloat.self) { $0.frame(in: .named(TurnFill.coordinateSpace)).minY } action: { top in
-        fill.noteTurnTop(top)
-      }
+    // Padding on the target itself would also scroll the hidden lines into
+    // view. Give the visible lines their own target after the hidden part.
+    VStack(spacing: 0) {
+      Color.clear.frame(height: promptOffset)
+      Color.clear
+        .onGeometryChange(for: CGFloat.self) { $0.frame(in: .named(TurnFill.coordinateSpace)).minY } action: { top in
+          fill.noteTurnTop(top)
+        }
+        .id(TimelineAnchorSpace.turnID)
+    }
   }
 }
 

@@ -105,8 +105,7 @@ struct SessionChatView: View {
             .promptAnchor(row.id == anchorID ? anchorSpace : nil)
             .background {
               if row.id == anchorID {
-                TurnTopReporter(fill: turnFill)
-                  .padding(.top, anchorSpace.promptOffset)
+                TurnTopReporter(fill: turnFill, promptOffset: anchorSpace.promptOffset)
               }
             }
             .historyAnchor(row.id, in: history, enabled: loadingEarlier || (hasEarlier && index == 0))
@@ -167,13 +166,12 @@ struct SessionChatView: View {
         history.viewport = size.height
         anchorSpace.noteViewport(size)
       }
-      // The bottom aligns with the held lines only while there is filler.
-      // Once a reply outgrows the viewport, reflow mustn't jump to its end.
+      // Reapply the chosen destination when earlier messages resize. Growth
+      // below the prompt leaves its top unchanged, even after the filler runs out.
       .onChange(of: turnFill.turnTop) { old, top in
-        guard top != nil, old != nil || anchorSpace.promptOffset > 0, let anchorID, pin.isPinned,
-              !pin.isReaderScrolling, composer.messageEdit == nil,
-              turnFill.height(minimum: anchorSpace.restingViewportHeight - Self.bottomGap) > 0 else { return }
-        scrollToLatest("turn", proxy, holding: anchorID, animated: false)
+        guard top != nil, old != nil || anchorSpace.promptOffset > 0, let anchorID,
+              !pin.isReading, composer.messageEdit == nil else { return }
+        scrollToPin("turn", proxy, promptID: anchorID, animated: false)
       }
       .onChange(of: rows.first?.id) { old, _ in
         guard !pin.isPinned, let old, rows.contains(where: { $0.id == old }) else { return }
@@ -188,9 +186,9 @@ struct SessionChatView: View {
       } action: { old, new in
         flights.noteLayout()
         pin.contentFits = new.height <= new.width
-        guard composer.messageEdit == nil, new != old, pin.isPinned, !pin.isReaderScrolling, anchorID == nil else { return }
+        guard composer.messageEdit == nil, new != old, !pin.isReading, anchorID == nil else { return }
         let grew = new.height > old.height || new.width < old.width
-        scrollToLatest("resize", proxy, holding: nil, animated: grew && scrollPolicy.animatesGrowth && !flights.isSending)
+        scrollToLatest("resize", proxy, animated: grew && scrollPolicy.animatesGrowth && !flights.isSending)
       }
       // The jump that makes room for a sent prompt slides on the render server.
       .onScrollGeometryChange(for: CGFloat.self, of: \.contentOffset.y) { old, new in
@@ -203,7 +201,7 @@ struct SessionChatView: View {
         }
       }
       .modifier(JumpToLatest(enabled: transcript != nil && composer.messageEdit == nil && !composerOnly) {
-        scrollToLatest("jump", proxy, holding: nil)
+        scrollToLatest("jump", proxy)
       })
       .font(.system(size: chatFontSize))
       // With only the composer showing, over the stage, once the card's
@@ -260,7 +258,7 @@ struct SessionChatView: View {
           pin = TimelinePin()
           anchorSpace.reset()
           turnFill.reset()
-          scrollToLatest("reset", proxy, holding: nil, animated: false)
+          scrollToLatest("reset", proxy, animated: false)
           return
         }
         // A queued prompt the host sends starts the next turn in its own row,
@@ -285,13 +283,13 @@ struct SessionChatView: View {
         guard anchorID == nil else { return }
         // A reader who scrolled back through the conversation stays where
         // they are, as they do while a reply streams.
-        guard pin.isPinned, !pin.isReaderScrolling else { return }
-        scrollToLatest("message", proxy, holding: nil)
+        guard !pin.isReading else { return }
+        scrollToLatest("message", proxy)
       }
       .onChange(of: composer.messageEdit?.id) { _, id in
         guard id != nil, let messageID = composer.messageEdit?.messageID else { return }
         log.note("edit row=\(TimelineLog.tag(messageID)) center")
-        pin.isPinned = false
+        pin.release()
         withAnimation(reduceMotion ? nil : .easeOut(duration: 0.25)) {
           proxy.scrollTo(messageID, anchor: .center)
         }
@@ -413,30 +411,29 @@ struct SessionChatView: View {
     scrollPolicy.noteSend()
     anchorSpace.anchorID = promptID
     turnFill.reset()
-    guard flights.isSending else { return scrollToLatest("hold", proxy, holding: promptID) }
-    flights.makeRoom { scrollToLatest("send", proxy, holding: promptID, animated: false) }
+    pin.follow(turnAt: .top)
+    guard flights.isSending else { return scrollToPin("hold", proxy, promptID: promptID) }
+    flights.makeRoom { scrollToPin("send", proxy, promptID: promptID, animated: false) }
   }
 
-  /// Scrolls to the newest message: to `holding`, a prompt held at the top
-  /// of the timeline, or else to the end. A sent prompt's scroll jumps, and
-  /// its copy and the content slide on the render server instead.
-  private func scrollToLatest(_ reason: String, _ proxy: ScrollViewProxy, holding promptID: String?, animated: Bool = true) {
-    pin.isPinned = true
+  private func scrollToLatest(_ reason: String, _ proxy: ScrollViewProxy, animated: Bool = true) {
+    pin.follow()
+    scrollToPin(reason, proxy, promptID: nil, animated: animated)
+  }
+
+  /// Reapply the chosen destination without changing it during layout.
+  private func scrollToPin(_ reason: String, _ proxy: ScrollViewProxy, promptID: String?, animated: Bool = true) {
     let animates = animated && !reduceMotion
     func scroll(to id: String, anchor: UnitPoint) {
-      let target = id == promptID ? "prompt" : id
+      let target = id == promptID || id == TimelineAnchorSpace.turnID ? "prompt" : id
       log.note("request \(reason) target=\(target) animated=\(animates) anchor=\(TimelineLog.tag(promptID))")
       proxy.scrollTo(id, anchor: anchor)
     }
     var transaction = Transaction(animation: animates ? .easeOut(duration: 0.25) : nil)
     transaction.disablesAnimations = !animates
     withTransaction(transaction) {
-      if let promptID {
-        if anchorSpace.promptOffset > 0 {
-          scroll(to: Self.bottomID, anchor: .bottom)
-        } else {
-          scroll(to: promptID, anchor: .top)
-        }
+      if let promptID, let anchor = pin.turnAnchor {
+        scroll(to: anchorSpace.promptOffset > 0 ? TimelineAnchorSpace.turnID : promptID, anchor: anchor)
       } else {
         // SwiftUI takes a short chat asked to show its end past its top, by
         // as much as the top inset, as the composer resizes.
