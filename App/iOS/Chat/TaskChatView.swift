@@ -57,6 +57,13 @@ struct TaskChatView: View {
         let turns = ConversationTurns(provider: task.provider, messages: messages ?? [], pendingPrompts: pendingPrompts, status: task.status)
         let footer = turns.footer(status: footerStatus)
         let sections = TimelineSections(messages: turns.messages, pendingPrompts: pendingPrompts, anchorID: anchorID)
+        // A turn stays in the layout after Jump to Latest has pinned its
+        // end. Check the current pin when the keyboard moves, keeping a
+        // new prompt out of this path until it has its own anchor.
+        let followsEndOnInset = {
+            pin.isPinned && (!sections.hasTurn ||
+                (anchorID == anchorSpace.anchorID && pin.turnAnchor == nil && !anchorSpace.isHolding))
+        }
         // Mark where a follow-up would start, before the activity and the
         // blank space that holds the current turn at the top.
         let lastRole = pendingPrompts.isEmpty ? turns.messages.last?.role : .user
@@ -212,7 +219,7 @@ struct TaskChatView: View {
                 // its turn has been measured, but it always fits below itself.
                 // A timeline that fits in the view rests at its top while the
                 // composer moves over the space below it.
-                .followsComposerOnKeyboard { [host, anchorSpace, composer, taskID = task.id] in
+                .followsComposerOnKeyboard(promptID: anchorID) { [host, anchorSpace, composer, taskID = task.id] in
                     (pin.isPinned || pin.isNearEnd) && !pin.contentFits && !pin.isReaderScrolling && composer.messageEdit == nil
                         && host.conversations.pendingPrompts[taskID]?.isEmpty != false && !anchorSpace.isHolding
                 }
@@ -265,6 +272,9 @@ struct TaskChatView: View {
                 // A reader who scrolled more than a screen back through the
                 // conversation, or is still scrolling, stays where they are.
                 guard pin.isPinned || pin.isNearEnd, !pin.isReaderScrolling else { return }
+                // Insets already move a pinned timeline with the keyboard. A
+                // second animation to the same end can outlive dismissal.
+                guard !followsEndOnInset() else { return }
                 scrollToLatest("focus", with: proxy, animated: scrollPolicy.animatesGrowth)
             } scrollToEditingMessage: { id in
                 scrollToEditingMessage(id, with: proxy)
@@ -358,9 +368,9 @@ struct TaskChatView: View {
                 guard !pin.isReaderScrolling else { return }
                 flights.noteScroll(by: new - old)
             }
-            // The composer growing, as the keyboard comes up or the draft gains
-            // a line, takes a timeline kept at its end along; the keyboard
-            // follower draws the move in step with the composer.
+            // Move the pinned end in both directions. The keyboard follower
+            // draws the motion, but the scroll view needs the new resting
+            // offset even when dismissal makes more room for the timeline.
             .onScrollGeometryChange(for: FittingValue.self) { geometry in
                 FittingValue(geometry.contentInsets.bottom, in: geometry)
             } action: { old, new in
@@ -368,8 +378,8 @@ struct TaskChatView: View {
                 // Shrinking until the timeline fits, SwiftUI puts it where its
                 // last scroll to the end now lands, past its top; see
                 // `scrollToLatest`.
-                guard new.value > old.value || (new.fits && !old.fits), composer.messageEdit == nil, !pin.isReading,
-                      !sections.hasTurn else { return }
+                guard new.value != old.value || (new.fits && !old.fits),
+                      composer.messageEdit == nil, !pin.isReaderScrolling, followsEndOnInset() else { return }
                 scrollToLatest("inset", with: proxy, animated: false)
             }
             // Dragging the keyboard away scrolls the timeline a little off its
@@ -445,8 +455,15 @@ struct TaskChatView: View {
     /// from here jumps there, and its copy and the content slide on the
     /// render server instead.
     private func holdLatestPrompt(with proxy: ScrollViewProxy) {
-        guard flights.isSending else { return scrollToLatest("hold", with: proxy, holdingPrompt: true) }
-        flights.makeRoom { scrollToLatest("send", with: proxy, holdingPrompt: true, animated: false) }
+        // History can resize before makeRoom runs. Choose the prompt now
+        // so that layout never scrolls to the blank space below it.
+        pin.follow(turnAt: .top)
+        guard flights.isSending else { return scrollToPin("hold", with: proxy, animated: true) }
+        flights.makeRoom {
+            // A new drag clears the target. An earlier swipe can still be coasting.
+            guard pin.turnAnchor != nil else { return }
+            scrollToPin("send", with: proxy, animated: false)
+        }
     }
 
     /// Scrolls to the newest message: to the prompt held at the top, while

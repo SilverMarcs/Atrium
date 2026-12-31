@@ -7,10 +7,14 @@ import SwiftUI
 /// the `UIScrollView` it looks for.
 struct FollowComposerOnKeyboard: ViewModifier {
     @State private var follower = TimelineKeyboardFollower()
+    let promptID: String?
     let followsLatest: () -> Bool
 
     func body(content: Content) -> some View {
         content
+            .onChange(of: promptID) { _, newID in
+                if newID != nil { follower.cancel() }
+            }
             .background {
                 EnclosingScrollViewIntrospector { scrollView in
                     follower.followsLatest = followsLatest
@@ -27,7 +31,7 @@ extension View {
     /// Keeps the timeline moving with the composer as the keyboard shows and
     /// hides, while `followsLatest` says it keeps its newest message above
     /// the composer.
-    func followsComposerOnKeyboard(followsLatest: @escaping () -> Bool) -> some View {
-        modifier(FollowComposerOnKeyboard(followsLatest: followsLatest))
+    func followsComposerOnKeyboard(promptID: String?, followsLatest: @escaping () -> Bool) -> some View {
+        modifier(FollowComposerOnKeyboard(promptID: promptID, followsLatest: followsLatest))
     }
 }

@@ -102,9 +102,15 @@ final class TimelineKeyboardFollower {
     func detach() {
         notificationTokens.forEach(NotificationCenter.default.removeObserver)
         notificationTokens = []
+        cancel()
+        scrollView = nil
+    }
+
+    /// A new prompt takes over the viewport. Keeping the composer's additive
+    /// offset would draw the blank space below the prompt until timeout.
+    func cancel() {
         endFollow(settling: false)
         stopObserving()
-        scrollView = nil
     }
 
     /// The composer or keyboard started to move: a follow already running
@@ -145,8 +151,7 @@ final class TimelineKeyboardFollower {
 
     private func beforeCommit() {
         guard let scrollView, scrollView.window != nil, follow != nil else {
-            endFollow(settling: false)
-            stopObserving()
+            cancel()
             return
         }
         updateFollow(in: scrollView)
