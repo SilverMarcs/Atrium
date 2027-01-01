@@ -47,17 +47,17 @@ struct TasksScreen: View {
         taskList {
             if showActive {
                 Section {
-                    rows(sections.active)
+                    rows(sections.active, in: .active)
                 }
             }
             if showSnoozed && !sections.snoozed.isEmpty {
                 Section("Snoozed", isExpanded: snoozed) {
-                    rows(sections.snoozed)
+                    rows(sections.snoozed, in: .snoozed)
                 }
             }
             if showSettled && !sections.settled.isEmpty {
                 Section("Settled", isExpanded: settled) {
-                    rows(sections.settled)
+                    rows(sections.settled, in: .settled)
                 }
             }
         }
@@ -188,8 +188,13 @@ struct TasksScreen: View {
         }
     }
 
-    private func rows(_ tasks: [HostTask]) -> some View {
-        ForEach(tasks) { item in
+    /// Rows are identified by section as well as task, so a task that moves
+    /// between sections leaves one and enters the other. Moved as one row, it
+    /// would slide across the rows in between, without its background, while
+    /// the section it joins waits with a gap.
+    private func rows(_ tasks: [HostTask], in section: TaskSection) -> some View {
+        ForEach(tasks.map { SectionedTask(id: .init(section: section, task: $0.id), item: $0) }) { row in
+            let item = row.item
             TaskRow(item: item, showsHost: hosts.showsHostNames, isDictating: hosts.isDictating(in: item.id))
                 .tag(item.id)
                 .taskSwipeActions(item.task.menuState) { perform($0, on: [item]) }
@@ -213,4 +218,15 @@ struct TasksScreen: View {
         case .settled: sections.settled.isEmpty
         }
     }
+}
+
+/// A task as a row of one section, identified by both.
+private struct SectionedTask: Identifiable {
+    struct ID: Hashable {
+        let section: TaskSection
+        let task: TaskRef
+    }
+
+    let id: ID
+    let item: HostTask
 }
