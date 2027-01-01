@@ -209,7 +209,7 @@ actor AntigravityHistory {
             return true
         }
         let rows = Self.parseSubagentTranscript(data[start..<end], sessionID: sessionID, parentID: parentID)
-        return HistoryPage(messages: rows, before: start > 0 ? .antigravity(start) : nil)
+        return HistoryPage(messages: rows, before: start > 0 ? .acp(start) : nil)
     }
 
     func subagentImages(of sessionID: String, messageID: String, only index: Int?) throws -> [Data] {
@@ -221,7 +221,7 @@ actor AntigravityHistory {
               start == 0 || data[start - 1] == 10,
               let record = try? JSONSerialization.jsonObject(with: data[start...].prefix { $0 != 10 }) as? [String: Any],
               record["type"] as? String == "USER_INPUT", let media = record["media"] as? [[String: Any]] else { return [] }
-        return try AntigravityConversation.readImages(media.compactMap(Self.mediaURL), only: index)
+        return try ACPConversation.readImages(media.compactMap(Self.mediaURL), only: index)
     }
 
     /// Original image bytes for a 1-based user prompt ordinal, read from Antigravity's `.user_uploaded/` files.
@@ -229,7 +229,7 @@ actor AntigravityHistory {
         let media = snapshot(of: sessionID).work.promptMedia
         let index = promptOrdinal - 1
         guard media.indices.contains(index) else { return [] }
-        return try AntigravityConversation.readImages(media[index], only: position)
+        return try ACPConversation.readImages(media[index], only: position)
     }
 
     /// All descendant subagent conversation IDs of `sessionID`, recursively.

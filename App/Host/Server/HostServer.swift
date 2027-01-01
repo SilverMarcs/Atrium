@@ -122,6 +122,7 @@ final class HostServer {
     @ObservationIgnored let integrationSettings = IntegrationSettings()
     let agentLoad = AgentLoad()
     @ObservationIgnored private let antigravity: AntigravityAgentAdapter
+    @ObservationIgnored private let grok: GrokAgentAdapter
     @ObservationIgnored private let tasksFeed: TasksFeed
     @ObservationIgnored private var feeds: [HostTopic: any TopicFeed] = [:]
     @ObservationIgnored private var connections: [UUID: ServerConnection] = [:]
@@ -147,6 +148,8 @@ final class HostServer {
     private static let hostIconKey = "host.icon"
     /// Unauthenticated connections are dropped after this long.
     private static let authenticationTimeout: Duration = .seconds(30)
+    /// The agents whose servers run as the host's children, so stopping it ends their turns.
+    private static let childServers: Set<AgentProvider> = [.antigravity, .grok]
 
     static let defaultHostName: String = {
         guard let name = SCDynamicStoreCopyComputerName(nil, nil) as String?, !name.isEmpty else { return "Mac" }
@@ -163,11 +166,13 @@ final class HostServer {
         let instructions = AgentInstructions(projectFolders: { directory in store.folders(forDirectory: directory) })
         let antigravity = AntigravityAgentAdapter(bridge: bridge, instructions: instructions)
         self.antigravity = antigravity
+        let grok = GrokAgentAdapter(bridge: bridge, instructions: instructions)
+        self.grok = grok
         let codex = CodexAgentAdapter(bridge: bridge, instructions: instructions)
         let claude = ClaudeAgentAdapter(bridge: bridge, instructions: instructions)
-        integrations = AgentIntegrationStore(adapters: [codex, claude, antigravity], settings: integrationSettings)
+        integrations = AgentIntegrationStore(adapters: [codex, claude, antigravity, grok], settings: integrationSettings)
         agentLoad.start {
-            claude.workerPIDs + [codex.serverPID, antigravity.serverPID].compactMap { $0 }
+            claude.workerPIDs + [codex.serverPID, antigravity.serverPID, grok.serverPID].compactMap { $0 }
         }
         sessions = TaskSessionController(integrations: integrations)
         orchestrator = Orchestrator(integrations: integrations, directory: bridge.storage)
@@ -290,6 +295,8 @@ final class HostServer {
         case .antigravity:
             // Through the adapter's live server.
             return try await antigravity.usageSnapshot()
+        case .grok:
+            return try await grok.usageSnapshot()
         }
     }
 
@@ -800,7 +807,7 @@ final class HostServer {
     var work: HostLifecycle.Work {
         var work = HostLifecycle.Work()
         func name(_ thread: AgentThread) -> String { "“\(thread.title.isEmpty ? "Untitled chat" : thread.title)”" }
-        // Antigravity's server is the host's own child; the others run on their own.
+        // Some agents' servers are the host's own children; the others run on their own.
         for thread in integrations.threads {
             if thread.isSideChat {
                 // Only this host has it, so it stays while anyone may be reading it.
@@ -810,11 +817,11 @@ final class HostServer {
                     work.resumable.append("a side chat")
                 }
             } else if thread.status.isWorking {
-                if thread.provider == .antigravity { work.interruptible.append(name(thread)) } else { work.resumable.append(name(thread)) }
+                if Self.childServers.contains(thread.provider) { work.interruptible.append(name(thread)) } else { work.resumable.append(name(thread)) }
             }
         }
         for session in integrations.backgroundSessions {
-            if session.provider == .antigravity { work.interruptible.append(session.title) } else { work.resumable.append(session.title) }
+            if Self.childServers.contains(session.provider) { work.interruptible.append(session.title) } else { work.resumable.append(session.title) }
         }
         // Codex asks once, of this host; what Claude asks waits in its hook.
         for interaction in integrations.interactions where SecretRequests.isRequest(interaction.id) || interaction.taskID.hasPrefix(AgentProvider.codex.rawValue + ":") {

@@ -11,7 +11,7 @@ struct IntegrationsSettingsView: View {
                 Toggle(isOn: $settings.isOrchestratorEnabled) {
                     Label {
                         Text("Orchestrator")
-                        Text("Agents can delegate and monitor tasks to other Claude, Codex or Antigravity sessions.")
+                        Text("Agents can delegate and monitor tasks to other Claude, Codex, Antigravity or Grok Build sessions.")
                     } icon: {
                         SettingsSymbolBadge(symbolName: "bubble.left.and.bubble.right.fill", color: .green)
                     }

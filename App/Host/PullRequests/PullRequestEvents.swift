@@ -37,7 +37,8 @@ enum PullRequestEvents {
                 deadline.cancel()
                 if process.isRunning { process.terminate() }
             }
-            for try await line in output.fileHandleForReading.bytes.lines {
+            for await data in output.fileHandleForReading.lines {
+                let line = String(decoding: data, as: UTF8.self)
                 try Task.checkCancellation()
                 deadline.cancel()
                 deadline = timeout(process)

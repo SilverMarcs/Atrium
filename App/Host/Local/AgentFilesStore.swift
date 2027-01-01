@@ -209,6 +209,9 @@ actor AgentFilesStore {
         case (.claude, .skills): claudeDirectory.appending(path: "skills")
         case (.antigravity, .instructions): homeDirectory.appending(path: ".gemini/GEMINI.md")
         case (.antigravity, .skills): homeDirectory.appending(path: ".gemini/config/skills")
+        // Grok loads every Markdown file in its rules folder, in every project.
+        case (.grok, .instructions): homeDirectory.appending(path: ".grok/rules/AGENTS.md")
+        case (.grok, .skills): homeDirectory.appending(path: ".grok/skills")
         }
         let source = source(of: target.kind)
         return AgentFiles.Link(

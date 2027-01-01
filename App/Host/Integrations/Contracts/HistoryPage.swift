@@ -5,7 +5,7 @@ import Foundation
 nonisolated enum HistoryCursor: Hashable, Sendable {
     case codex(String)
     case claude(offset: UInt64, parent: String)
-    case antigravity(Int)
+    case acp(Int)
     case inherited(Int)
 }
 

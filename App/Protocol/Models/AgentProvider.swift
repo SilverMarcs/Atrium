@@ -4,6 +4,7 @@ nonisolated enum AgentProvider: String, CaseIterable, Codable, Identifiable, Sen
     case codex
     case claude
     case antigravity
+    case grok
 
     var id: String { rawValue }
     var name: String {
@@ -11,6 +12,7 @@ nonisolated enum AgentProvider: String, CaseIterable, Codable, Identifiable, Sen
         case .codex: "Codex"
         case .claude: "Claude"
         case .antigravity: "Antigravity"
+        case .grok: "Grok Build"
         }
     }
 }

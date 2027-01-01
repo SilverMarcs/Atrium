@@ -1,10 +1,10 @@
 import Foundation
 
-/// A session's conversation, built from the `session/update`s Antigravity
+/// A session's conversation, built from the `session/update`s an ACP agent
 /// sends: `session/load` replays a saved one the way a turn streams, so both
 /// end up as the same messages with the same IDs. Only work boundaries and live
 /// activity categories are kept for tools.
-nonisolated struct AntigravityConversation {
+nonisolated struct ACPConversation {
     private enum Entry {
         case prompt(text: String, imageCount: Int, isSteer: Bool, startedAt: Date? = nil)
         case reply([Part], endedAt: Date? = nil)
@@ -99,7 +99,7 @@ nonisolated struct AntigravityConversation {
                 rows[i].imageCount = mediaCounts[n - 1]
             }
         }
-        return HistoryPage(messages: rows, before: end - rows.count > inherited ? .antigravity(end - rows.count) : nil)
+        return HistoryPage(messages: rows, before: end - rows.count > inherited ? .acp(end - rows.count) : nil)
     }
 
     private func rendered(_ entries: ArraySlice<Entry>) -> [TranscriptMessage] {

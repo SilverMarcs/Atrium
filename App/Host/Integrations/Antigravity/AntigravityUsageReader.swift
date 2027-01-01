@@ -8,7 +8,7 @@ enum AntigravityUsageReader {
         let reply: [String: Any]
         do {
             reply = try await connection.languageServerReply("GetUserStatus", [:], timeout: 5)
-        } catch let error as AntigravityError where error.isAuthenticationRequired {
+        } catch let error as ACPError where error.isAuthenticationRequired {
             return AgentUsageSnapshot(status: "Not signed in", usageMessage: "Sign in using the Antigravity CLI.")
         }
         guard let status = reply["userStatus"] as? [String: Any], !status.isEmpty else {
