@@ -1,4 +1,3 @@
-import AVFAudio
 import SwiftDictation
 import SwiftMediaViewer
 import SwiftUI
@@ -12,18 +11,8 @@ struct DiffsiOSApp: App {
     private var hosts: HostDirectory { appDelegate.hosts }
 
     init() {
-        DictationMicrophone.shared.willRecord = {
-            let output = AVAudioSession.sharedInstance().currentRoute.outputs.first?.portType
-            SMVPlayback.stop()
-
-            // Keep music on its current route. Only prefer the speaker over
-            // the receiver when playback is already on the device.
-            var options: AVAudioSession.CategoryOptions = [.duckOthers, .allowBluetoothA2DP]
-            if output == .builtInSpeaker || output == .builtInReceiver {
-                options.insert(.defaultToSpeaker)
-            }
-            DictationMicrophone.shared.sessionOptions = options
-        }
+        // Stops chat media so dictation can take the audio session.
+        DictationMicrophone.shared.willRecord = { SMVPlayback.stop() }
     }
 
     var body: some Scene {
