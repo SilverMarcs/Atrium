@@ -9,8 +9,11 @@ struct PendingPromptFooter: View {
     let retry: () -> Void
     /// Takes it back into the composer.
     let edit: () -> Void
+    @Environment(PromptFlights.self) private var flights: PromptFlights?
 
     var body: some View {
+        // Nothing to say under a bubble that hasn't landed.
+        let isFlying = flights?.flight(for: prompt.timelineID) != nil
         Group {
             if let failure = prompt.failure {
                 HStack(spacing: 6) {
@@ -36,7 +39,9 @@ struct PendingPromptFooter: View {
         }
         .font(.caption)
         .padding(.trailing, 8)
-        .transition(.opacity)
+        .animation(isFlying ? nil : .easeOut(duration: 0.15)) { $0.opacity(isFlying ? 0 : 1) }
+        // On its own clock, as a prompt's state changes without animating.
+        .transition(.opacity.animation(.easeOut(duration: 0.15)))
     }
 
     /// Whether the prompt has anything to say under its bubble.

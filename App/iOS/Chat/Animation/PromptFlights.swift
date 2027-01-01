@@ -92,6 +92,7 @@ extension PromptFlights {
 
     func cancelAll() {
         snapshot = nil
+        held.removeAll()
         room?.cancel()
         room = nil
         awaitsRoomScroll = false

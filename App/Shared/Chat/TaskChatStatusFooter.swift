@@ -7,18 +7,37 @@ struct TaskChatStatusFooter: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.agentRequestReview) private var review
     @State private var revealedID: String?
+    /// The growing prompt the status has already moved below.
+    @State private var settledGrowth: ObjectIdentifier?
 
     var body: some View {
         // The old label may be offscreen, or the first tool may start mid-send.
         // Reserve its space but reveal it only once the new prompt is in place.
-        let movingID = promptID.flatMap { flights.flight(for: $0)?.rowID }
+        let flight = promptID.flatMap { flights.flight(for: $0) }
+        let movingID = flight?.rowID
         let hidden = movingID != nil && movingID != revealedID
+        // A prompt opening around its dictation has its final size already.
+        // Move down along with the edge of its copy.
+        let growth = flight?.footerShift == nil ? nil : flight.map(ObjectIdentifier.init)
+        let shift = growth == settledGrowth ? 0 : flight?.footerShift ?? 0
         ZStack(alignment: .leading) { content }
             // A refreshed transcript can insert several rows at once. Let the
             // timeline place the footer and keep label animations inside it.
             .geometryGroup()
             .opacity(hidden ? 0 : 1)
             .scaleEffect(hidden ? 0.5 : 1, anchor: .leading)
+            .offset(y: -shift)
+            .background {
+                if let held = promptID.flatMap({ flights.held[$0] }) {
+                    Color.clear
+                        .onGeometryChange(for: CGFloat.self) { $0.frame(in: .global).minY } action: { held.footerTop = $0 }
+                }
+            }
+            .onChange(of: growth) {
+                withAnimation(growth == nil ? nil : .spring(
+                    response: PromptFlights.response / Double(PromptFlights.speed), dampingFraction: 1
+                )) { settledGrowth = growth }
+            }
             .onChange(of: movingID, initial: true) {
                 guard let movingID else { return }
                 // Once the prompt has nearly landed, it grows in, as

@@ -334,9 +334,12 @@ final class TaskComposer {
                         $0.text = text
                         $0.state = .preparing(.uploading)
                     }
+                    animator.reveal(text, of: id)
                 }
                 host.finishPreparing(id, text: outgoing.prompt, images: outgoing.imageData, in: taskID)
+                animator.reveal(outgoing.prompt, of: id)
             } catch {
+                animator.release(id)
                 host.cancelPreparing(id, in: taskID)
                 putBack(outgoing)
                 if !(error is CancellationError) { host.actionError = error.localizedDescription }
@@ -372,11 +375,13 @@ final class TaskComposer {
                         $0.text = edit.replacementText
                         $0.state = .preparing(.rewinding)
                     }
+                    animator.reveal(edit.replacementText, of: id)
                 }
                 let text = edit.replacementText
                 let originals = try await edit.rewind()
                 host.finishPreparing(id, text: text, images: originals + added, in: edit.taskID)
             } catch {
+                animator.release(id)
                 host.cancelPreparing(id, in: edit.taskID)
                 if messageEdit == nil {
                     messageEdit = edit
@@ -605,8 +610,10 @@ final class TaskComposer {
         flight?.willSend()
         let promptID = item.host.sendPrompt(text, images: images, to: item.task.id, preparing: preparing, replacing: replacedMessageID)
         // An edited prompt keeps its files, which show beside its bubble rather than in it.
-        flight?.begin(promptID, text: PromptReference.files(in: text).text, images: images,
+        let shownText = PromptReference.files(in: text).text
+        flight?.begin(promptID, text: shownText, images: images,
                       placeholder: preparing == .transcribing ? PromptBubble.dictationPlaceholder : nil)
+        if preparing == .transcribing { flight?.hold(promptID, text: shownText) }
         return promptID
     }
 }

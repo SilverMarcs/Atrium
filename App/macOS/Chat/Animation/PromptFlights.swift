@@ -141,6 +141,7 @@ extension PromptFlights {
   func cancelAll() {
     // Called as the timeline goes away, mid-update: nothing to swap in place.
     snapshot = nil
+    held.removeAll()
     room = nil
     roomDeadline?.cancel()
     roomDeadline = nil

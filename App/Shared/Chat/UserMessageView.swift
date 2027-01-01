@@ -25,6 +25,7 @@ struct UserMessageView: View {
     /// Shown in place of text still on its way, such as dictation.
     var placeholder: String?
     @Environment(\.chatMedia) private var media
+    @Environment(PromptFlights.self) private var flights: PromptFlights?
     @State private var viewedImages: ViewedImages?
     /// Names a sending prompt's images for the viewer, which zooms out of their thumbnails.
     @State private var imagesID = UUID()
@@ -33,6 +34,10 @@ struct UserMessageView: View {
     var body: some View {
         // Files sent with the prompt are references in its text.
         let attached = PromptReference.files(in: text)
+        // Dictation that's ready shows once its bubble opens around it.
+        let held = flightRowID.flatMap { flights?.held[$0] }
+        let shownText = held?.text ?? attached.text
+        let placeholder = held == nil ? placeholder : PromptBubble.dictationPlaceholder
         VStack(alignment: .trailing, spacing: Self.imageGap) {
             if !images.isEmpty {
                 HStack(spacing: PromptImageThumbnail.spacing) {
@@ -63,12 +68,12 @@ struct UserMessageView: View {
                     .frame(maxWidth: .infinity, alignment: .trailing)
                     .padding(.leading, Self.bubbleInset)
             }
-            if attached.text.isEmpty, let placeholder {
+            if shownText.isEmpty, let placeholder {
                 PromptBubble(text: placeholder, isPlaceholder: true)
                     .frame(maxWidth: .infinity, alignment: .trailing)
                     .padding(.leading, Self.bubbleInset)
-            } else if !attached.text.isEmpty {
-                PromptBubble(text: attached.text, questionAnswers: questionAnswers, isFromAgent: isFromAgent)
+            } else if !shownText.isEmpty {
+                PromptBubble(text: shownText, questionAnswers: questionAnswers, isFromAgent: isFromAgent)
                 // Menu sits on the bubble itself so iOS lifts just the bubble, not the full-width row.
                 #if os(iOS)
                 .contentShape(.contextMenuPreview, .rect(cornerRadius: PromptBubble.cornerRadius))
