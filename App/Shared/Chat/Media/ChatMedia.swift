@@ -8,6 +8,7 @@ nonisolated struct ChatMedia: Equatable, Sendable {
     let taskID: String
     /// The absolute path of the folder the task runs in, which paths the agent wrote are relative to.
     let directory: String
+    let positions: PlaybackPositions
     var sizes: [String: CGSize] = [:]
 
     func page(_ page: TranscriptPage) async -> String? {
