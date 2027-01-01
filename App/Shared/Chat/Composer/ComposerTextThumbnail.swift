@@ -8,7 +8,7 @@ struct ComposerTextThumbnail: View {
 
     var body: some View {
         let isPaste = attachment.kind == .paste
-        let preview = attachment.text.prefix(200).split(whereSeparator: \.isWhitespace).joined(separator: " ")
+        let preview = attachment.preview.prefix(200).split(whereSeparator: \.isWhitespace).joined(separator: " ")
         Button(action: open) {
             Text(preview)
                 .font(.caption2.weight(.regular))

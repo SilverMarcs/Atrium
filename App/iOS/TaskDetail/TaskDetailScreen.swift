@@ -159,6 +159,7 @@ struct TaskDetailScreen: View {
         }
         .modifier(AgentInteractionPresentation(
             requests: item?.pendingRequests ?? [],
+            drafts: Bindable(composer).questionDrafts,
             respond: { interaction, decision in
                 _ = try await host?.request(.task(id: interaction.taskID, action: .respond(interactionID: interaction.id, decision: decision)))
             },

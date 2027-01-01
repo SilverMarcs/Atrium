@@ -325,13 +325,15 @@ final class CodexAgentAdapter: AgentProviderAdapter {
         try await connect()
         try await trustWorkspace(directory: thread.directory)
         let pending = pendingSettings[thread.sessionID] ?? [:]
+        var config = Self.skillConfig
+        if let effort = pending["effort"] ?? thread.reasoningEffort { config["model_reasoning_effort"] = effort }
         var params: [String: Any] = [
             "threadId": thread.sessionID, "ephemeral": true, "excludeTurns": true,
+            "config": config,
             "developerInstructions": developerInstructions(directory: thread.directory)
                 + "\n\n" + CodexSideChat.developerInstructions
         ]
         if let model = pending["model"] ?? thread.model { params["model"] = model }
-        if let effort = pending["effort"] ?? thread.reasoningEffort { params["config"] = ["model_reasoning_effort": effort] }
         if let tier = serviceTiers[thread.sessionID] { params["serviceTier"] = tier }
         let data = try await request("thread/fork", params: params)
         let result = try JSONSerialization.jsonObject(with: data) as? [String: Any]
@@ -509,18 +511,29 @@ final class CodexAgentAdapter: AgentProviderAdapter {
     /// user's own, then Diffs’. Codex takes them
     /// when it starts or resumes a thread, so threads it already has loaded keep theirs.
     private func developerInstructions(directory: String) -> String {
-        [userDeveloperInstructions, instructions.text(directory: directory)].compactMap(\.self).joined(separator: "\n\n")
+        let pages = """
+            For inline HTML diagrams, charts and mockups, discover Diffs’ preview_page and show_page tools. \
+            Preview at 728px and 360px, then call show_page once. If unavailable, use Markdown. \
+            Never emit Codex visualize markers.
+            """
+        return [userDeveloperInstructions, instructions.text(directory: directory), pages].compactMap(\.self).joined(separator: "\n\n")
     }
+
+    /// Visualize emits markers only the Codex client renders. Disable it by
+    /// skill name in Diffs threads, independent of the plugin's marketplace.
+    private static let visualizeSkill = "visualize:visualize"
+    private static let skillConfig: [String: Any] = ["skills.config": [["name": visualizeSkill, "enabled": false]]]
 
     /// Config every thread Diffs runs gets: Diffs’ tools, which it calls
     /// without asking and which can wait as long as the longest secret request, and
     /// its project's other folders writable in the workspace-write sandbox.
     private func threadConfig(directory: String) async throws -> [String: Any] {
         let tools = try await bridge.toolServer()
-        var config: [String: Any] = ["mcp_servers.\(ToolServer.name)": [
+        var config = Self.skillConfig
+        config["mcp_servers.\(ToolServer.name)"] = [
             "url": tools.url, "http_headers": ["Authorization": tools.authorization],
             "default_tools_approval_mode": "approve", "tool_timeout_sec": SecretRequests.longestWait.components.seconds + 60,
-        ]]
+        ]
         let folders = instructions.otherFolders(for: directory)
         if !folders.isEmpty { config["sandbox_workspace_write.writable_roots"] = folders }
         return config
@@ -808,9 +821,10 @@ final class CodexAgentAdapter: AgentProviderAdapter {
         let response = try JSONSerialization.jsonObject(with: data) as? [String: Any]
         let entries = response?["data"] as? [[String: Any]] ?? []
         let listed = entries.flatMap { $0["skills"] as? [[String: Any]] ?? [] }
+        // skills/list is scoped to a directory and doesn't see thread overrides.
         return listed.compactMap { value in
             guard value["enabled"] as? Bool == true,
-                  let name = value["name"] as? String, !name.isEmpty,
+                  let name = value["name"] as? String, !name.isEmpty, name != Self.visualizeSkill,
                   let path = value["path"] as? String, !path.isEmpty else { return nil }
             let interface = value["interface"] as? [String: Any]
             return (name, interface?["shortDescription"] as? String ?? value["description"] as? String ?? "", path)

@@ -4,8 +4,14 @@ import SwiftUI
 /// it. An approval is a native alert naming what the agent wants to do; a
 /// question opens a sheet to answer it in. A request only the agent's own
 /// interface can answer offers to open it in a terminal, where that's possible.
+///
+/// Closing a question's sheet sets it aside rather than declining it, so the
+/// chat can be read first. Its answer so far stays for when it opens again,
+/// from the toolbar or from the chat's footer.
 struct AgentInteractionPresentation: ViewModifier {
     let requests: [AgentInteraction]
+    /// Answers in progress, kept by the task's composer so they outlive this view.
+    @Binding var drafts: [AgentInteraction.ID: [AgentQuestionDraft]]
     let respond: (AgentInteraction, AgentDecision) async throws -> Void
     var openTerminal: (() -> Void)?
     var canPresent = true
@@ -13,6 +19,7 @@ struct AgentInteractionPresentation: ViewModifier {
     @State private var presented: AgentInteraction?
     @State private var alerted: AgentInteraction?
     @State private var deferredIDs: Set<AgentInteraction.ID> = []
+    @State private var detent = AgentInteractionSheet.defaultDetent
     @State private var error: String?
 
     func body(content: Content) -> some View {
@@ -20,20 +27,36 @@ struct AgentInteractionPresentation: ViewModifier {
             .toolbar {
                 if presented == nil, let request = requests.first {
                     ToolbarItem {
-                        Button("Review Request", systemImage: "questionmark.bubble") { present(request) }
+                        Button(request.kind.reviewLabel, systemImage: request.kind.symbolName) { review(request) }
                             .disabled(!canPresent)
                     }
                 }
             }
             // A parent request can temporarily move ahead of a deferred subagent.
-            .onChange(of: requests.map(\.id)) { _, ids in deferredIDs.formIntersection(ids) }
+            .onChange(of: requests.map(\.id)) { _, ids in
+                deferredIDs.formIntersection(ids)
+                drafts = drafts.filter { ids.contains($0.key) }
+            }
             .onChange(of: requests.first, initial: true) { _, _ in presentIfNeeded() }
             .onChange(of: canPresent) { _, available in
                 if available { presentIfNeeded() }
             }
-            .sheet(item: $presented) { request in
-                AgentInteractionSheet(request: request, respond: { decision in
+            .environment(\.agentRequestReview, requests.first.map { request in
+                AgentRequestReview(kind: request.kind, isEnabled: canPresent) { review(request) }
+            })
+            // Only the user closes a sheet through its binding, which sets the
+            // request aside. An answer, or moving to another request, sets
+            // `presented` directly.
+            .sheet(item: Binding(get: { presented }, set: { request in
+                if request == nil, let closed = presented { deferredIDs.insert(closed.id) }
+                presented = request
+            })) { request in
+                AgentInteractionSheet(request: request, drafts: Binding(
+                    get: { drafts[request.id] ?? request.questions.map { AgentQuestionDraft(question: $0) } },
+                    set: { drafts[request.id] = $0 }
+                ), detent: $detent, respond: { decision in
                     try await respond(request, decision)
+                    if presented?.id == request.id { presented = nil }
                 })
                 .id(request.id)
             }
@@ -71,6 +94,16 @@ struct AgentInteractionPresentation: ViewModifier {
         }
     }
 
+    /// Opens a request the user set aside, or raises its lowered sheet.
+    private func review(_ request: AgentInteraction) {
+        guard presented?.id != request.id else {
+            detent = AgentInteractionSheet.defaultDetent
+            return
+        }
+        deferredIDs.remove(request.id)
+        present(request)
+    }
+
     private func present(_ request: AgentInteraction?) {
         guard let request else {
             presented = nil
@@ -84,6 +117,7 @@ struct AgentInteractionPresentation: ViewModifier {
             alerted = request
         } else {
             alerted = nil
+            if presented?.id != request.id { detent = AgentInteractionSheet.defaultDetent }
             presented = request
         }
     }
@@ -106,4 +140,15 @@ struct AgentInteractionPresentation: ViewModifier {
         let trimmed = line.trimmingCharacters(in: .whitespacesAndNewlines)
         return trimmed.count > 160 ? trimmed.prefix(160) + "…" : trimmed
     }
+}
+
+/// Opens the conversation's pending request, or raises its lowered sheet.
+struct AgentRequestReview {
+    let kind: AgentInteraction.Kind
+    let isEnabled: Bool
+    let open: () -> Void
+}
+
+extension EnvironmentValues {
+    @Entry var agentRequestReview: AgentRequestReview?
 }

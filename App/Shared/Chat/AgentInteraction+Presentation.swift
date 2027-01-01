@@ -17,7 +17,7 @@ extension AgentInteraction.Kind {
     var symbolName: String {
         switch self {
         case .approval: "hand.raised.fill"
-        case .question: "questionmark.bubble.fill"
+        case .question: "questionmark.bubble"
         case .secret: "key.fill"
         case .terminal: "apple.terminal.fill"
         }
@@ -28,6 +28,17 @@ extension AgentInteraction.Kind {
         case .approval, .terminal: .orange
         case .question: .indigo
         case .secret: .teal
+        }
+    }
+
+    /// What opening the request again lets the user do.
+    var reviewLabel: String {
+        switch self {
+        case .approval: "Review Request"
+        case .question: "Answer Question"
+        case .secret: "Enter Secret"
+        // Only the Mac can open a terminal, and not for every request.
+        case .terminal: "Review Request"
         }
     }
 

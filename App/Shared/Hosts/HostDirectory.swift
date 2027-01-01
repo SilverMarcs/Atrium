@@ -184,7 +184,7 @@ final class HostDirectory {
     /// recording still to land in it.
     func releaseComposer(for ref: TaskRef) {
         let key = Self.composerKey(ref)
-        guard let composer = composers[key], !composer.hasContent, composer.messageEdit == nil,
+        guard let composer = composers[key], !composer.hasContent, composer.messageEdit == nil, composer.questionDrafts.isEmpty,
               !composer.dictation.hasSession, !composer.isSubmittingDictation else { return }
         composers[key] = nil
     }
