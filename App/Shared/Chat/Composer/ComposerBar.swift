@@ -435,6 +435,11 @@ struct ComposerBar<Accessory: View>: View {
         // Let the prompt begin its flight before closing the keyboard. The
         // same action button then travels with the collapsing composer.
         keyboardCloseTask?.cancel()
+        // One staying below the turn may land where the keyboard is.
+        if case .space = flights.placement {
+            composer.isFocused = false
+            return
+        }
         keyboardCloseTask = Task {
             do { try await Task.sleep(for: Self.keyboardCloseDelay) } catch { return }
             composer.isFocused = false

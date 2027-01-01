@@ -5,6 +5,9 @@ import SwiftUI
 /// turn to end, or that it wasn't sent. A prompt on its way has none; the
 /// status below the conversation shows the agent taking it.
 struct PendingPromptFooter: View {
+    /// Between it and the bubble above.
+    static let gap: CGFloat = 6
+
     let prompt: PendingPrompt
     let retry: () -> Void
     /// Takes it back into the composer.

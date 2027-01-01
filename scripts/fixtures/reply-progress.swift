@@ -84,30 +84,34 @@ struct ReplyProgressTests {
         check(turns(.waiting).footer(status: .waiting) == .waiting, "Input supersedes activity")
         let payload = String(decoding: try JSONEncoder().encode(active), as: UTF8.self)
         check(!payload.contains("private") && !payload.contains("commandExecution"), "Keep tool details off the wire")
-        let search: [String: Any] = ["id": "g", "type": "commandExecution", "commandActions": [["type": "search"]]]
+        let search: [String: Any] = ["id": "g", "type": "commandExecution", "command": "rg private",
+                                     "commandActions": [["type": "search"]]]
         chat.apply("item/started", params: ["turnId": "t", "item": search])
         chat.apply("item/completed", params: ["turnId": "t", "item": read])
         chat.apply("item/completed", params: ["turnId": "t", "item": search])
         check(turns().footer(status: .processing) == .activity("Searching"), "The latest activity stands once it's done")
         chat.apply("item/started", params: ["turnId": "t", "item": ["id": "x", "type": "commandExecution", "command": "git status"]])
-        check(turns().footer(status: .processing) == .activity("Running commands"), "Do not infer activities from shell strings")
+        check(turns().footer(status: .processing) == .activity("Reading"), "The command says what it does")
         chat.apply("item/completed", params: ["turnId": "t", "item": item("note", "Checking.", "commentary")])
-        check(turns().footer(status: .processing) == .activity("Running commands"), "A progress note keeps the latest activity")
+        check(turns().footer(status: .processing) == .activity("Reading"), "A progress note keeps the latest activity")
         var steer = prompt
         steer["id"] = "s"
         chat.apply("item/completed", params: ["turnId": "t", "item": steer])
-        check(turns().footer(status: .processing) == .activity("Running commands", since: start),
-              "A steer keeps the latest activity, which takes the clock")
-        check(turns().outline(of: active.last!).timing == nil, "The clock leaves the reply before a steer")
+        check(turns().footer(status: .processing) == .activity("Reading"), "A steer keeps the latest activity")
+        check(turns().outline(of: active.last!).timing == .working(since: start), "The clock stays above the reply before a steer")
+        check(turns().footer(status: .processing, anchorID: "s") == .activity("Reading", since: start),
+              "A steer held at the top has the clock out of view, so the activity tells the time")
+        check(turns().footer(status: .processing, anchorID: "p") == .activity("Reading"),
+              "The prompt that started the turn leaves the clock in view")
         chat.apply("item/completed", params: ["turnId": "t", "item": item("after", "On it.", "commentary")])
-        check(turns().outline(of: chat.messages.last!).timing == .working(since: start)
-                && turns().footer(status: .processing) == .activity("Running commands"), "The reply to a steer takes the clock")
+        check(turns().outline(of: chat.messages.last!).timing == nil
+                && turns().footer(status: .processing) == .activity("Reading"), "The reply to a steer gets no clock of its own")
         chat.apply("item/completed", params: ["turnId": "t", "item": item("a", "Done.", "final_answer")])
         check(turns().footer(status: .processing) == nil, "The answer has nothing below it")
         chat.apply("turn/completed", params: ["turn": ["id": "t", "status": "completed", "durationMs": 13_200]])
         let finished = turns(.idle)
-        check(finished.outline(of: chat.messages.last!).timing == .worked(seconds: 13), "The last reply keeps the whole turn's duration")
-        check(finished.outline(of: active.last!).timing == nil, "A steer gets no extra clock")
+        check(finished.outline(of: active.last!).timing == .worked(seconds: 13), "The first reply keeps the whole turn's duration")
+        check(finished.outline(of: chat.messages.last!).timing == nil, "A steer gets no extra clock")
         check(turns().liveIDs.isEmpty && turns().footer(status: .processing) == .starting,
               "Processing ahead of the next prompt cannot restart an old clock")
         let newer = try JSONDecoder().decode([ToolActivity].self, from: Data(#"["read","newer"]"#.utf8))

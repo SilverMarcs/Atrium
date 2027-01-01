@@ -39,7 +39,7 @@ struct ExpandableText: View {
                             guard proxy.frame(in: .named(TimelineAnchorSpace.Space.text)).minY > 0.5 else { return 0 }
                             // Include the scroll margin so the preceding line clears the toolbar.
                             return proxy.frame(in: .named(TimelineAnchorSpace.Space.row)).minY + TimelineAnchorSpace.topMargin
-                        } action: { anchor.promptOffset = $0 }
+                        } action: { anchor.notePromptOffset($0) }
                 }
             }
             .coordinateSpace(.named(TimelineAnchorSpace.Space.text))

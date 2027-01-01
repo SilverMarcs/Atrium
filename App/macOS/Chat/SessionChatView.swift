@@ -66,8 +66,15 @@ struct SessionChatView: View {
     // it saves the turn; the prompt that starts the latest turn stays held instead.
     let anchorID = anchorSpace.anchorID.flatMap { id in
       rows.contains { $0.id == id } ? id
-        : sentRows.last { $0.message.role == .user && !$0.message.isSteer && $0.waitingPrompt == nil }?.id
+        : sentRows.last { $0.message.role == .user && !$0.message.isSteer && $0.waitingPrompt == nil
+            && !anchorSpace.followUps.contains($0.id) }?.id
     }
+    // Where a prompt sent now goes, before the one still waiting.
+    let endIndex = queuedRowID == nil ? rows.endIndex : rows.endIndex - 1
+    let endGap = ChatMessageSpacing.before(.user, after: endIndex > 0 ? rows[endIndex - 1].message.role : nil)
+    let firstPromptID = hasEarlier || rows.first?.message.role != .user ? nil : rows.first?.id
+    let footer = turns.footer(status: footerStatus, anchorID: anchorID)
+    let timelineEnd = TimelineMarker(flights: flights, view: \.timelineEnd).frame(height: 0).accessibilityHidden(true)
     let turnStart = rows.firstIndex { $0.id == anchorID } ?? rows.endIndex
     ScrollViewReader { proxy in
       ScrollView {
@@ -105,6 +112,9 @@ struct SessionChatView: View {
             // The first message has the usual gap above it too, so held at
             // the top it sits as far below the toolbar as a later prompt.
             .padding(.top, index == 0 ? ChatMessageSpacing.standard : ChatMessageSpacing.before(row.message.role, after: rows[index - 1].message.role))
+            .overlay(alignment: .top) {
+              if row.id == queuedRowID { timelineEnd.offset(y: endGap) }
+            }
             .promptAnchor(row.id == anchorID ? anchorSpace : nil)
             .background {
               if row.id == anchorID {
@@ -114,10 +124,11 @@ struct SessionChatView: View {
             .historyAnchor(row.id, in: history, enabled: loadingEarlier || (hasEarlier && index == 0))
             .transition(live && !reduceMotion ? .replyArrival : .identity)
           }
-          if let footer = turns.footer(status: footerStatus) {
+          if queuedRowID == nil { timelineEnd.offset(y: endGap) }
+          if let footer {
             TaskChatStatusFooter(footer: footer, promptID: newestPromptID)
               .padding(.top, ChatMessageSpacing.standard)
-              .transition(.replyActivity)
+              .transition(ReplyActivityTransition(flights: flights))
           }
           if let transcriptError {
             Label(transcriptError, systemImage: "exclamationmark.triangle")
@@ -269,6 +280,17 @@ struct SessionChatView: View {
         // A prompt sent from here is held at the top, and each prompt after
         // it takes its place there, even when the reader had scrolled up.
         let sentFromHere = new.lastID?.hasPrefix("pending-") == true
+        if new.lastID == newestPromptID, let newestPromptID, anchorSpace.followUps.contains(newestPromptID) {
+          scrollPolicy.noteSend()
+          switch flights.placement {
+          case .space(_, anchors: true): pin.follow(turnAt: .top)
+          case .end:
+            pin.follow()
+            flights.makeRoom { scrollToPin("follow-up", proxy, promptID: nil, animated: false) }
+          default: break
+          }
+          return
+        }
         if new.lastID == newestPromptID, let newestPromptID, sentFromHere || anchorSpace.anchorID != nil {
           hold(newestPromptID, proxy)
           return
@@ -296,6 +318,10 @@ struct SessionChatView: View {
         // new-row check above to hold its prompt.
         hold("pending-" + id.uuidString, proxy)
       }
+      .modifier(FollowUpPlacement(
+        anchorSpace: anchorSpace, isReading: { pin.isReading }, endGap: endGap, footer: footer,
+        firstPromptID: firstPromptID
+      ) { hold($0, proxy) })
       .onChange(of: chatFontSize, initial: true) { flights.fontSize = chatFontSize }
       // Nor does a sent prompt fly anywhere with only the composer showing.
       .onChange(of: reduceMotion || composerOnly, initial: true) { _, still in flights.reduceMotion = still }

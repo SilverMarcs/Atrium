@@ -50,13 +50,13 @@ struct TaskChatView: View {
         // top, and stays there if the host doesn't take it. A host can give
         // the held prompt a new ID, as Claude does once it saves the turn; the
         // prompt that starts the latest turn then stays held in its place.
-        let anchorID = inFlight.last?.timelineID ?? anchorSpace.anchorID.flatMap { id in
+        let anchorID = inFlight.last { !anchorSpace.followUps.contains($0.timelineID) }?.timelineID ?? anchorSpace.anchorID.flatMap { id in
             guard messages?.contains(where: { $0.id == id }) == false,
                   !pendingPrompts.contains(where: { $0.timelineID == id }) else { return id }
-            return messages?.last { $0.role == .user && !$0.isSteer }?.id
+            return messages?.last { $0.role == .user && !$0.isSteer && !anchorSpace.followUps.contains($0.id) }?.id
         }
         let turns = ConversationTurns(provider: task.provider, messages: messages ?? [], pendingPrompts: pendingPrompts, status: task.status)
-        let footer = turns.footer(status: footerStatus)
+        let footer = turns.footer(status: footerStatus, anchorID: anchorID)
         let sections = TimelineSections(messages: turns.messages, pendingPrompts: pendingPrompts, anchorID: anchorID)
         // A turn stays in the layout after Jump to Latest has pinned its
         // end. Check the current pin when the keyboard moves, keeping a
@@ -68,9 +68,11 @@ struct TaskChatView: View {
         // Mark where a follow-up would start, before the activity and the
         // blank space that holds the current turn at the top.
         let lastRole = pendingPrompts.isEmpty ? turns.messages.last?.role : .user
-        let timelineEnd = TimelineEndMarker(flights: flights)
+        let endGap = ChatMessageSpacing.before(.user, after: lastRole)
+        let firstPromptID = hasEarlier || turns.messages.first?.role != .user ? nil : turns.messages.first?.id
+        let timelineEnd = TimelineMarker(flights: flights, view: \.timelineEnd)
             .frame(height: 0)
-            .offset(y: ChatMessageSpacing.before(.user, after: lastRole))
+            .offset(y: endGap)
             .accessibilityHidden(true)
         let editEnabled = task.actions.contains(.editMessage) && inFlight.isEmpty
         let forkEnabled = task.actions.contains(.fork)
@@ -141,7 +143,7 @@ struct TaskChatView: View {
                             if let footer {
                                 TaskChatStatusFooter(footer: footer, promptID: newestPromptID)
                                     .padding(.top, ChatMessageSpacing.standard)
-                                    .transition(.replyActivity)
+                                    .transition(ReplyActivityTransition(flights: flights))
                                     .id(Self.footerID)
                             }
                             bottomTarget
@@ -193,7 +195,7 @@ struct TaskChatView: View {
                             if let footer {
                                 TaskChatStatusFooter(footer: footer, promptID: newestPromptID)
                                     .padding(.top, ChatMessageSpacing.standard)
-                                    .transition(.replyActivity)
+                                    .transition(ReplyActivityTransition(flights: flights))
                             }
                         }
                         // The scroll target starts at the held lines. Keep the rest of
@@ -293,6 +295,13 @@ struct TaskChatView: View {
                 anchorSpace.anchorID = "pending-" + id.uuidString
                 holdLatestPrompt(with: proxy)
             }
+            .modifier(FollowUpPlacement(
+                anchorSpace: anchorSpace, isReading: { pin.isReading }, endGap: endGap, footer: footer,
+                firstPromptID: firstPromptID
+            ) { _ in
+                scrollPolicy.noteSend()
+                holdLatestPrompt(with: proxy)
+            })
             .onChange(of: reduceMotion, initial: true) { flights.reduceMotion = reduceMotion }
             .environment(\.promptPreviewLines, promptPreviewLines)
             .onChange(of: promptPreviewLines, initial: true) { flights.promptPreviewLines = promptPreviewLines }
@@ -345,6 +354,17 @@ struct TaskChatView: View {
                 // A prompt sent from this device is held at the top, and each
                 // prompt after it takes its place there.
                 let isNewPrompt = newTracker.lastID == newestPromptID
+                if isNewPrompt, let newestPromptID, anchorSpace.followUps.contains(newestPromptID) {
+                    scrollPolicy.noteSend()
+                    switch flights.placement {
+                    case .space(_, anchors: true): pin.follow(turnAt: .top)
+                    case .end:
+                        pin.follow()
+                        flights.makeRoom { scrollToPin("follow-up", with: proxy, animated: false) }
+                    default: break
+                    }
+                    return
+                }
                 let sentFromHere = newTracker.lastID?.hasPrefix("pending-") == true
                 if isNewPrompt, sentFromHere || anchorSpace.anchorID != nil {
                     anchorSpace.anchorID = newestPromptID

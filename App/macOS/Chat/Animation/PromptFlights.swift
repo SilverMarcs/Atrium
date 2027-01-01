@@ -30,13 +30,31 @@ extension PromptFlights {
     return panel
   }
 
+  /// The activity's moving sheen masks its text, which a window's picture
+  /// leaves out, so that's drawn instead.
+  func statusPicture(_ frame: CGRect, in overlay: FlightOverlayView) -> StatusPicture? {
+    let layer = CALayer()
+    if case .activity(let name, let start) = footer {
+      let label = ActivityLabel(start: start) { Text(name).opacity(0.75) }
+      guard let image = render(label, width: rowWidth) else { return nil }
+      layer.contents = image.image
+      layer.frame.size = image.size
+    } else {
+      guard let panel = snapshotPanel(frame, in: overlay)?.layer else { return nil }
+      layer.contents = panel.contents
+      layer.frame.size = frame.size
+    }
+    layer.contentsScale = displayScale
+    return StatusPicture(layer: layer)
+  }
+
   func show(_ flight: PromptFlight, in overlay: FlightOverlayView) {
     overlay.layer?.addSublayer(flight.layer)
     // Follow the row once the scroll lands, or if it never asks for one.
     Task { [weak self, weak flight] in
       try? await Task.sleep(for: .milliseconds(250))
-      guard let self, let flight, room == nil else { return }
-      flight.awaitsRoom = false
+      guard let self, let flight, room == nil, flight.awaitsRoom else { return }
+      followRow(flight)
     }
   }
 
@@ -76,9 +94,9 @@ extension PromptFlights {
     roomDeadline = nil
     // Wait for the update that landed the scroll to lay out the row.
     for flight in flights where flight.awaitsRoom {
-      Task { [weak flight] in
+      Task { [weak self, weak flight] in
         await Task.yield()
-        flight?.awaitsRoom = false
+        if let self, let flight { followRow(flight) }
       }
     }
   }
@@ -128,8 +146,18 @@ extension PromptFlights {
     CATransaction.commit()
   }
 
+  func timelineEndAtRest() -> TimelineEnd? {
+    guard let anchorSpace, let overlay = overlayView(), let marker = timelineEnd, marker.window != nil,
+          let scrollView, let document = scrollView.documentView else { return nil }
+    let y = overlay.convert(marker.bounds, from: marker).minY
+    let height = anchorSpace.restingViewportHeight
+    let below = document.frame.height + scrollView.contentInsets.bottom - scrollView.contentView.bounds.maxY
+    return TimelineEnd(
+      top: timelineTop, y: y - timelineTop, yAtBottom: y - timelineTop - max(0, below), height: height, overscroll: 0, fits: document.frame.height <= height + 1)
+  }
+
   /// The timeline's visible content as it is, before a send changes it.
-  func snapshotTimeline() -> TimelineSnapshot? {
+  func snapshotTimeline(upTo _: CGFloat? = nil) -> TimelineSnapshot? {
     guard let scrollView, let window = scrollView.window else { return nil }
     let clip = scrollView.contentView
     guard let rep = clip.bitmapImageRepForCachingDisplay(in: clip.bounds) else { return nil }
@@ -202,6 +230,25 @@ final class FlightOverlayView: NSView {
 
   override var isFlipped: Bool { true }
   override func hitTest(_ point: NSPoint) -> NSView? { nil }
+}
+
+/// Marks where the next prompt would go, or the agent's status.
+struct TimelineMarker: NSViewRepresentable {
+  let flights: PromptFlights
+  let view: ReferenceWritableKeyPath<PromptFlights, NSView?>
+
+  func makeNSView(context: Context) -> NSView {
+    let view = MarkerView()
+    flights[keyPath: self.view] = view
+    return view
+  }
+
+  func updateNSView(_ nsView: NSView, context: Context) {}
+
+  private final class MarkerView: NSView {
+    override var isFlipped: Bool { true }
+    override func hitTest(_ point: NSPoint) -> NSView? { nil }
+  }
 }
 
 /// Finds the timeline's `NSScrollView`, whose content slides on the render server.

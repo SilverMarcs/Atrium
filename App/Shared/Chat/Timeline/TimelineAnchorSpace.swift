@@ -34,11 +34,34 @@ final class TimelineAnchorSpace {
     /// timeline ID, or a transcript message's ID.
     var anchorID: String? {
         didSet {
-            if anchorID != oldValue { promptOffset = 0 }
+            if anchorID != oldValue { (promptOffset, holdsInPlace) = (0, false) }
         }
     }
+    /// Prompts sent into the space left below the held turn, by row. They
+    /// leave the timeline where it is rather than being held at the top.
+    var followUps: Set<String> = []
+    /// The chat's first message, if it's a prompt. It can hold a chat short
+    /// enough to fit in the view in place for a follow-up.
+    @ObservationIgnored var firstPromptID: String?
+
+    /// The anchored prompt was already in view, so all its lines stay there.
+    @ObservationIgnored private var holdsInPlace = false
+
+    func holdFirstPromptInPlace() {
+        anchorID = firstPromptID
+        holdsInPlace = true
+    }
+
+    /// A prompt stays in the space below the turn only if this much is left
+    /// for its reply.
+    static func replyRoom(in viewport: CGFloat) -> CGFloat { max(200, viewport / 3) }
+
     /// The part of the prompt above the held lines still scrolls with the history.
-    var promptOffset: CGFloat = 0
+    private(set) var promptOffset: CGFloat = 0
+
+    func notePromptOffset(_ offset: CGFloat) {
+        promptOffset = holdsInPlace ? 0 : offset
+    }
 
     /// The height the timeline shows its content in with the keyboard
     /// hidden: the tallest it has been at this width, since the keyboard only
@@ -48,6 +71,9 @@ final class TimelineAnchorSpace {
     private(set) var turnHeight: CGFloat = 0
     @ObservationIgnored private var viewportWidth: CGFloat = 0
     @ObservationIgnored private var viewportHeight: CGFloat = 0
+
+    /// How much of the resting viewport the keyboard covers.
+    var coveredHeight: CGFloat { max(0, restingViewportHeight - viewportHeight) }
 
     /// The latest turn's height when its prompt is at the top of the resting
     /// viewport and the timeline is scrolled to the end.
@@ -103,6 +129,7 @@ final class TimelineAnchorSpace {
         if let pendingPromptID, pendingPromptID == anchorID { return }
         anchorID = pendingPromptID
         turnHeight = 0
+        if !followUps.isEmpty { followUps = [] }
     }
 
     private func setRestingHeight(_ height: CGFloat) {

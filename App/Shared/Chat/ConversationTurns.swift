@@ -44,12 +44,13 @@ struct ConversationTurns {
         var replyWakes: [String: Set<String>] = [:]
         var timings: [String: ReplyOutline.Timing] = [:]
         var turnStart: Date?
-        var clockID: String?
+        // Each turn's replies as shown, and its clock.
+        var clocks: [(replyIDs: [String], timing: ReplyOutline.Timing?)] = []
         for (index, message) in messages.enumerated() {
             if message.startsTurn || turns.isEmpty {
                 turns.append([])
                 turnStart = message.turnStartedAt
-                clockID = nil
+                clocks.append(([], nil))
             }
             // A reply the agent woke up to continues the reply before it,
             // which runs again while it does.
@@ -61,18 +62,15 @@ struct ConversationTurns {
             }
             guard message.role == .assistant else { continue }
             let replyID = joined[joined.count - 1].id
-            // One clock per turn, above its latest reply: a steer can split
-            // its answer across several rows.
-            if let clockID { timings[clockID] = nil }
-            clockID = replyID
-            timings[replyID] = nil
+            if clocks[clocks.count - 1].replyIDs.last != replyID { clocks[clocks.count - 1].replyIDs.append(replyID) }
+            clocks[clocks.count - 1].timing = nil
             if index >= start {
                 liveIDs.insert(replyID)
-                if status == .processing { timings[replyID] = .working(since: turnStart) }
+                if status == .processing { clocks[clocks.count - 1].timing = .working(since: turnStart) }
             } else {
                 if let turnStart, let end = message.turnEndedAt, end >= turnStart,
                    let seconds = Int(exactly: end.timeIntervalSince(turnStart).rounded(.down)) {
-                    timings[replyID] = .worked(seconds: seconds)
+                    clocks[clocks.count - 1].timing = .worked(seconds: seconds)
                 }
                 turns[turns.count - 1].append(message)
                 replyTurns[replyID, default: []].append(turns.count - 1)
@@ -83,15 +81,26 @@ struct ConversationTurns {
                 $0.text != nil || $0.page != nil || $0.event == .compacted
             }
         }
-        // While there's nothing below the latest prompt, a steer or not, the
-        // clock joins the activity there instead of heading an empty reply.
+        // One clock per turn, above its first reply with something to show. A
+        // steer can split the answer across several rows, and the clock stays
+        // where it is so that nothing above the steer moves. Until there's
+        // such a reply, it joins the activity instead.
         var clock: Date?
+        let silentIDs = Set(joined.filter(showsNothing).map(\.id))
+        for (replyIDs, timing) in clocks {
+            for id in replyIDs { timings[id] = nil }
+            let shownID = replyIDs.first { !silentIDs.contains($0) }
+            if case .working(let since)? = timing {
+                if let shownID { timings[shownID] = timing } else { clock = since }
+            } else if let id = shownID ?? replyIDs.last {
+                timings[id] = timing
+            }
+        }
         let isAwaited = isRunning && !liveIDs.isEmpty
             && (messages.last?.role == .user || !pendingPrompts.inFlight.isEmpty || joined.last.map(showsNothing) == true)
-        if isAwaited, let clockID, case .working(let since)? = timings.removeValue(forKey: clockID) { clock = since }
         // A stopped or tool-only reply with nothing to display must not leave
         // an empty row (and its padding) between prompts.
-        joined.removeAll { timings[$0.id] == nil && showsNothing($0) }
+        joined.removeAll { timings[$0.id] == nil && silentIDs.contains($0.id) }
         self.timings = timings
         self.messages = joined
         self.liveIDs = liveIDs
@@ -141,10 +150,18 @@ struct ConversationTurns {
     }
 
     /// The bottom says what the agent is doing from its first text or tool call.
-    func footer(status: AgentThreadStatus) -> Footer? {
+    /// - Parameter anchorID: The prompt held at the top of the view. It can
+    ///   leave the turn's clock out of view above it, so the bottom tells the
+    ///   time too.
+    func footer(status: AgentThreadStatus, anchorID: String? = nil) -> Footer? {
         guard status.isWorking else { return nil }
         if status == .waiting { return .waiting }
         if liveIDs.isEmpty { return .starting }
+        guard let anchorID, case .activity(let name, since: nil)? = activity else { return activity }
+        // Look for the clock up to the held prompt, or a pending one's place at the end.
+        for message in messages.prefix(while: { $0.id != anchorID }).reversed() {
+            if case .working(let start)? = timings[message.id] { return .activity(name, since: start) }
+        }
         return activity
     }
 

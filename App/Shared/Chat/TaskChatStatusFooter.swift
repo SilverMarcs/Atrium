@@ -6,7 +6,7 @@ struct TaskChatStatusFooter: View {
     @Environment(PromptFlights.self) private var flights
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.agentRequestReview) private var review
-    @State private var revealedID: String?
+    @State private var revealedFlight: ObjectIdentifier?
     /// The growing prompt the status has already moved below.
     @State private var settledGrowth: ObjectIdentifier?
 
@@ -14,10 +14,10 @@ struct TaskChatStatusFooter: View {
         // The old label may be offscreen, or the first tool may start mid-send.
         // Reserve its space but reveal it only once the new prompt is in place.
         let flight = promptID.flatMap { flights.flight(for: $0) }
-        let movingID = flight?.rowID
-        let hidden = movingID != nil && movingID != revealedID
-        // A prompt opening around its dictation has its final size already.
-        // Move down along with the edge of its copy.
+        // One that stays below its prompt's copy moves with it instead.
+        let moving = flight.flatMap { $0.footerShift == nil ? ObjectIdentifier($0) : nil }
+        let hidden = moving != nil && moving != revealedFlight
+        // The prompt's row has its final size already. Move down along with the edge of its copy.
         let growth = flight?.footerShift == nil ? nil : flight.map(ObjectIdentifier.init)
         let shift = growth == settledGrowth ? 0 : flight?.footerShift ?? 0
         ZStack(alignment: .leading) { content }
@@ -25,26 +25,25 @@ struct TaskChatStatusFooter: View {
             // timeline place the footer and keep label animations inside it.
             .geometryGroup()
             .opacity(hidden ? 0 : 1)
-            .scaleEffect(hidden ? 0.5 : 1, anchor: .leading)
+            .scaleEffect(hidden && flight?.status == nil ? 0.5 : 1, anchor: .leading)
             .offset(y: -shift)
-            .background {
-                if let held = promptID.flatMap({ flights.held[$0] }) {
-                    Color.clear
-                        .onGeometryChange(for: CGFloat.self) { $0.frame(in: .global).minY } action: { held.footerTop = $0 }
-                }
-            }
-            .onChange(of: growth) {
+            .background { TimelineMarker(flights: flights, view: \.statusMarker) }
+            .onChange(of: growth, initial: true) {
                 withAnimation(growth == nil ? nil : .spring(
                     response: PromptFlights.response / Double(PromptFlights.speed), dampingFraction: 1
                 )) { settledGrowth = growth }
             }
-            .onChange(of: movingID, initial: true) {
-                guard let movingID else { return }
+            .onChange(of: moving, initial: true) {
+                guard let moving else { return revealedFlight = nil }
                 // Once the prompt has nearly landed, it grows in, as
                 // Messages shows Delivered.
                 let speed = Double(PromptFlights.speed)
-                withAnimation(.spring(response: 0.28 / speed, dampingFraction: 1).delay(0.35 / speed)) {
-                    revealedID = movingID
+                // One whose picture slid there takes over in place.
+                let reveal: Animation = flight?.status == nil
+                    ? .spring(response: 0.28 / speed, dampingFraction: 1).delay(0.35 / speed)
+                    : .linear(duration: PromptFlights.statusFade / speed).delay(PromptFlights.statusHandoff / speed)
+                withAnimation(reveal) {
+                    revealedFlight = moving
                 }
             }
     }
@@ -75,16 +74,7 @@ struct TaskChatStatusFooter: View {
                     .foregroundStyle(.secondary)
             }
         case .activity(let name, let start):
-            HStack(spacing: 4) {
-                activity(name)
-                if let start, start <= .now {
-                    // Counts up by itself.
-                    Text("· \(TimeDataSource<Duration>.durationOffset(to: start), format: .elapsed)")
-                        .monospacedDigit()
-                        .foregroundStyle(.secondary)
-                        .transition(.asymmetric(insertion: .identity, removal: .opacity.animation(.easeOut(duration: 0.15))))
-                }
-            }
+            ActivityLabel(start: start) { activity(name) }
             // The time moves along as the name changes length.
             .animation(reduceMotion ? nil : .snappy(duration: 0.46, extraBounce: 0), value: name)
             .accessibilityElement(children: .combine)
@@ -112,6 +102,25 @@ struct TaskChatStatusFooter: View {
     }
 }
 
+/// What the agent is doing, and for how long.
+struct ActivityLabel<Name: View>: View {
+    let start: Date?
+    @ViewBuilder let name: Name
+
+    var body: some View {
+        HStack(spacing: 4) {
+            name
+            if let start, start <= .now {
+                // Counts up by itself.
+                Text("· \(TimeDataSource<Duration>.durationOffset(to: start), format: .elapsed)")
+                    .monospacedDigit()
+                    .foregroundStyle(.secondary)
+                    .transition(.asymmetric(insertion: .identity, removal: .opacity.animation(.easeOut(duration: 0.15))))
+            }
+        }
+    }
+}
+
 extension AnyTransition {
     /// One status giving way to the next in the same place.
     static func replyStatus(reduceMotion: Bool) -> AnyTransition {
@@ -122,9 +131,16 @@ extension AnyTransition {
     static var replyArrival: AnyTransition {
         .asymmetric(insertion: .opacity.animation(.easeOut(duration: 0.2)), removal: .identity)
     }
+}
 
-    /// The activity below a reply, which fades as its turn ends.
-    static var replyActivity: AnyTransition {
-        .asymmetric(insertion: .identity, removal: .opacity.animation(.easeOut(duration: 0.18)))
+/// The activity below a reply fades as its turn ends. A send can move it to
+/// another part of the timeline instead, where only the new one shows.
+struct ReplyActivityTransition: Transition {
+    let flights: PromptFlights
+
+    func body(content: Content, phase: TransitionPhase) -> some View {
+        content
+            .opacity(phase == .didDisappear ? 0 : 1)
+            .animation(flights.isSending ? nil : .easeOut(duration: 0.18), value: phase == .didDisappear)
     }
 }

@@ -61,17 +61,19 @@ struct PromptRowTests {
             check(copyTop == rowTop || copyTop + 20 <= 0, "A cropped top corner must never appear at handoff")
         }
         check(limit < 312, "Very tall pastes should only render the visible end and its corner allowance")
+        check(TimelineAnchorSpace.replyRoom(in: 660) == 220 && TimelineAnchorSpace.replyRoom(in: 420) == 200,
+              "A follow-up stays in place only with a third of the view, and never too little, left for its reply")
         let tallEditor = TimelineAnchorSpace.flightHeightLimit(editorHeight: 320, bubbleBottom: 240, cornerRadius: 20)
         check(tallEditor >= 320, "The copy must cover the text already visible in the editor")
 
         let space = TimelineAnchorSpace()
         space.anchorID = "first"
-        space.promptOffset = 180
+        space.notePromptOffset(180)
         space.anchorID = "first"
         check(space.promptOffset == 180, "Confirming a prompt must keep its scroll position")
         space.anchorID = "second"
         check(space.promptOffset == 0, "A short prompt must not inherit the preceding prompt's offset")
-        space.promptOffset = 50
+        space.notePromptOffset(50)
         space.setTurnHeight(194)
         space.reset(pendingPromptID: "second")
         check(space.anchorID == "second" && space.promptOffset == 50 && space.turnHeight == 194,
@@ -79,9 +81,17 @@ struct PromptRowTests {
         space.reset(pendingPromptID: "third")
         check(space.anchorID == "third" && space.promptOffset == 0 && space.turnHeight == 0,
               "A different pending prompt must start with its own measurements")
-        space.promptOffset = 50
+        space.notePromptOffset(50)
         space.reset()
         check(space.anchorID == nil, "Opening without a pending prompt must return to the bottom")
+        space.firstPromptID = "first"
+        space.holdFirstPromptInPlace()
+        space.notePromptOffset(40)
+        check(space.anchorID == "first" && space.promptOffset == 0, "A prompt held where it was keeps all its lines in view")
+        space.anchorID = "next"
+        space.notePromptOffset(40)
+        check(space.promptOffset == 40, "The next prompt is held by its last lines")
+        space.reset()
         check(space.promptOffset == 0, "Reopening a chat must clear its prompt offset")
 
         let fill = TurnFill()

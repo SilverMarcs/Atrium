@@ -7,7 +7,7 @@ struct QueuedPromptView: View {
     @Environment(TaskComposer.self) private var composer
 
     var body: some View {
-        VStack(alignment: .trailing, spacing: 6) {
+        VStack(alignment: .trailing, spacing: PendingPromptFooter.gap) {
             UserMessageView(text: waiting.prompt.text, images: waiting.prompt.images, isFromAgent: waiting.prompt.isFromAgent,
                             placeholder: waiting.preparation?.placeholder)
             QueuedPromptFooter(
@@ -25,7 +25,7 @@ struct PendingPromptRow: View {
     let item: HostTask
 
     var body: some View {
-        VStack(alignment: .trailing, spacing: 6) {
+        VStack(alignment: .trailing, spacing: PendingPromptFooter.gap) {
             UserMessageView(text: prompt.text, images: prompt.images, flightRowID: prompt.timelineID,
                             placeholder: prompt.preparation?.placeholder)
             if PendingPromptFooter.hasContent(prompt) {

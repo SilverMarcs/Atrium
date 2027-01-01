@@ -32,7 +32,7 @@ struct SessionChatMessageRow: View, Equatable {
     case .user:
       // A prompt sent from here keeps its pending row's ID once confirmed, so
       // the same bubble shows it throughout and only it can fly in.
-      VStack(alignment: .trailing, spacing: 6) {
+      VStack(alignment: .trailing, spacing: PendingPromptFooter.gap) {
         UserMessageView(
           text: message.text,
           questionAnswers: message.questionAnswers,

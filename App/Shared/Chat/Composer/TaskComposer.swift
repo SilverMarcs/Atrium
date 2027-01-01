@@ -607,10 +607,13 @@ final class TaskComposer {
         provideFeedback(.send)
         // A delayed submission still goes to its original chat if the user left.
         let flight = animator.visibleTask == item.id ? animator : nil
-        flight?.willSend()
-        let promptID = item.host.sendPrompt(text, images: images, to: item.task.id, preparing: preparing, replacing: replacedMessageID)
+        let promptID = UUID()
         // An edited prompt keeps its files, which show beside its bubble rather than in it.
-        let shownText = PromptReference.files(in: text).text
+        let (files, shownText) = PromptReference.files(in: text)
+        flight?.willSend(promptID, text: shownText, images: images.count, files: files,
+                         preparing: preparing, replacesMessage: replacedMessageID != nil)
+        _ = item.host.sendPrompt(
+            text, images: images, to: item.task.id, id: promptID, preparing: preparing, replacing: replacedMessageID)
         flight?.begin(promptID, text: shownText, images: images,
                       placeholder: preparing == .transcribing ? PromptBubble.dictationPlaceholder : nil)
         if preparing == .transcribing { flight?.hold(promptID, text: shownText) }

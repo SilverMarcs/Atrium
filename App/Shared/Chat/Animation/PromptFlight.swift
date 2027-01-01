@@ -1,6 +1,18 @@
 import QuartzCore
 import SwiftUI
 
+#if os(iOS)
+typealias PlatformView = UIView
+#else
+typealias PlatformView = NSView
+#endif
+
+/// The agent's status as it was, with the view that keeps its layer, if any.
+struct StatusPicture {
+    let layer: CALayer
+    var view: PlatformView?
+}
+
 /// One copy of each outgoing prompt moves independently of the live composer.
 /// The render server runs the animation while the app lays out the new rows.
 /// UIKit and AppKit supply the snapshots, scroll handling and timeline overlay.
@@ -23,13 +35,35 @@ final class PromptFlights {
     @ObservationIgnored weak var overlay: FlightOverlayView?
     @ObservationIgnored var snapshot: TimelineSnapshot?
     @ObservationIgnored private var sentAt: CFTimeInterval = 0
+    @ObservationIgnored weak var anchorSpace: TimelineAnchorSpace?
+    /// The reader scrolled away from where the timeline would rest.
+    @ObservationIgnored var isReading: () -> Bool = { false }
+    /// The agent's status below the newest message.
+    @ObservationIgnored var footer: ConversationTurns.Footer?
+    /// The gap between the newest message and a prompt sent now.
+    @ObservationIgnored var endGap: CGFloat = 0
+    /// Where the newest prompt went.
+    @ObservationIgnored private(set) var placement = Placement.top
+    /// The newest prompt's row, as measured to place it: its images and files,
+    /// the bubble and the caption below, each with its gap.
+    @ObservationIgnored private var rowHeight: (attachments: CGFloat, bubble: CGFloat, caption: CGFloat) = (0, 0, 0)
+    /// The composer as it was when the newest prompt was sent.
+    @ObservationIgnored private var draftPanel: PlatformView?
+    /// A dictated follow-up whose text left too little room for a reply. The
+    /// timeline then holds it at the top.
+    private(set) var promotedID: String?
+
+    @ObservationIgnored weak var timelineEnd: PlatformView?
+    /// Behind the agent's status, with its frame.
+    @ObservationIgnored weak var statusMarker: PlatformView?
+    /// The status as it was before the newest prompt went to the top.
+    @ObservationIgnored private var status: (picture: StatusPicture, frame: CGRect)?
 
     #if os(iOS)
     @ObservationIgnored var dynamicTypeSize: DynamicTypeSize = .large
     @ObservationIgnored var colorScheme: ColorScheme = .light
     @ObservationIgnored weak var timelineObserver: EnclosingScrollViewObserverView?
     var scrollView: UIScrollView? { timelineObserver?.resolvedScrollView }
-    @ObservationIgnored weak var timelineEnd: UIView?
     @ObservationIgnored var room: Task<Void, Never>?
     @ObservationIgnored var awaitsRoomScroll = false
     #else
@@ -44,9 +78,137 @@ final class PromptFlights {
     /// A scroll for a sent prompt jumps to its destination while its snapshot slides.
     var isSending: Bool { CACurrentMediaTime() - sentAt < 0.65 }
 
-    func willSend() {
+    enum Placement {
+        /// Held at the top of the timeline, with the whole view for its reply.
+        case top
+        /// Right below what's there, which doesn't move. `y` is in the window.
+        /// `anchors` when that first needed a prompt to hold the timeline by.
+        case space(y: CGFloat, anchors: Bool)
+        /// At the end, scrolled into view: dictation without room of its own,
+        /// until its text says where it goes.
+        case end(y: CGFloat)
+    }
+
+    /// Where the next prompt would go once the keyboard is gone.
+    struct TimelineEnd {
+        /// The line prompts are held at, in the window.
+        let top: CGFloat
+        /// The next prompt's top, below that line.
+        let y: CGFloat
+        /// Where that is with the timeline scrolled to its end.
+        let yAtBottom: CGFloat
+        /// The resting viewport.
+        let height: CGFloat
+        /// How far the timeline moves down as the keyboard goes.
+        let overscroll: CGFloat
+        /// The whole chat fits in the view.
+        let fits: Bool
+    }
+
+    /// Call before the prompt joins the timeline, which lays it out where
+    /// this decides.
+    /// - Parameters:
+    ///   - preparing: Work it waits for, which its caption tells.
+    ///   - replacesMessage: An edit, whose turn starts over.
+    func willSend(
+        _ promptID: PendingPrompt.ID, text: String, images: Int, files: [String],
+        preparing: PendingPrompt.Preparation?, replacesMessage: Bool
+    ) {
+        let isDictated = preparing == .transcribing
         sentAt = reduceMotion ? 0 : CACurrentMediaTime()
         snapshot = reduceMotion ? nil : snapshotTimeline()
+        status = nil
+        // Measuring the prompt can already clear the composer.
+        draftPanel = reduceMotion || (text.isEmpty && !isDictated) ? nil : overlayView().flatMap { snapshotPanel(editorFrame, in: $0) }
+        let bubble = text.isEmpty && !isDictated ? 0 : bubbleHeight(of: text)
+        let attachments = [images > 0 ? imageSide(images) : 0, files.isEmpty ? 0 : height(of: PromptFileChips(paths: files, isFromAgent: false))].filter { $0 > 0 }
+        let gaps = attachments.count - (bubble > 0 ? 0 : 1)
+        rowHeight = (attachments.reduce(0, +) + CGFloat(max(0, gaps)) * UserMessageView.imageGap, bubble,
+                     preparing?.caption.map { height(of: Text($0).font(.caption)) + PendingPromptFooter.gap } ?? 0)
+        placement = replacesMessage ? .top : place(PendingPrompt.timelineID(promptID), isDictated: isDictated)
+        if case .space = placement { snapshot = nil } else { status = snapshotStatus() }
+    }
+
+    /// The status slides below a prompt that moves the timeline, rather than
+    /// along with the messages above it.
+    private func snapshotStatus() -> (picture: StatusPicture, frame: CGRect)? {
+        guard !reduceMotion, flights.isEmpty, let overlay = overlayView(), let held = heldDestination(),
+              let frame = statusFrame(in: overlay), frame.minY >= timelineTopEdge(held), frame.maxY <= editorFrame.minY,
+              let picture = statusPicture(frame, in: overlay) else { return nil }
+        #if os(iOS)
+        snapshot?.endsAtPrompt = true
+        #endif
+        return (picture, frame)
+    }
+
+    private func statusFrame(in overlay: FlightOverlayView) -> CGRect? {
+        guard let statusMarker, statusMarker.window != nil, !statusMarker.bounds.isEmpty else { return nil }
+        return overlay.convert(statusMarker.bounds, from: statusMarker)
+    }
+
+    /// Moves the status from where it was to below the prompt, whose row will
+    /// end at `bottom`, where the live one then takes over.
+    private func moveStatus(with flight: PromptFlight, below bottom: CGFloat) {
+        guard let (picture, frame) = status.take() else { return }
+        let layer = picture.layer
+        let y = bottom + ChatMessageSpacing.standard
+        layer.anchorPoint = .zero
+        layer.position = CGPoint(x: frame.minX, y: y)
+        let slide = spring("transform.translation.y", from: frame.minY - y, to: 0, bounce: 0)
+        slide.speed = Self.speed
+        layer.add(slide, forKey: "slide")
+        // Stays until the live one has faded in over it, so neither blinks.
+        let hold = CABasicAnimation(keyPath: "opacity")
+        hold.fromValue = 1
+        hold.toValue = 1
+        hold.duration = Self.statusHandoff + Self.statusFade + 0.05
+        hold.speed = Self.speed
+        layer.opacity = 0
+        layer.add(hold, forKey: "hold")
+        flight.layer.superlayer?.insertSublayer(layer, below: flight.layer)
+        flight.status = picture
+    }
+
+    /// When the live status takes over from its sliding picture.
+    static let statusHandoff: TimeInterval = 0.42
+    static let statusFade: TimeInterval = 0.15
+
+    private func place(_ rowID: String, isDictated: Bool) -> Placement {
+        // An empty chat's first prompt, with no gap above it, is at the top either way.
+        guard let anchorSpace, endGap > 0, let end = timelineEndAtRest() else { return .top }
+        let height = rowHeight.attachments + rowHeight.bubble + rowHeight.caption
+        // Dictation needs room for just the agent's status below it.
+        let statusRoom = ChatMessageSpacing.standard + self.height(of: Text(verbatim: "A"))
+        let room = end.height - end.y - height
+        let anchors = anchorSpace.anchorID == nil
+        if !anchors || (end.fits && anchorSpace.firstPromptID != nil),
+           room >= (isDictated ? statusRoom : TimelineAnchorSpace.replyRoom(in: end.height)) {
+            if anchors { anchorSpace.holdFirstPromptInPlace() }
+            anchorSpace.followUps.insert(rowID)
+            return .space(y: end.top + end.y, anchors: anchors)
+        }
+        guard isDictated else { return .top }
+        anchorSpace.followUps.insert(rowID)
+        return .end(y: end.top + min(end.yAtBottom, end.height - height - statusRoom))
+    }
+
+    private func bubbleHeight(of text: String) -> CGFloat {
+        height(of: PromptBubble(text: text.isEmpty ? PromptBubble.dictationPlaceholder : text, isPlaceholder: text.isEmpty))
+    }
+
+    /// Measures a part as wide as a bubble can be, without drawing it.
+    private func height(of part: some View) -> CGFloat {
+        height(of: renderer(for: part, width: rowWidth - UserMessageView.bubbleInset))
+    }
+
+    private func height(of renderer: ImageRenderer<some View>) -> CGFloat {
+        var height: CGFloat = 0
+        renderer.render { size, _ in height = size.height }
+        return height
+    }
+
+    private func imageSide(_ count: Int) -> CGFloat {
+        min(PromptImageThumbnail.defaultSize, (rowWidth - CGFloat(count - 1) * PromptImageThumbnail.spacing) / CGFloat(count))
     }
 
     /// How long the timeline takes to make room for a sent prompt, near
@@ -77,7 +239,7 @@ final class PromptFlights {
     /// bubble's, on one frame.
     private static let swapDelay: CFTimeInterval = 0.04
 
-    /// The copy heads for the top of the timeline at once. Its images and
+    /// The copy heads for its place in the timeline at once. Its images and
     /// text start at their own positions and share one landing and handoff.
     /// A prompt without text yet, such as dictation still being transcribed,
     /// flies its bubble's `placeholder`.
@@ -87,37 +249,47 @@ final class PromptFlights {
         defer { imageFrames.removeAll() }
         let source = editorFrame
         guard !reduceMotion, rowWidth > 0, !source.isEmpty, let overlay = overlayView(),
-              let destination = heldDestination() else { return }
+              var destination = heldDestination() else { return }
+        switch placement {
+        case .top: break
+        case .space(let y, _), .end(let y): destination.y = y
+        }
         // Even hardware-keyboard repeats keep only a few copies.
         if flights.count >= 8, let oldest = flights.first { land(oldest) }
         // Register before drawing. Rendering the copy can lay out the row,
         // which needs to know it's already flying to stay hidden.
         let flight = PromptFlight(rowID: PendingPrompt.timelineID(promptID), destination: destination)
         flights.append(flight)
-        // Capture the visible draft before rendering the row can clear it.
-        if !text.isEmpty { flight.panel = snapshotPanel(source, in: overlay) }
+        flight.panel = draftPanel.take()
         let layer = flight.layer
         beginLanding(flight)
         defer { CATransaction.commit() }
 
         let spacing = PromptImageThumbnail.spacing
-        let available = rowWidth - CGFloat(images.count - 1) * spacing
-        let side = images.isEmpty ? 0 : min(PromptImageThumbnail.defaultSize, available / CGFloat(images.count))
+        let side = images.isEmpty ? 0 : imageSide(images.count)
+        if case .space = placement, footer != nil {
+            // The status below moves down to make room.
+            flight.footerShift = endGap + rowHeight.attachments + rowHeight.bubble + rowHeight.caption
+        }
+        var bottom = layer.position.y + rowHeight.attachments + rowHeight.bubble
         if !text.isEmpty {
             let bubble = PromptBubble(
                 text: text, accent: Color("AccentColor"), showsBackground: flight.panel == nil, isPlaceholder: isPlaceholder)
             let width = rowWidth - UserMessageView.bubbleInset
-            let top = images.isEmpty ? 0 : side + UserMessageView.imageGap
-            guard let (image, anchoredBottom) = renderBubble(
-                bubble, width: width, editorHeight: source.height, timelineTop: timelineTopEdge(destination)
-            ) else {
-                return land(flight)
+            let top = rowHeight.attachments
+            // Only a prompt held at the top can have lines above the screen.
+            let rendered = if case .top = placement {
+                renderBubble(bubble, width: width, editorHeight: source.height, timelineTop: timelineTopEdge(destination))
+            } else {
+                render(bubble, width: width).map { ($0, CGFloat?.none) }
             }
+            guard let (image, anchoredBottom) = rendered else { return land(flight) }
             // Aim both parts at the held lines before either starts moving.
             if let anchoredBottom {
                 let height = top + image.size.height
                 flight.copyHeight = height
                 layer.position.y = anchoredBottom - height
+                bottom = anchoredBottom
             }
             fly(image, in: layer, from: source, to: CGPoint(x: 0, y: top), panel: flight.panel?.layer)
         }
@@ -128,6 +300,7 @@ final class PromptFlights {
             fly(image, in: layer, from: frame, to: CGPoint(x: -distance, y: 0))
         }
         show(flight, in: overlay)
+        moveStatus(with: flight, below: bottom + rowHeight.caption)
         expire(flight)
     }
 
@@ -169,12 +342,24 @@ final class PromptFlights {
     /// before that can pull the copy back down to the old scroll position.
     /// A clipped copy shares the row's bottom edge.
     func noteDestination(_ flight: PromptFlight, frame: CGRect) {
+        flight.rowFrame = frame
         guard !flight.awaitsRoom, flights.contains(where: { $0 === flight }), frame.width > 0 else { return }
         let y = flight.copyHeight.map { frame.maxY - $0 } ?? frame.minY
         let target = CGPoint(x: frame.maxX, y: y)
         let previous = flight.layer.position
         if target != previous {
-            retarget(flight, by: CGPoint(x: target.x - previous.x, y: target.y - previous.y))
+            retarget(flight.layer, by: CGPoint(x: target.x - previous.x, y: target.y - previous.y))
+        }
+    }
+
+    /// The scroll for a prompt landed. Its row may not move again, so catch up
+    /// with where it is.
+    func followRow(_ flight: PromptFlight) {
+        flight.awaitsRoom = false
+        if let frame = flight.rowFrame { noteDestination(flight, frame: frame) }
+        if let layer = flight.status?.layer, let overlay, let frame = statusFrame(in: overlay),
+           abs(frame.minY - layer.position.y) > 0.5 {
+            retarget(layer, by: CGPoint(x: 0, y: frame.minY - layer.position.y))
         }
     }
 
@@ -277,8 +462,7 @@ final class PromptFlights {
 
     /// The row moved under a flying copy: the copy's target moves with it and
     /// an additive spring carries the copy over, without a jump.
-    private func retarget(_ flight: PromptFlight, by delta: CGPoint) {
-        let layer = flight.layer
+    private func retarget(_ layer: CALayer, by delta: CGPoint) {
         let catchUp = CASpringAnimation(perceptualDuration: Self.response * 0.6, bounce: 0)
         catchUp.keyPath = "position"
         catchUp.isAdditive = true
@@ -303,7 +487,10 @@ final class PromptFlights {
         // gone first, the bubble would blink out. Laying out now draws the real
         // bubble in the same commit that removes the copy.
         if drawingNow { showRow() }
-        Self.withoutAnimation { flight.layer.removeFromSuperlayer() }
+        Self.withoutAnimation {
+            flight.layer.removeFromSuperlayer()
+            flight.status?.layer.removeFromSuperlayer()
+        }
         // Its dictation was ready before it landed.
         if drawingNow, let transcript = held[flight.rowID]?.transcript { reveal(transcript, in: flight.rowID) }
     }
@@ -311,7 +498,6 @@ final class PromptFlights {
     /// Keeps showing `text`, or the placeholder, in a prompt sent with
     /// dictation until its transcript is revealed.
     func hold(_ promptID: PendingPrompt.ID, text: String) {
-        guard !reduceMotion else { return }
         held[PendingPrompt.timelineID(promptID)] = HeldPrompt(text: text)
     }
 
@@ -337,16 +523,28 @@ final class PromptFlights {
         guard let prompt = held[rowID] else { return }
         // One still flying in opens once it lands.
         guard flight(for: rowID) == nil else { return prompt.transcript = text }
-        let growth = growth(of: prompt, into: text)
+        let moves = movesToTop(prompt, into: text, in: rowID)
+        // The status moves below with a bubble that grows in place. It comes
+        // back once one that moves has nearly landed.
+        if moves {
+            sentAt = reduceMotion ? 0 : CACurrentMediaTime()
+            snapshot = reduceMotion ? nil : snapshotTimeline(upTo: prompt.frame.minY)
+            status = snapshotStatus()
+        }
+        let growth = growth(of: prompt, into: text, movingToTop: moves)
+        let statusTop = footer == nil ? nil : overlayView().flatMap { statusFrame(in: $0)?.minY }
         held[rowID] = nil
+        if moves {
+            anchorSpace?.followUps.remove(rowID)
+            anchorSpace?.anchorID = rowID
+            promotedID = rowID
+        }
         guard let growth, let overlay = overlayView() else { return }
 
         let flight = PromptFlight(rowID: rowID, destination: growth.destination)
         flight.copyHeight = growth.isClipped ? growth.top + growth.final.size.height : nil
-        if let footerTop = prompt.footerTop {
-            let bottom = growth.destination.y + growth.top + growth.final.size.height
-            flight.footerShift = bottom + ChatMessageSpacing.standard - footerTop
-        }
+        let bottom = growth.destination.y + growth.top + growth.final.size.height
+        if !moves, let statusTop { flight.footerShift = bottom + ChatMessageSpacing.standard - statusTop }
         if growth.top > 1 {
             // Images and files above the bubble move with it.
             let frame = CGRect(x: prompt.frame.minX, y: prompt.frame.minY, width: prompt.frame.width, height: growth.top)
@@ -366,9 +564,21 @@ final class PromptFlights {
         }
         grow(growth, in: flight.layer)
         show(flight, in: overlay)
+        moveStatus(with: flight, below: bottom)
         expire(flight)
         // Hide the row in the same frame as its copy shows.
         showRow()
+    }
+
+    /// A follow-up's text decides whether it stays where its dictation
+    /// waited, as sending it typed would have.
+    private func movesToTop(_ prompt: HeldPrompt, into text: String, in rowID: String) -> Bool {
+        guard let anchorSpace, anchorSpace.followUps.contains(rowID), !isReading(), !prompt.frame.isEmpty,
+              let end = timelineEndAtRest() else { return false }
+        let before = bubbleHeight(of: prompt.text)
+        let after = bubbleHeight(of: text)
+        let bottom = prompt.frame.maxY + end.overscroll - end.top + after - before
+        return end.height - bottom < TimelineAnchorSpace.replyRoom(in: end.height)
     }
 
     private struct Growth {
@@ -381,10 +591,13 @@ final class PromptFlights {
         let top: CGFloat
         /// Whether `final` leaves out lines far above the screen.
         let isClipped: Bool
+        /// How far the lines start above where they'd be if they only moved
+        /// along with the bubble's top.
+        let textOffset: CGFloat
     }
 
     /// Nil when the text just shows, as when the prompt is scrolled out of view.
-    private func growth(of prompt: HeldPrompt, into text: String) -> Growth? {
+    private func growth(of prompt: HeldPrompt, into text: String, movingToTop moves: Bool) -> Growth? {
         let frame = prompt.frame
         guard !reduceMotion, !text.isEmpty, text != prompt.text, !frame.isEmpty, let held = heldDestination() else { return nil }
         let accent = Color("AccentColor")
@@ -396,7 +609,7 @@ final class PromptFlights {
         guard let (initial, initialBottom) = renderBubble(bubble, width: width, editorHeight: 0, timelineTop: edge) else { return nil }
         // A reader who scrolled away from the held prompt keeps their place,
         // and its bubble only grows down.
-        let isHeld = abs(frame.maxY - (initialBottom ?? held.y + frame.height)) < 2
+        let isHeld = moves || abs(frame.maxY - (initialBottom ?? held.y + frame.height)) < 2
         guard isHeld || (frame.minY >= edge && frame.maxY <= editorFrame.minY) else { return nil }
 
         let whole = PromptBubble(text: text, accent: accent, showsBackground: false)
@@ -411,10 +624,13 @@ final class PromptFlights {
         }
         let source = CGRect(x: frame.maxX - initial.size.width, y: frame.maxY - initial.size.height,
                             width: initial.size.width, height: initial.size.height)
-        let top = initialBottom == nil ? max(0, frame.height - initial.size.height) : 0
-        let y = finalBottom.map { $0 - top - final.size.height } ?? frame.minY
+        let top = initialBottom == nil || moves ? max(0, frame.height - initial.size.height) : 0
+        let y = finalBottom.map { $0 - top - final.size.height } ?? (moves ? held.y : frame.minY)
+        // Lines in place hold still on screen. Those moving keep their place
+        // in the bubble, starting from the first that stays in view.
+        let textOffset = moves ? max(0, held.y - y - top) : source.minY - y - top
         return Growth(initial: initial, final: final, source: source, destination: CGPoint(x: frame.maxX, y: y),
-                      top: top, isClipped: finalBottom != nil)
+                      top: top, isClipped: finalBottom != nil, textOffset: textOffset)
     }
 
     private func grow(_ growth: Growth, in container: CALayer) {
@@ -434,16 +650,15 @@ final class PromptFlights {
             layer.add(animation, forKey: animation.keyPath)
         }
 
-        // The old words give way to the new ones in the same place. Both
-        // offset the bubble's rise to hold still on screen.
-        for (part, y, isFinal) in [(growth.initial, distance, false), (growth.final, 0, true)] {
+        // The old words give way to the new ones in the same place.
+        for (part, y, isFinal) in [(growth.initial, growth.textOffset, false), (growth.final, 0, true)] {
             let text = CALayer()
             text.contents = part.image
             text.contentsScale = part.scale
             text.frame = CGRect(origin: CGPoint(x: 0, y: y), size: part.size)
             text.opacity = isFinal ? 1 : 0
             layer.addSublayer(text)
-            let hold = spring("transform.translation.y", from: -distance, to: 0, bounce: 0)
+            let hold = spring("transform.translation.y", from: -growth.textOffset, to: 0, bounce: 0)
             hold.speed = Self.speed
             text.add(hold, forKey: "hold")
             // The new words wait for the old to mostly clear, so they don't mix.
@@ -456,7 +671,7 @@ final class PromptFlights {
         }
     }
 
-    private typealias RenderedPart = (image: CGImage, size: CGSize, scale: CGFloat)
+    typealias RenderedPart = (image: CGImage, size: CGSize, scale: CGFloat)
 
     /// Bound the bitmap even for a very tall paste. Use the same bottom edge
     /// for sizing and positioning so the copy matches the row at handoff.
@@ -470,9 +685,13 @@ final class PromptFlights {
             return renderedPart(limited).map { ($0, nil) }
         }
 
-        var heldHeight: CGFloat = 0
-        limited.render { size, _ in heldHeight = size.height }
+        var heldHeight = height(of: limited)
         guard heldHeight > 0 else { return nil }
+        // Text the preview shows in full takes its whole height even when limited.
+        if height(of: renderer(for: bubble, width: width)) <= heldHeight + 0.5 {
+            let lines = Array(repeating: "A", count: TimelineAnchorSpace.heldLines).joined(separator: "\n")
+            heldHeight = min(heldHeight, height(of: renderer(for: PromptBubble(text: lines), width: width)))
+        }
         let bottom = timelineTop + heldHeight - PromptBubble.verticalInset
         let limit = TimelineAnchorSpace.flightHeightLimit(
             editorHeight: editorHeight, bubbleBottom: bottom, cornerRadius: PromptBubble.cornerRadius
@@ -494,7 +713,7 @@ final class PromptFlights {
         return renderer
     }
 
-    private func render(_ part: some View, width: CGFloat) -> RenderedPart? {
+    func render(_ part: some View, width: CGFloat) -> RenderedPart? {
         guard width > 0 else { return nil }
         return renderedPart(renderer(for: part, width: width))
     }
@@ -527,13 +746,13 @@ final class PromptFlight {
     /// The transcript keeps this row ID even if the host changes the message ID.
     let rowID: String
     let layer = CALayer()
-    #if os(iOS)
-    var panel: UIView?
-    #else
-    var panel: NSView?
-    #endif
+    var panel: PlatformView?
+    /// The agent's status, sliding to below the prompt.
+    var status: StatusPicture?
     var copyHeight: CGFloat?
     var awaitsRoom = true
+    /// Its row in the window, once laid out.
+    var rowFrame: CGRect?
     /// How far a bubble growing in place pushes down what follows it.
     var footerShift: CGFloat?
     var expiry: Task<Void, Never>?
@@ -552,8 +771,6 @@ final class HeldPrompt {
     let text: String
     /// Its row in the window.
     var frame = CGRect.zero
-    /// The top of the agent's status below it, in the window.
-    var footerTop: CGFloat?
     /// The whole text, once it's ready.
     var transcript: String?
 

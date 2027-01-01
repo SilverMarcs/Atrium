@@ -7,6 +7,10 @@ extension PromptFlights {
         overlay.window?.resizableSnapshotView(from: source, afterScreenUpdates: false, withCapInsets: .zero)
     }
 
+    func statusPicture(_ frame: CGRect, in overlay: FlightOverlayView) -> StatusPicture? {
+        snapshotPanel(frame, in: overlay).map { StatusPicture(layer: $0.layer, view: $0) }
+    }
+
     func show(_ flight: PromptFlight, in overlay: FlightOverlayView) {
         // Keyboard dismissal and moving the working timer can cause several
         // offset corrections. The old messages and the prompt instead start
@@ -55,12 +59,31 @@ extension PromptFlights {
             guard !Task.isCancelled, let self else { return }
             room = nil
             awaitsRoomScroll = false
-            for flight in flights { flight.awaitsRoom = false }
+            for flight in flights where flight.awaitsRoom { followRow(flight) }
         }
     }
 
+    func timelineEndAtRest() -> TimelineEnd? {
+        guard let anchorSpace, let scrollView, let held = heldDestination() else { return nil }
+        let insets = scrollView.adjustedContentInset
+        let height = scrollView.bounds.height - insets.top - insets.bottom + anchorSpace.coveredHeight
+        let offset = scrollView.contentOffset.y + insets.top
+        // The marker isn't laid out while the reader is far above it.
+        let end = timelineEnd.flatMap { marker in
+            marker.window != nil && marker.isDescendant(of: scrollView) ? marker.convert(marker.bounds, to: scrollView).minY : nil
+        } ?? scrollView.contentSize.height + height
+        // With the keyboard gone, the timeline can't stay scrolled past its end.
+        let maxOffset = max(0, scrollView.contentSize.height - height)
+        let overscroll = max(0, offset - maxOffset)
+        return TimelineEnd(
+            top: held.y, y: end - offset + overscroll, yAtBottom: end - maxOffset,
+            height: height, overscroll: overscroll, fits: scrollView.contentSize.height <= height + 1)
+    }
+
     /// Capture just the rows. The toolbar and scroll edge stay live.
-    func snapshotTimeline() -> TimelineSnapshot? {
+    /// - Parameter limit: Leaves out what's below, in the window, such as a
+    ///   prompt whose copy moves by itself.
+    func snapshotTimeline(upTo limit: CGFloat? = nil) -> TimelineSnapshot? {
         guard let scrollView, let window = scrollView.window,
               let content = contentView(of: scrollView) else { return nil }
         let visible = scrollView.bounds
@@ -74,7 +97,7 @@ extension PromptFlights {
         if let timelineEnd, timelineEnd.isDescendant(of: content) {
             promptTop = min(promptTop, timelineEnd.convert(timelineEnd.bounds, to: window).minY)
         }
-        return TimelineSnapshot(view: view, promptTop: promptTop)
+        return TimelineSnapshot(view: view, promptTop: limit ?? promptTop, endsAtPrompt: limit != nil)
     }
 
     /// The top trailing corner of a prompt held below the bars.
@@ -139,6 +162,8 @@ extension PromptFlights {
 struct TimelineSnapshot {
     let view: UIView
     let promptTop: CGFloat
+    /// What's below goes at once rather than fading.
+    var endsAtPrompt: Bool
 
     /// The live activity moves below the new prompt. Fade just the part of
     /// the picture below the previous message while it slides away.
@@ -152,6 +177,7 @@ struct TimelineSnapshot {
         reply.backgroundColor = UIColor.black.cgColor
         mask.addSublayer(reply)
         view.layer.mask = mask
+        guard !endsAtPrompt else { return }
 
         let fade = CABasicAnimation(keyPath: "backgroundColor")
         fade.fromValue = UIColor.black.cgColor
@@ -213,15 +239,16 @@ struct TimelineScrollViewFinder: UIViewRepresentable {
     func updateUIView(_ uiView: EnclosingScrollViewObserverView, context: Context) {}
 }
 
-/// A weak reference lets the snapshot locate the next prompt at send time
-/// without tracking its position on every scroll.
-struct TimelineEndMarker: UIViewRepresentable {
+/// A weak reference to its view locates the next prompt or the agent's status
+/// at send time, without tracking its position on every scroll.
+struct TimelineMarker: UIViewRepresentable {
     let flights: PromptFlights
+    let view: ReferenceWritableKeyPath<PromptFlights, UIView?>
 
     func makeUIView(context: Context) -> UIView {
         let view = UIView()
         view.isUserInteractionEnabled = false
-        flights.timelineEnd = view
+        flights[keyPath: self.view] = view
         return view
     }
 
