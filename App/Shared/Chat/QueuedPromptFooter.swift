@@ -4,18 +4,26 @@ import SwiftUI
 /// turn to end and offers to send it now, and Edit, which takes it back into
 /// the composer. Another agent's has neither action: only it can change it.
 struct QueuedPromptFooter: View {
-    var requiresReview = false
-    let edit: (() -> Void)?
-    let sendNow: (() -> Void)?
+    let waiting: WaitingPrompt
+    let edit: () -> Void
+    let sendNow: () -> Void
     @State private var isConfirmingSend = false
+
+    private var requiresReview: Bool { waiting.prompt.requiresReview == true }
+    /// Only the user's own, once the host has all of it.
+    private var canChange: Bool { !waiting.prompt.isFromAgent && waiting.preparation == nil }
 
     var body: some View {
         HStack {
+            if let caption = waiting.preparation?.caption {
+                Text(caption)
+                    .foregroundStyle(.secondary)
+            }
             if requiresReview {
                 Text("Delivery unconfirmed. Check before resending.")
                     .foregroundStyle(.secondary)
             }
-            if let sendNow {
+            if canChange {
                 Button("Send Queued Message Now", systemImage: "clock") {
                     isConfirmingSend = true
                 }
@@ -39,7 +47,7 @@ struct QueuedPromptFooter: View {
                     .help("Sends when the agent’s turn ends")
                     .accessibilityLabel("Queued")
             }
-            if let edit {
+            if canChange {
                 Button("Edit", systemImage: "pencil", action: edit)
                     .labelStyle(.iconOnly)
                     .buttonStyle(.borderless)

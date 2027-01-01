@@ -10,8 +10,8 @@ final class ConversationStore {
   let pendingPrompts = KeyedState<[PendingPrompt]>()
   let tasksAwaitingAgent = KeyedState<UUID>()
   @ObservationIgnored private var deliveries: [UUID: Task<Void, Never>] = [:]
-  /// Takes a prompt that couldn't be sent back to its task's composer, with why.
-  @ObservationIgnored var onReturn: ((_ prompt: PendingPrompt, _ taskID: String, _ reason: String?) -> Void)?
+  /// Takes a prompt that couldn't be sent back to its task's composer.
+  @ObservationIgnored var onReturn: ((_ prompt: PendingPrompt, _ taskID: String) -> Void)?
   /// The row IDs of prompts sent from here that the transcript shows, by their
   /// transcript message ID, so their rows keep the IDs they were drawn with.
   private let confirmedRows = KeyedState<[String: String]>()
@@ -19,17 +19,86 @@ final class ConversationStore {
   @ObservationIgnored private var userMessageIDs: [String: [String]] = [:]
   private static let acknowledgementTimeout: Duration = .seconds(20)
 
+  /// Prompts this device is queueing behind the agent's turn, oldest first,
+  /// each until the host's task list shows it.
+  let queueing = KeyedState<[PendingPrompt]>()
+
+  /// Shows a prompt at the end of the timeline at once. One that needs work
+  /// first waits in `preparing` until `finishPreparing`; any other waits
+  /// only for the prompts before it, and `startReady` sends it.
   @discardableResult
-  func enqueue(_ text: String, images: [Data], to taskID: String, isSteer: Bool = false) -> PendingPrompt {
+  func enqueue(
+    _ text: String, images: [Data], to taskID: String, id: UUID = UUID(),
+    preparing: PendingPrompt.Preparation = .waiting, replacing replacedMessageID: String? = nil,
+    isSteer: Bool = false
+  ) -> PendingPrompt {
     let prompt = PendingPrompt(
-      text: text, images: images,
-      anchorUserMessageID: newestUserMessageID(in: taskID),
-      expectedUserMessagesAfterAnchor: nextExpectedUserMessageCount(for: taskID),
-      isSteer: isSteer
-    )
+      id: id, text: text, images: images, state: .preparing(preparing), isSteer: isSteer,
+      replacedMessageID: replacedMessageID)
     pendingPrompts[taskID, default: []].append(prompt)
-    tasksAwaitingAgent[taskID] = prompt.id
     return prompt
+  }
+
+  /// A prepared prompt takes its final text and images, and goes once the
+  /// prompts before it have.
+  func finishPreparing(_ id: UUID, text: String, images: [Data], in taskID: String) {
+    update(id, in: taskID) {
+      $0.text = text
+      $0.images = images
+      $0.state = .preparing(.waiting)
+    }
+  }
+
+  /// Takes out a prompt that couldn't be prepared. Whoever prepared it puts
+  /// what it was made of back.
+  func cancelPreparing(_ id: UUID, in taskID: String) {
+    guard pendingPrompts[taskID]?.contains(where: { $0.id == id && $0.isPreparing }) == true else { return }
+    pendingPrompts[taskID]?.removeAll { $0.id == id && $0.isPreparing }
+    if pendingPrompts[taskID]?.isEmpty == true { pendingPrompts[taskID] = nil }
+  }
+
+  /// The prompts that can go now, in order, each set on its way. One still
+  /// being prepared holds those after it, so the agent gets them as sent.
+  func startReady(in taskID: String, status: AgentThreadStatus?) -> [UUID] {
+    guard var prompts = pendingPrompts[taskID] else { return [] }
+    var started: [UUID] = []
+    // Counted from the newest prompt already on its way, which the
+    // transcript shows first. That can be later in the list, as a queued
+    // prompt the host sent while this one was prepared.
+    let newest = prompts.last(where: \.isDelivering)
+    let anchor = newest.map(\.anchorUserMessageID) ?? newestUserMessageID(in: taskID)
+    var delivering = newest?.expectedUserMessagesAfterAnchor ?? 0
+    for index in prompts.indices {
+      switch prompts[index].state {
+      case .preparing(.waiting):
+        delivering += 1
+        prompts[index].anchorUserMessageID = anchor
+        prompts[index].expectedUserMessagesAfterAnchor = delivering
+        prompts[index].isSteer = status?.isWorking == true
+        prompts[index].replacedMessageID = nil
+        prompts[index].state = .sending
+        started.append(prompts[index].id)
+      case .preparing:
+        pendingPrompts[taskID] = prompts
+        return started
+      case .sending, .sent, .failed:
+        continue
+      }
+    }
+    pendingPrompts[taskID] = prompts
+    return started
+  }
+
+  /// A prompt the host didn't take goes to the end, to be sent again.
+  func retry(_ id: UUID, in taskID: String) {
+    guard var prompts = pendingPrompts[taskID],
+      let index = prompts.firstIndex(where: { $0.id == id && $0.failure != nil })
+    else { return }
+    var prompt = prompts.remove(at: index)
+    prompt.state = .preparing(.waiting)
+    prompt.isOverdue = false
+    prompts.append(prompt)
+    pendingPrompts[taskID] = prompts
   }
 
   /// One prompt's delivery lifecycle. Expiry is a delivery deadline,
@@ -57,7 +126,7 @@ final class ConversationStore {
       } catch {
         hold.end()
         if !Task.isCancelled {
-          self?.giveBack(id, in: taskID, reason: error.localizedDescription)
+          self?.fail(id, in: taskID, reason: error.localizedDescription)
         }
       }
       self?.deliveries[id] = nil
@@ -83,10 +152,11 @@ final class ConversationStore {
   /// same row, until the transcript shows it.
   func adopt(_ queued: QueuedPrompt, in taskID: String, status: @escaping @MainActor () -> AgentThreadStatus?) {
     guard pendingPrompts[taskID]?.contains(where: { $0.id == queued.id }) != true else { return }
+    let earlier = pendingPrompts[taskID]?.last(where: \.isDelivering)
     let prompt = PendingPrompt(
       id: queued.id, text: queued.text, images: queued.images, state: .sent,
-      anchorUserMessageID: newestUserMessageID(in: taskID),
-      expectedUserMessagesAfterAnchor: nextExpectedUserMessageCount(for: taskID)
+      anchorUserMessageID: earlier.map(\.anchorUserMessageID) ?? newestUserMessageID(in: taskID),
+      expectedUserMessagesAfterAnchor: (earlier?.expectedUserMessagesAfterAnchor ?? 0) + 1
     )
     pendingPrompts[taskID, default: []].append(prompt)
     tasksAwaitingAgent[taskID] = prompt.id
@@ -105,7 +175,8 @@ final class ConversationStore {
       confirmedRows[taskID]?[confirmed.key] = nil
     }
     deliveries.removeValue(forKey: id)?.cancel()
-    pendingPrompts[taskID]?.removeAll { $0.id == id }
+    // Not one being taken from the queue here to send now.
+    pendingPrompts[taskID]?.removeAll { $0.id == id && $0.state == .sent }
     stopAwaitingAgent(for: taskID, after: id)
   }
 
@@ -117,19 +188,68 @@ final class ConversationStore {
     pendingPrompts[taskID] = prompts
   }
 
-  /// Takes a prompt that couldn't be sent out of the timeline and hands it
-  /// back to be sent again from the composer.
-  func giveBack(_ id: UUID, in taskID: String, reason: String? = nil) {
+  /// A prompt the host didn't take stays in the timeline, saying why, to be
+  /// sent again or edited. Prompts on their way after it no longer count it.
+  func fail(_ id: UUID, in taskID: String, reason: String) {
     guard var prompts = pendingPrompts[taskID],
       let index = prompts.firstIndex(where: { $0.id == id })
     else { return }
-    let prompt = prompts.remove(at: index)
-    for later in prompts.indices.dropFirst(index) {
-      prompts[later].expectedUserMessagesAfterAnchor -= 1
+    let failed = prompts[index]
+    if failed.isDelivering {
+      for later in prompts.indices.dropFirst(index + 1)
+      where prompts[later].isDelivering && prompts[later].anchorUserMessageID == failed.anchorUserMessageID {
+        prompts[later].expectedUserMessagesAfterAnchor -= 1
+      }
     }
-    pendingPrompts[taskID] = prompts.isEmpty ? nil : prompts
+    prompts[index].state = .failed(reason)
+    prompts[index].isOverdue = false
+    pendingPrompts[taskID] = prompts
     stopAwaitingAgent(for: taskID, after: id)
-    onReturn?(prompt, taskID, reason)
+  }
+
+  /// Takes a prompt that couldn't be sent out of the timeline and hands it
+  /// back to the composer, to change and send again.
+  func giveBack(_ id: UUID, in taskID: String) {
+    guard var prompts = pendingPrompts[taskID],
+      let index = prompts.firstIndex(where: { $0.id == id && $0.failure != nil })
+    else { return }
+    let prompt = prompts.remove(at: index)
+    pendingPrompts[taskID] = prompts.isEmpty ? nil : prompts
+    onReturn?(prompt, taskID)
+  }
+
+  func updateQueueing(_ id: UUID, in taskID: String, _ update: (inout PendingPrompt) -> Void) {
+    guard var prompts = queueing[taskID], let index = prompts.firstIndex(where: { $0.id == id }) else { return }
+    update(&prompts[index])
+    queueing[taskID] = prompts
+  }
+
+  func stopQueueing(_ id: UUID, in taskID: String) {
+    guard let prompts = queueing[taskID]?.filter({ $0.id != id }) else { return }
+    queueing[taskID] = prompts.isEmpty ? nil : prompts
+  }
+
+  /// The host lists a prompt it was sent to queue before it replies. Only
+  /// one is sent at a time, so a change of what it lists waiting is that one.
+  func noteQueued(in taskID: String) {
+    guard let sent = queueing[taskID]?.first(where: { $0.state == .sending }) else { return }
+    stopQueueing(sent.id, in: taskID)
+  }
+
+  /// What waits for the agent's turn to end: what the host lists, then what
+  /// this device is adding to it. One the host is sending, or this device is
+  /// taking to send now, shows as a prompt on its way instead.
+  func waitingPrompt(in taskID: String, listed: QueuedPrompt?) -> WaitingPrompt? {
+    let listed = listed.flatMap { listed in
+      listed.isSending || pendingPrompts[taskID]?.contains { $0.id == listed.id } == true ? nil : listed
+    }
+    guard let adding = queueing[taskID], let first = adding.first else { return listed.map { WaitingPrompt(prompt: $0) } }
+    var prompt = listed ?? QueuedPrompt(id: first.id, text: "")
+    for added in adding {
+      prompt.text = QueuedPrompt.joined(added.text, to: prompt.text)
+      prompt.images += added.images
+    }
+    return WaitingPrompt(prompt: prompt, preparation: adding.lazy.compactMap(\.preparation).first { $0 != .waiting } ?? .waiting)
   }
 
   func stopAwaitingAgent(for taskID: String, after id: UUID) {
@@ -152,7 +272,7 @@ final class ConversationStore {
     if tasksAwaitingAgent[taskID] != nil && status != .waiting { return .processing }
     // A provider may report worker startup as processing before any turn exists.
     if status == .processing, transcripts[taskID]?.isEmpty != false,
-       pendingPrompts[taskID]?.isEmpty != false { return .idle }
+       pendingPrompts[taskID]?.inFlight.isEmpty != false { return .idle }
     return status
   }
 
@@ -163,7 +283,7 @@ final class ConversationStore {
     let messages = transcripts[taskID] ?? []
     let prompts = pendingPrompts[taskID] ?? []
     var confirmed = Set<UUID>()
-    for prompt in prompts {
+    for prompt in prompts where prompt.isDelivering {
       guard let message = messages.prompt(prompt.expectedUserMessagesAfterAnchor, after: prompt.anchorUserMessageID)
       else { continue }
       confirmed.insert(prompt.id)
@@ -198,7 +318,7 @@ final class ConversationStore {
         confirmedRows[taskID]?[old] = nil
         confirmedRows[taskID]?[new] = row
       }
-      for prompt in pendingPrompts[taskID] ?? [] where prompt.anchorUserMessageID == old {
+      for prompt in pendingPrompts[taskID] ?? [] where prompt.isDelivering && prompt.anchorUserMessageID == old {
         update(prompt.id, in: taskID) { $0.anchorUserMessageID = new }
       }
     }
@@ -209,13 +329,21 @@ final class ConversationStore {
     confirmedRows[taskID]?.first { $0.value == row }?.key ?? row
   }
 
+  /// The transcript as the timeline shows it: prompts sent from here keep
+  /// their rows' IDs, and a message being replaced by an edit is gone with
+  /// what came after it.
   func displayMessages(for taskID: String) -> [TranscriptMessage] {
     let rows = confirmedRows[taskID] ?? [:]
-    return (transcripts[taskID] ?? []).map { message in
+    var messages = (transcripts[taskID] ?? []).map { message in
       var message = message
       message.id = rows[message.id] ?? message.id
       return message
     }
+    if let replaced = pendingPrompts[taskID]?.lazy.compactMap(\.replacedMessageID).first,
+       let index = messages.firstIndex(where: { $0.id == replaced }) {
+      messages.removeSubrange(index...)
+    }
+    return messages
   }
 
   func containsTimelineID(_ id: String, in taskID: String) -> Bool {
@@ -230,6 +358,7 @@ final class ConversationStore {
     transcripts.removeAll()
     pendingPrompts.removeAll()
     tasksAwaitingAgent.removeAll()
+    queueing.removeAll()
     confirmedRows.removeAll()
     userMessageIDs = [:]
   }
@@ -241,15 +370,12 @@ final class ConversationStore {
     transcripts[taskID] = nil
     pendingPrompts[taskID] = nil
     tasksAwaitingAgent[taskID] = nil
+    queueing[taskID] = nil
     confirmedRows[taskID] = nil
     userMessageIDs[taskID] = nil
   }
 
   private func newestUserMessageID(in taskID: String) -> String? {
     transcripts[taskID]?.promptAnchor
-  }
-
-  private func nextExpectedUserMessageCount(for taskID: String) -> Int {
-    (pendingPrompts[taskID]?.count ?? 0) + 1
   }
 }

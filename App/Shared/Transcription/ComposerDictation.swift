@@ -2,6 +2,7 @@ import AVFoundation
 import Accelerate
 import Foundation
 #if os(iOS)
+import SwiftMediaViewer
 import UIKit
 #endif
 
@@ -140,7 +141,7 @@ final class ComposerDictation {
                     }
                     try Task.checkCancellation()
                     #if os(iOS)
-                    MediaPlayer.relinquishAudio()
+                    SMVPlayback.stop()
                     let session = AVAudioSession.sharedInstance()
                     try session.setCategory(.playAndRecord, mode: .default,
                                             options: [.duckOthers, .allowBluetoothA2DP, .defaultToSpeaker])

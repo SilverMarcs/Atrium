@@ -8,7 +8,8 @@ import SwiftUI
 /// Focusing it grows the field's glass into one panel across the width, with
 /// the whole draft above a row of the attachment button, dictation and Send.
 /// Losing focus, by sending, going back or dragging the keyboard away,
-/// collapses it again with the draft kept.
+/// collapses it again with the draft kept. On iPad the field at rest also
+/// holds a compact model menu, before dictation.
 ///
 /// On Mac it rests inline too, focused or not, with a compact model menu in
 /// the field, and only expands once the draft outgrows the field's one
@@ -20,6 +21,9 @@ struct ComposerBar<Accessory: View>: View {
     @Environment(DictationSettings.self) private var dictationSettings
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.composerCollapsedEdge) private var collapsedEdge
+    #if os(iOS)
+    @Environment(\.horizontalSizeClass) private var horizontalSizeClass
+    #endif
     private var isCollapsed: Bool { collapsedEdge != nil }
     let item: HostTask?
     let sendMode: SendMode
@@ -67,7 +71,6 @@ struct ComposerBar<Accessory: View>: View {
             maximumLines: ComposerTextView.maximumLines
         )
     }
-    private var isSubmittingEdit: Bool { composer.messageEdit?.isSubmitting == true }
     private var areMenusVisible: Bool {
         #if os(iOS)
         isExpanded && menusReady
@@ -75,22 +78,17 @@ struct ComposerBar<Accessory: View>: View {
         isExpanded
         #endif
     }
-    /// The Mac keeps a compact model menu in its inline field.
-    private var isModelMenuVisible: Bool {
+    /// The Mac and iPad keep a compact model menu in their inline field,
+    /// which the iPhone's and a narrow iPad window's have no room for.
+    private var showsInlineModelMenu: Bool {
         #if os(iOS)
-        areMenusVisible
+        UIDevice.current.userInterfaceIdiom == .pad && horizontalSizeClass != .compact
         #else
         true
         #endif
     }
-    private var isModelMenuCompact: Bool {
-        #if os(macOS)
-        !isExpanded
-        #else
-        // Keep the context ring laid out with the model picker while both are hidden.
-        false
-        #endif
-    }
+    private var isModelMenuVisible: Bool { showsInlineModelMenu || areMenusVisible }
+    private var isModelMenuCompact: Bool { showsInlineModelMenu && !isExpanded }
     /// The Mac's smaller resting circle takes a smaller plus.
     private var attachFont: Font {
         #if os(macOS)
@@ -164,7 +162,7 @@ struct ComposerBar<Accessory: View>: View {
                 // The container lets the attachment button's circle melt into
                 // the field's glass as it grows.
                 GlassEffectContainer(spacing: 0) {
-                    ComposerBarLayout(isExpanded: isExpanded, draft: composer.draft, collapsedEdge: collapsedEdge) {
+                    ComposerBarLayout(isExpanded: isExpanded, draft: composer.draft, showsInlineModelMenu: showsInlineModelMenu, collapsedEdge: collapsedEdge) {
                         Color.clear
                             .glassEffect(.regular, in: .rect(cornerRadius: isExpanded && !isCollapsed ? ComposerBarLayout.cornerRadius : ComposerBarLayout.restingRowHeight / 2))
                             .composerBarPart(.panel)
@@ -199,7 +197,6 @@ struct ComposerBar<Accessory: View>: View {
                             .buttonStyle(.plain)
                             .keyboardShortcut(.cancelAction)
                             .help("Cancel Edit")
-                            .disabled(isSubmittingEdit)
                             .composerBarPart(.cancelEdit)
                         }
 
@@ -236,7 +233,7 @@ struct ComposerBar<Accessory: View>: View {
                 // The container draws its glass over everything inside it that
                 // isn't glass itself, so the field's contents are laid over it by
                 // an identical layout, with empty stand-ins for the buttons above.
-                ComposerBarLayout(isExpanded: isExpanded, draft: composer.draft, collapsedEdge: collapsedEdge) {
+                ComposerBarLayout(isExpanded: isExpanded, draft: composer.draft, showsInlineModelMenu: showsInlineModelMenu, collapsedEdge: collapsedEdge) {
                     if showsAttach { Color.clear.composerBarPart(.attach) }
                     if showsCancelEdit { Color.clear.composerBarPart(.cancelEdit) }
 
@@ -247,7 +244,6 @@ struct ComposerBar<Accessory: View>: View {
                         isEditing: $isEditing,
                         placeholder: composer.messageEdit == nil ? prompt : "Edit message…",
                         isExpanded: isExpanded,
-                        isEditable: !isSubmittingEdit,
                         pasteDelegate: composer.pasteDelegate,
                         skillNames: skillNames,
                         onSkillReturn: {

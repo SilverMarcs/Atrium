@@ -15,7 +15,7 @@ struct SessionChatMessageRow: View, Equatable {
   let isRewindable: Bool
   let pendingPrompt: PendingPrompt?
   /// Set on the prompt waiting for the agent's turn to end.
-  var queuedPrompt: QueuedPrompt?
+  var waitingPrompt: WaitingPrompt?
   /// Where a fork through this reply ends, for a finished reply that can be forked.
   var replyFork: ReplyForkPoint?
   @Environment(\.promptActions) private var actions
@@ -23,7 +23,7 @@ struct SessionChatMessageRow: View, Equatable {
   nonisolated static func == (lhs: Self, rhs: Self) -> Bool {
     lhs.isStreaming == rhs.isStreaming && lhs.isReading == rhs.isReading
       && lhs.outline == rhs.outline && lhs.isRewindable == rhs.isRewindable
-      && lhs.pendingPrompt == rhs.pendingPrompt && lhs.queuedPrompt == rhs.queuedPrompt
+      && lhs.pendingPrompt == rhs.pendingPrompt && lhs.waitingPrompt == rhs.waitingPrompt
       && lhs.replyFork == rhs.replyFork && lhs.message == rhs.message
   }
 
@@ -38,16 +38,19 @@ struct SessionChatMessageRow: View, Equatable {
           questionAnswers: message.questionAnswers,
           images: pendingPrompt?.images ?? message.previewSlots,
           messageID: pendingPrompt == nil ? message.id : nil,
-          isFromAgent: message.relay != nil || queuedPrompt?.isFromAgent == true,
+          isFromAgent: message.relay != nil || waitingPrompt?.prompt.isFromAgent == true,
           edit: isRewindable ? PromptAction(isEnabled: { [message] in actions.isEditEnabled(message.id) }, perform: { [message] in actions.edit(message) }) : nil,
           fork: isRewindable ? PromptAction(isEnabled: actions.isForkEnabled, perform: { [message] in actions.fork(message) }) : nil,
           flightRowID: message.id.hasPrefix("pending-") ? message.id : nil,
-          isPending: pendingPrompt != nil)
-        if queuedPrompt != nil {
-          QueuedPromptFooter(
-            requiresReview: queuedPrompt?.requiresReview == true,
-            edit: queuedPrompt?.isFromAgent == true ? nil : actions.editQueued,
-            sendNow: queuedPrompt?.isFromAgent == true ? nil : actions.sendQueuedNow)
+          placeholder: (pendingPrompt?.preparation ?? waitingPrompt?.preparation)?.placeholder)
+        if let pendingPrompt, PendingPromptFooter.hasContent(pendingPrompt) {
+          PendingPromptFooter(
+            prompt: pendingPrompt,
+            retry: { [id = pendingPrompt.id] in actions.retryPending(id) },
+            edit: { [id = pendingPrompt.id] in actions.editPending(id) })
+        }
+        if let waitingPrompt {
+          QueuedPromptFooter(waiting: waitingPrompt, edit: actions.editQueued, sendNow: actions.sendQueuedNow)
         }
       }
     case .assistant:
@@ -79,6 +82,10 @@ struct PromptActions: Equatable {
   var editQueued: @MainActor () -> Void = {}
   /// Sends the queued prompt now, as a steer.
   var sendQueuedNow: @MainActor () -> Void = {}
+  /// Sends again a prompt the host didn't take.
+  var retryPending: @MainActor (PendingPrompt.ID) -> Void = { _ in }
+  /// Takes a prompt the host didn't take back into the composer.
+  var editPending: @MainActor (PendingPrompt.ID) -> Void = { _ in }
 
   nonisolated static func == (lhs: Self, rhs: Self) -> Bool { true }
 }

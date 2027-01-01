@@ -3,7 +3,7 @@ import Security
 
 /// The apps' credentials. Tokens live in the Keychain; the hosts' relay IDs
 /// and public keys and this install's device id are not secret, so they live
-/// in user defaults.
+/// in user defaults. On iOS, both sit where the share extension reads them too.
 final class KeychainCredentialStore: CredentialStore {
     private let deviceName: String
     private let defaults: UserDefaults
@@ -15,7 +15,7 @@ final class KeychainCredentialStore: CredentialStore {
     /// - Parameter deviceName: What paired hosts list this device as.
     init(
         deviceName: String,
-        defaults: UserDefaults = .standard,
+        defaults: UserDefaults = .appGroup,
         keychainService: String = KeychainItem.service("client")
     ) {
         self.deviceName = deviceName

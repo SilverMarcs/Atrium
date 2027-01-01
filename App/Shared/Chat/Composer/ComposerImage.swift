@@ -26,6 +26,17 @@ nonisolated struct ComposerImage: Identifiable, Equatable, Sendable {
     @concurrent
     static func prepare(_ source: Data) async -> ComposerImage? {
         guard let image = CGImageSourceCreateWithData(source as CFData, nil) else { return nil }
+        return prepare(image)
+    }
+
+    /// Prepares an image file without reading all of it into memory, as the
+    /// share extension must, or returns `nil` if the file isn't an image.
+    static func prepare(fileAt url: URL) -> ComposerImage? {
+        guard let image = CGImageSourceCreateWithURL(url as CFURL, nil) else { return nil }
+        return prepare(image)
+    }
+
+    private static func prepare(_ image: CGImageSource) -> ComposerImage? {
         let options: [CFString: Any] = [
             kCGImageSourceCreateThumbnailFromImageAlways: true,
             kCGImageSourceCreateThumbnailWithTransform: true,

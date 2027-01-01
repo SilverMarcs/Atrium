@@ -4,8 +4,6 @@ import SwiftUI
 /// and the files it was sent with.
 struct UserMessageView: View {
     static let imageGap: CGFloat = 6
-    /// A prompt on its way is a little faint until its agent has it.
-    static let pendingOpacity: Float = 0.7
     #if os(macOS)
     static let bubbleInset: CGFloat = 160
     #else
@@ -24,8 +22,8 @@ struct UserMessageView: View {
     var fork: PromptAction?
     /// The timeline row of a prompt sent from here, whose bubble can fly in.
     var flightRowID: String?
-    /// Sent from here, but not in the agent's transcript yet.
-    var isPending = false
+    /// Shown in place of text still on its way, such as dictation.
+    var placeholder: String?
     @Environment(\.chatMedia) private var media
     @State private var viewedImages: ViewedImages?
     /// Names a sending prompt's images for the viewer, which zooms out of their thumbnails.
@@ -65,7 +63,11 @@ struct UserMessageView: View {
                     .frame(maxWidth: .infinity, alignment: .trailing)
                     .padding(.leading, Self.bubbleInset)
             }
-            if !attached.text.isEmpty {
+            if attached.text.isEmpty, let placeholder {
+                PromptBubble(text: placeholder, isPlaceholder: true)
+                    .frame(maxWidth: .infinity, alignment: .trailing)
+                    .padding(.leading, Self.bubbleInset)
+            } else if !attached.text.isEmpty {
                 PromptBubble(text: attached.text, questionAnswers: questionAnswers, isFromAgent: isFromAgent)
                 // Menu sits on the bubble itself so iOS lifts just the bubble, not the full-width row.
                 #if os(iOS)
@@ -77,8 +79,6 @@ struct UserMessageView: View {
             }
         }
         .frame(maxWidth: .infinity, alignment: .trailing)
-        .opacity(isPending ? Double(Self.pendingOpacity) : 1)
-        .animation(.easeOut(duration: 0.25), value: isPending)
         .modifier(PromptFlightTarget(rowID: flightRowID))
         .textSelection(.enabled)
         .imageViewer($viewedImages, namespace: namespace)

@@ -65,6 +65,14 @@ final class HostConnections {
         for host in hosts where !host.isConnected { host.retryNow() }
     }
 
+    /// Disconnects every host and stops following the network, as when the
+    /// share extension closes.
+    func stop() {
+        localNetwork.stop()
+        pathMonitor.cancel()
+        for host in hosts { host.stop() }
+    }
+
     private func networkChanged(_ hasNetwork: Bool, interfaces: Set<String>) {
         // Joining or leaving a network, such as another Wi-Fi network or Wi-Fi
         // alongside cellular, can bring a host nearby, even one that was
@@ -140,15 +148,11 @@ final class HostConnections {
         pairingResult = nil
     }
 
-    /// Adds a host that plays sample chats, until it's forgotten or Diffs quits.
-    @discardableResult
-    func startDemo() -> HostClient {
-        if let demo { return demo }
-        let host = DemoHost.client()
+    /// Adds and connects a host that isn't paired, such as the demo's.
+    func add(_ host: HostClient) {
         host.connections = self
         hosts.append(host)
         host.start()
-        return host
     }
 
     /// Forgets a host. Pairing it again needs a fresh link from its Settings.

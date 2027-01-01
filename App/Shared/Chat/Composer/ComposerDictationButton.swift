@@ -75,11 +75,15 @@ struct DictationSymbol: View {
     #if os(macOS)
     private let inlineScale: CGFloat = 13.0 / 18
     private let expandedScale: CGFloat = 1
+    private let microphoneLift: CGFloat = 0
     #else
     private let inlineScale: CGFloat = 18.0 / 23
     /// A touch under full size, so the microphone sits level with the
     /// expanded row's other controls.
     private let expandedScale: CGFloat = 0.95
+    /// The microphone's stand hangs a little below its frame's center, which
+    /// shows beside the composer's round controls. Lifting it centers it.
+    private let microphoneLift: CGFloat = 0.45
     #endif
 
     var body: some View {
@@ -101,6 +105,7 @@ struct DictationSymbol: View {
                     }
                 }
                 .font(.body.weight(.medium))
+                .offset(y: -microphoneLift)
                 .scaleEffect(isExpanded ? expandedScale : inlineScale)
             case .retry:
                 Image(systemName: "arrow.clockwise")

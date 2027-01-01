@@ -40,12 +40,14 @@ extension View {
 /// trailing end.
 ///
 /// Expanded, its row also holds the permission-mode menu after the
-/// attachment button and the model menu before dictation. On Mac the field
-/// at rest also holds a compact model menu before dictation.
+/// attachment button and the model menu before dictation. On Mac and iPad
+/// the field at rest also holds a compact model menu before dictation.
 struct ComposerBarLayout: Layout {
     var isExpanded: Bool
     /// The draft, which the expanded editor grows to fit.
     var draft: String
+    /// Whether the field at rest holds the model menu.
+    var showsInlineModelMenu: Bool
     /// Where the folded circle sits from the bar's bottom corner on the
     /// side it folds to: in from that side, and up by the bottom padding
     /// the Mac's bar keeps below its field.
@@ -91,8 +93,12 @@ struct ComposerBarLayout: Layout {
     #else
     static let cornerRadius: CGFloat = rowHeight / 2
     #endif
-    /// The Mac's inline model menu, inside the field before dictation.
+    /// The inline model menu, inside the field before dictation.
+    #if os(macOS)
     static let inlineMenuSize: CGFloat = 28
+    #else
+    static let inlineMenuSize: CGFloat = menuControlSize
+    #endif
     /// Between the field's end and the dictation button inside it.
     private static let dictationInset: CGFloat = 4
     /// Between the row's menus and the buttons beside them.
@@ -182,15 +188,14 @@ struct ComposerBarLayout: Layout {
             frames[.dictation] = CGRect(x: x, y: y + (row - dictation.height) / 2, width: dictation.width, height: dictation.height)
             editorEnd = x
         }
-        #if os(macOS)
-        // The Mac's inline field also holds the model menu, before dictation.
-        if has(.model, in: subviews) {
-            let size = Self.inlineMenuSize
-            let x = editorEnd - size - (has(.dictation, in: subviews) ? 0 : Self.dictationInset)
-            frames[.model] = CGRect(x: x, y: y + (row - size) / 2, width: size, height: size)
-            editorEnd = x
+        if showsInlineModelMenu, has(.model, in: subviews) {
+            // The menu ends the part. Any hidden context ring before it
+            // lies over the editor's end, without taking its room.
+            let model = size(of: .model, in: subviews)
+            let end = editorEnd - (has(.dictation, in: subviews) ? 0 : Self.dictationInset)
+            frames[.model] = CGRect(x: end - model.width, y: y + (row - model.height) / 2, width: model.width, height: model.height)
+            editorEnd = end - Self.inlineMenuSize
         }
-        #endif
         frames[.editor] = CGRect(x: leading, y: y, width: max(editorEnd - leading, 0), height: row)
         frames[.inlineProbe] = frames[.editor]
         // Hidden menus keep real positions in the bottom row, so expanding

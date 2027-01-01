@@ -64,13 +64,20 @@ final class HostDirectory {
         SMVImageSources.register(scheme: HostImageURL.scheme) { [weak self] url, maxPixelSize in
             guard let image = HostImageURL(url), let host = await self?.host(image.hostID) else { throw URLError(.fileDoesNotExist) }
             let data = switch image.image {
-            case .file(let path):
-                await host.image(taskID: image.taskID, path: path, maxPixelSize: maxPixelSize)
+            case .file(let path, let size):
+                await host.image(taskID: image.taskID, path: path, maxPixelSize: maxPixelSize, size: size)
             case .prompt(let messageID, let index):
                 await host.promptImage(taskID: image.taskID, messageID: messageID, index: index, maxPixelSize: maxPixelSize)
             }
             guard let data else { throw URLError(.fileDoesNotExist) }
             return data
+        }
+        // Videos and recordings stream through it in parts.
+        SMVStreamSources.register(scheme: HostImageURL.scheme) { [weak self] url in
+            guard let file = HostImageURL(url), case .file(let path, _) = file.image, let host = self?.host(file.hostID) else { return nil }
+            return SMVStream(startsImmediately: host.isLocal || host.route == .localNetwork) { offset, length in
+                try await host.mediaRange(taskID: file.taskID, path: path, offset: offset, length: length)
+            }
         }
     }
 
@@ -180,12 +187,12 @@ final class HostDirectory {
         return composer
     }
 
-    /// Forgets a composer that's left the screen with nothing in it, and no
-    /// recording still to land in it.
+    /// Forgets a composer that's left the screen with nothing in it, no
+    /// recording still to land in it, and no sent prompt it still prepares.
     func releaseComposer(for ref: TaskRef) {
         let key = Self.composerKey(ref)
         guard let composer = composers[key], !composer.hasContent, composer.messageEdit == nil, composer.questionDrafts.isEmpty,
-              !composer.dictation.hasSession, !composer.isSubmittingDictation else { return }
+              !composer.dictation.hasSession, !composer.isPreparing else { return }
         composers[key] = nil
     }
 

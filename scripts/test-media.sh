@@ -6,7 +6,7 @@ mkdir -p "$scratch"
 trap 'rm -f "$scratch/media-tests"' EXIT
 xcrun swiftc -swift-version 6 -parse-as-library -whole-module-optimization \
   App/Protocol/{Models,Protocol,Wire}/*.swift \
-  App/Shared/Chat/Media/{MediaBuffer,HostMediaLoader,MediaFile}.swift App/Protocol/Media/AVURLAsset+PosterFrame.swift \
+  App/Protocol/Media/AVURLAsset+PosterFrame.swift \
   App/Host/Integrations/Media/TranscriptImage.swift \
-  scripts/fixtures/{media,media-transfers}.swift -o "$scratch/media-tests"
+  scripts/fixtures/media.swift -o "$scratch/media-tests"
 "$scratch/media-tests"

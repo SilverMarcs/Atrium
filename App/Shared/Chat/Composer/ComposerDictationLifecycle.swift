@@ -1,7 +1,7 @@
 import SwiftUI
 
 /// Explains a failed recording. On the Mac a recording is tied to the
-/// visible task; on iOS it carries on when its chat closes or the app leaves
+/// visible task, unless a sent prompt waits for it; on iOS it carries on when its chat closes or the app leaves
 /// the screen, and finishes when the chat is opened again.
 struct ComposerDictationLifecycle: ViewModifier {
     let composer: TaskComposer
@@ -20,12 +20,19 @@ struct ComposerDictationLifecycle: ViewModifier {
             }
             #if os(macOS)
             .onChange(of: scenePhase) {
-                if scenePhase == .background { composer.dictation.cancel(keepingAudio: true) }
+                if scenePhase == .background { stopUnsentRecording() }
             }
-            .onDisappear { composer.dictation.cancel(keepingAudio: true) }
+            .onDisappear { stopUnsentRecording() }
             #endif
             .dictationErrorAlert(composer.dictation) { composer.toggleDictation(using: settings) }
     }
+
+    #if os(macOS)
+    private func stopUnsentRecording() {
+        guard !composer.isSubmittingDictation else { return }
+        composer.dictation.cancel(keepingAudio: true)
+    }
+    #endif
 }
 
 /// Explains a failed recording, and offers to try a kept one again.

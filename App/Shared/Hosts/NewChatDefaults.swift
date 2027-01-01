@@ -4,7 +4,7 @@ import Foundation
 /// last used in each project. Only a successfully created task updates them.
 @MainActor
 struct NewChatDefaults {
-    static let standard = NewChatDefaults(.standard)
+    static let standard = NewChatDefaults(.appGroup)
 
     private let defaults: UserDefaults
     private let hostKey = "newTaskHost"
