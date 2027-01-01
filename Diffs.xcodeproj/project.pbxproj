@@ -27,6 +27,9 @@
 		0A7C0000000000000000C011 /* SwiftMarkdownView in Frameworks */ = {isa = PBXBuildFile; productRef = 0A7C00000000000000000103 /* SwiftMarkdownView */; };
 		0A7C0000000000000000C012 /* SwiftMediaViewer in Frameworks */ = {isa = PBXBuildFile; productRef = 0A7C00000000000000000504 /* SwiftMediaViewer */; };
 		0A7C0000000000000000C013 /* Highlightr in Frameworks */ = {isa = PBXBuildFile; productRef = 08BEFC312F74722D009C3710 /* Highlightr */; };
+		0A7C00000000000000000603 /* SwiftDictationUI in Frameworks */ = {isa = PBXBuildFile; productRef = 0A7C00000000000000000602 /* SwiftDictationUI */; };
+		0A7C00000000000000000604 /* SwiftDictationUI in Frameworks */ = {isa = PBXBuildFile; productRef = 0A7C00000000000000000602 /* SwiftDictationUI */; };
+		0A7C00000000000000000605 /* SwiftDictationUI in Frameworks */ = {isa = PBXBuildFile; productRef = 0A7C00000000000000000602 /* SwiftDictationUI */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
@@ -235,6 +238,7 @@
 				0A7C00000000000000000501 /* SwiftMediaViewer in Frameworks */,
 				08BEFC2A2F74722D009C370E /* Sparkle in Frameworks */,
 				08BEFC322F74722D009C3710 /* Highlightr in Frameworks */,
+				0A7C00000000000000000603 /* SwiftDictationUI in Frameworks */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -245,6 +249,7 @@
 				0A7C00000000000000000101 /* SwiftMarkdownView in Frameworks */,
 				0A7C00000000000000000106 /* Highlightr in Frameworks */,
 				0A7C00000000000000000502 /* SwiftMediaViewer in Frameworks */,
+				0A7C00000000000000000604 /* SwiftDictationUI in Frameworks */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -261,6 +266,7 @@
 				0A7C0000000000000000C011 /* SwiftMarkdownView in Frameworks */,
 				0A7C0000000000000000C012 /* SwiftMediaViewer in Frameworks */,
 				0A7C0000000000000000C013 /* Highlightr in Frameworks */,
+				0A7C00000000000000000605 /* SwiftDictationUI in Frameworks */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -398,6 +404,7 @@
 				0A7C00000000000000000504 /* SwiftMediaViewer */,
 				08BEFC292F74722D009C370E /* Sparkle */,
 				08BEFC312F74722D009C3710 /* Highlightr */,
+				0A7C00000000000000000602 /* SwiftDictationUI */,
 			);
 			productName = Diffs;
 			productReference = 08D10C4A2F64897100754649 /* Diffs.app */;
@@ -427,6 +434,7 @@
 				0A7C00000000000000000103 /* SwiftMarkdownView */,
 				08BEFC312F74722D009C3710 /* Highlightr */,
 				0A7C00000000000000000504 /* SwiftMediaViewer */,
+				0A7C00000000000000000602 /* SwiftDictationUI */,
 			);
 			productName = DiffsiOS;
 			productReference = 0A7C00000000000000000001 /* Diffs.app */;
@@ -471,6 +479,7 @@
 				0A7C00000000000000000103 /* SwiftMarkdownView */,
 				0A7C00000000000000000504 /* SwiftMediaViewer */,
 				08BEFC312F74722D009C3710 /* Highlightr */,
+				0A7C00000000000000000602 /* SwiftDictationUI */,
 			);
 			productName = DiffsStore;
 			productReference = 0A7C0000000000000000C008 /* Diffs.app */;
@@ -538,6 +547,7 @@
 				08BEFC302F74722D009C3710 /* XCRemoteSwiftPackageReference "Highlightr" */,
 				0A7C00000000000000000102 /* XCRemoteSwiftPackageReference "SwiftMarkdownView" */,
 				0A7C00000000000000000503 /* XCRemoteSwiftPackageReference "SwiftMediaViewer" */,
+				0A7C00000000000000000601 /* XCRemoteSwiftPackageReference "SwiftDictation" */,
 			);
 			preferredProjectObjectVersion = 77;
 			productRefGroup = 08D10C4B2F64897100754649 /* Products */;
@@ -1452,6 +1462,14 @@
 				kind = branch;
 			};
 		};
+		0A7C00000000000000000601 /* XCRemoteSwiftPackageReference "SwiftDictation" */ = {
+			isa = XCRemoteSwiftPackageReference;
+			repositoryURL = "https://github.com/SilverMarcs/SwiftDictation";
+			requirement = {
+				branch = main;
+				kind = branch;
+			};
+		};
 /* End XCRemoteSwiftPackageReference section */
 
 /* Begin XCSwiftPackageProductDependency section */
@@ -1479,6 +1497,11 @@
 			isa = XCSwiftPackageProductDependency;
 			package = 0A7C00000000000000000503 /* XCRemoteSwiftPackageReference "SwiftMediaViewer" */;
 			productName = SwiftMediaViewer;
+		};
+		0A7C00000000000000000602 /* SwiftDictationUI */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = 0A7C00000000000000000601 /* XCRemoteSwiftPackageReference "SwiftDictation" */;
+			productName = SwiftDictationUI;
 		};
 /* End XCSwiftPackageProductDependency section */
 	};

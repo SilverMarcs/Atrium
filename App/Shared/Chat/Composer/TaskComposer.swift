@@ -1,4 +1,5 @@
 import PhotosUI
+import SwiftDictation
 import SwiftUI
 
 /// A task's prompt draft with its attached images, its dictation, and any
@@ -6,7 +7,7 @@ import SwiftUI
 @MainActor
 @Observable
 final class TaskComposer {
-    let dictation = ComposerDictation()
+    let dictation = Dictation()
     private var ordinaryDraft = ""
     private(set) var messageEdit: ConversationMessageEdit?
     private(set) var editedPromptID: UUID?
@@ -147,13 +148,13 @@ final class TaskComposer {
 
     /// Starts recording, or stops and inserts its transcript at the editor's selection.
     func toggleDictation(using settings: DictationSettings) {
-        guard !isSubmittingDictation, settings.isEnabled else { return }
-        dictation.toggle(provider: OpenAITranscriber(apiKey: settings.apiKey), feedback: { [weak self] kind in
-            self?.provideFeedback(kind)
-        }) { [weak self] text in
+        guard !isSubmittingDictation, let service = settings.service else { return }
+        dictation.toggle(using: service) { [weak self] in
+            self?.provideFeedback(.recordingStarted)
+        } deliver: { [weak self] text in
             guard let self else { return }
             draft = textEditor?.insertDictation(text, in: draft)
-                ?? ComposerDictationInsertion(transcript: text, draft: draft, selection: nil).applying(to: draft)
+                ?? DictationInsertion.insert(text, into: draft)
             focusRequestID = UUID()
             provideFeedback(.transcriptReady)
         }

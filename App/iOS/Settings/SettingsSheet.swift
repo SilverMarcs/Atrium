@@ -1,3 +1,4 @@
+import SwiftDictationUI
 import SwiftUI
 
 struct SettingsSheet: View {
@@ -51,7 +52,7 @@ struct SettingsSheet: View {
             }
             Section {
                 NavigationLink {
-                    Form { DictationSettingsSection(showsHeader: false) }
+                    Form { DictationSettingsSection(showsHeader: false, usage: "Enables dictation in the composer") }
                         .contentMargins(.top, 10)
                         .navigationTitle("Dictation")
                 } label: {

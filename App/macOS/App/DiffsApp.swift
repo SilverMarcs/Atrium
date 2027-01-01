@@ -1,3 +1,4 @@
+import SwiftDictation
 import SwiftUI
 
 @main
@@ -7,7 +8,7 @@ struct DiffsApp: App {
     #if !APP_STORE
     @State private var updater = UpdaterManager(delegate: AppUpdateDelegate())
     #endif
-    @State private var dictationSettings = DictationSettings()
+    @State private var dictationSettings = DictationSettings.diffs()
 
     var body: some Scene {
         Window("Diffs", id: "diffs") {

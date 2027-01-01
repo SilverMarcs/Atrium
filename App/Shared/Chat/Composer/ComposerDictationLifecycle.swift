@@ -1,3 +1,4 @@
+import SwiftDictationUI
 import SwiftUI
 
 /// Explains a failed recording. On the Mac a recording is tied to the
@@ -28,36 +29,7 @@ struct ComposerDictationLifecycle: ViewModifier {
     }
 }
 
-/// Explains a failed recording, and offers to try a kept one again.
-struct DictationErrorAlert: ViewModifier {
-    let dictation: ComposerDictation
-    let retry: () -> Void
-
-    func body(content: Content) -> some View {
-        content
-            .alert(dictation.canRetry ? "Couldn’t Transcribe" : "Couldn’t Dictate", isPresented: Binding(
-                get: { dictation.error != nil },
-                set: { if !$0 { dictation.error = nil } }
-            )) {
-                if dictation.canRetry {
-                    Button("Retry", action: retry)
-                    Button("Cancel", role: .cancel) {}
-                } else {
-                    Button("OK") {}
-                }
-            } message: {
-                if !dictation.canRetry, let error = dictation.error {
-                    Text(error)
-                }
-            }
-    }
-}
-
 extension View {
-    func dictationErrorAlert(_ dictation: ComposerDictation, retry: @escaping () -> Void) -> some View {
-        modifier(DictationErrorAlert(dictation: dictation, retry: retry))
-    }
-
     func composerDictationLifecycle(_ composer: TaskComposer) -> some View {
         modifier(ComposerDictationLifecycle(composer: composer))
     }

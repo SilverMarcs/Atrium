@@ -1,9 +1,10 @@
+import SwiftDictation
 import SwiftUI
 
 struct CompanionRootView: View {
     @Environment(HostDirectory.self) private var hosts
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
-    @State private var dictationSettings = DictationSettings()
+    @State private var dictationSettings = DictationSettings.diffs()
     @State private var columnVisibility: NavigationSplitViewVisibility = .automatic
     @State private var selectedTask: TaskRef?
     /// The task the detail column keeps showing once going back on iPhone has

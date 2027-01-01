@@ -1,3 +1,4 @@
+import SwiftDictation
 import SwiftUI
 import UserNotifications
 
@@ -7,6 +8,11 @@ struct DiffsiOSApp: App {
     @Environment(\.scenePhase) private var scenePhase
 
     private var hosts: HostDirectory { appDelegate.hosts }
+
+    init() {
+        // Dictation can take the audio session before the dismissal animation ends.
+        DictationMicrophone.shared.willRecord = { MediaPlayer.relinquishAudio() }
+    }
 
     var body: some Scene {
         WindowGroup {

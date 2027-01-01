@@ -1,5 +1,6 @@
 import Foundation
 import Observation
+import SwiftDictation
 import SwiftMediaViewer
 #if os(iOS)
 import UIKit

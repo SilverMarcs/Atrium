@@ -1,4 +1,5 @@
 import AppKit
+import SwiftDictation
 import SwiftUI
 
 /// The composer bar's editor: an `NSTextView` that grows with the draft up
@@ -141,7 +142,7 @@ final class ComposerEditor: NSTextView, ComposerTextInserting {
 
     func insertDictation(_ transcript: String, in draft: String) -> String? {
         guard string == draft, !hasMarkedText(), isEditable else { return nil }
-        let insertion = ComposerDictationInsertion(transcript: transcript, draft: draft, selection: selectedRange())
+        let insertion = DictationInsertion(transcript: transcript, draft: draft, selection: selectedRange())
         insertText(insertion.text, replacementRange: insertion.range)
         return string
     }

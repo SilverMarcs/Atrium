@@ -1,5 +1,5 @@
 {
-  "originHash" : "2b57e9e48273eefc2f31bc6cb588f62e6c23d384e2cde754de353d50990717bb",
+  "originHash" : "e8ee7de9ec52c10b34c9013f9ef7352e1bca3102f231b15d4f186530d9b4fc05",
   "pins" : [
     {
       "identity" : "highlightr",
@@ -17,6 +17,15 @@
       "state" : {
         "revision" : "b6496a74a087257ef5e6da1c5b29a447a60f5bd7",
         "version" : "2.9.4"
+      }
+    },
+    {
+      "identity" : "swiftdictation",
+      "kind" : "remoteSourceControl",
+      "location" : "https://github.com/SilverMarcs/SwiftDictation",
+      "state" : {
+        "branch" : "main",
+        "revision" : "ea87c5b22a980f337ce34407e4b88ce1167ee983"
       }
     },
     {
