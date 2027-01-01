@@ -39,35 +39,48 @@ final class PromptFlights {
     #endif
 
     /// A scroll for a sent prompt jumps to its destination while its snapshot slides.
-    var isSending: Bool { CACurrentMediaTime() - sentAt < 0.5 }
+    var isSending: Bool { CACurrentMediaTime() - sentAt < 0.65 }
 
     func willSend() {
         sentAt = reduceMotion ? 0 : CACurrentMediaTime()
         snapshot = reduceMotion ? nil : snapshotTimeline()
     }
 
-    static let slideDuration: TimeInterval = 0.25
+    /// How long the timeline takes to make room for a sent prompt, near
+    /// enough for what waits on it.
+    static let slideDuration: TimeInterval = 0.28
 
-    /// The transcript and each part of the outgoing prompt travel different
-    /// distances, but share the same vertical progress without overshooting.
-    func slide(from offset: CGFloat) -> CABasicAnimation {
-        let slide = CABasicAnimation(keyPath: "transform.translation.y")
+    /// The transcript moves out of the way on a spring without bounce, and
+    /// settles before the prompt does, as in Messages.
+    func slide(from offset: CGFloat) -> CASpringAnimation {
+        let slide = CASpringAnimation(perceptualDuration: Self.slideDuration, bounce: 0)
+        slide.keyPath = "transform.translation.y"
         slide.isAdditive = true
         slide.fromValue = offset
         slide.toValue = 0
-        slide.duration = Self.slideDuration
-        slide.timingFunction = CAMediaTimingFunction(name: .default)
+        slide.duration = slide.settlingDuration
         slide.speed = Self.speed
         return slide
     }
 
-    /// Matches the spring the bubble flew with before (response 0.36, damping 0.8).
-    static let response: CGFloat = 0.36
-    static let bounce: CGFloat = 0.2
+    /// Every part of the prompt's copy, its rise, width, height, corners and
+    /// text, moves on this one spring, so the text and its bubble stay
+    /// together. Measured from Messages' send.
+    static let response: CGFloat = 0.46
+    static let bounce: CGFloat = 0.25
+    /// The bubble takes its shape a moment before it rises, as in Messages.
+    static let liftDelay: CFTimeInterval = 0.05
+    /// How long the composer's picture shows before its letters swap for the
+    /// bubble's, on one frame.
+    private static let swapDelay: CFTimeInterval = 0.04
 
     /// The copy heads for the top of the timeline at once. Its images and
     /// text start at their own positions and share one landing and handoff.
-    func begin(_ promptID: PendingPrompt.ID, text: String, images: [Data]) {
+    /// A prompt without text yet, such as dictation still being transcribed,
+    /// flies its bubble's `placeholder`.
+    func begin(_ promptID: PendingPrompt.ID, text: String, images: [Data], placeholder: String? = nil) {
+        let isPlaceholder = text.isEmpty && placeholder != nil
+        let text = isPlaceholder ? placeholder ?? "" : text
         defer { imageFrames.removeAll() }
         let source = editorFrame
         guard !reduceMotion, rowWidth > 0, !source.isEmpty, let overlay = overlayView(),
@@ -102,7 +115,8 @@ final class PromptFlights {
         let available = rowWidth - CGFloat(images.count - 1) * spacing
         let side = images.isEmpty ? 0 : min(PromptImageThumbnail.defaultSize, available / CGFloat(images.count))
         if !text.isEmpty {
-            let bubble = PromptBubble(text: text, accent: Color("AccentColor"), showsBackground: flight.panel == nil)
+            let bubble = PromptBubble(
+                text: text, accent: Color("AccentColor"), showsBackground: flight.panel == nil, isPlaceholder: isPlaceholder)
             let width = rowWidth - UserMessageView.bubbleInset
             let top = images.isEmpty ? 0 : side + UserMessageView.imageGap
             guard let (image, anchoredBottom) = renderBubble(
@@ -124,14 +138,6 @@ final class PromptFlights {
             guard let image = render(PromptImageThumbnail(data: data), width: side) else { return land(flight) }
             fly(image, in: layer, from: frame, to: CGPoint(x: -distance, y: 0))
         }
-        // Fade to the pending row's opacity on the way, so the handoff doesn't blink.
-        let fade = CABasicAnimation(keyPath: "opacity")
-        fade.fromValue = 1
-        fade.toValue = UserMessageView.pendingOpacity
-        fade.duration = Self.slideDuration
-        fade.speed = Self.speed
-        layer.opacity = UserMessageView.pendingOpacity
-        layer.add(fade, forKey: "pending")
         show(flight, in: overlay)
         // A row that never lays out shows anyway.
         flight.expiry = Task { [weak self, weak flight] in
@@ -167,17 +173,17 @@ final class PromptFlights {
         layer.position = target
         container.addSublayer(layer)
 
-        let lift = slide(from: source.minY - container.position.y - target.y)
-        lift.speed = 1 // The group applies the playback speed.
-        let delay = panel == nil ? 0 : 0.04
-        let resize = spring("bounds.size", from: source.size, to: image.size, delay: delay)
+        let lift = spring("transform.translation.y", from: source.minY - container.position.y - target.y, to: 0,
+                          delay: Self.liftDelay)
+        lift.isAdditive = true
+        let resize = spring("bounds.size", from: source.size, to: image.size)
         var animations: [CAAnimation] = [
             lift,
-            spring("position.x", from: source.maxX - container.position.x, to: target.x, delay: delay),
+            spring("position.x", from: source.maxX - container.position.x, to: target.x),
             resize
         ]
         if let panel {
-            morph(panel, into: image, on: layer, after: delay)
+            morph(panel, into: image, on: layer)
             // Keep earlier messages from showing through the moving text
             // until the timeline has slid out of its way.
             let backdrop = CABasicAnimation(keyPath: "backgroundColor")
@@ -186,21 +192,21 @@ final class PromptFlights {
             backdrop.duration = Self.slideDuration
             backdrop.timingFunction = CAMediaTimingFunction(name: .easeIn)
             animations.append(backdrop)
-            animations.append(spring("cornerRadius", from: ComposerBarLayout.cornerRadius, to: layer.cornerRadius, delay: delay))
+            animations.append(spring("cornerRadius", from: ComposerBarLayout.cornerRadius, to: layer.cornerRadius))
         } else {
             layer.contents = image.image
             layer.contentsScale = image.scale
         }
         let group = CAAnimationGroup()
         group.animations = animations
-        group.duration = max(lift.duration, resize.duration + delay)
+        group.duration = max(lift.duration + Self.liftDelay, resize.duration)
         group.speed = Self.speed
         layer.add(group, forKey: "flight")
     }
 
     /// The tint fills the changing bounds. The letters keep their natural
     /// size and move from the editor's insets to the bubble's.
-    private func morph(_ panel: CALayer, into image: RenderedPart, on layer: CALayer, after delay: CFTimeInterval) {
+    private func morph(_ panel: CALayer, into image: RenderedPart, on layer: CALayer) {
         layer.contents = render(Rectangle().fill(Color("AccentColor").quinary).frame(height: 1), width: 1)?.image
         layer.masksToBounds = true
         layer.cornerCurve = .continuous
@@ -215,7 +221,7 @@ final class PromptFlights {
         // the last line in step with the spring changing the panel's bounds.
         var inset = textOffset(for: panel.bounds.size)
         inset.y += min(0, panel.bounds.height - image.size.height)
-        let adjust = spring("position", from: inset, to: CGPoint.zero, delay: delay)
+        let adjust = spring("position", from: inset, to: CGPoint.zero)
         adjust.isAdditive = true
 
         panel.frame.origin = .zero
@@ -223,7 +229,7 @@ final class PromptFlights {
         panel.opacity = 0
         // Swap on one frame. A crossfade doubles the letters when text rewraps.
         let hold = CABasicAnimation(keyPath: "opacity")
-        hold.duration = delay
+        hold.duration = Self.swapDelay
         hold.fromValue = 1
         hold.toValue = 1
         hold.speed = Self.speed
@@ -233,7 +239,7 @@ final class PromptFlights {
         hold.toValue = 0
         let reveal = CAAnimationGroup()
         reveal.animations = [hold, adjust]
-        reveal.duration = delay + adjust.duration
+        reveal.duration = max(Self.swapDelay, adjust.duration)
         reveal.speed = Self.speed
         text.add(reveal, forKey: "text")
     }
@@ -288,10 +294,7 @@ final class PromptFlights {
         _ bubble: PromptBubble, width: CGFloat, editorHeight: CGFloat, timelineTop: CGFloat
     ) -> (RenderedPart, CGFloat?)? {
         guard width > 0 else { return nil }
-        // Let the bubble resolve Show More at the proposed width before either
-        // reading the held height or drawing the copy.
         let limited = renderer(for: bubble.lineLimit(TimelineAnchorSpace.heldLines), width: width)
-        limited.render { _, _ in }
         // When the timeline holds the whole preview, this is already the final copy.
         if promptPreviewLines <= TimelineAnchorSpace.heldLines {
             return renderedPart(limited).map { ($0, nil) }
@@ -308,7 +311,6 @@ final class PromptFlights {
             .frame(maxHeight: limit, alignment: .bottom)
             .clipped()
         let full = renderer(for: copy, width: width)
-        full.render { _, _ in }
         guard let image = renderedPart(full) else { return nil }
         return (image, image.size.height > heldHeight + 0.5 ? bottom : nil)
     }

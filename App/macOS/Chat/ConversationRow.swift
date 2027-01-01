@@ -4,7 +4,7 @@ struct ConversationRow: Identifiable {
   var pendingPrompt: PendingPrompt?
   /// The prompt waiting for the agent's turn to end, which keeps this row
   /// once the host sends it.
-  var queuedPrompt: QueuedPrompt?
+  var waitingPrompt: WaitingPrompt?
 
   var id: String { message.id }
 }
@@ -12,11 +12,8 @@ struct ConversationRow: Identifiable {
 extension ConversationStore {
   /// The task's messages as laid out by `turns`, then its prompts still on
   /// their way, then the prompt waiting for the turn to end.
-  func rows(for taskID: String, turns: ConversationTurns, queued: QueuedPrompt?) -> [ConversationRow] {
+  func rows(for taskID: String, turns: ConversationTurns, waiting: WaitingPrompt?) -> [ConversationRow] {
     let pending = pendingPrompts[taskID] ?? []
-    let waiting = queued.flatMap { queued in
-      queued.isSending || pending.contains { $0.id == queued.id } ? nil : queued
-    }
     return turns.messages.map { ConversationRow(message: $0) }
       + pending.map { prompt in
         ConversationRow(
@@ -25,12 +22,12 @@ extension ConversationStore {
           pendingPrompt: prompt
         )
       }
-      + (waiting.map { queued in
+      + (waiting.map { waiting in
         [ConversationRow(
           message: TranscriptMessage(
-            id: PendingPrompt.timelineID(queued.id), role: .user,
-            blocks: queued.text.isEmpty ? [] : [.text(queued.text, id: "prompt")], images: queued.images),
-          queuedPrompt: queued
+            id: waiting.timelineID, role: .user,
+            blocks: waiting.prompt.text.isEmpty ? [] : [.text(waiting.prompt.text, id: "prompt")], images: waiting.prompt.images),
+          waitingPrompt: waiting
         )]
       } ?? [])
   }

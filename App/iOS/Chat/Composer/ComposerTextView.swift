@@ -16,7 +16,6 @@ struct ComposerTextView: UIViewRepresentable {
     let placeholder: String
     /// Whether the editor wraps and scrolls the draft.
     let isExpanded: Bool
-    let isEditable: Bool
     let pasteDelegate: ComposerPasteDelegate
     /// The skills to tint where the draft names them.
     let skillNames: Set<String>
@@ -48,7 +47,6 @@ struct ComposerTextView: UIViewRepresentable {
         editor.onSkillReturn = onSkillReturn
         editor.onAddToScratchpad = context.environment.addToScratchpad
         editor.placeholder = placeholder
-        editor.isEditable = isEditable
         editor.isExpanded = isExpanded
         // Leave text being composed with marked text alone; replacing it
         // would end the composition.

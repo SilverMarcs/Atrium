@@ -53,6 +53,15 @@ final class LocalHostBrowser {
         start()
     }
 
+    func stop() {
+        isStarted = false
+        restartTask?.cancel()
+        restartTask = nil
+        browser?.cancel()
+        browser = nil
+        endpoints = [:]
+    }
+
     private func update(_ results: Set<NWBrowser.Result>) {
         var endpoints: [String: NWEndpoint] = [:]
         for result in results {

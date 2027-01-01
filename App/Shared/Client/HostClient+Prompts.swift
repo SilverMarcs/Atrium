@@ -23,21 +23,77 @@ extension HostClient {
     }
 
     /// Sends a prompt to a task's agent, showing it in the timeline at once.
-    /// A failed send stays there with a retry button instead of an alert.
+    /// One that needs work first, such as transcribing or uploading, shows
+    /// as it's prepared and goes with `finishPreparing`. Prompts reach the
+    /// agent in the order they were sent. One the host doesn't take stays
+    /// there, saying why, to be sent again.
     /// - Returns: The ID of the prompt's row in the timeline.
     @discardableResult
-    func sendPrompt(_ text: String, images: [Data] = [], to taskID: String) -> PendingPrompt.ID {
-        let status = task(taskID)?.status
-        let prompt = conversations.enqueue(text, images: images, to: taskID, isSteer: status == .processing || status == .waiting)
-        deliver(prompt.id, to: taskID)
+    func sendPrompt(
+        _ text: String, images: [Data] = [], to taskID: String, id: UUID = UUID(),
+        preparing: PendingPrompt.Preparation? = nil, replacing replacedMessageID: String? = nil
+    ) -> PendingPrompt.ID {
+        let status = displayedTask(taskID)?.status
+        let prompt = conversations.enqueue(
+            text, images: images, to: taskID, id: id, preparing: preparing ?? .waiting, replacing: replacedMessageID,
+            isSteer: status?.isWorking == true)
+        sendReadyPrompts(in: taskID)
         return prompt.id
     }
 
-    /// Has a prompt wait for the agent's current turn to end, added to any
-    /// prompt already waiting. The task shows it waiting at once.
-    func queuePrompt(_ text: String, images: [Data] = [], to taskID: String) async throws {
-        let id = task(taskID)?.queuedPrompt?.id ?? UUID()
+    /// A prompt shown while it was prepared takes its final text and images,
+    /// and goes once the prompts before it have. One sent to a draft is found
+    /// in the task the host has created for it since.
+    func finishPreparing(_ id: PendingPrompt.ID, text: String, images: [Data], in taskID: String) {
+        let taskID = resolvedTaskID(taskID)
+        conversations.finishPreparing(id, text: text, images: images, in: taskID)
+        sendReadyPrompts(in: taskID)
+    }
+
+    /// Takes out a prompt that couldn't be prepared; those after it go on.
+    func cancelPreparing(_ id: PendingPrompt.ID, in taskID: String) {
+        let taskID = resolvedTaskID(taskID)
+        conversations.cancelPreparing(id, in: taskID)
+        sendReadyPrompts(in: taskID)
+    }
+
+    /// Sends again a prompt the host didn't take, after any sent since.
+    func retryPrompt(_ id: PendingPrompt.ID, in taskID: String) {
+        conversations.retry(id, in: taskID)
+        sendReadyPrompts(in: taskID)
+    }
+
+    private func sendReadyPrompts(in taskID: String) {
+        for id in conversations.startReady(in: taskID, status: displayedTask(taskID)?.status) {
+            deliver(id, to: taskID)
+        }
+    }
+
+    /// Shows a prompt waiting for the agent's turn to end at once, after any
+    /// already waiting, until `queuePrompt` has the host take it.
+    func showQueueing(
+        _ text: String, images: [Data], to taskID: String, preparing: PendingPrompt.Preparation = .waiting
+    ) -> PendingPrompt.ID {
+        let prompt = PendingPrompt(text: text, images: images, state: .preparing(preparing))
+        conversations.queueing[taskID, default: []].append(prompt)
+        return prompt.id
+    }
+
+    /// Has the host queue a prompt shown with `showQueueing`. It joins any
+    /// prompt already waiting; one that starts waiting keeps its ID.
+    func queuePrompt(_ id: PendingPrompt.ID, text: String, images: [Data], to taskID: String) async throws {
+        conversations.updateQueueing(id, in: taskID) {
+            $0.text = text
+            $0.images = images
+            $0.state = .sending
+        }
         _ = try await request(.prompt(taskID: taskID, text: text, images: images, queue: id))
+    }
+
+    /// The prompt waiting for the agent's turn to end, with what this device
+    /// is adding to it.
+    func waitingPrompt(of task: WireTask) -> WaitingPrompt? {
+        conversations.waitingPrompt(in: task.id, listed: task.queuedPrompt)
     }
 
     /// Has the host save files attached to a prompt, for its agent to read.

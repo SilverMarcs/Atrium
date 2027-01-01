@@ -16,6 +16,7 @@ struct SessionChatView: View {
   @State private var anchorSpace = TimelineAnchorSpace()
   @State private var turnFill = TurnFill()
   @State private var scrollPolicy = ConversationScrollPolicy()
+  @State private var playbackPositions = PlaybackPositions()
   @State private var flights = PromptFlights()
   @State private var links = ChatLinkOpener()
   /// Reset measured heights when the detail view switches conversations.
@@ -49,19 +50,21 @@ struct SessionChatView: View {
     let prompts = conversation.pendingPrompts[task.id] ?? []
     let turns = ConversationTurns(
       provider: task.provider, messages: conversation.displayMessages(for: task.id), pendingPrompts: prompts, status: task.status)
-    let rows = conversation.rows(for: task.id, turns: turns, queued: task.queuedPrompt)
+    let rows = conversation.rows(for: task.id, turns: turns, waiting: host.waitingPrompt(of: task))
     let footerStatus = conversation.footerStatus(for: task.id, status: item.progressStatus)
     let replyForks = task.actions.contains(.fork)
       ? ReplyForkPoint.points(in: rows.map(\.message), liveIDs: turns.liveIDs) : [:]
     // A queued prompt hasn't started a turn yet.
-    let queuedRowID = rows.last?.queuedPrompt == nil ? nil : rows.last?.id
-    let newestPromptID = rows.last { $0.message.role == .user && $0.queuedPrompt == nil }?.id
+    let queuedRowID = rows.last?.waitingPrompt == nil ? nil : rows.last?.id
+    // A prompt the host didn't take waits at the end without starting a turn.
+    let sentRows = rows.filter { $0.pendingPrompt?.failure == nil }
+    let newestPromptID = sentRows.last { $0.message.role == .user && $0.waitingPrompt == nil }?.id
     // A prompt sent from here starts the latest turn, held at the top of the
     // timeline. A host can give the held prompt a new ID, as Claude does once
     // it saves the turn; the prompt that starts the latest turn stays held instead.
     let anchorID = anchorSpace.anchorID.flatMap { id in
       rows.contains { $0.id == id } ? id
-        : rows.last { $0.message.role == .user && !$0.message.isSteer && $0.queuedPrompt == nil }?.id
+        : sentRows.last { $0.message.role == .user && !$0.message.isSteer && $0.waitingPrompt == nil }?.id
     }
     let turnStart = rows.firstIndex { $0.id == anchorID } ?? rows.endIndex
     ScrollViewReader { proxy in
@@ -91,7 +94,7 @@ struct SessionChatView: View {
                 outline: turns.outline(of: row.message),
                 isRewindable: row.pendingPrompt == nil && row.message.editTarget != nil,
                 pendingPrompt: row.pendingPrompt,
-                queuedPrompt: row.queuedPrompt,
+                waitingPrompt: row.waitingPrompt,
                 replyFork: replyForks[row.id]
               )
               .equatable()
@@ -145,7 +148,7 @@ struct SessionChatView: View {
                                     rows: rows.count, lastRow: rows.last?.id, stack: stackID))
       // Resolve media in replies against this task’s host for viewing, saving and dragging.
       .modifier(ReplyMediaActions())
-      .environment(\.chatMedia, ChatMedia(host: host, taskID: task.id, directory: task.path))
+      .environment(\.chatMedia, ChatMedia(host: host, taskID: task.id, directory: task.path, positions: playbackPositions))
       .environment(\.skillNames, skillNames)
       .onChange(of: skillNames, initial: true) { flights.skillNames = skillNames }
       .environment(\.promptActions, actions)
@@ -227,8 +230,8 @@ struct SessionChatView: View {
         of: TranscriptTracker(
           taskID: task.id,
           hasTranscript: transcript != nil,
-          count: rows.count,
-          lastID: rows.last?.id,
+          count: sentRows.count,
+          lastID: sentRows.last?.id,
           queuedRowID: queuedRowID
         ), initial: true
       ) { old, new in
@@ -236,7 +239,7 @@ struct SessionChatView: View {
         guard composer.messageEdit == nil else { return }
         // A draft's first prompt carries on in the task the host creates for it.
         if host.drafts[old.taskID]?.taskID == new.taskID, anchorSpace.anchorID == nil {
-          anchorSpace.anchorID = rows.last { $0.message.role == .user && $0.id.hasPrefix("pending-") }?.id
+          anchorSpace.anchorID = sentRows.last { $0.message.role == .user && $0.id.hasPrefix("pending-") }?.id
         }
         let continuesConversation = old.taskID == new.taskID || TaskDraft.isDraftID(old.taskID)
         let preservesTurn = continuesConversation && anchorSpace.anchorID.map {
@@ -360,7 +363,7 @@ struct SessionChatView: View {
     PromptActions(
       isEditEnabled: { [host, taskID = task.id] messageID in
         host.task(taskID)?.actions.contains(.editMessage) == true
-          && host.conversations.pendingPrompts[taskID]?.isEmpty != false
+          && host.conversations.pendingPrompts[taskID]?.inFlight.isEmpty != false
           && composer.canBeginEditing(messageID)
       },
       edit: { [host, taskID = task.id] message in
@@ -383,13 +386,15 @@ struct SessionChatView: View {
       sendQueuedNow: { [host, taskID = task.id] in
         guard let task = host.displayedTask(taskID) else { return }
         composer.sendQueuedPromptNow(of: HostTask(host: host, task: task))
-      }
+      },
+      retryPending: { [host, taskID = task.id] id in host.retryPrompt(id, in: taskID) },
+      editPending: { [host, taskID = task.id] id in host.conversations.giveBack(id, in: taskID) }
     )
   }
 
   /// The newest prompt's bubble Edit action, offered when its menu would offer it.
   private func latestPromptEdit(rows: [ConversationRow], actions: PromptActions) -> LatestPromptEdit? {
-    guard let row = rows.last(where: { $0.message.role == .user && $0.queuedPrompt == nil }),
+    guard let row = rows.last(where: { $0.message.role == .user && $0.waitingPrompt == nil && $0.pendingPrompt?.failure == nil }),
           row.pendingPrompt == nil, row.message.editTarget != nil,
           actions.isEditEnabled(row.id) else { return nil }
     return LatestPromptEdit(messageID: row.id) { [message = row.message] in actions.edit(message) }
