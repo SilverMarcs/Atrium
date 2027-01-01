@@ -1,7 +1,8 @@
+import SwiftDictationUI
 import SwiftUI
 
 /// Explains a failed recording. On the Mac a recording is tied to the
-/// visible task; on iOS it carries on when its chat closes or the app leaves
+/// visible task, unless a sent prompt waits for it; on iOS it carries on when its chat closes or the app leaves
 /// the screen, and finishes when the chat is opened again.
 struct ComposerDictationLifecycle: ViewModifier {
     let composer: TaskComposer
@@ -20,44 +21,22 @@ struct ComposerDictationLifecycle: ViewModifier {
             }
             #if os(macOS)
             .onChange(of: scenePhase) {
-                if scenePhase == .background { composer.dictation.cancel(keepingAudio: true) }
+                if scenePhase == .background { stopUnsentRecording() }
             }
-            .onDisappear { composer.dictation.cancel(keepingAudio: true) }
+            .onDisappear { stopUnsentRecording() }
             #endif
             .dictationErrorAlert(composer.dictation) { composer.toggleDictation(using: settings) }
     }
-}
 
-/// Explains a failed recording, and offers to try a kept one again.
-struct DictationErrorAlert: ViewModifier {
-    let dictation: ComposerDictation
-    let retry: () -> Void
-
-    func body(content: Content) -> some View {
-        content
-            .alert(dictation.canRetry ? "Couldn’t Transcribe" : "Couldn’t Dictate", isPresented: Binding(
-                get: { dictation.error != nil },
-                set: { if !$0 { dictation.error = nil } }
-            )) {
-                if dictation.canRetry {
-                    Button("Retry", action: retry)
-                    Button("Cancel", role: .cancel) {}
-                } else {
-                    Button("OK") {}
-                }
-            } message: {
-                if !dictation.canRetry, let error = dictation.error {
-                    Text(error)
-                }
-            }
+    #if os(macOS)
+    private func stopUnsentRecording() {
+        guard !composer.isSubmittingDictation else { return }
+        composer.dictation.cancel(keepingAudio: true)
     }
+    #endif
 }
 
 extension View {
-    func dictationErrorAlert(_ dictation: ComposerDictation, retry: @escaping () -> Void) -> some View {
-        modifier(DictationErrorAlert(dictation: dictation, retry: retry))
-    }
-
     func composerDictationLifecycle(_ composer: TaskComposer) -> some View {
         modifier(ComposerDictationLifecycle(composer: composer))
     }

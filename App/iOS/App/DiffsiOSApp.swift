@@ -1,3 +1,5 @@
+import SwiftDictation
+import SwiftMediaViewer
 import SwiftUI
 import UserNotifications
 
@@ -7,6 +9,11 @@ struct DiffsiOSApp: App {
     @Environment(\.scenePhase) private var scenePhase
 
     private var hosts: HostDirectory { appDelegate.hosts }
+
+    init() {
+        // Stops chat media so dictation can take the audio session.
+        DictationMicrophone.shared.willRecord = { SMVPlayback.stop() }
+    }
 
     var body: some Scene {
         WindowGroup {

@@ -15,6 +15,11 @@ struct NewChatPicker: View {
         }
     }
 
+    private var addFolder: ((URL) -> Void)? {
+        guard host.isLocal else { return nil }
+        return { url in Task { await hosts.openNewChat(inFolder: url, on: host) } }
+    }
+
     private var pickers: some View {
         VStack(alignment: .leading, spacing: 0) {
             if host.availableProviders.isEmpty {
@@ -23,9 +28,9 @@ struct NewChatPicker: View {
                     .padding(.bottom)
             }
             if hosts.hosts.count > 1 || !host.isLocal {
-                NewChatHostPicker(hosts: hosts, host: host)
+                NewChatHostPicker(hosts: hosts.hosts, host: host) { hosts.openNewChat(in: $0) }
             }
-            NewChatProjectPicker(hosts: hosts, host: host, draft: draft)
+            NewChatProjectPicker(host: host, draft: draft, addFolder: addFolder) { hosts.openNewChat(in: $0) }
             NewChatCheckoutPicker(host: host, draft: draft)
             NewChatAgentPicker(host: host, draft: draft)
         }

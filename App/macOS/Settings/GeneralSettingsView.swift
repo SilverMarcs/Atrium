@@ -1,4 +1,5 @@
 import AppKit
+import SwiftDictationUI
 import SwiftUI
 
 struct GeneralSettingsView: View {
@@ -36,7 +37,7 @@ struct GeneralSettingsView: View {
                 DiffLayoutPicker()
             }
 
-            DictationSettingsSection()
+            DictationSettingsSection(usage: "Enables dictation in the composer")
         }
         .formStyle(.grouped)
         .navigationTitle("General")

@@ -1,57 +1,54 @@
 import Foundation
 import Security
+import SwiftDictation
 
-@MainActor
-@Observable
-final class DictationSettings {
-    private(set) var apiKey = ""
-    var error: String?
-    var isEnabled: Bool { !apiKey.isEmpty }
-    /// A key saved before the stored one finished loading is newer.
-    @ObservationIgnored private var hasSaved = false
+extension DictationSettings {
+    /// Dictation settings with the key kept where Diffs has always kept it.
+    static func diffs() -> DictationSettings {
+        DictationSettings(keyStore: DiffsDictationKeyStore())
+    }
+}
 
-    private nonisolated static let item = KeychainItem(
-        service: KeychainItem.service("dictation"),
-        account: "openai-api-key",
-        accessibility: kSecAttrAccessibleWhenUnlockedThisDeviceOnly as String
-    )
+/// Release builds keep each key in the data protection keychain through
+/// `KeychainItem`, which also moves a Mac key from the login keychain.
+/// Development builds keep it in their own defaults, away from the Keychain.
+nonisolated struct DiffsDictationKeyStore: DictationKeyStore {
+    #if DEBUG
+    private static let debugKey = "debug.dictationAPIKey"
 
-    /// Reads the key in the background, so launch never waits on the keychain.
-    init() {
-        #if DEBUG
-        apiKey = UserDefaults.standard.string(forKey: Self.debugKey) ?? ""
-        #else
-        Task { [weak self] in
-            let key = await Self.loadKey()
-            if let self, !self.hasSaved { self.apiKey = key }
-        }
-        #endif
+    private func debugKey(for provider: TranscriptionProvider) -> String {
+        provider == .openAI ? Self.debugKey : "\(Self.debugKey).\(provider.rawValue)"
+    }
+
+    func key(for provider: TranscriptionProvider) async -> String {
+        UserDefaults.standard.string(forKey: debugKey(for: provider)) ?? ""
+    }
+
+    func setKey(_ key: String, for provider: TranscriptionProvider) async throws {
+        UserDefaults.standard.set(key.isEmpty ? nil : key, forKey: debugKey(for: provider))
+    }
+    #else
+    private func item(for provider: TranscriptionProvider) -> KeychainItem {
+        KeychainItem(
+            service: KeychainItem.service("dictation"),
+            account: KeychainDictationKeyStore.account(for: provider),
+            accessibility: kSecAttrAccessibleWhenUnlockedThisDeviceOnly as String
+        )
     }
 
     @concurrent
-    private nonisolated static func loadKey() async -> String {
-        guard case .found(let data) = item.read() else { return "" }
+    func key(for provider: TranscriptionProvider) async -> String {
+        guard case .found(let data) = item(for: provider).read() else { return "" }
         return String(decoding: data, as: UTF8.self)
     }
 
-    #if DEBUG
-    /// Development builds keep the key in their own defaults, away from the Keychain.
-    private static let debugKey = "debug.dictationAPIKey"
-    #endif
-
-    func save(_ value: String) {
-        let key = value.trimmingCharacters(in: .whitespacesAndNewlines)
-        #if DEBUG
-        UserDefaults.standard.set(key.isEmpty ? nil : key, forKey: Self.debugKey)
-        #else
-        hasSaved = true
-        let status = key.isEmpty ? Self.item.delete() : Self.item.save(Data(key.utf8))
+    @concurrent
+    func setKey(_ key: String, for provider: TranscriptionProvider) async throws {
+        let item = item(for: provider)
+        let status = key.isEmpty ? item.delete() : item.save(Data(key.utf8))
         guard status == errSecSuccess else {
-            error = "Couldn’t save the API key in Keychain (\(status))."
-            return
+            throw DictationError("Couldn’t save the API key in Keychain (\(status)).")
         }
-        #endif
-        apiKey = key
-        error = nil
     }
+    #endif
 }

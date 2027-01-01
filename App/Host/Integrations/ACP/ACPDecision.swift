@@ -2,12 +2,14 @@ import Foundation
 
 /// What the agent asks Diffs to decide: a tool's permission
 /// (`session/request_permission`) or the answers to its questions
-/// (`elicitation/create`), and how each answer goes back.
-nonisolated enum AntigravityDecision {
+/// (`elicitation/create`, or Grok's `_x.ai/ask_user_question`), and how each answer goes back.
+nonisolated enum ACPDecision {
     case permission(options: [[String: Any]])
     /// Each question's property in the form, with the values its options stand
     /// for, and the property for an answer of the user's own, when the form has one.
     case questions([Question])
+    /// Grok's questions by their IDs, answered by each question's text with the labels chosen.
+    case askUser(texts: [String: String])
 
     struct Question {
         let property: String
@@ -17,12 +19,12 @@ nonisolated enum AntigravityDecision {
     }
 
     /// The decision a request asks for, with how Diffs shows it, or nil for a request Diffs doesn't take.
-    static func decision(for method: String, params: [String: Any], id: String, taskID: String)
-        -> (decision: AntigravityDecision, interaction: AgentInteraction)? {
+    static func decision(for method: String, params: [String: Any], id: String, taskID: String, agent: String)
+        -> (decision: ACPDecision, interaction: AgentInteraction)? {
         switch method {
         case "session/request_permission":
             let call = params["toolCall"] as? [String: Any] ?? [:]
-            let interaction = AgentInteraction(id: id, taskID: taskID, title: "Allow Antigravity to continue?", detail: detail(of: call))
+            let interaction = AgentInteraction(id: id, taskID: taskID, title: "Allow \(agent) to continue?", detail: detail(of: call, agent: agent))
             return (.permission(options: params["options"] as? [[String: Any]] ?? []), interaction)
         case "elicitation/create":
             let schema = params["requestedSchema"] as? [String: Any] ?? [:]
@@ -46,9 +48,30 @@ nonisolated enum AntigravityDecision {
                 ))
             }
             guard !shown.isEmpty else { return nil }
-            let interaction = AgentInteraction(id: id, taskID: taskID, title: "Antigravity needs your input",
+            let interaction = AgentInteraction(id: id, taskID: taskID, title: "\(agent) needs your input",
                                                detail: params["message"] as? String ?? "", questions: shown)
             return (.questions(questions), interaction)
+        case "_x.ai/ask_user_question":
+            var texts: [String: String] = [:]
+            var shown: [AgentQuestion] = []
+            for question in params["questions"] as? [[String: Any]] ?? [] {
+                guard let text = question["question"] as? String, !text.isEmpty else { continue }
+                let key = question["id"] as? String ?? text
+                let options = question["options"] as? [[String: Any]] ?? []
+                var descriptions: [String: String] = [:]
+                for option in options {
+                    if let label = option["label"] as? String, let description = option["description"] as? String, !description.isEmpty {
+                        descriptions[label] = description
+                    }
+                }
+                texts[key] = text
+                shown.append(AgentQuestion(
+                    id: key, title: text, options: options.compactMap { $0["label"] as? String },
+                    allowsMultiple: question["multiSelect"] as? Bool ?? false, optionDescriptions: descriptions, note: nil))
+            }
+            guard !shown.isEmpty else { return nil }
+            let interaction = AgentInteraction(id: id, taskID: taskID, title: "\(agent) needs your input", detail: "", questions: shown)
+            return (.askUser(texts: texts), interaction)
         default:
             return nil
         }
@@ -93,6 +116,14 @@ nonisolated enum AntigravityDecision {
                 }
             }
             return ["action": "accept", "content": content]
+        case .askUser(let texts):
+            guard decision.allowed else { return ["outcome": "cancelled"] }
+            var answers: [String: String] = [:]
+            for (id, text) in texts {
+                let chosen = (decision.answers[id] ?? []).filter { !$0.isEmpty }
+                if !chosen.isEmpty { answers[text] = chosen.joined(separator: ", ") }
+            }
+            return ["outcome": "accepted", "answers": answers]
         }
     }
 
@@ -141,6 +172,7 @@ nonisolated enum AntigravityDecision {
         switch self {
         case .permission: ["outcome": ["outcome": "cancelled"]]
         case .questions: ["action": "cancel"]
+        case .askUser: ["outcome": "cancelled"]
         }
     }
 
@@ -152,11 +184,11 @@ nonisolated enum AntigravityDecision {
     }
 
     /// What the tool would do: its command, or the files it changes.
-    private static func detail(of call: [String: Any]) -> String {
+    private static func detail(of call: [String: Any], agent: String) -> String {
         var parts: [String] = []
         if let title = call["title"] as? String, !title.isEmpty { parts.append(title) }
         let input = call["rawInput"] as? [String: Any] ?? [:]
-        if let command = input["CommandLine"] as? String, !command.isEmpty, command != call["title"] as? String {
+        if let command = (input["CommandLine"] ?? input["command"]) as? String, !command.isEmpty, command != call["title"] as? String {
             parts.append(command)
         }
         for content in call["content"] as? [[String: Any]] ?? [] where content["type"] as? String == "diff" {
@@ -165,7 +197,7 @@ nonisolated enum AntigravityDecision {
             if text.utf8.count > 8_000 { text = String(text.prefix(8_000)) + "\n…" }
             parts.append(text.isEmpty ? path : "\(path)\n\n\(text)")
         }
-        if parts.isEmpty { parts.append("Antigravity wants to run a tool.") }
+        if parts.isEmpty { parts.append("\(agent) wants to run a tool.") }
         return parts.joined(separator: "\n\n")
     }
 }

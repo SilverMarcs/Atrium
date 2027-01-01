@@ -1,3 +1,4 @@
+import SwiftMediaViewer
 import SwiftUI
 
 /// Progress notes fold into the elapsed time above the answer.
@@ -35,45 +36,48 @@ struct AssistantMessageView: View {
         // including the first layout before onChange. Copy still uses the answer.
         let inline = !isStreaming && (isReading || keepNotesInline) ? foldedWhileLive : nil
         let sections = reply.displaySections(blocks: blocks, outline: outline, keeping: inline)
-        VStack(alignment: .leading, spacing: 10) {
-            ReplyProgressHeader(timing: outline.timing, noteCount: reply.steps.count) {
-                showsSteps = true
-            }
-            ForEach(sections) { section in
-                ReplyDivider(blocks: section.opening)
-                ForEach(section.content) { block in
-                    VStack(alignment: .leading, spacing: 0) {
-                        if inline == nil, let notes = foldingNotes(reply.stepsAbove[block.id]) {
-                            MarkdownText(text: notes)
-                                .padding(.bottom, 10)
-                                .accessibilityHidden(true)
-                                .transition(FoldUp())
-                        }
-                        Group {
-                            if let page = block.page {
-                                ChatPageView(page: page)
-                            } else if let text = block.text {
-                                let live = isStreaming && section.id == sections.last?.id && block.id == section.content.last?.id
-                                MarkdownText(text: live ? LiveReplyMarkdown.display(text) : text,
-                                             reply: .init(sections: sections, blockID: block.id))
-                                    .fadeReplyAppends(isLive: live)
-                            }
-                        }
-                        // Moves with the fold, though Markdown animates nothing itself.
-                        .geometryGroup()
-                    }
-                    // The live text gives way to the notes and answer it held, in place.
-                    .transition(.identity)
+        // Its photos and videos page together, even across pages and dividers.
+        SMVGallery {
+            VStack(alignment: .leading, spacing: 10) {
+                ReplyProgressHeader(timing: outline.timing, noteCount: reply.steps.count) {
+                    showsSteps = true
                 }
-            }
-            if !isStreaming, reply.text != nil || fork != nil {
-                #if os(macOS)
-                ReplyActions(text: reply.text, fork: fork, hover: hover)
-                #else
-                ReplyActions(text: reply.text, fork: fork)
-                    // Once the activity that was there has faded.
-                    .transition(.opacity.animation(.easeOut(duration: 0.25).delay(0.2)))
-                #endif
+                ForEach(sections) { section in
+                    ReplyDivider(blocks: section.opening)
+                    ForEach(section.content) { block in
+                        VStack(alignment: .leading, spacing: 0) {
+                            if inline == nil, let notes = foldingNotes(reply.stepsAbove[block.id]) {
+                                // On its way out, so it isn't part of the reply's gallery.
+                                SMVGallery { MarkdownText(text: notes) }
+                                    .padding(.bottom, 10)
+                                    .accessibilityHidden(true)
+                                    .transition(FoldUp())
+                            }
+                            Group {
+                                if let page = block.page {
+                                    ChatPageView(page: page)
+                                } else if let text = block.text {
+                                    let live = isStreaming && section.id == sections.last?.id && block.id == section.content.last?.id
+                                    MarkdownText(text: live ? LiveReplyMarkdown.display(text) : text)
+                                        .fadeReplyAppends(isLive: live)
+                                }
+                            }
+                            // Moves with the fold, though Markdown animates nothing itself.
+                            .geometryGroup()
+                        }
+                        // The live text gives way to the notes and answer it held, in place.
+                        .transition(.identity)
+                    }
+                }
+                if !isStreaming, reply.text != nil || fork != nil {
+                    #if os(macOS)
+                    ReplyActions(text: reply.text, fork: fork, hover: hover)
+                    #else
+                    ReplyActions(text: reply.text, fork: fork)
+                        // Once the activity that was there has faded.
+                        .transition(.opacity.animation(.easeOut(duration: 0.25).delay(0.2)))
+                    #endif
+                }
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)

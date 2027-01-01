@@ -6,6 +6,7 @@ extension AgentProvider {
         switch self {
         case .codex, .claude: rawValue
         case .antigravity: "agy"
+        case .grok: "grok"
         }
     }
 }
@@ -61,6 +62,12 @@ struct AgentCLIInstallation {
             // The manifest `agy update` reads.
             address = "https://antigravity-cli-auto-updater-974169037036.us-central1.run.app/manifests/\(platform).json"
             keys = ["version"]
+        case .grok:
+            package = nil
+            supported = []
+            // The feed the installer and `grok update` read.
+            address = "https://x.ai/cli/unified/latest"
+            keys = []
         }
         if let index = components.firstIndex(where: { $0 == "Caskroom" || $0 == "Cellar" }), components.indices.contains(index + 1) {
             let token = components[index + 1]

@@ -155,7 +155,8 @@ final class AgentLoad {
         static func isProvider(_ pid: pid_t) -> Bool {
             var name = [CChar](repeating: 0, count: 64)
             guard pid > 1, proc_name(pid, &name, UInt32(name.count)) > 0 else { return false }
-            return ["codex", "claude", "agy", "antigravity"].contains(String(cString: name))
+            // `agent-host` is Grok's.
+            return ["codex", "claude", "agy", "antigravity", "grok", "agent-host"].contains(String(cString: name))
         }
 
         static func children(of pid: pid_t) -> [proc_taskallinfo] {

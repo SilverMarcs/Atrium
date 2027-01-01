@@ -1,4 +1,5 @@
 import Foundation
+import SwiftMediaViewer
 import SwiftUI
 
 /// A conversation's task on its host, which the pages and images its agent
@@ -20,11 +21,6 @@ nonisolated struct ChatMedia: Equatable, Sendable {
         await host.image(taskID: taskID, path: path, maxPixelSize: maxPixelSize, pageKey: pageKey, size: sizes[path])
     }
 
-    /// Part of an original media file on the host, for playback or saving.
-    func mediaRange(path: String, offset: Int64, length: Int) async throws -> MediaRange {
-        try await host.mediaRange(taskID: taskID, path: path, offset: offset, length: length)
-    }
-
     /// An image on the host as a URL, for views that load images by URL.
     @MainActor func url(of image: HostImageURL.Image) -> URL? {
         HostImageURL(hostID: host.id, taskID: taskID, image: image).url
@@ -41,7 +37,30 @@ extension MediaSource {
     @MainActor func url(in media: ChatMedia?) -> URL? {
         switch self {
         case .web(let url): url
-        case .host(let path): media?.url(of: .file(path: path))
+        case .host(let path): media?.url(of: .file(path: path, size: media?.sizes[path]))
+        }
+    }
+
+    /// What a reply shows for the image an agent wrote: a photo, or a video or
+    /// recording that plays. Nil for one that can't load.
+    @MainActor func media(titled title: String, size: CGSize?, in media: ChatMedia?) -> SMVMedia? {
+        guard let url = url(in: media) else { return nil }
+        let kind: SMVMedia.Kind = switch playback {
+        case .video: .video
+        case .audio: .audio
+        case nil: .image
+        }
+        // The host draws a frame of its own videos. One on the web is read here.
+        let hasPoster = if case .host = self { kind == .video } else { false }
+        let size = if let size { Optional(size) } else if case .host(let path) = self { media?.sizes[path] } else { CGSize?.none }
+        return SMVMedia(url, kind: kind, title: title, pixelSize: size, posterURL: hasPoster ? url : nil)
+    }
+
+    /// The file's name, as its player titles it.
+    nonisolated var fileName: String {
+        switch self {
+        case .web(let url): url.lastPathComponent.removingPercentEncoding ?? url.lastPathComponent
+        case .host(let path): URL(filePath: path).lastPathComponent
         }
     }
 

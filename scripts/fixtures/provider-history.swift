@@ -27,11 +27,11 @@ final class AgentIntegrationStore {
                      preview: ((HistoryPage) -> Void)? = nil) async throws -> HistoryPage {
         reads += 1
         let end: Int
-        if case .antigravity(let offset) = before { end = offset } else { end = latest }
+        if case .acp(let offset) = before { end = offset } else { end = latest }
         let rows = (end - 20..<end).map {
             TranscriptMessage(id: String($0), role: $0.isMultiple(of: 2) ? .user : .assistant, blocks: [.text("Test", id: "b")])
         }
-        return HistoryPage(messages: rows, before: end == 20 ? nil : .antigravity(end - 20))
+        return HistoryPage(messages: rows, before: end == 20 ? nil : .acp(end - 20))
     }
 }
 
@@ -224,7 +224,7 @@ enum ProviderHistoryTests {
     }
 
     static func antigravity() throws {
-        var live = AntigravityConversation(sessionID: "live")
+        var live = ACPConversation(sessionID: "live")
         let start = Date(timeIntervalSince1970: 1_700_000_000)
         live.send("Review", images: [], isSteer: false, startedAt: start)
         for (id, name, kind, activity) in [("a", "search_web", "search", ToolActivity.web),
@@ -241,7 +241,7 @@ enum ProviderHistoryTests {
         let resumed = try live.page(before: nil, excluding: 0)
         precondition(resumed.messages.first?.turnStartedAt == nil && resumed.messages.last?.turnEndedAt == nil)
 
-        var conversation = AntigravityConversation(sessionID: "session")
+        var conversation = ACPConversation(sessionID: "session")
         for n in 1...213 {
             conversation.send("Prompt \(n)", images: [], isSteer: false)
             let updated = conversation.apply(["sessionUpdate": "agent_message_chunk", "content": ["type": "text", "text": "Reply"]])
@@ -250,10 +250,10 @@ enum ProviderHistoryTests {
         let first = HostStorage.directory.appending(path: "available.jpg")
         let missing = HostStorage.directory.appending(path: "expired.jpg")
         try Data([1]).write(to: first)
-        let requested = try AntigravityConversation.readImages([first, missing], only: 0)
+        let requested = try ACPConversation.readImages([first, missing], only: 0)
         precondition(requested == [Data([1])])
         do {
-            _ = try AntigravityConversation.readImages([first, missing], only: nil)
+            _ = try ACPConversation.readImages([first, missing], only: nil)
             fatalError("Returned incomplete originals for an edit")
         } catch is CocoaError {}
         conversation.restoreMediaCounts([2])
@@ -263,7 +263,7 @@ enum ProviderHistoryTests {
             let page = try conversation.page(before: end, excluding: 0)
             precondition(page.messages.count <= 40)
             rows.insert(contentsOf: page.messages, at: 0)
-            if case .antigravity(let next) = page.before { end = next } else { end = nil }
+            if case .acp(let next) = page.before { end = next } else { end = nil }
         } while end != nil
         precondition(Set(rows.map(\.id)).count == 426 && rows.first?.imageCount == 2)
         precondition(rows.filter { $0.role == .user }.map(\.text) == (1...213).map { "Prompt \($0)" })

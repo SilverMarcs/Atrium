@@ -1,20 +1,20 @@
 nonisolated extension ToolActivity {
-    /// A tool by its name: Claude's, Codex's item types and Antigravity's,
+    /// A tool by its name: Claude's, Codex's item types, Antigravity's and Grok's,
     /// or an MCP tool's, as `mcp__server__tool` or `server/tool`.
     init(tool: String?, otherwise: Self = .tool) {
         switch tool {
         case "Read", "view_file", "read_file", "LS", "list_dir", "NotebookRead", "Skill": self = .read
         case "fileChange", "Edit", "MultiEdit", "Write", "NotebookEdit", "edit_file", "write_file",
-             "replace_file_content", "multi_replace_file_content", "write_to_file": self = .edit
-        case "Grep", "Glob", "grep_search", "find_by_name", "ToolSearch": self = .search
-        case "webSearch", "WebSearch", "search_web": self = .web
-        case "WebFetch", "read_url_content", "browser_subagent": self = .browse
+             "replace_file_content", "multi_replace_file_content", "write_to_file", "write", "search_replace", "delete": self = .edit
+        case "Grep", "Glob", "grep_search", "find_by_name", "ToolSearch", "grep", "glob", "search_tool": self = .search
+        case "webSearch", "WebSearch", "search_web", "web_search": self = .web
+        case "WebFetch", "read_url_content", "browser_subagent", "web_fetch": self = .browse
         case "imageView", "view_image": self = .image
-        case "subAgentActivity", "collabAgentToolCall", "Agent", "Task", "SendMessage": self = .agent
-        case "commandExecution", "Bash", "BashOutput", "run_command": self = .command
-        case "Monitor", "TaskOutput", "ScheduleWakeup", "command_status": self = .wait
+        case "subAgentActivity", "collabAgentToolCall", "Agent", "Task", "SendMessage", "spawn_subagent", "send_subagent_message": self = .agent
+        case "commandExecution", "Bash", "BashOutput", "run_command", "run_terminal_command": self = .command
+        case "Monitor", "TaskOutput", "ScheduleWakeup", "command_status", "get_command_or_subagent_output", "wait_commands_or_subagents": self = .wait
         case "plan", "TodoWrite", "TaskCreate", "TaskUpdate", "TaskList", "TaskGet", "EnterPlanMode", "ExitPlanMode",
-             "update_plan", "task_boundary": self = .plan
+             "update_plan", "task_boundary", "todo_write", "enter_plan_mode", "exit_plan_mode": self = .plan
         case "EnterWorktree", "ExitWorktree": self = .git
         case let tool?:
             self = Self.mcpTool(tool).flatMap { Self(server: $0.server, tool: $0.tool) } ?? otherwise

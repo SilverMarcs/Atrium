@@ -1,3 +1,4 @@
+import SwiftDictation
 import SwiftUI
 
 /// The composer bar's editor: a `UITextView` that shows the draft's first
@@ -16,7 +17,6 @@ struct ComposerTextView: UIViewRepresentable {
     let placeholder: String
     /// Whether the editor wraps and scrolls the draft.
     let isExpanded: Bool
-    let isEditable: Bool
     let pasteDelegate: ComposerPasteDelegate
     /// The skills to tint where the draft names them.
     let skillNames: Set<String>
@@ -48,7 +48,6 @@ struct ComposerTextView: UIViewRepresentable {
         editor.onSkillReturn = onSkillReturn
         editor.onAddToScratchpad = context.environment.addToScratchpad
         editor.placeholder = placeholder
-        editor.isEditable = isEditable
         editor.isExpanded = isExpanded
         // Leave text being composed with marked text alone; replacing it
         // would end the composition.
@@ -147,7 +146,7 @@ final class ComposerEditor: UITextView, ComposerTextInserting {
 
     func insertDictation(_ transcript: String, in draft: String) -> String? {
         guard text == draft, markedTextRange == nil, isEditable else { return nil }
-        let insertion = ComposerDictationInsertion(transcript: transcript, draft: draft, selection: selectedRange)
+        let insertion = DictationInsertion(transcript: transcript, draft: draft, selection: selectedRange)
         insert(insertion.text, over: insertion.range)
         return text
     }
