@@ -6,6 +6,21 @@
         <description>Diffs Host updates</description>
         <language>en</language>
         <item>
+            <title>Version 2.0.3</title>
+            <pubDate>Fri, 01 Jan 2027 07:55:28 +0000</pubDate>
+            <sparkle:version>2007</sparkle:version>
+            <sparkle:shortVersionString>2.0.3</sparkle:shortVersionString>
+            <sparkle:minimumSystemVersion>26.0</sparkle:minimumSystemVersion>
+            <description><![CDATA[<ul>
+<li>Let fullscreen photos fill the screen</li>
+</ul>]]></description>
+            <enclosure
+                url="https://github.com/SilverMarcs/Diffs/releases/download/v2.0.3/DiffsHost.dmg"
+                length="9716630"
+                type="application/x-apple-diskimage"
+                sparkle:edSignature="KM2LVRorIlfrsSL4QrZhHhguu6YJRqFDNnDeWIT00TUz6uF1Ftm+MI2YaaHZDsDkJaFLDarCgMs2EFEpAatMCQ==" />
+        </item>
+        <item>
             <title>Version 2.0.2</title>
             <pubDate>Thu, 31 Dec 2026 13:09:33 +0000</pubDate>
             <sparkle:version>2006</sparkle:version>
@@ -167,6 +182,6 @@
     </channel>
 </rss>
 <!-- sparkle-signatures:
-edSignature: xRopUo4F8tDymY7kgk5wB6DAIP8cMER+jUgOVy1DBvXM8a6Bo2A48dBsQadSf7ypA2kphe/tvraC1JnTUJZ3DA==
-length: 9788
+edSignature: 0ZtU7hbewPLsfb1VBdh1vPxcG5qf54tklokr/cYw2wGk43P+Alx9YmN8gC9UtW7oLYwDUhXx+fXkEM6HHg34AQ==
+length: 10574
 -->
