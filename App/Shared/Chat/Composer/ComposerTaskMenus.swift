@@ -2,7 +2,7 @@ import SwiftUI
 
 /// The task's model menu in the composer's row, before dictation, after a
 /// ring showing context usage once its provider has said. Compact, in the
-/// Mac's inline field, it's only the effort gauge, without the ring.
+/// Mac's and iPad's inline field, it's only the effort gauge, without the ring.
 struct ComposerModelMenu: View {
     let item: HostTask
     var isCompact = false
@@ -13,12 +13,25 @@ struct ComposerModelMenu: View {
         ComposerBarLayout.menuControlSize + (item.task.contextUsage == nil ? 0 : ComposerContextRing.addedWidth)
     }
 
+    /// On iPad the ring keeps its place before the compact menu, hidden, so
+    /// it never crosses the menu as the composer expands.
+    private var laysOutRing: Bool {
+        #if os(iOS)
+        true
+        #else
+        !isCompact
+        #endif
+    }
+
     var body: some View {
         let models = item.host.models(for: item.task.provider)
         HStack(spacing: ComposerContextRing.spacing) {
-            if !isCompact, let usage = item.task.contextUsage {
+            if laysOutRing, let usage = item.task.contextUsage {
                 ComposerContextRing(usage: usage)
                     #if os(iOS)
+                    .opacity(isCompact ? 0 : 1)
+                    .allowsHitTesting(!isCompact)
+                    .accessibilityHidden(isCompact)
                     // The model menu's label caps its symbol at this size.
                     .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
                     #endif
@@ -31,6 +44,11 @@ struct ComposerModelMenu: View {
             .disabled(models.isEmpty)
             .composerRowMenuStyle()
         }
+        #if os(iOS)
+        // The ring, drawn only once it shows, joins the composer where it is
+        // as the keyboard moves it, not where it will end up.
+        .geometryGroup()
+        #endif
     }
 }
 
