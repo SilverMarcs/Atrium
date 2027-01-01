@@ -6,6 +6,21 @@
         <description>Diffs updates</description>
         <language>en</language>
         <item>
+            <title>Version 2.0.3</title>
+            <pubDate>Fri, 01 Jan 2027 07:51:57 +0000</pubDate>
+            <sparkle:version>2007</sparkle:version>
+            <sparkle:shortVersionString>2.0.3</sparkle:shortVersionString>
+            <sparkle:minimumSystemVersion>26.0</sparkle:minimumSystemVersion>
+            <description><![CDATA[<ul>
+<li>Let fullscreen photos fill the screen</li>
+</ul>]]></description>
+            <enclosure
+                url="https://github.com/SilverMarcs/Diffs/releases/download/v2.0.3/Diffs.dmg"
+                length="19535809"
+                type="application/x-apple-diskimage"
+                sparkle:edSignature="uqoiMS5CdM+gpSxIuSj3I1aMTOb70VYRS7WzxGxQ0AC/ox4S/KAIK3EFxWLbSn6gAn6VG0A4W4haZRw18ZxnAw==" />
+        </item>
+        <item>
             <title>Version 2.0.2</title>
             <pubDate>Thu, 31 Dec 2026 13:02:46 +0000</pubDate>
             <sparkle:version>2006</sparkle:version>
@@ -2190,6 +2205,6 @@
     </channel>
 </rss>
 <!-- sparkle-signatures:
-edSignature: Bve82VUyHDMF+16o2JwlrDw+vD0Hj/aksLRnvqSb+3YRin5eaMHtfQ7OfwtsH/EfRivXh440QnV34vyiyST9BA==
-length: 125527
+edSignature: Y8dEi3paoMxMNk+ukY1fYd6DvUAWHpg4YPkMDPchBBLoEwUvYqA78RjJhzugMxu56GIAJ4EfBYEFAzPtPeRECA==
+length: 126310
 -->
