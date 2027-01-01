@@ -7,7 +7,7 @@ struct ProviderIcon: View {
 
     var body: some View {
         Image(provider.symbolName)
-            .foregroundStyle(isLive ? provider.color : .secondary)
+            .foregroundStyle(isLive ? provider.iconColor : .secondary)
             .accessibilityLabel(provider.name)
     }
 }
