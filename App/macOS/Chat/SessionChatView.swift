@@ -1,4 +1,5 @@
 import SwiftMarkdownView
+import SwiftMediaViewer
 import SwiftUI
 
 /// A task's conversation on its host, with a composer that sends to its agent.
@@ -16,7 +17,7 @@ struct SessionChatView: View {
   @State private var anchorSpace = TimelineAnchorSpace()
   @State private var turnFill = TurnFill()
   @State private var scrollPolicy = ConversationScrollPolicy()
-  @State private var playbackPositions = PlaybackPositions()
+  @State private var playbackPositions = SMVPlaybackPositions()
   @State private var flights = PromptFlights()
   @State private var links = ChatLinkOpener()
   /// Reset measured heights when the detail view switches conversations.
@@ -148,7 +149,8 @@ struct SessionChatView: View {
                                     rows: rows.count, lastRow: rows.last?.id, stack: stackID))
       // Resolve media in replies against this task’s host for viewing, saving and dragging.
       .modifier(ReplyMediaActions())
-      .environment(\.chatMedia, ChatMedia(host: host, taskID: task.id, directory: task.path, positions: playbackPositions))
+      .environment(\.chatMedia, ChatMedia(host: host, taskID: task.id, directory: task.path))
+      .smvPlaybackPositions(playbackPositions)
       .environment(\.skillNames, skillNames)
       .onChange(of: skillNames, initial: true) { flights.skillNames = skillNames }
       .environment(\.promptActions, actions)

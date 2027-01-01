@@ -177,7 +177,6 @@
 				Chat/Composer/ComposerFileThumbnail.swift,
 				Chat/Composer/ComposerImage.swift,
 				Chat/Composer/ComposerPasteError.swift,
-				Chat/Media/MediaBuffer.swift,
 				Chat/NewChatAgentPicker.swift,
 				Chat/NewChatCheckoutPicker.swift,
 				Chat/NewChatHostPicker.swift,

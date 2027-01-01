@@ -64,13 +64,20 @@ final class HostDirectory {
         SMVImageSources.register(scheme: HostImageURL.scheme) { [weak self] url, maxPixelSize in
             guard let image = HostImageURL(url), let host = await self?.host(image.hostID) else { throw URLError(.fileDoesNotExist) }
             let data = switch image.image {
-            case .file(let path):
-                await host.image(taskID: image.taskID, path: path, maxPixelSize: maxPixelSize)
+            case .file(let path, let size):
+                await host.image(taskID: image.taskID, path: path, maxPixelSize: maxPixelSize, size: size)
             case .prompt(let messageID, let index):
                 await host.promptImage(taskID: image.taskID, messageID: messageID, index: index, maxPixelSize: maxPixelSize)
             }
             guard let data else { throw URLError(.fileDoesNotExist) }
             return data
+        }
+        // Videos and recordings stream through it in parts.
+        SMVStreamSources.register(scheme: HostImageURL.scheme) { [weak self] url in
+            guard let file = HostImageURL(url), case .file(let path, _) = file.image, let host = self?.host(file.hostID) else { return nil }
+            return SMVStream(startsImmediately: host.isLocal || host.route == .localNetwork) { offset, length in
+                try await host.mediaRange(taskID: file.taskID, path: path, offset: offset, length: length)
+            }
         }
     }
 

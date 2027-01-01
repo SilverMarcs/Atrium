@@ -1,14 +1,15 @@
 import Foundation
 
-/// An image on a host as a URL in Diffs’ own scheme, so views that load
-/// images by URL, like SwiftMediaViewer's, fetch it through that host's
-/// connection, wherever the host is.
+/// An image, video or recording on a host as a URL in Diffs’ own scheme, so
+/// SwiftMediaViewer loads and plays it through that host's connection,
+/// wherever the host is.
 nonisolated struct HostImageURL: Hashable, Sendable {
     static let scheme = "diffs-image"
 
     enum Image: Hashable, Sendable {
         /// A file an agent showed, by the path it wrote, for the host to resolve.
-        case file(path: String)
+        /// Its size in pixels tells it from another written there since.
+        case file(path: String, size: CGSize?)
         /// One a prompt attached, as it was sent, by the prompt's message ID
         /// and the image's place among its images.
         case prompt(messageID: String, index: Int)
@@ -32,7 +33,7 @@ nonisolated struct HostImageURL: Hashable, Sendable {
         switch components.host {
         case "image":
             guard let path = value("path") else { return nil }
-            self.init(hostID: hostID, taskID: taskID, image: .file(path: path))
+            self.init(hostID: hostID, taskID: taskID, image: .file(path: path, size: MediaPlayback.size(fromTitle: value("size"))))
         case "prompt":
             guard let messageID = value("message"), let index = value("index").flatMap(Int.init) else { return nil }
             self.init(hostID: hostID, taskID: taskID, image: .prompt(messageID: messageID, index: index))
@@ -46,9 +47,12 @@ nonisolated struct HostImageURL: Hashable, Sendable {
         components.scheme = Self.scheme
         let task = [URLQueryItem(name: "host", value: hostID), URLQueryItem(name: "task", value: taskID)]
         switch image {
-        case .file(let path):
+        case .file(let path, let size):
             components.host = "image"
+            // Names the file for an app it's dragged to.
+            components.path = "/" + URL(filePath: path).lastPathComponent
             components.queryItems = task + [URLQueryItem(name: "path", value: path)]
+                + (size.map { [URLQueryItem(name: "size", value: MediaPlayback.title(for: $0))] } ?? [])
         case .prompt(let messageID, let index):
             components.host = "prompt"
             components.queryItems = task + [URLQueryItem(name: "message", value: messageID), URLQueryItem(name: "index", value: String(index))]

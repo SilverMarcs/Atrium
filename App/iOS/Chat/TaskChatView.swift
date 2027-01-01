@@ -1,3 +1,4 @@
+import SwiftMediaViewer
 import SwiftUI
 
 /// A task's conversation, scrolled to the latest message, with the agent's state below it.
@@ -15,7 +16,7 @@ struct TaskChatView: View {
     @State private var history = TimelineHistory()
     @State private var anchorSpace = TimelineAnchorSpace()
     @State private var scrollPolicy = ConversationScrollPolicy()
-    @State private var playbackPositions = PlaybackPositions()
+    @State private var playbackPositions = SMVPlaybackPositions()
     @State private var lastTracker: TranscriptTracker?
     /// New visits start with fresh per-row state, including folded progress.
     @State private var timelineID = 0
@@ -255,7 +256,8 @@ struct TaskChatView: View {
             }
             // Resolve media in replies against this task’s host for viewing, saving and dragging.
             .modifier(ReplyMediaActions())
-            .environment(\.chatMedia, ChatMedia(host: host, taskID: task.id, directory: task.path, positions: playbackPositions))
+            .environment(\.chatMedia, ChatMedia(host: host, taskID: task.id, directory: task.path))
+            .smvPlaybackPositions(playbackPositions)
             .environment(\.skillNames, skillNames)
             // Opens at the end. Content shorter than the view rests at its
             // top: aligning it to the bottom gives the scroll view a top inset
