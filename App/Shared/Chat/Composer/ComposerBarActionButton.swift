@@ -21,7 +21,7 @@ struct ComposerBarActionButton: View {
 
     var body: some View {
         Button(role: state == .stop ? .destructive : nil) {
-            guard isEnabled && !isBusy else { return }
+            guard isEnabled else { return }
             perform()
         } label: {
             Circle()
@@ -44,26 +44,24 @@ struct ComposerBarActionButton: View {
         }
         .buttonStyle(.plain)
         #if os(macOS)
-        .disabled(!isEnabled || isBusy)
+        .disabled(!isEnabled)
         #else
-        .allowsHitTesting(isEnabled && !isBusy)
+        .allowsHitTesting(isEnabled)
         #endif
-        .accessibilityLabel(isBusy ? "Sending" : title)
-        .accessibilityValue(!isEnabled && !isBusy ? "Unavailable" : "")
-        .help(isBusy ? "Sending" : title)
+        .accessibilityLabel(title)
+        .accessibilityValue(isEnabled ? "" : "Unavailable")
+        .help(title)
         #if os(macOS)
         .keyboardShortcut(state == .stop ? nil : KeyboardShortcut(.return, modifiers: .command))
         #endif
     }
-
-    private var isBusy: Bool { state == .sending }
 
     private var title: String {
         if state == .stop { return "Stop" }
         return isEditing ? "Save and Continue" : followUp?.title ?? "Send"
     }
 
-    private var isDimmed: Bool { !isEnabled && !isBusy }
+    private var isDimmed: Bool { !isEnabled }
     private var cell: CGFloat { isExpanded ? ComposerBarLayout.rowHeight : ComposerBarLayout.restingButtonSize }
 
     private var symbolFont: Font {
@@ -80,7 +78,7 @@ struct ComposerBarActionButton: View {
     }
 }
 
-/// Draw the spinner from the symbol's tip, then close it into the Stop square.
+/// The symbol, or the Stop square it closes into.
 private struct ComposerActionGlyph: View {
     let state: ComposerSendState
     let isEditing: Bool
@@ -89,7 +87,6 @@ private struct ComposerActionGlyph: View {
     private var pointsRight: Bool { !isEditing && followUp == .steer }
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @State private var spin: (start: Date, origin: Double, end: Date?)?
 
     @ViewBuilder private var symbol: some View {
         if !isEditing, let followUp {
@@ -106,50 +103,18 @@ private struct ComposerActionGlyph: View {
     var body: some View {
         let side = diameter * 0.48
         let stopSize = diameter * 0.4
-        let showsSymbol = state == .send
         let isStop = state == .stop
-        let lineWidth = isStop ? stopSize / 2 : side * 0.105
-        let ringSide = (isStop ? stopSize : side) - lineWidth
-        let spinning = state == .sending && !reduceMotion
-        let origin = pointsRight ? 0.0 : -90.0
-        TimelineView(.animation(paused: !spinning)) { context in
-            let elapsed = spin.map { ($0.end ?? context.date).timeIntervalSince($0.start) } ?? 0
-            let turns = reduceMotion ? 0 : elapsed / 0.85
-            let angle = (spin?.origin ?? origin) + turns * 360
-            // Keep rotation continuous across turns. Stop at the next upright
-            // square, or return to the arrow's tip by the shortest arc.
-            let rotation: Double = switch state {
-            case .sending: angle
-            case .stop: ceil(angle / 90) * 90
-            case .send: origin + ((angle - origin) / 360).rounded() * 360
+        symbol
+            .bold()
+            .frame(width: side, height: side)
+            .scaleEffect(isStop ? 0 : 1, anchor: pointsRight ? .trailing : .top)
+            .overlay {
+                RoundedRectangle(cornerRadius: stopSize / 4)
+                    .frame(width: stopSize, height: stopSize)
+                    .scaleEffect(isStop ? 1 : 0.4)
+                    .opacity(isStop ? 1 : 0)
             }
-            symbol
-                .bold()
-                .frame(width: side, height: side)
-                .scaleEffect(showsSymbol ? 1 : 0, anchor: pointsRight ? .trailing : .top)
-                .rotationEffect(.degrees(spinning ? turns.remainder(dividingBy: 1) * 360 : 0))
-                .overlay {
-                    // At Stop the stroke meets in the middle and fills the square.
-                    RoundedRectangle(cornerRadius: isStop ? 0 : side / 2, style: .circular)
-                        .trim(from: 0, to: isStop ? 1 : showsSymbol ? 0 : 0.76)
-                        .stroke(style: StrokeStyle(
-                            lineWidth: lineWidth,
-                            lineCap: .round, lineJoin: .round
-                        ))
-                        .frame(width: ringSide, height: ringSide)
-                        .rotationEffect(.degrees(rotation))
-                        .scaleEffect(showsSymbol ? 0.8 : 1)
-                        .opacity(showsSymbol ? 0 : 1)
-                }
-                .animation(reduceMotion ? nil : .easeInOut(duration: state == .sending ? 0.32 : 0.24), value: state)
-        }
-        .onChange(of: state, initial: true) {
-            switch state {
-            case .send: spin = nil
-            case .sending: spin = (.now, origin, nil)
-            case .stop: spin?.end = .now
-            }
-        }
+            .animation(reduceMotion ? nil : .easeInOut(duration: 0.24), value: state)
     }
 }
 

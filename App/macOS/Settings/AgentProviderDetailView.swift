@@ -106,6 +106,7 @@ private extension AgentProvider {
         case .codex: URL(string: "https://developers.openai.com/codex/cli")!
         case .claude: URL(string: "https://docs.claude.com/en/docs/claude-code/setup")!
         case .antigravity: URL(string: "https://antigravity.google/product/antigravity-cli")!
+        case .grok: URL(string: "https://docs.grok.com/build/overview")!
         }
     }
 }

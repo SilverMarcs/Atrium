@@ -35,7 +35,7 @@ struct ConversationTurns {
         // turn's clock while waiting for the next prompt.
         let isRunning = status.isWorking && messages.last?.turnEndedAt == nil
             && messages.last?.blocks.last?.event != .stopped
-            && !pendingPrompts.contains { !$0.isSteer }
+            && !pendingPrompts.inFlight.contains { !$0.isSteer }
         let start = isRunning ? messages.lastIndex(where: \.startsTurn) ?? 0 : messages.endIndex
         var joined: [TranscriptMessage] = []
         var liveIDs = Set<String>()
@@ -87,7 +87,7 @@ struct ConversationTurns {
         // clock joins the activity there instead of heading an empty reply.
         var clock: Date?
         let isAwaited = isRunning && !liveIDs.isEmpty
-            && (messages.last?.role == .user || !pendingPrompts.isEmpty || joined.last.map(showsNothing) == true)
+            && (messages.last?.role == .user || !pendingPrompts.inFlight.isEmpty || joined.last.map(showsNothing) == true)
         if isAwaited, let clockID, case .working(let since)? = timings.removeValue(forKey: clockID) { clock = since }
         // A stopped or tool-only reply with nothing to display must not leave
         // an empty row (and its padding) between prompts.

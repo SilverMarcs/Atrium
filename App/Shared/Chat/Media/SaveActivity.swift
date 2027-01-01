@@ -1,51 +1,20 @@
 import SwiftMarkdownView
 import SwiftUI
-import UniformTypeIdentifiers
 
-/// Saving a reply's images and videos from their menus, and dragging them to
-/// other apps as their original files.
+/// Saving a reply's images and videos from their menus.
 struct ReplyMediaActions: ViewModifier {
     @Environment(\.chatMedia) private var media
 
     func body(content: Content) -> some View {
-        content
-            .markdownImageDrag { [media] image in
-                guard let media, let source = MediaSource(image.source) else { return nil }
-                return Self.originalFile(of: source, from: media)
-            }
-            .markdownActions { target in
-                guard let media, case .image(let image) = target,
-                      let source = MediaSource(image.source), source.playback != .audio else { return [] }
-                let ref = TaskRef(hostID: media.host.id, taskID: media.taskID)
-                guard !MediaSaves.shared.saving(source, in: ref) else { return [] }
-                return [MarkdownAction(source.playback == .video ? "Save Video" : "Save Image",
-                                       systemImage: "square.and.arrow.down") {
-                    MediaSaves.shared.start(source, in: ref, host: media.host)
-                }]
-            }
-    }
-
-    /// The file an image or video was shown from, or nil to drag the picture
-    /// as shown when its name doesn't say what it is.
-    private static func originalFile(of source: MediaSource, from media: ChatMedia) -> MarkdownImageFile? {
-        // A web image's name may hold an encoded slash.
-        let name = source.fileName.replacing("/", with: "-")
-        guard let type = UTType(filenameExtension: (name as NSString).pathExtension),
-              type.conforms(to: .image) || type.conforms(to: .movie) else { return nil }
-        switch source {
-        case .web(let url):
-            guard url.scheme != "data" else { return nil }
-            return MarkdownImageFile(name: name, contentType: type) { file in
-                let (download, _) = try await URLSession.shared.download(from: url)
-                try FileManager.default.moveItem(at: download, to: file)
-            }
-        case .host(let path):
-            let host = media.host, taskID = media.taskID
-            return MarkdownImageFile(name: name, contentType: type) { file in
-                try await MediaFile.copyOriginal(to: file) { offset, length in
-                    try await host.mediaRange(taskID: taskID, path: path, offset: offset, length: length)
-                } progress: { _ in }
-            }
+        content.markdownActions { target in
+            guard let media, case .image(let image) = target,
+                  let source = MediaSource(image.source), source.playback != .audio else { return [] }
+            let ref = TaskRef(hostID: media.host.id, taskID: media.taskID)
+            guard !MediaSaves.shared.saving(source, in: ref) else { return [] }
+            return [MarkdownAction(source.playback == .video ? "Save Video" : "Save Image",
+                                   systemImage: "square.and.arrow.down") {
+                MediaSaves.shared.start(source, in: ref, host: media.host)
+            }]
         }
     }
 }

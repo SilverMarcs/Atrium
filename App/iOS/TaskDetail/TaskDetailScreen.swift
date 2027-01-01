@@ -1,4 +1,5 @@
 import SwiftDictation
+import SwiftMediaViewer
 import SwiftUI
 
 /// One task's conversation, with a prompt field that sends to its agent on its host.
@@ -15,12 +16,13 @@ struct TaskDetailScreen: View {
     let ref: TaskRef
     /// Shared by every task the screen shows, so the composer's field
     /// geometry it tracks survives switching tasks.
-    @State private var mediaPresentation = MediaPresentation()
     @State private var sendAnimator = PromptFlights()
     /// The task last read while on screen, so a change to the one open isn't
     /// taken as opening it.
     @State private var readRef: TaskRef?
     @State private var timelineLogs = TimelineLogs()
+    /// Holds approval alerts until the viewer has closed.
+    @State private var isViewingMedia = false
     @State private var links = PullRequestLinkOpener()
     @AppStorage(SendMode.key) private var sendMode = SendMode.steer
 
@@ -152,7 +154,7 @@ struct TaskDetailScreen: View {
         .composerDictationLifecycle(composer)
         .environment(composer)
         .environment(sendAnimator)
-        .environment(mediaPresentation)
+        .onSMVViewerPresentation { isViewingMedia = $0 }
         .sheet(isPresented: Bindable(composer).isShowingScratchpad) {
             if let item {
                 ScratchpadSheet(item: item, composer: composer)
@@ -166,7 +168,7 @@ struct TaskDetailScreen: View {
             },
             canPresent: isOnScreen && scenePhase == .active && !composer.isShowingScratchpad
                 && !composer.isPickingPhotos && !composer.isTakingPhoto && !composer.isImportingFiles
-                && composer.dictation.error == nil && !mediaPresentation.isPresented,
+                && composer.dictation.error == nil && !isViewingMedia,
             prepareToPresent: { composer.isFocused = false }
         ))
         // The screen outlives its task when another opens, so the task it

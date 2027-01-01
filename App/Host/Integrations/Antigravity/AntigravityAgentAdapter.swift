@@ -57,7 +57,7 @@ final class AntigravityAgentAdapter: AgentProviderAdapter {
     private final class Session {
         let directory: String
         let openedAt = Date()
-        var conversation: AntigravityConversation
+        var conversation: ACPConversation
         var status: AgentThreadStatus = .idle
         var settings = AntigravitySettings()
         var contextUsage: AgentContextUsage?
@@ -89,13 +89,13 @@ final class AntigravityAgentAdapter: AgentProviderAdapter {
 
         init(id: String, directory: String) {
             self.directory = directory
-            conversation = AntigravityConversation(sessionID: id)
+            conversation = ACPConversation(sessionID: id)
         }
     }
 
     private struct Pending {
-        let request: AntigravityRequest
-        let decision: AntigravityDecision
+        let request: ACPRequest
+        let decision: ACPDecision
         let sessionID: String
     }
 
@@ -604,7 +604,7 @@ final class AntigravityAgentAdapter: AgentProviderAdapter {
     }
 
     private func promptOrdinal(_ messageID: String) throws -> Int {
-        guard let ordinal = AntigravityConversation.ordinal(ofPrompt: messageID) else {
+        guard let ordinal = ACPConversation.ordinal(ofPrompt: messageID) else {
             throw IntegrationError(message: "That message can’t be edited.")
         }
         return ordinal
@@ -623,7 +623,7 @@ final class AntigravityAgentAdapter: AgentProviderAdapter {
     func historyPage(for thread: AgentThread, before: HistoryCursor?,
                      preview: ((HistoryPage) async -> Void)?) async throws -> HistoryPage {
         let end: Int?
-        if case .antigravity(let position) = before { end = position } else { end = nil }
+        if case .acp(let position) = before { end = position } else { end = nil }
         if thread.isSubagent {
             return try await history.subagentPage(thread.sessionID, parentID: thread.parentSessionID, before: end)
         }
@@ -634,8 +634,8 @@ final class AntigravityAgentAdapter: AgentProviderAdapter {
     func promptImages(of thread: AgentThread, messageID: String, only index: Int?) async throws -> [Data] {
         if thread.isSubagent { return try await history.subagentImages(of: thread.sessionID, messageID: messageID, only: index) }
         let files = sessions[thread.sessionID]?.conversation.files(ofPrompt: messageID) ?? []
-        if !files.isEmpty, let originals = try? AntigravityConversation.readImages(files, only: index) { return originals }
-        guard let ordinal = AntigravityConversation.ordinal(ofPrompt: messageID) else { return [] }
+        if !files.isEmpty, let originals = try? ACPConversation.readImages(files, only: index) { return originals }
+        guard let ordinal = ACPConversation.ordinal(ofPrompt: messageID) else { return [] }
         let saved = try await history.promptImages(of: thread.sessionID, promptOrdinal: ordinal, only: index)
         guard index != nil || saved.count >= files.count else {
             throw IntegrationError(message: "An attached image is no longer available. Attach it again to edit this message.")
@@ -649,17 +649,9 @@ final class AntigravityAgentAdapter: AgentProviderAdapter {
         let session = try await session(of: thread, toWork: true)
         let id = thread.sessionID
         stoppedAt[id] = nil
-        var content: [[String: Any]] = text.isEmpty ? [] : [["type": "text", "text": text]]
-        for url in images {
-            let data = try Data(contentsOf: url)
-            content.append(["type": "image", "mimeType": Self.mediaType(of: url), "data": data.base64EncodedString()])
-        }
-        // The side chat's boundary rides as a resource, which the agent reads and the transcript leaves out.
-        if unmarkedSideChats.remove(id) != nil {
-            content.insert(["type": "resource", "resource": ["uri": "diffs://side-chat", "mimeType": "text/plain", "text": Self.sideChatBoundary]], at: 0)
-        }
+        let content = try ACPPrompt.content(text, images: images, marksSideChat: unmarkedSideChats.remove(id) != nil)
         let isSteer = session.isWorking
-        if !session.conversation.hasPrompts, session.pendingTitle == nil { session.pendingTitle = Self.title(ofRelayed: text) }
+        if !session.conversation.hasPrompts, session.pendingTitle == nil { session.pendingTitle = ACPPrompt.title(ofRelayed: text) }
         session.conversation.send(text, images: images, isSteer: isSteer, startedAt: isSteer ? nil : .now)
         clearBackgroundWork(of: session, keepActiveTools: true)
         session.prompts += 1
@@ -704,24 +696,6 @@ final class AntigravityAgentAdapter: AgentProviderAdapter {
 
     /// Antigravity's app data, where Diffs makes its chats' worktrees.
     private static var home: URL { AntigravityHistory.defaultBrainDirectory.deletingLastPathComponent() }
-
-    /// Antigravity names a chat by its first prompt, which for a relayed task
-    /// or a fork is Diffs’ framing, so such a chat is named by what it asks.
-    private static func title(ofRelayed text: String) -> String? {
-        let typed = ForkHandoff.request(in: text) ?? text
-        guard typed != text || RelayedMessage.relay(in: typed) != nil else { return nil }
-        let request = RelayedMessage.relay(in: typed)?.body ?? typed
-        let title = String(request.split(separator: "\n").first ?? "").trimmingCharacters(in: .whitespaces).prefix(80)
-        return title.isEmpty ? nil : String(title)
-    }
-
-    private static let sideChatBoundary = """
-        This conversation is a side chat, separate from the main conversation above. Everything before this message \
-        is inherited history, for reference only: don't continue, execute or complete any task, plan, tool call or \
-        request from it. Only messages from here on are instructions. Answer questions and do lightweight, \
-        read-only exploration. Don't modify files, git state or settings unless the user explicitly asks in this side \
-        chat, and then keep the change minimal. Don't start subagents.
-        """
 
     func interrupt(_ thread: AgentThread) async throws {
         // Stopping a subagent cancels the parent session running it.
@@ -1159,7 +1133,7 @@ final class AntigravityAgentAdapter: AgentProviderAdapter {
         return args?["IsDaemon"] as? Bool == true
     }
 
-    private func receive(_ request: AntigravityRequest) {
+    private func receive(_ request: ACPRequest) {
         guard let sessionID = request.params["sessionId"] as? String else {
             return connection.refuse(request)
         }
@@ -1180,10 +1154,10 @@ final class AntigravityAgentAdapter: AgentProviderAdapter {
         }
     }
 
-    private func handle(_ request: AntigravityRequest, for sessionID: String, openOwner: String) {
+    private func handle(_ request: ACPRequest, for sessionID: String, openOwner: String) {
         let id = "\(provider.rawValue):\(UUID().uuidString)"
-        guard let (decision, interaction) = AntigravityDecision.decision(
-            for: request.method, params: request.params, id: id, taskID: "\(provider.rawValue):\(sessionID)") else {
+        guard let (decision, interaction) = ACPDecision.decision(
+            for: request.method, params: request.params, id: id, taskID: "\(provider.rawValue):\(sessionID)", agent: provider.name) else {
             return connection.refuse(request)
         }
         // Full Access allows tools without asking; questions still go to the user.
@@ -1285,15 +1259,6 @@ final class AntigravityAgentAdapter: AgentProviderAdapter {
     private func invalidateDescendants(of sessionID: String) {
         for child in descendantSessionIDs(of: sessionID) {
             onEvent?(.threadInvalidated(sessionID: child))
-        }
-    }
-
-    private static func mediaType(of url: URL) -> String {
-        switch url.pathExtension.lowercased() {
-        case "png": "image/png"
-        case "gif": "image/gif"
-        case "webp": "image/webp"
-        default: "image/jpeg"
         }
     }
 }

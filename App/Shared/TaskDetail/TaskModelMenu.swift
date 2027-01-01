@@ -8,8 +8,8 @@ struct TaskModelMenu: View {
   let models: [AgentModel]
   let perform: (TaskAction) -> Void
   var isComposerRow = false
-  /// The Mac's inline composer shows only the effort gauge, as the iPhone
-  /// and iPad composer does.
+  /// In the inline composer: on Mac only the effort gauge, in place of the
+  /// model's name, and on iPad a smaller gauge.
   var isCompact = false
 
   /// The effort gauge the composers show in place of the model's name.
@@ -37,7 +37,10 @@ struct TaskModelMenu: View {
       if isComposerRow {
         #if os(iOS)
         ComposerControlLabel {
+          // Scaled as the microphone beside it is, so both change size with
+          // the composer.
           effortGauge
+            .scaleEffect(isCompact ? 18.0 / 22 : 1)
         }
         #else
         if isCompact {

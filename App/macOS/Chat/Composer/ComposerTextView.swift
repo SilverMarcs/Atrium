@@ -18,7 +18,6 @@ struct ComposerTextView: NSViewRepresentable {
     let placeholder: String
     /// False while the composer rests inline, which centers the line.
     let isExpanded: Bool
-    let isEditable: Bool
     let pasteDelegate: ComposerPasteDelegate
     /// The skills to tint where the draft names them.
     let skillNames: Set<String>
@@ -66,7 +65,6 @@ struct ComposerTextView: NSViewRepresentable {
         editor.onSkillReturn = onSkillReturn
         editor.pasteDelegate = pasteDelegate
         editor.placeholder = placeholder
-        editor.isEditable = isEditable
         editor.isExpanded = isExpanded
         // Leave text being composed with marked text alone; replacing it
         // would end the composition.

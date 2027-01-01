@@ -31,13 +31,3 @@ struct TaskRow: View {
         }
     }
 }
-
-extension HostTask {
-    /// The status its row shows. Its subagents show on the task listed for
-    /// them, as in its chat: waiting for an answer, or still running after
-    /// the task's turn ends.
-    var listedStatus: AgentThreadStatus {
-        let needsInput = task.status != .waiting && host.tasks?.subagentsNeedInput(task.id) == true
-        return needsInput ? .waiting : progressStatus
-    }
-}

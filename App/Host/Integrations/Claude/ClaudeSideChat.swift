@@ -110,8 +110,8 @@ final class ClaudeSideChat {
             try input.fileHandleForWriting.write(contentsOf: try JSONSerialization.data(withJSONObject: request) + [10])
         }
         return try await withTaskCancellationHandler {
-            for try await line in output.fileHandleForReading.bytes.lines {
-                guard let message = try? JSONSerialization.jsonObject(with: Data(line.utf8)) as? [String: Any],
+            for await line in output.fileHandleForReading.lines {
+                guard let message = try? JSONSerialization.jsonObject(with: line) as? [String: Any],
                       message["type"] as? String == "control_response",
                       let response = message["response"] as? [String: Any],
                       response["request_id"] as? String == "side" else { continue }

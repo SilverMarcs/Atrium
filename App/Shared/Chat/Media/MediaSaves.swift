@@ -1,5 +1,6 @@
 import Foundation
 import Observation
+import SwiftMediaViewer
 #if os(iOS)
 import Photos
 import UIKit
@@ -52,7 +53,7 @@ final class MediaSave: Identifiable {
     }
 
     func copyOriginal(_ path: String, from host: HostClient, to file: URL) async throws {
-        try await MediaFile.copyOriginal(to: file) { [taskID = ref.taskID] offset, length in
+        let original = SMVStream { [taskID = ref.taskID] offset, length in
             while true {
                 try Task.checkCancellation()
                 do {
@@ -71,11 +72,16 @@ final class MediaSave: Identifiable {
                     throw error
                 }
             }
-        } progress: { progress in
-            self.fraction = progress
-            #if os(iOS)
-            self.continuation.update(progress)
-            #endif
+        }
+        do {
+            try await original.copy(to: file) { progress in
+                self.fraction = progress
+                #if os(iOS)
+                self.continuation.update(progress)
+                #endif
+            }
+        } catch is SMVStream.IncompleteError {
+            throw SaveError.incomplete
         }
     }
 }
