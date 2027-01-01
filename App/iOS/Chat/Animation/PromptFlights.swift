@@ -105,7 +105,7 @@ extension PromptFlights {
     var flightBackground: CGColor { UIColor.systemBackground.resolvedColor(with: scrollView?.traitCollection ?? .current).cgColor }
 
     func textOffset(for size: CGSize) -> CGPoint {
-        CGPoint(x: ComposerEditor.horizontalInset - PromptBubble.inset, y: ComposerEditor.expandedInsets.top - PromptBubble.verticalInset)
+        CGPoint(x: ComposerEditor.horizontalInset - PromptBubble.inset, y: ComposerEditor.topInset - PromptBubble.verticalInset)
     }
 
     func styled(_ part: some View) -> some View {

@@ -185,9 +185,13 @@ final class ComposerEditor: UITextView, ComposerTextInserting {
 
     /// The text's distance from the editor's sides, as in the field it replaced.
     static let horizontalInset: CGFloat = 20
-    /// Above the first line once expanded, and below the last, which sits
-    /// just over the composer's button row.
-    static let expandedInsets = (top: CGFloat(14), bottom: CGFloat(4))
+    /// Above the first line, which centers it in the field at rest. Expanded
+    /// keeps the same distance, so the text only ever moves with the glass.
+    static var topInset: CGFloat {
+        max((ComposerBarLayout.restingRowHeight - UIFont.preferredFont(forTextStyle: .body).lineHeight) / 2, 0)
+    }
+    /// Below the last line once expanded, just over the composer's button row.
+    static let expandedBottomInset: CGFloat = 4
 
     private let placeholderLabel = UILabel()
 
@@ -197,6 +201,7 @@ final class ComposerEditor: UITextView, ComposerTextInserting {
         font = .preferredFont(forTextStyle: .body)
         adjustsFontForContentSizeCategory = true
         textContainer.lineFragmentPadding = 0
+        textContainerInset = UIEdgeInsets(top: 0, left: Self.horizontalInset, bottom: 0, right: Self.horizontalInset)
         returnKeyType = .default
         autocapitalizationType = .sentences
         autocorrectionType = .yes
@@ -268,8 +273,9 @@ final class ComposerEditor: UITextView, ComposerTextInserting {
         updateScrolling()
     }
 
-    /// At rest the editor shows the draft's first line, truncated, centered
-    /// in the field. Expanded it wraps the whole draft from the top.
+    /// At rest the editor shows the draft's first line, truncated. Expanded
+    /// it wraps the whole draft. Both start at the editor's top: this runs
+    /// before the composer starts to move, so it mustn't move the text.
     private func applyMode() {
         textContainer.maximumNumberOfLines = isExpanded ? 0 : 1
         textContainer.lineBreakMode = isExpanded ? .byWordWrapping : .byTruncatingTail
@@ -297,15 +303,12 @@ final class ComposerEditor: UITextView, ComposerTextInserting {
     /// lines, from one up to `maximumLines`, measured as the editor lays
     /// them out.
     static func expandedHeight(of text: String, width: CGFloat, maximumLines: Int) -> CGFloat {
-        expandedInsets.top + textHeight(of: text, width: width, maximumLines: maximumLines) + expandedInsets.bottom
+        topInset + textHeight(of: text, width: width, maximumLines: maximumLines) + expandedBottomInset
     }
-
-    private static let textInsets = UIEdgeInsets(top: 0, left: horizontalInset, bottom: 0, right: horizontalInset)
 
     private static func textHeight(of text: String, width: CGFloat, maximumLines: Int) -> CGFloat {
         let editor = measuringEditor
         editor.font = .preferredFont(forTextStyle: .body)
-        editor.textContainerInset = textInsets
         let fitting = CGSize(width: max(width, horizontalInset * 2 + 1), height: .greatestFiniteMagnitude)
         editor.text = " "
         let oneLine = editor.sizeThatFits(fitting).height
@@ -339,21 +342,11 @@ final class ComposerEditor: UITextView, ComposerTextInserting {
     }
 
     override func layoutSubviews() {
-        let insets: UIEdgeInsets
-        if isExpanded {
-            insets = Self.textInsets
-        } else {
-            let vertical = max((bounds.height - lineHeight) / 2, 0)
-            insets = UIEdgeInsets(top: vertical, left: Self.horizontalInset, bottom: vertical, right: Self.horizontalInset)
-        }
-        if textContainerInset != insets {
-            textContainerInset = insets
-        }
         super.layoutSubviews()
         placeholderLabel.font = font
         placeholderLabel.frame = CGRect(
-            x: insets.left, y: insets.top,
-            width: max(bounds.width - insets.left - insets.right, 0), height: lineHeight
+            x: Self.horizontalInset, y: 0,
+            width: max(bounds.width - Self.horizontalInset * 2, 0), height: lineHeight
         )
         updateScrolling()
     }

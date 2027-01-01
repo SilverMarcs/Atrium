@@ -19,6 +19,7 @@ struct ComposerBar<Accessory: View>: View {
     @Environment(PromptFlights.self) private var flights
     @Environment(DictationSettings.self) private var dictationSettings
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @Environment(\.composerCollapsedEdge) private var collapsedEdge
     private var isCollapsed: Bool { collapsedEdge != nil }
     let item: HostTask?
@@ -34,9 +35,7 @@ struct ComposerBar<Accessory: View>: View {
     @State private var isLoadingSkills = false
     @State private var skillLoadFailed = false
     @State private var showsSkillPopover = false
-    #if os(iOS)
-    @State private var menusReady = false
-    #else
+    #if os(macOS)
     /// The skill menu at the editor's /, kept with the editor it follows.
     @State private var skillMenu = ComposerSkillMenu()
     #endif
@@ -68,17 +67,10 @@ struct ComposerBar<Accessory: View>: View {
         )
     }
     private var isSubmittingEdit: Bool { composer.messageEdit?.isSubmitting == true }
-    private var areMenusVisible: Bool {
-        #if os(iOS)
-        isExpanded && menusReady
-        #else
-        isExpanded
-        #endif
-    }
     /// The Mac keeps a compact model menu in its inline field.
     private var isModelMenuVisible: Bool {
         #if os(iOS)
-        areMenusVisible
+        isExpanded
         #else
         true
         #endif
@@ -136,6 +128,8 @@ struct ComposerBar<Accessory: View>: View {
 
     var body: some View {
         @Bindable var composer = composer
+        // The editor's metrics come from UIFont, which SwiftUI doesn't track.
+        let _ = dynamicTypeSize
         let state = composer.sendState(for: item)
         let isActionEnabled = state == .stop || (item != nil && composer.canSend)
 
@@ -269,9 +263,18 @@ struct ComposerBar<Accessory: View>: View {
                         }
                     )
                     #else
-                    // Keep the space above and below the text fixed as the draft scrolls.
-                    .padding(.top, isExpanded ? ComposerEditor.expandedInsets.top : 0)
-                    .padding(.bottom, isExpanded ? ComposerEditor.expandedInsets.bottom : 0)
+                    // Keep the space above and below the text fixed as the
+                    // draft scrolls, and above it as the composer grows.
+                    .padding(.top, ComposerEditor.topInset)
+                    .padding(.bottom, isExpanded ? ComposerEditor.expandedBottomInset : 0)
+                    // The space above the text opens the composer too.
+                    .background {
+                        Color.clear
+                            .contentShape(.rect)
+                            .onTapGesture { composer.isFocused = true }
+                            .allowsHitTesting(!isSubmittingEdit)
+                            .accessibilityHidden(true)
+                    }
                     .environment(\.addToScratchpad, item.flatMap { item in
                         item.task.workspaceID == nil || composer.messageEdit != nil ? nil : { composer.addToScratchpad(of: item) }
                     })
@@ -282,17 +285,11 @@ struct ComposerBar<Accessory: View>: View {
 
                     if let item, item.offersComposerMenus {
                         ComposerModelMenu(item: item, isCompact: isModelMenuCompact)
-                            .opacity(isModelMenuVisible ? 1 : 0)
-                            .allowsHitTesting(isModelMenuVisible)
-                            .accessibilityHidden(!isModelMenuVisible)
-                            .animation(nil, value: isModelMenuVisible)
+                            .composerMenuVisible(isModelMenuVisible)
                             .composerBarPart(.model)
                         if let permissions = item.task.permissionSelection(using: item.host.models(for: item.task.provider)) {
                             ComposerPermissionMenu(item: item, selection: permissions)
-                                .opacity(areMenusVisible ? 1 : 0)
-                                .allowsHitTesting(areMenusVisible)
-                                .accessibilityHidden(!areMenusVisible)
-                                .animation(nil, value: areMenusVisible)
+                                .composerMenuVisible(isExpanded)
                                 .composerBarPart(.permissions)
                         }
                     }
@@ -416,15 +413,6 @@ struct ComposerBar<Accessory: View>: View {
             }
         }
         #if os(iOS)
-        .task(id: isExpanded) {
-            menusReady = false
-            guard isExpanded else { return }
-            do { try await Task.sleep(for: .milliseconds(10)) }
-            catch { return }
-            var transaction = Transaction()
-            transaction.disablesAnimations = true
-            withTransaction(transaction) { menusReady = true }
-        }
         .onChange(of: composer.editedPromptID) { _, _ in
             composer.isFocused = false
         }
@@ -469,6 +457,17 @@ extension View {
     /// unfolded, clear of the parts sliding out past it.
     func hiddenWhileComposerCollapsed() -> some View {
         modifier(HiddenWhileComposerCollapsed())
+    }
+
+    /// A menu in the expanded composer's row, which keeps its place while
+    /// hidden. It fades in once the glass has grown under it, and is gone
+    /// before the glass shrinks past it.
+    fileprivate func composerMenuVisible(_ isVisible: Bool) -> some View {
+        allowsHitTesting(isVisible)
+            .accessibilityHidden(!isVisible)
+            .animation(isVisible ? .easeOut(duration: 0.15).delay(0.12) : .easeOut(duration: 0.1)) {
+                $0.opacity(isVisible ? 1 : 0)
+            }
     }
 }
 
