@@ -18,15 +18,23 @@ nonisolated struct KeychainItem: Sendable {
     let account: String
     var accessibility = kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly as String
 
-    /// Names a service after the app. A Mac build signed for development, such
-    /// as a local Release build, has services of its own, so it never shares
-    /// secrets, or the host identity, with the installed app.
+    /// Names a service after the app, also from one of its extensions. A Mac
+    /// build signed for development, such as a local Release build, has
+    /// services of its own, so it never shares secrets, or the host identity,
+    /// with the installed app.
     static func service(_ name: String) -> String {
-        var service = (Bundle.main.bundleIdentifier ?? "com.SilverMarcs.Atrium") + "." + name
+        var service = appBundleIdentifier + "." + name
         #if os(macOS)
         if isDevelopmentSigned { service += ".local" }
         #endif
         return service
+    }
+
+    /// An extension's identifier extends its app's.
+    private static var appBundleIdentifier: String {
+        let identifier = Bundle.main.bundleIdentifier ?? "com.SilverMarcs.Atrium"
+        guard Bundle.main.bundleURL.pathExtension == "appex" else { return identifier }
+        return identifier.split(separator: ".").dropLast().joined(separator: ".")
     }
 
     func read() -> Lookup {

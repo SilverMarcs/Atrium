@@ -27,6 +27,7 @@
 		0A7C0000000000000000C011 /* SwiftMarkdownView in Frameworks */ = {isa = PBXBuildFile; productRef = 0A7C00000000000000000103 /* SwiftMarkdownView */; };
 		0A7C0000000000000000C012 /* SwiftMediaViewer in Frameworks */ = {isa = PBXBuildFile; productRef = 0A7C00000000000000000504 /* SwiftMediaViewer */; };
 		0A7C0000000000000000C013 /* Highlightr in Frameworks */ = {isa = PBXBuildFile; productRef = 08BEFC312F74722D009C3710 /* Highlightr */; };
+		0A7C0000000000000000D00D /* DiffsShareExtension.appex in Embed App Extensions */ = {isa = PBXBuildFile; fileRef = 0A7C0000000000000000D002 /* DiffsShareExtension.appex */; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
@@ -43,6 +44,13 @@
 			proxyType = 1;
 			remoteGlobalIDString = 0A7C00000000000000000200;
 			remoteInfo = DiffsNotificationService;
+		};
+		0A7C0000000000000000D00B /* PBXContainerItemProxy */ = {
+			isa = PBXContainerItemProxy;
+			containerPortal = 08D10C422F64897100754649 /* Project object */;
+			proxyType = 1;
+			remoteGlobalIDString = 0A7C0000000000000000D001;
+			remoteInfo = DiffsShareExtension;
 		};
 /* End PBXContainerItemProxy section */
 
@@ -65,6 +73,7 @@
 			dstSubfolderSpec = 13;
 			files = (
 				0A7C00000000000000000224 /* DiffsNotificationService.appex in Embed App Extensions */,
+				0A7C0000000000000000D00D /* DiffsShareExtension.appex in Embed App Extensions */,
 			);
 			name = "Embed App Extensions";
 			runOnlyForDeploymentPostprocessing = 0;
@@ -85,6 +94,7 @@
 		0A7C00000000000000000215 /* ProjectNotificationContent.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = App/Shared/Notifications/ProjectNotificationContent.swift; sourceTree = SOURCE_ROOT; };
 		0A7C00000000000000000801 /* iOSVersion.xcconfig */ = {isa = PBXFileReference; lastKnownFileType = text.xcconfig; path = iOSVersion.xcconfig; sourceTree = "<group>"; };
 		0A7C0000000000000000C008 /* Diffs.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = Diffs.app; sourceTree = BUILT_PRODUCTS_DIR; };
+		0A7C0000000000000000D002 /* DiffsShareExtension.appex */ = {isa = PBXFileReference; explicitFileType = "wrapper.app-extension"; includeInIndex = 0; path = DiffsShareExtension.appex; sourceTree = BUILT_PRODUCTS_DIR; };
 /* End PBXFileReference section */
 
 /* Begin PBXFileSystemSynchronizedBuildFileExceptionSet section */
@@ -149,6 +159,72 @@
 			);
 			target = 0A7C0000000000000000A001 /* DiffsHost */;
 		};
+		0A7C0000000000000000D004 /* Exceptions for "ShareExtension" folder in "DiffsShareExtension" target */ = {
+			isa = PBXFileSystemSynchronizedBuildFileExceptionSet;
+			membershipExceptions = (
+				Info.plist,
+				ShareExtension.entitlements,
+			);
+			target = 0A7C0000000000000000D001 /* DiffsShareExtension */;
+		};
+		0A7C0000000000000000D00E /* Exceptions for "Shared" folder in "DiffsShareExtension" target */ = {
+			isa = PBXFileSystemSynchronizedBuildFileExceptionSet;
+			membershipExceptions = (
+				Assets/Assets.xcassets,
+				"Chat/AgentInteraction+Presentation.swift",
+				Chat/Composer/ComposerAttachmentThumbnail.swift,
+				Chat/Composer/ComposerFile.swift,
+				Chat/Composer/ComposerFileThumbnail.swift,
+				Chat/Composer/ComposerImage.swift,
+				Chat/Composer/ComposerPasteError.swift,
+				Chat/Media/MediaBuffer.swift,
+				Chat/NewChatAgentPicker.swift,
+				Chat/NewChatCheckoutPicker.swift,
+				Chat/NewChatHostPicker.swift,
+				Chat/NewChatPickerLabel.swift,
+				Chat/NewChatProjectPicker.swift,
+				Client/ClientLog.swift,
+				Client/Connection/HostConnection.swift,
+				Client/Connection/LocalHostBrowser.swift,
+				Client/Connection/RelayClientChannel.swift,
+				Client/Connection/RemoteHostConnection.swift,
+				Client/Conversations/ConversationStore.swift,
+				Client/Conversations/KeyedState.swift,
+				Client/Conversations/PendingPrompt.swift,
+				"Client/Conversations/TranscriptMessage+Prompts.swift",
+				Client/Conversations/TranscriptPages.swift,
+				Client/Credentials/CredentialStore.swift,
+				Client/Credentials/KeychainCredentialStore.swift,
+				"Client/Credentials/PairedHost+List.swift",
+				Client/Credentials/PairedHost.swift,
+				"Client/Credentials/UserDefaults+AppGroup.swift",
+				"Client/HostClient+Drafts.swift",
+				"Client/HostClient+Prompts.swift",
+				Client/HostClient.swift,
+				Client/HostClientError.swift,
+				Client/HostConnections.swift,
+				Client/ProjectScope.swift,
+				Client/Tasks/HostTasks.swift,
+				Client/Tasks/OptimisticTaskUpdate.swift,
+				Client/Tasks/TaskDraft.swift,
+				Client/Tasks/TaskRef.swift,
+				Client/Tasks/WorkspaceRef.swift,
+				"Hosts/HostClient+NewChat.swift",
+				Hosts/HostLabel.swift,
+				Hosts/NewChatDefaults.swift,
+				"Tasks/AgentProvider+Presentation.swift",
+				"Tasks/HostTask+Status.swift",
+				Tasks/ProjectIconImage.swift,
+				Tasks/ProviderIcon.swift,
+				Tasks/TaskSearch.swift,
+				Tasks/TaskSections.swift,
+				"Tasks/TaskStartCheckout+Presentation.swift",
+				Tasks/TaskStatusIndicator.swift,
+				Tasks/WorkspaceIcon.swift,
+				"Utils/Image+Data.swift",
+			);
+			target = 0A7C0000000000000000D001 /* DiffsShareExtension */;
+		};
 /* End PBXFileSystemSynchronizedBuildFileExceptionSet section */
 
 /* Begin PBXFileSystemSynchronizedRootGroup section */
@@ -189,6 +265,9 @@
 		};
 		0A7C00000000000000000002 /* Shared */ = {
 			isa = PBXFileSystemSynchronizedRootGroup;
+			exceptions = (
+				0A7C0000000000000000D00E /* Exceptions for "Shared" folder in "DiffsShareExtension" target */,
+			);
 			path = Shared;
 			sourceTree = "<group>";
 		};
@@ -207,6 +286,14 @@
 				0A7C0000000000000000C009 /* Exceptions for "macOS" folder in "DiffsStore" target */,
 			);
 			path = macOS;
+			sourceTree = "<group>";
+		};
+		0A7C0000000000000000D003 /* ShareExtension */ = {
+			isa = PBXFileSystemSynchronizedRootGroup;
+			exceptions = (
+				0A7C0000000000000000D004 /* Exceptions for "ShareExtension" folder in "DiffsShareExtension" target */,
+			);
+			path = ShareExtension;
 			sourceTree = "<group>";
 		};
 /* End PBXFileSystemSynchronizedRootGroup section */
@@ -264,6 +351,13 @@
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
+		0A7C0000000000000000D006 /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
 /* End PBXFrameworksBuildPhase section */
 
 /* Begin PBXGroup section */
@@ -288,6 +382,7 @@
 				08D10C4C2F64897100754649 /* macOS */,
 				0A7C00000000000000000003 /* iOS */,
 				0A7C00000000000000000202 /* NotificationService */,
+				0A7C0000000000000000D003 /* ShareExtension */,
 			);
 			path = App;
 			sourceTree = "<group>";
@@ -301,6 +396,7 @@
 				0A7C0000000000000000C008 /* Diffs.app */,
 				0A7C00000000000000000001 /* Diffs.app */,
 				0A7C00000000000000000201 /* DiffsNotificationService.appex */,
+				0A7C0000000000000000D002 /* DiffsShareExtension.appex */,
 			);
 			name = Products;
 			sourceTree = "<group>";
@@ -416,6 +512,7 @@
 			);
 			dependencies = (
 				0A7C0000000000000000020B /* PBXTargetDependency */,
+				0A7C0000000000000000D00C /* PBXTargetDependency */,
 			);
 			fileSystemSynchronizedGroups = (
 				0A7C00000000000000000002 /* Shared */,
@@ -476,6 +573,27 @@
 			productReference = 0A7C0000000000000000C008 /* Diffs.app */;
 			productType = "com.apple.product-type.application";
 		};
+		0A7C0000000000000000D001 /* DiffsShareExtension */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = 0A7C0000000000000000D008 /* Build configuration list for PBXNativeTarget "DiffsShareExtension" */;
+			buildPhases = (
+				0A7C0000000000000000D005 /* Sources */,
+				0A7C0000000000000000D006 /* Frameworks */,
+				0A7C0000000000000000D007 /* Resources */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+			);
+			fileSystemSynchronizedGroups = (
+				0A7C0000000000000000D003 /* ShareExtension */,
+				0A7C0000000000000000A012 /* Protocol */,
+			);
+			name = DiffsShareExtension;
+			productName = DiffsShareExtension;
+			productReference = 0A7C0000000000000000D002 /* DiffsShareExtension.appex */;
+			productType = "com.apple.product-type.app-extension";
+		};
 /* End PBXNativeTarget section */
 
 /* Begin PBXProject section */
@@ -503,6 +621,9 @@
 						SystemCapabilities = {
 							com.apple.CommunicationNotifications = { enabled = 1; };
 						};
+					};
+					0A7C0000000000000000D001 = {
+						CreatedOnToolsVersion = 27.3;
 					};
 					0A7C0000000000000000C001 = {
 						CreatedOnToolsVersion = 27.3;
@@ -547,6 +668,7 @@
 				08D10C492F64897100754649 /* Diffs */,
 				0A7C00000000000000000005 /* DiffsiOS */,
 				0A7C00000000000000000200 /* DiffsNotificationService */,
+				0A7C0000000000000000D001 /* DiffsShareExtension */,
 				0A7C0000000000000000A001 /* DiffsHost */,
 				0A7C0000000000000000B001 /* StandaloneHost */,
 				0A7C0000000000000000C001 /* DiffsStore */,
@@ -591,6 +713,13 @@
 			runOnlyForDeploymentPostprocessing = 0;
 		};
 		0A7C0000000000000000C004 /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		0A7C0000000000000000D007 /* Resources */ = {
 			isa = PBXResourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
@@ -683,6 +812,13 @@
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
+		0A7C0000000000000000D005 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
 /* End PBXSourcesBuildPhase section */
 
 /* Begin PBXTargetDependency section */
@@ -695,6 +831,11 @@
 			isa = PBXTargetDependency;
 			target = 0A7C00000000000000000200 /* DiffsNotificationService */;
 			targetProxy = 0A7C0000000000000000020A /* PBXContainerItemProxy */;
+		};
+		0A7C0000000000000000D00C /* PBXTargetDependency */ = {
+			isa = PBXTargetDependency;
+			target = 0A7C0000000000000000D001 /* DiffsShareExtension */;
+			targetProxy = 0A7C0000000000000000D00B /* PBXContainerItemProxy */;
 		};
 /* End PBXTargetDependency section */
 
@@ -1351,6 +1492,70 @@
 			};
 			name = Release;
 		};
+		0A7C0000000000000000D009 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			baseConfigurationReference = 0A7C00000000000000000801 /* iOSVersion.xcconfig */;
+			buildSettings = {
+				APPLICATION_EXTENSION_API_ONLY = YES;
+				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
+				CODE_SIGN_ENTITLEMENTS = App/ShareExtension/ShareExtension.entitlements;
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 52;
+				DEVELOPMENT_TEAM = J52QUTREBS;
+				GENERATE_INFOPLIST_FILE = NO;
+				INFOPLIST_FILE = App/ShareExtension/Info.plist;
+				IPHONEOS_DEPLOYMENT_TARGET = 26.0;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+					"@executable_path/../../Frameworks",
+				);
+				PRODUCT_BUNDLE_IDENTIFIER = com.SilverMarcs.Atrium.ShareExtension;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SDKROOT = iphoneos;
+				SKIP_INSTALL = YES;
+				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
+				SUPPORTS_MACCATALYST = NO;
+				SWIFT_APPROACHABLE_CONCURRENCY = YES;
+				SWIFT_DEFAULT_ACTOR_ISOLATION = MainActor;
+				SWIFT_UPCOMING_FEATURE_MEMBER_IMPORT_VISIBILITY = YES;
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = "1,2";
+			};
+			name = Debug;
+		};
+		0A7C0000000000000000D00A /* Release */ = {
+			isa = XCBuildConfiguration;
+			baseConfigurationReference = 0A7C00000000000000000801 /* iOSVersion.xcconfig */;
+			buildSettings = {
+				APPLICATION_EXTENSION_API_ONLY = YES;
+				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
+				CODE_SIGN_ENTITLEMENTS = App/ShareExtension/ShareExtension.entitlements;
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 52;
+				DEVELOPMENT_TEAM = J52QUTREBS;
+				GENERATE_INFOPLIST_FILE = NO;
+				INFOPLIST_FILE = App/ShareExtension/Info.plist;
+				IPHONEOS_DEPLOYMENT_TARGET = 26.0;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+					"@executable_path/../../Frameworks",
+				);
+				PRODUCT_BUNDLE_IDENTIFIER = com.SilverMarcs.Atrium.ShareExtension;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SDKROOT = iphoneos;
+				SKIP_INSTALL = YES;
+				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
+				SUPPORTS_MACCATALYST = NO;
+				SWIFT_APPROACHABLE_CONCURRENCY = YES;
+				SWIFT_DEFAULT_ACTOR_ISOLATION = MainActor;
+				SWIFT_UPCOMING_FEATURE_MEMBER_IMPORT_VISIBILITY = YES;
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = "1,2";
+			};
+			name = Release;
+		};
 /* End XCBuildConfiguration section */
 
 /* Begin XCConfigurationList section */
@@ -1413,6 +1618,15 @@
 			buildConfigurations = (
 				0A7C0000000000000000C006 /* Debug */,
 				0A7C0000000000000000C007 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+		0A7C0000000000000000D008 /* Build configuration list for PBXNativeTarget "DiffsShareExtension" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				0A7C0000000000000000D009 /* Debug */,
+				0A7C0000000000000000D00A /* Release */,
 			);
 			defaultConfigurationIsVisible = 0;
 			defaultConfigurationName = Release;

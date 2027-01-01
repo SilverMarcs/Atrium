@@ -10,9 +10,12 @@ import AppKit
 struct NewChatProjectPicker: View {
     @State private var customIcons: [String: Image] = [:]
     @State private var showingFolderImporter = false
-    let hosts: HostDirectory
     let host: HostClient
     let draft: TaskDraft
+    /// Adds a folder as a project and moves the new chat there. Folders are
+    /// added on their own Mac, as in Projects.
+    var addFolder: ((URL) -> Void)?
+    let open: (WorkspaceRef) -> Void
 
     private var workspaces: [WireWorkspace] { host.tasks?.workspaces ?? [] }
     private var selectedWorkspace: WireWorkspace? { workspaces.first { $0.id == draft.workspaceID } }
@@ -20,14 +23,13 @@ struct NewChatProjectPicker: View {
 
     var body: some View {
         Menu {
-            // Folders are added as projects on their own Mac, as in Projects.
-            if host.isLocal {
+            if addFolder != nil {
                 Button("Add Folder…", systemImage: "folder.badge.plus") { showingFolderImporter = true }
                 Divider()
             }
             Picker("Project", selection: Binding(
                 get: { draft.workspaceID },
-                set: { hosts.openNewChat(in: WorkspaceRef(hostID: host.id, workspaceID: $0)) }
+                set: { open(WorkspaceRef(hostID: host.id, workspaceID: $0)) }
             )) {
                 ForEach(workspaces) { workspace in
                     if workspace.projectType == "none" {
@@ -60,7 +62,7 @@ struct NewChatProjectPicker: View {
         .menuOrder(.fixed)
         .fileImporter(isPresented: $showingFolderImporter, allowedContentTypes: [.folder]) { result in
             guard case .success(let url) = result else { return }
-            Task { await hosts.openNewChat(inFolder: url, on: host) }
+            addFolder?(url)
         }
         .accessibilityLabel("Project")
         .accessibilityValue(projectName)
