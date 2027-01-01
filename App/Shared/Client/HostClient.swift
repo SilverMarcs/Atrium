@@ -736,7 +736,7 @@ final class HostClient: Identifiable {
     /// Waits for the connection, giving up after `seconds` of the app running:
     /// time suspended in the background counts as one second, so an app
     /// coming back still has the time to reconnect.
-    private func waitUntilConnected(seconds: Int) async {
+    func waitUntilConnected(seconds: Int) async {
         guard !isConnected else { return }
         let changes = changes()
         await withTaskGroup(of: Void.self) { group in
