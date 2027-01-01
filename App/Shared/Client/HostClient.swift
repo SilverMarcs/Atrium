@@ -161,12 +161,10 @@ final class HostClient: Identifiable {
         takeBackUnsentPrompts()
     }
 
-    /// A prompt the host didn't take goes back to its task's composer, and
-    /// the reason shows.
+    /// A prompt the host didn't take goes back to its task's composer to edit.
     private func takeBackUnsentPrompts() {
-        conversations.onReturn = { [weak self] prompt, taskID, reason in
+        conversations.onReturn = { [weak self] prompt, taskID in
             guard let self else { return }
-            if let reason { actionError = reason }
             connections?.delegate?.host(self, didGiveBack: prompt, to: taskID)
         }
     }
@@ -840,10 +838,14 @@ final class HostClient: Identifiable {
     /// A queued prompt the host starts sending carries on as a prompt on its
     /// way, in the same row; one it puts back shows as queued again.
     private func followQueuedPrompts(from previous: WireTasksSnapshot?) {
-        let wasSending = Dictionary(
-            (previous?.tasks ?? []).compactMap { task in task.queuedPrompt.map { (task.id, $0) } }.filter(\.1.isSending),
+        let wasQueued = Dictionary(
+            (previous?.tasks ?? []).compactMap { task in task.queuedPrompt.map { (task.id, $0) } },
             uniquingKeysWith: { first, _ in first })
+        let wasSending = wasQueued.filter(\.value.isSending)
         for task in hostTasks?.tasks ?? [] {
+            if let queued = task.queuedPrompt, !queued.isSending, queued != wasQueued[task.id] {
+                conversations.noteQueued(in: task.id)
+            }
             // Another agent's shows as relayed from it once the transcript has it.
             if let queued = task.queuedPrompt, queued.isSending, !queued.isFromAgent {
                 // Once: the transcript may show it before the host stops saying it's sending.
@@ -853,6 +855,13 @@ final class HostClient: Identifiable {
                 conversations.dropAdopted(sent.id, in: task.id)
             }
         }
+    }
+
+    /// Shows the task's queued prompt on its way if the host is already
+    /// sending it, as when it started to just as this device asked for it.
+    func followQueuedPrompt(in taskID: String) {
+        guard let queued = task(taskID)?.queuedPrompt, queued.isSending, !queued.isFromAgent else { return }
+        conversations.adopt(queued, in: taskID) { [weak self] in self?.task(taskID)?.status }
     }
 }
 

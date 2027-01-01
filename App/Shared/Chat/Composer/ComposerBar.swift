@@ -67,7 +67,6 @@ struct ComposerBar<Accessory: View>: View {
             maximumLines: ComposerTextView.maximumLines
         )
     }
-    private var isSubmittingEdit: Bool { composer.messageEdit?.isSubmitting == true }
     private var areMenusVisible: Bool {
         #if os(iOS)
         isExpanded && menusReady
@@ -199,7 +198,6 @@ struct ComposerBar<Accessory: View>: View {
                             .buttonStyle(.plain)
                             .keyboardShortcut(.cancelAction)
                             .help("Cancel Edit")
-                            .disabled(isSubmittingEdit)
                             .composerBarPart(.cancelEdit)
                         }
 
@@ -247,7 +245,6 @@ struct ComposerBar<Accessory: View>: View {
                         isEditing: $isEditing,
                         placeholder: composer.messageEdit == nil ? prompt : "Edit message…",
                         isExpanded: isExpanded,
-                        isEditable: !isSubmittingEdit,
                         pasteDelegate: composer.pasteDelegate,
                         skillNames: skillNames,
                         onSkillReturn: {

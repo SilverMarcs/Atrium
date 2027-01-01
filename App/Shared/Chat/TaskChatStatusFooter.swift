@@ -18,10 +18,13 @@ struct TaskChatStatusFooter: View {
             // timeline place the footer and keep label animations inside it.
             .geometryGroup()
             .opacity(hidden ? 0 : 1)
+            .scaleEffect(hidden ? 0.5 : 1, anchor: .leading)
             .onChange(of: movingID, initial: true) {
                 guard let movingID else { return }
+                // Once the prompt has nearly landed, it grows in, as
+                // Messages shows Delivered.
                 let speed = Double(PromptFlights.speed)
-                withAnimation(.easeOut(duration: 0.18 / speed).delay(PromptFlights.slideDuration / speed)) {
+                withAnimation(.spring(response: 0.28 / speed, dampingFraction: 1).delay(0.35 / speed)) {
                     revealedID = movingID
                 }
             }

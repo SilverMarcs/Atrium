@@ -180,12 +180,12 @@ final class HostDirectory {
         return composer
     }
 
-    /// Forgets a composer that's left the screen with nothing in it, and no
-    /// recording still to land in it.
+    /// Forgets a composer that's left the screen with nothing in it, no
+    /// recording still to land in it, and no sent prompt it still prepares.
     func releaseComposer(for ref: TaskRef) {
         let key = Self.composerKey(ref)
         guard let composer = composers[key], !composer.hasContent, composer.messageEdit == nil, composer.questionDrafts.isEmpty,
-              !composer.dictation.hasSession, !composer.isSubmittingDictation else { return }
+              !composer.dictation.hasSession, !composer.isPreparing else { return }
         composers[key] = nil
     }
 

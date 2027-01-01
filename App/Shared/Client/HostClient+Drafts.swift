@@ -16,8 +16,12 @@ extension HostClient {
     }
 
     /// A draft whose first prompt hasn't been sent, which can still change.
+    /// One shown while it's prepared counts as sent; one that failed doesn't,
+    /// so what it failed for can be changed before sending it again.
     func unsentDraft(_ id: String) -> TaskDraft? {
-        drafts[id].flatMap { !$0.isCreating && $0.taskID == nil ? $0 : nil }
+        drafts[id].flatMap {
+            !$0.isCreating && $0.taskID == nil && conversations.pendingPrompts[id]?.inFlight.isEmpty != false ? $0 : nil
+        }
     }
 
     /// Changes a draft's project, agent, settings or checkout until its first prompt is sent.
@@ -33,9 +37,10 @@ extension HostClient {
     }
 
     /// Forgets a draft another has opened in place of, unless its first
-    /// prompt has been sent, which leaves nothing behind on the host.
+    /// prompt has been sent or couldn't be, which leaves nothing behind on
+    /// the host.
     func closeDraft(_ id: String) {
-        guard unsentDraft(id) != nil else { return }
+        guard unsentDraft(id) != nil, conversations.pendingPrompts[id] == nil else { return }
         drafts[id] = nil
         conversations.remove(id)
     }
@@ -170,9 +175,9 @@ extension HostClient {
                 drafts[failed.id] = failed
                 // The host's reason, such as the agent having been turned off,
                 // says what to change before retrying.
-                if case HostClientError.rejected(let message) = error { actionError = message }
+                let reason = if case HostClientError.rejected(let message) = error { message } else { error.localizedDescription }
                 for prompt in conversations.pendingPrompts[draft.id] ?? [] where prompt.state == .sending {
-                    conversations.giveBack(prompt.id, in: draft.id)
+                    conversations.fail(prompt.id, in: draft.id, reason: reason)
                 }
                 conversations.tasksAwaitingAgent[draft.id] = nil
             }

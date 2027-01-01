@@ -26,7 +26,24 @@ struct PromptRowTests {
 
         /// Sends a prompt and returns its row's ID.
         func send(isSteer: Bool = false) -> String {
-            store.enqueue("Prompt", images: [], to: "chat", isSteer: isSteer).timelineID
+            let prompt = store.enqueue("Prompt", images: [], to: "chat", isSteer: isSteer)
+            _ = store.startReady(in: "chat", status: isSteer ? .processing : .idle)
+            return prompt.timelineID
+        }
+
+        /// Shows a prompt that needs work before it's sent, such as an upload.
+        func prepare(_ preparation: PendingPrompt.Preparation = .uploading, replacing: String? = nil) -> PendingPrompt {
+            store.enqueue("Prompt", images: [], to: "chat", preparing: preparation, replacing: replacing)
+        }
+
+        /// Finishes preparing a prompt and returns the IDs of those that went.
+        func finish(_ prompt: PendingPrompt) -> [UUID] {
+            store.finishPreparing(prompt.id, text: prompt.text, images: [], in: "chat")
+            return store.startReady(in: "chat", status: .idle)
+        }
+
+        func state(of id: UUID) -> PendingPrompt.State? {
+            store.pendingPrompts["chat"]?.first { $0.id == id }?.state
         }
 
         var prompts: [String] { store.displayMessages(for: "chat").filter { $0.role == .user }.map(\.id) }
@@ -120,6 +137,109 @@ struct PromptRowTests {
         check(formatted.adjustment(from: above, isReading: pin.isReading) == 0, "The end pin already handles resizes")
     }
 
+    /// Prompts shown before they're ready keep the order they were sent in.
+    @MainActor
+    static func checkPreparedPrompts() {
+        let ordered = Chat()
+        ordered.show([user("a"), agent("a-reply")])
+        let uploading = ordered.prepare()
+        let typed = ordered.send()
+        check(ordered.state(of: uploading.id) == .preparing(.uploading), "A prompt being prepared must wait")
+        check(ordered.pending == [uploading.timelineID, typed], "Both prompts show at once, in the order sent")
+        check(ordered.state(of: UUID(uuidString: String(typed.dropFirst("pending-".count)))!) == .preparing(.waiting),
+              "A prompt sent after one being prepared must wait for it")
+        check(ordered.finish(uploading).count == 2, "Finishing the first must send both, in order")
+        ordered.show([user("a"), agent("a-reply"), user("b")])
+        check(ordered.prompts == ["a", uploading.timelineID] && ordered.pending == [typed],
+              "The first prompt the transcript shows is the first sent")
+        ordered.show([user("a"), agent("a-reply"), user("b"), user("c")])
+        check(ordered.prompts == ["a", uploading.timelineID, typed] && ordered.pending.isEmpty, "Then the second")
+
+        let failed = Chat()
+        failed.show([user("a"), agent("a-reply")])
+        let first = failed.send(), second = failed.send()
+        let firstID = UUID(uuidString: String(first.dropFirst("pending-".count)))!
+        failed.store.fail(firstID, in: "chat", reason: "Offline")
+        check(failed.state(of: firstID) == .failed("Offline"), "A prompt the host didn't take stays, saying why")
+        failed.show([user("a"), agent("a-reply"), user("b")])
+        check(failed.prompts == ["a", second] && failed.pending == [first],
+              "A prompt after a failed one must be found in its place")
+        failed.store.retry(firstID, in: "chat")
+        _ = failed.store.startReady(in: "chat", status: .idle)
+        failed.show([user("a"), agent("a-reply"), user("b"), user("c")])
+        check(failed.prompts == ["a", second, first] && failed.pending.isEmpty, "A retried prompt goes after those sent since")
+
+        let edit = Chat()
+        edit.show([user("a"), agent("a-reply"), user("b"), agent("b-reply")])
+        let replacement = edit.prepare(.rewinding, replacing: "b")
+        edit.show([user("a"), agent("a-reply"), user("b"), agent("b-reply")])
+        check(edit.prompts == ["a"] && edit.pending == [replacement.timelineID],
+              "An edited message and what followed leave while the host rewinds, and aren't taken for the edit")
+        edit.show([user("a"), agent("a-reply")])
+        _ = edit.finish(replacement)
+        edit.show([user("a"), agent("a-reply"), user("b2")])
+        check(edit.prompts == ["a", replacement.timelineID] && edit.pending.isEmpty, "The edit is found once sent")
+
+        // An edit of a message sent from here, which keeps its pending row's ID.
+        let own = Chat()
+        own.show([])
+        let original = own.send()
+        own.show([user("a"), agent("a-reply")])
+        check(own.prompts == [original], "A confirmed prompt keeps its row")
+        _ = own.prepare(.rewinding, replacing: original)
+        check(own.store.displayMessages(for: "chat").isEmpty, "An edited message sent from here leaves too")
+
+        // A failed prompt isn't on its way, so nothing waits for it.
+        let refused = Chat()
+        refused.show([])
+        let refusedID = UUID(uuidString: String(refused.send().dropFirst("pending-".count)))!
+        refused.store.fail(refusedID, in: "chat", reason: "Offline")
+        check(refused.store.pendingPrompts["chat"]?.inFlight.isEmpty == true, "A failed prompt must not count as on its way")
+        check(refused.store.footerStatus(for: "chat", status: .processing) == .idle, "A failed first prompt shows no activity")
+        var returned: PendingPrompt?
+        refused.store.onReturn = { prompt, _ in returned = prompt }
+        refused.store.giveBack(refusedID, in: "chat")
+        check(returned?.id == refusedID && refused.pending.isEmpty, "Editing a failed prompt hands it back")
+
+        let cancelled = Chat()
+        cancelled.show([])
+        let recording = cancelled.prepare(.transcribing)
+        let after = cancelled.send()
+        cancelled.store.cancelPreparing(recording.id, in: "chat")
+        check(cancelled.pending == [after], "A prompt that couldn't be prepared leaves")
+        check(cancelled.store.startReady(in: "chat", status: .idle).count == 1, "Those after it go on")
+    }
+
+    /// What waits for the turn to end is what the host lists and what this device adds to it.
+    @MainActor
+    static func checkQueueing() {
+        let store = ConversationStore()
+        func add(_ text: String, _ preparation: PendingPrompt.Preparation = .waiting) -> UUID {
+            let prompt = PendingPrompt(text: text, state: .preparing(preparation))
+            store.queueing["chat", default: []].append(prompt)
+            return prompt.id
+        }
+        func shown(_ listed: QueuedPrompt?) -> WaitingPrompt? { store.waitingPrompt(in: "chat", listed: listed) }
+
+        check(shown(nil) == nil, "Nothing waits")
+        let first = add("", .transcribing)
+        check(shown(nil)?.preparation == .transcribing && shown(nil)?.id == first, "Dictation being queued says so")
+        store.updateQueueing(first, in: "chat") { $0.text = "A"; $0.state = .sending }
+        var listed = QueuedPrompt(id: first, text: "A")
+        store.noteQueued(in: "chat")
+        check(shown(listed) == WaitingPrompt(prompt: listed), "Once the host lists it, it shows once, in the same row")
+
+        let second = add("B", .uploading)
+        store.noteQueued(in: "chat")
+        check(shown(listed)?.prompt.text == "A\n\nB" && shown(listed)?.id == first, "One added later joins the one waiting")
+        check(shown(listed)?.preparation == .uploading, "It can't be changed while part of it is still here")
+        listed.isSending = true
+        check(shown(listed)?.prompt.text == "B" && shown(listed)?.id == second,
+              "Once the host sends the first, the other waits on its own, in its own row")
+        store.stopQueueing(second, in: "chat")
+        check(shown(listed) == nil && store.queueing["chat"] == nil, "One being sent doesn't wait")
+    }
+
     /// Claude shows a turn's prompts under live IDs and gives them new ones once it saves the turn.
     @MainActor
     static func main() {
@@ -177,6 +297,8 @@ struct PromptRowTests {
         rewound.show([user("a"), agent("a-reply"), user("c")])
         check(rewound.prompts == ["a", edited], "A prompt sent after a rewind must get its own row")
 
+        checkPreparedPrompts()
+        checkQueueing()
         print("Prompt row regressions passed")
     }
 }
