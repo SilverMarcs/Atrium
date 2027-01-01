@@ -1,3 +1,4 @@
+import SwiftDictation
 import SwiftMarkdownView
 import SwiftMediaViewer
 import SwiftUI

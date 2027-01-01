@@ -1,4 +1,5 @@
 import PhotosUI
+import SwiftDictation
 import SwiftUI
 
 /// A task's prompt draft with its attached images, its dictation, and any
@@ -6,7 +7,7 @@ import SwiftUI
 @MainActor
 @Observable
 final class TaskComposer {
-    let dictation = ComposerDictation()
+    let dictation = Dictation()
     private var ordinaryDraft = ""
     private(set) var messageEdit: ConversationMessageEdit?
     private(set) var editedPromptID: UUID?
@@ -155,17 +156,17 @@ final class TaskComposer {
 
     /// Starts recording, or stops and inserts its transcript at the editor's selection.
     func toggleDictation(using settings: DictationSettings) {
-        guard !isSubmittingDictation, settings.isEnabled else { return }
-        dictation.toggle(provider: OpenAITranscriber(apiKey: settings.apiKey), feedback: { [weak self] kind in
+        guard !isSubmittingDictation, let service = settings.service else { return }
+        dictation.toggle(using: service) { [weak self] in
             // Send while recording is one action, with immediate feedback. Its
             // transcription must not produce more taps.
             guard let self, !isSubmittingDictation else { return }
-            provideFeedback(kind)
-        }) { [weak self] text in
+            provideFeedback(.recordingStarted)
+        } deliver: { [weak self] text in
             guard let self else { return }
             if isSubmittingDictation { return sentTranscript = text }
             draft = textEditor?.insertDictation(text, in: draft)
-                ?? ComposerDictationInsertion(transcript: text, draft: draft, selection: nil).applying(to: draft)
+                ?? DictationInsertion.insert(text, into: draft)
             focusRequestID = UUID()
             provideFeedback(.transcriptReady)
         }
@@ -365,7 +366,7 @@ final class TaskComposer {
                 // Dictation into the edit goes where the caret was.
                 if let session {
                     let transcript = try await transcribe(session)
-                    edit.text = ComposerDictationInsertion(transcript: transcript, draft: edit.text, selection: selection)
+                    edit.text = DictationInsertion(transcript: transcript, draft: edit.text, selection: selection)
                         .applying(to: edit.text)
                     host.conversations.update(id, in: edit.taskID) {
                         $0.text = edit.replacementText
@@ -641,7 +642,7 @@ struct OutgoingPrompt {
 
     /// Puts dictation's transcript where the caret was when it was sent.
     mutating func insert(_ transcript: String) {
-        draft = ComposerDictationInsertion(transcript: transcript, draft: draft, selection: selection).applying(to: draft)
+        draft = DictationInsertion(transcript: transcript, draft: draft, selection: selection).applying(to: draft)
     }
 
     /// Has the host save the files it doesn't have yet. They stay as saved,

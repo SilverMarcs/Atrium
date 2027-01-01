@@ -1,3 +1,4 @@
+import SwiftDictation
 import SwiftUI
 
 /// The composer bar's editor: a `UITextView` that shows the draft's first
@@ -145,7 +146,7 @@ final class ComposerEditor: UITextView, ComposerTextInserting {
 
     func insertDictation(_ transcript: String, in draft: String) -> String? {
         guard text == draft, markedTextRange == nil, isEditable else { return nil }
-        let insertion = ComposerDictationInsertion(transcript: transcript, draft: draft, selection: selectedRange)
+        let insertion = DictationInsertion(transcript: transcript, draft: draft, selection: selectedRange)
         insert(insertion.text, over: insertion.range)
         return text
     }

@@ -1,3 +1,4 @@
+import SwiftDictation
 import SwiftUI
 
 struct ComposerHaptics: ViewModifier {
