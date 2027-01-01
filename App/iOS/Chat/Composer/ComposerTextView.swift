@@ -183,11 +183,11 @@ final class ComposerEditor: UITextView, ComposerTextInserting {
     }
 
     /// The text's distance from the editor's sides, as in the field it replaced.
-    static let horizontalInset: CGFloat = 20
+    static let horizontalInset = ComposerMetrics.textInset
     /// Above the first line, which centers it in the field at rest. Expanded
     /// keeps the same distance, so the text only ever moves with the glass.
     static var topInset: CGFloat {
-        max((ComposerBarLayout.restingRowHeight - UIFont.preferredFont(forTextStyle: .body).lineHeight) / 2, 0)
+        max((ComposerMetrics.restingRowHeight - UIFont.preferredFont(forTextStyle: .body).lineHeight) / 2, 0)
     }
     /// Below the last line once expanded, just over the composer's button row.
     static let expandedBottomInset: CGFloat = 4

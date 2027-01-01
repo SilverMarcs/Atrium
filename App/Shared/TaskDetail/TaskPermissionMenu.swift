@@ -46,7 +46,7 @@ struct TaskPermissionMenu: View {
                     .labelStyle(.iconOnly)
                     .font(.title2)
                     .foregroundStyle(selection.mode == .fullAccess ? .orange : .secondary)
-                    .frame(width: ComposerBarLayout.menuControlSize, height: ComposerBarLayout.menuControlSize)
+                    .frame(width: ComposerMetrics.menuControlSize, height: ComposerMetrics.menuControlSize)
                     .contentShape(.circle)
                 #endif
             } else {

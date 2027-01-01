@@ -7,7 +7,8 @@ enum TaskRowHostLabel: String, CaseIterable, Identifiable, LabelStyle {
     case icon
     case name
 
-    static let key = "taskRowHostLabel"
+    /// Kept in the App Group, so the share sheet's rows follow it too.
+    nonisolated static let key = "taskRowHostLabel"
 
     var id: Self { self }
 
@@ -30,7 +31,7 @@ enum TaskRowHostLabel: String, CaseIterable, Identifiable, LabelStyle {
 /// Settings' choice of how task list rows name their host.
 struct TaskRowHostLabelPicker: View {
     var title = "Host in task list"
-    @AppStorage(TaskRowHostLabel.key) private var label = TaskRowHostLabel.iconAndName
+    @AppStorage(TaskRowHostLabel.key, store: .appGroup) private var label = TaskRowHostLabel.iconAndName
 
     var body: some View {
         Picker(title, selection: $label) {

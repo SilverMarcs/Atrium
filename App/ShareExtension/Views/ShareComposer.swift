@@ -1,11 +1,17 @@
 import SwiftUI
 
-/// What's being shared above a message field and Send, in the glass of the
-/// app's composer.
+/// What's being shared above a message field and Send, shaped like
+/// the app's composer.
 struct ShareComposer: View {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Bindable var model: ShareModel
+    /// Whether the keyboard is up for the search field.
+    let isSearchFocused: Bool
+    @FocusState private var isFocused: Bool
 
-    private static let rowHeight: CGFloat = 48
+    private var isAboveKeyboard: Bool { isFocused || isSearchFocused }
+    /// Everything above the field starts where the field does.
+    private var margin: CGFloat { ComposerMetrics.margin(isExpanded: isAboveKeyboard) }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
@@ -13,41 +19,34 @@ struct ShareComposer: View {
                 Text(error)
                     .font(.footnote)
                     .foregroundStyle(.red)
-                    .padding(.horizontal, 20)
+                    .padding(.horizontal, margin)
                     .padding(.top, 8)
             }
             if model.isLoadingContent {
                 ProgressView()
                     .frame(width: ComposerAttachmentThumbnail.size, height: ComposerAttachmentThumbnail.size)
-                    .padding(.horizontal, 12)
+                    .padding(.horizontal, margin)
                     .padding(.top, 8)
             } else if !model.images.isEmpty || !model.files.isEmpty {
-                ShareAttachmentStrip(model: model)
+                ShareAttachmentStrip(model: model, margin: margin)
             }
-            GlassEffectContainer(spacing: 0) {
-                HStack(alignment: .bottom, spacing: 8) {
-                    TextField(placeholder, text: $model.text, axis: .vertical)
-                        .textFieldStyle(.plain)
-                        .lineLimit(1...6)
-                        .padding(.horizontal, 16)
-                        .padding(.vertical, 13)
-                        .frame(minHeight: Self.rowHeight)
-                        .frame(maxWidth: .infinity)
-                        .glassEffect(.regular, in: .rect(cornerRadius: Self.rowHeight / 2))
-                    ShareSendButton(isSending: model.isSending, canSend: model.canSend, size: Self.rowHeight) {
-                        Task { await model.send() }
-                    }
+            ComposerInlineBar(isFocused: $isFocused, isAboveKeyboard: isAboveKeyboard, growsIntoPanel: true) {
+                TextField(placeholder, text: $model.text, axis: .vertical)
+                    .lineLimit(1...4)
+            } action: {
+                ComposerInlineSendButton(isExpanded: isAboveKeyboard, isEnabled: model.canSend, isSending: model.isSending) {
+                    Task { await model.send() }
                 }
-                .padding(.horizontal, 12)
-                .padding(.vertical, 8)
             }
         }
+        .animation(ComposerMetrics.expansionAnimation(reduceMotion: reduceMotion), value: isAboveKeyboard)
     }
 
     private var placeholder: String {
         switch model.destination {
         case .chat(let ref): model.chat(ref).map { "Message \($0.task.title)" } ?? "Add a message"
-        case .newChat: "Start a new chat"
+        case .newChat:
+            model.newChatDraft.flatMap { model.newChatHost?.workspace($0.workspaceID) }.map { "New chat in \($0.name)" } ?? "Start a new chat"
         case nil: "Add a message"
         }
     }
@@ -56,71 +55,47 @@ struct ShareComposer: View {
 /// The attached images and files, each with a button to leave it out.
 private struct ShareAttachmentStrip: View {
     let model: ShareModel
+    let margin: CGFloat
 
     var body: some View {
-        ScrollView(.horizontal) {
-            HStack {
-                ForEach(model.images) { image in
-                    Group {
-                        if let preview = image.preview {
-                            Image(decorative: preview, scale: 1)
-                                .resizable()
-                                .scaledToFill()
-                        } else {
-                            Color.secondary
-                        }
-                    }
-                    .frame(width: ComposerAttachmentThumbnail.size, height: ComposerAttachmentThumbnail.size)
-                    .clipShape(.rect(cornerRadius: ComposerAttachmentThumbnail.cornerRadius))
-                    .accessibilityLabel("Attached image")
-                    .overlay(alignment: .topTrailing) {
-                        ComposerAttachmentRemoveButton {
-                            withAnimation { model.remove(image) }
-                        }
-                    }
-                }
-                ForEach(model.files) { file in
-                    ComposerFileThumbnail(file: file) {
-                        withAnimation { model.remove(file) }
-                    }
-                }
-            }
-            .padding(.horizontal, 12)
+        // Scrolls only when it has to, as a scroll view would take touches
+        // meant for the list across the whole width.
+        ViewThatFits(in: .horizontal) {
+            attachments
+            ScrollView(.horizontal) { attachments }
+                .scrollIndicators(.hidden)
         }
-        .scrollIndicators(.hidden)
         .padding(.top, 8)
         .disabled(model.isSending)
     }
-}
 
-/// The app's Send circle, with a spinner while sending.
-private struct ShareSendButton: View {
-    let isSending: Bool
-    let canSend: Bool
-    let size: CGFloat
-    let send: () -> Void
-
-    var body: some View {
-        Button(action: send) {
-            Circle()
-                .fill(.tint)
-                .opacity(canSend || isSending ? 1 : 0.3)
-                .frame(width: size - 8, height: size - 8)
-                .overlay {
-                    if isSending {
-                        ProgressView()
-                            .tint(.white)
+    private var attachments: some View {
+        HStack {
+            ForEach(model.images) { image in
+                Group {
+                    if let preview = image.preview {
+                        Image(decorative: preview, scale: 1)
+                            .resizable()
+                            .scaledToFill()
                     } else {
-                        Image(systemName: "arrow.up")
-                            .font(.title3.weight(.semibold))
-                            .foregroundStyle(.white)
+                        Color.secondary
                     }
                 }
-                .frame(width: size, height: size)
-                .contentShape(.circle)
+                .frame(width: ComposerAttachmentThumbnail.size, height: ComposerAttachmentThumbnail.size)
+                .clipShape(.rect(cornerRadius: ComposerAttachmentThumbnail.cornerRadius))
+                .accessibilityLabel("Attached image")
+                .overlay(alignment: .topTrailing) {
+                    ComposerAttachmentRemoveButton {
+                        withAnimation { model.remove(image) }
+                    }
+                }
+            }
+            ForEach(model.files) { file in
+                ComposerFileThumbnail(file: file) {
+                    withAnimation { model.remove(file) }
+                }
+            }
         }
-        .buttonStyle(.plain)
-        .disabled(!canSend)
-        .accessibilityLabel(isSending ? "Sending" : "Send")
+        .padding(.horizontal, margin)
     }
 }

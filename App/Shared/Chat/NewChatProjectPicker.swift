@@ -56,6 +56,8 @@ struct NewChatProjectPicker: View {
                         .scaledToFit()
                 } else {
                     Image(systemName: "folder")
+                        .resizable()
+                        .scaledToFit()
                 }
             }
         }

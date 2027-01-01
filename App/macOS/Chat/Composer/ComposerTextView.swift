@@ -191,7 +191,7 @@ final class ComposerEditor: NSTextView, ComposerTextInserting {
     }
 
     /// The text's distance from the editor's sides, as on iPhone and iPad.
-    static let horizontalInset: CGFloat = 20
+    static let horizontalInset = ComposerMetrics.textInset
     /// The inline field's tighter inset, as the earlier desktop composer had.
     static let restingHorizontalInset: CGFloat = 13
     /// Above the first line, and below the last, which sits just over the

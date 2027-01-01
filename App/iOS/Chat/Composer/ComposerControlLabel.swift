@@ -12,7 +12,7 @@ struct ComposerControlLabel<Content: View>: View {
             // retains the user's full Dynamic Type size.
             .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
             .foregroundStyle(isWarning ? .orange : .secondary)
-            .frame(width: ComposerBarLayout.menuControlSize, height: ComposerBarLayout.menuControlSize)
+            .frame(width: ComposerMetrics.menuControlSize, height: ComposerMetrics.menuControlSize)
             .contentShape(.circle)
     }
 }

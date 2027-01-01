@@ -3,9 +3,9 @@ import SwiftUI
 /// Quotes, large pastes, images and files attached to the draft.
 struct ComposerAttachmentStrip: View {
     let composer: TaskComposer
-    /// Where the first image starts, to line it up with the prompt field
-    /// below; nil keeps the standard margins.
-    var leadingInset: CGFloat?
+    /// Its distance from the sides, which lines the first image up with the
+    /// composer below.
+    let margin: CGFloat
 
     @State private var viewedImages: ViewedImages?
     @Namespace private var namespace
@@ -37,9 +37,8 @@ struct ComposerAttachmentStrip: View {
                     }
                 }
             }
-            .padding(leadingInset == nil ? .horizontal : .trailing)
+            .padding(.horizontal, margin)
         }
-        .contentMargins(.leading, leadingInset, for: .scrollContent)
         .scrollIndicators(.hidden)
         .padding(.vertical, 8)
         .imageViewer($viewedImages, namespace: namespace)
