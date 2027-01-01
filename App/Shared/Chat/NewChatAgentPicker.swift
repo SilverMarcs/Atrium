@@ -27,7 +27,7 @@ struct NewChatAgentPicker: View {
                     Image(draft.provider.symbolName)
                         .resizable()
                         .scaledToFit()
-                        .foregroundStyle(draft.provider.color)
+                        .foregroundStyle(draft.provider.iconColor)
                 }
             }
             .disabled(host.availableProviders.count < 2)
