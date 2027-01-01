@@ -26,13 +26,13 @@ struct ChatOverStageCard: ViewModifier {
     static let closeAnimation = Animation.smooth(duration: 0.35)
     /// The card's rounded rectangle: the corner beside the window's own
     /// rounds along with it, the others as the composer's field.
-    private static let shape = ConcentricRectangle(corners: .concentric(minimum: .fixed(ComposerBarLayout.cornerRadius)))
+    private static let shape = ConcentricRectangle(corners: .concentric(minimum: .fixed(ComposerMetrics.cornerRadius)))
     /// How far past the composer on its own the card lets its glass's
     /// shadow fall, which would otherwise end in a hard edge at the card's.
     private static let composerShadowRoom: CGFloat = 40
     /// Where the folded composer's circle sits inside the card's corner.
-    private static let circleSideMargin = ComposerBarLayout.collapsedCircleSideMargin
-    private static let circleBottomMargin = ComposerBarLayout.collapsedCircleBottomMargin
+    private static let circleSideMargin = ComposerMetrics.collapsedCircleSideMargin
+    private static let circleBottomMargin = ComposerMetrics.collapsedCircleBottomMargin
     /// The card's share of the chat area, kept between a size the chat
     /// reads well at and one that leaves the browser in view; never past
     /// the area's own edges.
@@ -329,7 +329,7 @@ struct ChatCardGrabber: View {
 /// takes its place, folded into the same circle, and grows out of that.
 struct ChatOverStageButton: View {
     /// As tall as the composer's field at rest, which folds into its circle.
-    static let size = ComposerBarLayout.restingRowHeight
+    static let size = ComposerMetrics.restingRowHeight
     static let symbolFont = Font.system(size: 15, weight: .medium)
     static var symbol: some View {
         Image(systemName: "bubble.left.fill")

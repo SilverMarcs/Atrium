@@ -1,7 +1,8 @@
 import SwiftUI
 
-/// New Chat, then every host's chats as the app lists them: active, then
-/// collapsed Snoozed and Settled sections. Tapping one picks it to send to.
+/// Every host's chats in the app's own rows and sections:
+/// active, then collapsed Snoozed and Settled. Tapping one picks it to send
+/// to, highlighted as the app's list highlights the open chat.
 struct ShareDestinationList: View {
     @Bindable var model: ShareModel
     @State private var isSnoozedExpanded = false
@@ -13,20 +14,9 @@ struct ShareDestinationList: View {
         }
         let isSearching = !model.searchText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
 
-        List {
-            if !isSearching && !model.hosts.isEmpty {
-                Section {
-                    row(for: .newChat) {
-                        Label("New Chat", systemImage: "square.and.pencil")
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                    }
-                    if model.destination == .newChat {
-                        ShareNewChatPickers(model: model)
-                    }
-                }
-            }
+        List(selection: $model.destination.animation()) {
             if !sections.active.isEmpty {
-                Section("Chats") { rows(sections.active) }
+                Section { rows(sections.active) }
             }
             if !sections.snoozed.isEmpty {
                 Section("Snoozed", isExpanded: isSearching ? .constant(true) : $isSnoozedExpanded.animation()) {
@@ -46,9 +36,9 @@ struct ShareDestinationList: View {
             }
         }
         .disabled(model.isSending)
-        .listStyle(.insetGrouped)
+        .listStyle(.sidebar)
+        .scrollDismissesKeyboard(.immediately)
         .contentMargins(.top, 10, for: .scrollContent)
-        .scrollEdgeEffectStyle(.hard, for: .bottom)
         .overlay {
             if model.hosts.isEmpty {
                 ContentUnavailableView(
@@ -67,31 +57,10 @@ struct ShareDestinationList: View {
     private func rows(_ items: [HostTask]) -> some View {
         ForEach(items) { item in
             let canPrompt = item.task.actions.contains(.prompt)
-            row(for: .chat(item.id)) {
-                ShareChatRow(item: item, showsHost: model.showsHostNames)
-            }
-            .disabled(!canPrompt)
-            .opacity(canPrompt ? 1 : 0.5)
+            TaskRow(item: item, showsHost: model.showsHostNames)
+                .opacity(canPrompt ? 1 : 0.5)
+                .tag(ShareModel.Destination.chat(item.id))
+                .selectionDisabled(!canPrompt)
         }
-    }
-
-    /// A row that picks where to send, ticked while it's picked.
-    private func row(for destination: ShareModel.Destination, @ViewBuilder label: () -> some View) -> some View {
-        let isSelected = model.destination == destination
-        return Button {
-            withAnimation { model.destination = destination }
-        } label: {
-            HStack {
-                label()
-                if isSelected {
-                    Image(systemName: "checkmark")
-                        .foregroundStyle(.tint)
-                        .fontWeight(.semibold)
-                }
-            }
-            .contentShape(.rect)
-        }
-        .buttonStyle(.plain)
-        .accessibilityAddTraits(isSelected ? .isSelected : [])
     }
 }

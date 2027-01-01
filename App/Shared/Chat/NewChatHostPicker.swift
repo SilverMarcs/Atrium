@@ -26,6 +26,8 @@ struct NewChatHostPicker: View {
         } label: {
             NewChatPickerLabel(title: host.name) {
                 Image(systemName: host.icon.symbolName)
+                    .resizable()
+                    .scaledToFit()
             }
         }
         .accessibilityLabel("Host")

@@ -9,7 +9,10 @@ struct NewChatPickerLabel<Icon: View>: View {
     @ScaledMetric(relativeTo: .body) private var iconSize = 16 * 1.2
     @ScaledMetric(relativeTo: .body) private var textSize = NSFont.systemFontSize * 1.2
     #else
-    @ScaledMetric(relativeTo: .title3) private var iconSize = 24
+    @Environment(\.usesCompactNewChatPickers) private var isCompact
+    @ScaledMetric(relativeTo: .title3) private var regularIconSize = 24
+    @ScaledMetric(relativeTo: .body) private var compactIconSize = 20
+    private var iconSize: CGFloat { isCompact ? compactIconSize : regularIconSize }
     #endif
     let title: String
     @ViewBuilder let icon: () -> Icon
@@ -35,9 +38,17 @@ struct NewChatPickerLabel<Icon: View>: View {
         .font(.system(size: textSize))
         .padding(.vertical, 7)
         #else
-        .font(.title3)
-        .frame(minHeight: 53)
+        .font(isCompact ? .body : .title3)
+        .frame(minHeight: isCompact ? 44 : 53)
         #endif
         .contentShape(.rect)
     }
 }
+
+#if os(iOS)
+extension EnvironmentValues {
+    /// Shows the new chat's pickers at the size of a menu's rows, as in a
+    /// popover, rather than as the new chat's own content.
+    @Entry var usesCompactNewChatPickers = false
+}
+#endif

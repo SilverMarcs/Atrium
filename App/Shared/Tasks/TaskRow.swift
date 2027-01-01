@@ -7,7 +7,7 @@ struct TaskRow: View {
     /// Whether its composer is recording, which iOS carries on with while
     /// the chat is closed.
     var isDictating = false
-    @AppStorage(TaskRowHostLabel.key) private var hostLabel = TaskRowHostLabel.iconAndName
+    @AppStorage(TaskRowHostLabel.key, store: .appGroup) private var hostLabel = TaskRowHostLabel.iconAndName
 
     var body: some View {
         let task = item.task

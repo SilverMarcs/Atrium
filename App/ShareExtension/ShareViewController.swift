@@ -10,6 +10,8 @@ final class ShareViewController: UIViewController {
         // Swiping the sheet away mid-send would leave the host unsure what arrived.
         isModalInPresentation = true
         let host = UIHostingController(rootView: ShareView(model: makeModel()))
+        // The app that opened the share sheet tints its views otherwise.
+        host.view.tintColor = UIColor(resource: .accent)
         addChild(host)
         host.view.frame = view.bounds
         host.view.autoresizingMask = [.flexibleWidth, .flexibleHeight]

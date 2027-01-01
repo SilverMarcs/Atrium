@@ -187,7 +187,7 @@ extension PromptFlights {
   }
 
   func textOffset(for size: CGSize) -> CGPoint {
-    let expanded = size.height > ComposerBarLayout.restingRowHeight
+    let expanded = size.height > ComposerMetrics.restingRowHeight
     let left = expanded ? ComposerEditor.horizontalInset : ComposerEditor.restingHorizontalInset
     return CGPoint(x: left - PromptBubble.inset, y: expanded ? ComposerEditor.insets.top - PromptBubble.verticalInset : 0)
   }

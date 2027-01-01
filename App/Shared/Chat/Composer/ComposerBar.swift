@@ -64,10 +64,12 @@ struct ComposerBar<Accessory: View>: View {
         isEditing
         #endif
     }
+    /// What the prompt carries starts where the bar below it does.
+    private var margin: CGFloat { ComposerMetrics.margin(isExpanded: isExpanded) }
     private var expandedEditorHeight: CGFloat {
         guard isExpanded, width > 0 else { return 0 }
         return ComposerEditor.expandedHeight(
-            of: composer.draft, width: width - ComposerBarLayout.expandedMargin * 2,
+            of: composer.draft, width: width - ComposerMetrics.expandedMargin * 2,
             maximumLines: ComposerTextView.maximumLines
         )
     }
@@ -139,11 +141,11 @@ struct ComposerBar<Accessory: View>: View {
             // the bottom bar.
             Group {
                 if let edit = composer.messageEdit {
-                    ConversationEditContent(edit: edit)
+                    ConversationEditContent(edit: edit, margin: margin)
                         .hiddenWhileComposerCollapsed()
                 }
                 if composer.hasAttachments {
-                    ComposerAttachmentStrip(composer: composer)
+                    ComposerAttachmentStrip(composer: composer, margin: margin)
                         .hiddenWhileComposerCollapsed()
                 }
             }
@@ -159,7 +161,7 @@ struct ComposerBar<Accessory: View>: View {
                 GlassEffectContainer(spacing: 0) {
                     ComposerBarLayout(isExpanded: isExpanded, draft: composer.draft, showsInlineModelMenu: showsInlineModelMenu, collapsedEdge: collapsedEdge) {
                         Color.clear
-                            .glassEffect(.regular, in: .rect(cornerRadius: isExpanded && !isCollapsed ? ComposerBarLayout.cornerRadius : ComposerBarLayout.restingRowHeight / 2))
+                            .composerFieldGlass(isExpanded: isExpanded && !isCollapsed)
                             .composerBarPart(.panel)
 
                         if showsAttach {
@@ -170,7 +172,7 @@ struct ComposerBar<Accessory: View>: View {
                                     .hiddenWhileComposerCollapsed()
                                     .frame(maxWidth: .infinity, maxHeight: .infinity)
                                     .contentShape(.circle)
-                                    .glassEffect(isExpanded ? .identity : .regular.interactive(), in: .circle)
+                                    .composerButtonGlass(isVisible: !isExpanded)
                             }
                             .buttonStyle(.plain)
                             .composerBarPart(.attach)
@@ -188,7 +190,7 @@ struct ComposerBar<Accessory: View>: View {
                             .foregroundStyle(.red)
                             .frame(maxWidth: .infinity, maxHeight: .infinity)
                             .contentShape(.circle)
-                            .glassEffect(isExpanded ? .identity : .regular.interactive(), in: .circle)
+                            .composerButtonGlass(isVisible: !isExpanded)
                             .buttonStyle(.plain)
                             .keyboardShortcut(.cancelAction)
                             .help("Cancel Edit")
@@ -210,11 +212,11 @@ struct ComposerBar<Accessory: View>: View {
                         // row, including when editing at a narrow iPad width.
                         if let item, item.offersComposerMenus {
                             Color.clear
-                                .frame(width: ComposerModelMenu.width(for: item), height: ComposerBarLayout.menuControlSize)
+                                .frame(width: ComposerModelMenu.width(for: item), height: ComposerMetrics.menuControlSize)
                                 .composerBarPart(.model)
                             if item.task.permissionSelection(using: item.host.models(for: item.task.provider)) != nil {
                                 Color.clear
-                                    .frame(width: ComposerBarLayout.menuControlSize, height: ComposerBarLayout.menuControlSize)
+                                    .frame(width: ComposerMetrics.menuControlSize, height: ComposerMetrics.menuControlSize)
                                     .composerBarPart(.permissions)
                             }
                         }
@@ -340,21 +342,19 @@ struct ComposerBar<Accessory: View>: View {
                                 composer.isFocused = true
                             }
                         )
-                        .padding(.horizontal, ComposerBarLayout.expandedMargin)
-                        .padding(.bottom, ComposerBarLayout.expandedMargin)
+                        .padding(.horizontal, ComposerMetrics.expandedMargin)
+                        .padding(.bottom, ComposerMetrics.expandedMargin)
                     }
             }
         }
-        // At rest the bar sits a little into the home indicator's margin, as
-        // the system bottom bar does; above the keyboard it keeps clear.
-        .padding(.bottom, isExpanded ? ComposerBarLayout.expandedMargin : -6)
+        .padding(.bottom, isExpanded ? ComposerMetrics.expandedMargin : ComposerMetrics.restingBottomPadding)
         // The system bottom bar kept the timeline this much further above
         // its items.
         .padding(.top, 10)
         // Its top edge is where the timeline's safe area ends.
         .background(ComposerKeyboardAnchor())
         #else
-        .padding(.bottom, ComposerBarLayout.expandedMargin)
+        .padding(.bottom, ComposerMetrics.expandedMargin)
         .composerFocusRequests()
         .toolbar {
             if let item, item.task.workspaceID != nil {
@@ -367,7 +367,7 @@ struct ComposerBar<Accessory: View>: View {
             }
         }
         #endif
-        .animation(reduceMotion ? .easeInOut(duration: 0.2) : .smooth(duration: 0.4, extraBounce: 0.05), value: isExpanded)
+        .animation(ComposerMetrics.expansionAnimation(reduceMotion: reduceMotion), value: isExpanded)
         .animation(.smooth(duration: 0.25), value: composer.draft.isEmpty)
         // Each line the draft gains or loses grows or shrinks the panel
         // smoothly, and the timeline follows it.

@@ -391,7 +391,7 @@ final class PromptFlights {
             backdrop.duration = Self.slideDuration
             backdrop.timingFunction = CAMediaTimingFunction(name: .easeIn)
             animations.append(backdrop)
-            animations.append(spring("cornerRadius", from: ComposerBarLayout.cornerRadius, to: layer.cornerRadius))
+            animations.append(spring("cornerRadius", from: ComposerMetrics.cornerRadius, to: layer.cornerRadius))
         } else {
             layer.contents = image.image
             layer.contentsScale = image.scale

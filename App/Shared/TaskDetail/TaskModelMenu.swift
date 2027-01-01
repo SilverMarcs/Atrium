@@ -46,7 +46,7 @@ struct TaskModelMenu: View {
         if isCompact {
           effortGauge
             .font(.title3)
-            .frame(width: ComposerBarLayout.inlineMenuSize, height: ComposerBarLayout.inlineMenuSize)
+            .frame(width: ComposerMetrics.inlineMenuSize, height: ComposerMetrics.inlineMenuSize)
             .contentShape(.circle)
         } else {
           ComposerMenuLabel {
