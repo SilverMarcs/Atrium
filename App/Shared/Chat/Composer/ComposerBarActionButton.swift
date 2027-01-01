@@ -9,6 +9,8 @@ struct ComposerBarActionButton: View {
     let isEditing: Bool
     let followUp: SendMode?
     let isEnabled: Bool
+    /// Shows a spinner in place of the symbol while what it sent is on its way.
+    var isBusy = false
     let perform: () -> Void
 
     #if os(macOS)
@@ -17,11 +19,11 @@ struct ComposerBarActionButton: View {
     @ScaledMetric(relativeTo: .body) private var expandedDiameter = 34
     #endif
 
-    private var diameter: CGFloat { isExpanded ? expandedDiameter : ComposerBarLayout.restingButtonSize }
+    private var diameter: CGFloat { isExpanded ? expandedDiameter : ComposerMetrics.restingButtonSize }
 
     var body: some View {
         Button(role: state == .stop ? .destructive : nil) {
-            guard isEnabled else { return }
+            guard isEnabled, !isBusy else { return }
             perform()
         } label: {
             Circle()
@@ -36,7 +38,10 @@ struct ComposerBarActionButton: View {
                         diameter: diameter
                     )
                     .foregroundStyle(state == .stop && !isExpanded ? .red : .white)
-                    .opacity(isDimmed ? 0.45 : 1)
+                    .opacity(isBusy ? 0 : isDimmed ? 0.45 : 1)
+                }
+                .overlay {
+                    if isBusy { ProgressView().tint(.white) }
                 }
                 .font(symbolFont)
                 .contentShape(.circle)
@@ -46,10 +51,10 @@ struct ComposerBarActionButton: View {
         #if os(macOS)
         .disabled(!isEnabled)
         #else
-        .allowsHitTesting(isEnabled)
+        .allowsHitTesting(isEnabled && !isBusy)
         #endif
         .accessibilityLabel(title)
-        .accessibilityValue(isEnabled ? "" : "Unavailable")
+        .accessibilityValue(isBusy ? "Sending" : isEnabled ? "" : "Unavailable")
         .help(title)
         #if os(macOS)
         .keyboardShortcut(state == .stop ? nil : KeyboardShortcut(.return, modifiers: .command))
@@ -61,8 +66,8 @@ struct ComposerBarActionButton: View {
         return isEditing ? "Save and Continue" : followUp?.title ?? "Send"
     }
 
-    private var isDimmed: Bool { !isEnabled }
-    private var cell: CGFloat { isExpanded ? ComposerBarLayout.rowHeight : ComposerBarLayout.restingButtonSize }
+    private var isDimmed: Bool { !isEnabled && !isBusy }
+    private var cell: CGFloat { isExpanded ? ComposerMetrics.rowHeight : ComposerMetrics.restingButtonSize }
 
     private var symbolFont: Font {
         #if os(macOS)
@@ -130,8 +135,8 @@ struct ComposerBarActionGlass: View {
 
     var body: some View {
         Color.clear
-            .frame(width: isExpanded ? ComposerBarLayout.rowHeight : ComposerBarLayout.restingButtonSize,
-                   height: isExpanded ? ComposerBarLayout.rowHeight : ComposerBarLayout.restingButtonSize)
+            .frame(width: isExpanded ? ComposerMetrics.rowHeight : ComposerMetrics.restingButtonSize,
+                   height: isExpanded ? ComposerMetrics.rowHeight : ComposerMetrics.restingButtonSize)
             .glassEffect(glass, in: .circle)
             .animation(reduceMotion ? nil : .easeInOut(duration: 0.2), value: state == .stop)
             .accessibilityHidden(true)

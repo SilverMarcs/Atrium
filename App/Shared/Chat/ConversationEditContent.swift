@@ -3,6 +3,8 @@ import SwiftUI
 /// Original attachments and submission errors shown with the edit draft.
 struct ConversationEditContent: View {
     let edit: ConversationMessageEdit
+    /// Its distance from the sides, which lines it up with the composer below.
+    let margin: CGFloat
 
     var body: some View {
         if !edit.images.isEmpty || edit.errorMessage != nil {
@@ -22,7 +24,8 @@ struct ConversationEditContent: View {
                         .foregroundStyle(.red)
                 }
             }
-            .padding()
+            .padding(.horizontal, margin)
+            .padding(.vertical)
         }
     }
 }

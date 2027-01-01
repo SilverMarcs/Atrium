@@ -5,7 +5,7 @@ extension UserDefaults {
     nonisolated static let appGroupIdentifier = "group.com.SilverMarcs.Atrium"
 
     /// Where the iOS app and its share extension both find the paired hosts,
-    /// this device's id and where new chats last started. The Mac keeps them
+    /// this device's id, where new chats last started and how rows name their host. The Mac keeps them
     /// in its own defaults. User defaults are safe to use from any thread.
     nonisolated(unsafe) static let appGroup: UserDefaults = {
         #if os(iOS)
@@ -30,7 +30,13 @@ extension UserDefaults {
 
     private nonisolated static func moveToAppGroup(_ shared: UserDefaults) {
         // An extension's own defaults never held them.
-        guard Bundle.main.bundleURL.pathExtension == "app", !shared.bool(forKey: movedKey) else { return }
+        guard Bundle.main.bundleURL.pathExtension == "app" else { return }
+        // Shared later than the rest, so it moves on its own.
+        let hostLabelKey = TaskRowHostLabel.key
+        if shared.object(forKey: hostLabelKey) == nil, let label = UserDefaults.standard.string(forKey: hostLabelKey) {
+            shared.set(label, forKey: hostLabelKey)
+        }
+        guard !shared.bool(forKey: movedKey) else { return }
         for (key, value) in UserDefaults.standard.dictionaryRepresentation()
         where sharedKeys.contains(key) || sharedKeyPrefixes.contains(where: key.hasPrefix) {
             // Anything the group already has is newer.

@@ -25,7 +25,7 @@ struct ComposerContextRing: View {
     /// The width the ring adds before the model menu.
     static let addedWidth: CGFloat = cellWidth + spacing
     /// The spacing between the ring's cell and the model menu.
-    static let spacing = ComposerBarLayout.menuSpacing
+    static let spacing = ComposerMetrics.menuSpacing
 
     private var fraction: CGFloat { CGFloat(usage.usedPercent) / 100 }
 

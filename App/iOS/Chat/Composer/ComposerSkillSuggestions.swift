@@ -50,8 +50,8 @@ struct ComposerSkillSuggestions: View {
         }
         .scrollBounceBehavior(.basedOnSize)
         .frame(height: min(contentHeight, Self.maximumHeight))
-        .clipShape(.rect(cornerRadius: ComposerBarLayout.cornerRadius))
-        .glassEffect(.regular, in: .rect(cornerRadius: ComposerBarLayout.cornerRadius))
+        .clipShape(.rect(cornerRadius: ComposerMetrics.cornerRadius))
+        .glassEffect(.regular, in: .rect(cornerRadius: ComposerMetrics.cornerRadius))
     }
 
     private static let maximumHeight: CGFloat = 240

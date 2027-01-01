@@ -157,7 +157,7 @@ struct AgentInteractionSheet: View {
         }
         .formStyle(.grouped)
         #if os(iOS)
-        // No title, to leave the bar to its actions.
+        .navigationTitle("Question")
         .toolbarTitleDisplayMode(.inline)
         .toolbar { phoneActions }
         #endif

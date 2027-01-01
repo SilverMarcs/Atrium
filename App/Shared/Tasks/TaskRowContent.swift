@@ -1,4 +1,3 @@
-import SwiftDictationUI
 import SwiftUI
 
 /// A task list row, shared by every client: the title and status, then the
@@ -27,6 +26,7 @@ struct TaskRowContent<ProjectIcon: View>: View {
     var backgroundShells: [String] = []
     var isDictating = false
     @ViewBuilder let projectIcon: ProjectIcon
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @ScaledMetric(relativeTo: .subheadline) private var shellIconScale: CGFloat = 1
 
     var body: some View {
@@ -38,7 +38,10 @@ struct TaskRowContent<ProjectIcon: View>: View {
                 Spacer()
 
                 if isDictating {
-                    RecordingMic()
+                    // SwiftDictation's `RecordingMic`, which the share
+                    // extension doesn't link.
+                    Image(systemName: "mic.fill")
+                        .symbolEffect(.pulse, isActive: !reduceMotion)
                         .font(.caption)
                         .foregroundStyle(.tint)
                         .accessibilityLabel("Dictating")

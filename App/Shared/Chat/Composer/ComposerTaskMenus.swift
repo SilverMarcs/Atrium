@@ -10,7 +10,7 @@ struct ComposerModelMenu: View {
     /// The row's width for the menu and its ring, which the iPhone and iPad
     /// glass layer reserves too.
     static func width(for item: HostTask) -> CGFloat {
-        ComposerBarLayout.menuControlSize + (item.task.contextUsage == nil ? 0 : ComposerContextRing.addedWidth)
+        ComposerMetrics.menuControlSize + (item.task.contextUsage == nil ? 0 : ComposerContextRing.addedWidth)
     }
 
     /// On iPad the ring keeps its place before the compact menu, hidden, so
