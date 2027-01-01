@@ -27,6 +27,8 @@ class ACPConnection {
     /// Whether nothing the server runs, such as a turn or a background command, would end with it.
     var canRest: (() async -> Bool)?
     private(set) var isRunning = false
+    /// The last `initialize` reply.
+    private(set) var initializeResult: [String: Any] = [:]
     /// When the server was stopped for going unused, until it starts again.
     private(set) var restingSince: Date?
     private var lastUsed = ContinuousClock.now
@@ -103,7 +105,7 @@ class ACPConnection {
             }
         }
         do {
-            _ = try await request("initialize", [
+            initializeResult = try await request("initialize", [
                 "protocolVersion": 1,
                 "clientCapabilities": ["elicitation": ["form": [String: Any]()]],
                 "clientInfo": ["name": "Diffs", "version": Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "1"],
@@ -209,6 +211,7 @@ class ACPConnection {
         process = nil
         input = nil
         isRunning = false
+        initializeResult = [:]
         resting?.cancel()
         resting = nil
         reading?.cancel()

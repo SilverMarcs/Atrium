@@ -184,6 +184,7 @@ final class GrokAgentAdapter: AgentProviderAdapter {
                     "_meta": Self.meta(for: permissionModes[id]),
                 ], timeout: .seconds(120))
                 session.isLoading = false
+                receiveSessionModels(reply)
                 apply(reply["configOptions"], to: session)
             } catch {
                 session.isLoading = false
@@ -222,6 +223,7 @@ final class GrokAgentAdapter: AgentProviderAdapter {
             "_meta": ["rules": "Return only JSON. Never use tools or access files."],
         ], timeout: .seconds(30))
         guard let id = reply["sessionId"] as? String else { throw IntegrationError(message: "\(provider.name) didn’t start a session.") }
+        receiveSessionModels(reply)
         textOutputs[id] = ""
         defer {
             textOutputs[id] = nil
@@ -257,6 +259,7 @@ final class GrokAgentAdapter: AgentProviderAdapter {
         }
         guard let id = reply["sessionId"] as? String else { throw IntegrationError(message: "\(provider.name) didn’t start a session.") }
         let session = Session(id: id, directory: cwd)
+        receiveSessionModels(reply)
         apply(reply["configOptions"], to: session)
         sessions[id] = session
         permissionModes[id] = mode
@@ -519,25 +522,45 @@ final class GrokAgentAdapter: AgentProviderAdapter {
     func models() async throws -> [AgentModel] {
         if !listedModels.isEmpty, connection.restingSince != nil { return listedModels }
         try await start()
-        // Grok lists its models right after it starts.
+        receiveInitializeModels()
+        // Older Grok listed models only as `_x.ai/models/update`.
         for _ in 0..<50 where listedModels.isEmpty {
             try await Task.sleep(for: .milliseconds(100))
         }
         return listedModels
     }
 
-    /// Grok's `_x.ai/models/update`: the models the account can use, and the one new sessions run.
+    /// The catalog `initialize` reports in `_meta.modelState`. Later session
+    /// catalogs can replace the list; the new-chat model stays this account default.
+    private func receiveInitializeModels() {
+        guard let meta = connection.initializeResult["_meta"] as? [String: Any],
+              let state = meta["modelState"] as? [String: Any] else { return }
+        if listedModels.isEmpty { receiveModels(state) }
+        if defaultSettings == nil, let current = state["currentModelId"] as? String {
+            defaultSettings = TaskStartSettings(model: current, isFastMode: false)
+        }
+    }
+
+    /// The catalog a `session/new` or `session/load` reply carries. Its
+    /// `currentModelId` is that session's model, not the account default.
+    private func receiveSessionModels(_ reply: [String: Any]) {
+        guard let models = reply["models"] as? [String: Any] else { return }
+        receiveModels(models)
+    }
+
+    /// Grok's model catalog: the models the account can use.
     private func receiveModels(_ params: [String: Any]) {
         let available = params["availableModels"] as? [[String: Any]] ?? []
+        guard !available.isEmpty else { return }
         listedModels = available.compactMap { row in
             guard let id = row["modelId"] as? String else { return nil }
-            if let window = (row["_meta"] as? [String: Any])?["totalContextTokens"] as? Int { contextWindows[id] = window }
+            let meta = row["_meta"] as? [String: Any]
+            if let window = meta?["totalContextTokens"] as? Int { contextWindows[id] = window }
+            let efforts = (meta?["reasoningEfforts"] as? [[String: Any]])?.compactMap { $0["value"] as? String } ?? []
+            if !efforts.isEmpty { reasoningEfforts[id] = efforts }
             return AgentModel(id: id, resolvedID: id, name: row["name"] as? String ?? id, summary: row["description"] as? String ?? "",
                               reasoningEfforts: reasoningEfforts[id] ?? [], supportsFastMode: false,
                               permissionModes: [.supervised, .auto, .fullAccess])
-        }
-        if let current = params["currentModelId"] as? String {
-            defaultSettings = TaskStartSettings(model: current, isFastMode: false)
         }
     }
 
@@ -637,7 +660,13 @@ final class GrokAgentAdapter: AgentProviderAdapter {
     }
 
     private func receive(_ method: String, _ params: [String: Any]) {
-        if method == "_x.ai/models/update" { return receiveModels(params) }
+        if method == "_x.ai/models/update" {
+            receiveModels(params)
+            if let current = params["currentModelId"] as? String {
+                defaultSettings = TaskStartSettings(model: current, isFastMode: false)
+            }
+            return
+        }
         guard method == "session/update", let id = params["sessionId"] as? String,
               let raw = params["update"] as? [String: Any] else { return }
         let update = Self.normalized(raw)
