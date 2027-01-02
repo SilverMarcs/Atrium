@@ -6,6 +6,35 @@
         <description>Diffs updates</description>
         <language>en</language>
         <item>
+            <title>Version 2.0.4</title>
+            <pubDate>Fri, 01 Jan 2027 15:24:47 +0000</pubDate>
+            <sparkle:version>2008</sparkle:version>
+            <sparkle:shortVersionString>2.0.4</sparkle:shortVersionString>
+            <sparkle:minimumSystemVersion>26.0</sparkle:minimumSystemVersion>
+            <description><![CDATA[<ul>
+<li>Keep the composer&#x27;s text and menus in step with its glass</li>
+<li>Give the provider symbols one size and weight</li>
+<li>Dictate through the shared SwiftDictation package</li>
+<li>Add Grok Build as a fourth agent provider</li>
+<li>Show chat media with SwiftMarkdownView&#x27;s tiles and viewer</li>
+<li>Show the model menu in the iPad&#x27;s inline composer</li>
+<li>Send every message the same way</li>
+<li>Share to Diffs from the iOS share sheet</li>
+<li>Resume chat videos and audio where they were left</li>
+<li>Fade tasks between list sections on iOS instead of moving them</li>
+<li>Give form dictation the composer&#x27;s touch target</li>
+<li>Dictate question answers and reply to quotes in a form</li>
+<li>Let a question wait while the chat is read</li>
+<li>Disable Codex’s Visualize skill in Diffs chats</li>
+<li>Fade unconfirmed prompts to 70%</li>
+</ul>]]></description>
+            <enclosure
+                url="https://github.com/SilverMarcs/Diffs/releases/download/v2.0.4/Diffs.dmg"
+                length="20596430"
+                type="application/x-apple-diskimage"
+                sparkle:edSignature="mamo+AaNkd/G1vQ8zx+fiwyjND8PWR7T5BEpztGJzw0dTW1btIjV1mhyIMrHSpnNqatM2+RkRux9CK1vqqQbBA==" />
+        </item>
+        <item>
             <title>Version 2.0.3</title>
             <pubDate>Fri, 01 Jan 2027 07:51:57 +0000</pubDate>
             <sparkle:version>2007</sparkle:version>
@@ -2205,6 +2234,6 @@
     </channel>
 </rss>
 <!-- sparkle-signatures:
-edSignature: Y8dEi3paoMxMNk+ukY1fYd6DvUAWHpg4YPkMDPchBBLoEwUvYqA78RjJhzugMxu56GIAJ4EfBYEFAzPtPeRECA==
-length: 126310
+edSignature: i9GOZx+S7P6tdcDijcUsYYI48uR3fU3xjnm+IxWT4ZAKDgbSaVXOFfQiRQQPIaDTpsiqTOAYFziVdRnOFBo5Dw==
+length: 127917
 -->
