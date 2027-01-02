@@ -282,13 +282,7 @@ struct SessionChatView: View {
         let sentFromHere = new.lastID?.hasPrefix("pending-") == true
         if new.lastID == newestPromptID, let newestPromptID, anchorSpace.followUps.contains(newestPromptID) {
           scrollPolicy.noteSend()
-          switch flights.placement {
-          case .space(_, anchors: true): pin.follow(turnAt: .top)
-          case .end:
-            pin.follow()
-            flights.makeRoom { scrollToPin("follow-up", proxy, promptID: nil, animated: false) }
-          default: break
-          }
+          if case .space(_, anchors: true) = flights.placement { pin.follow(turnAt: .top) }
           return
         }
         if new.lastID == newestPromptID, let newestPromptID, sentFromHere || anchorSpace.anchorID != nil {
@@ -319,9 +313,9 @@ struct SessionChatView: View {
         hold("pending-" + id.uuidString, proxy)
       }
       .modifier(FollowUpPlacement(
-        anchorSpace: anchorSpace, isReading: { pin.isReading }, endGap: endGap, footer: footer,
+        anchorSpace: anchorSpace, endGap: endGap, footer: footer,
         firstPromptID: firstPromptID
-      ) { hold($0, proxy) })
+      ))
       .onChange(of: chatFontSize, initial: true) { flights.fontSize = chatFontSize }
       // Nor does a sent prompt fly anywhere with only the composer showing.
       .onChange(of: reduceMotion || composerOnly, initial: true) { _, still in flights.reduceMotion = still }

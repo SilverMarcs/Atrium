@@ -20,11 +20,6 @@ struct PromptBubble: View {
     var accent: Color = .accentColor
     /// The moving composer draws the background separately as it changes size.
     var showsBackground = true
-    /// Stands in for text still on its way, such as dictation being transcribed.
-    var isPlaceholder = false
-
-    /// What a prompt sent with dictation says until it's transcribed.
-    static let dictationPlaceholder = "Dictation"
     @Environment(\.skillNames) private var skillNames
 
     var body: some View {
@@ -41,9 +36,6 @@ struct PromptBubble: View {
                     }
                 }
                 .textSelection(.enabled)
-            } else if isPlaceholder {
-                Label(text, systemImage: "waveform")
-                    .foregroundStyle(.secondary)
             } else {
                 ExpandableText(text: text, skillNames: skillNames, skillTint: accent)
             }

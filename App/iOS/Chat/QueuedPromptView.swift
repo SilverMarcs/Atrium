@@ -8,8 +8,7 @@ struct QueuedPromptView: View {
 
     var body: some View {
         VStack(alignment: .trailing, spacing: PendingPromptFooter.gap) {
-            UserMessageView(text: waiting.prompt.text, images: waiting.prompt.images, isFromAgent: waiting.prompt.isFromAgent,
-                            placeholder: waiting.preparation?.placeholder)
+            UserMessageView(text: waiting.prompt.text, images: waiting.prompt.images, isFromAgent: waiting.prompt.isFromAgent)
             QueuedPromptFooter(
                 waiting: waiting,
                 edit: { composer.editQueuedPrompt(of: item) },
@@ -26,8 +25,7 @@ struct PendingPromptRow: View {
 
     var body: some View {
         VStack(alignment: .trailing, spacing: PendingPromptFooter.gap) {
-            UserMessageView(text: prompt.text, images: prompt.images, flightRowID: prompt.timelineID,
-                            placeholder: prompt.preparation?.placeholder)
+            UserMessageView(text: prompt.text, images: prompt.images, flightRowID: prompt.timelineID)
             if PendingPromptFooter.hasContent(prompt) {
                 PendingPromptFooter(
                     prompt: prompt,

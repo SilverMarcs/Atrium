@@ -63,12 +63,21 @@ struct PromptRowTests {
         check(limit < 312, "Very tall pastes should only render the visible end and its corner allowance")
         check(TimelineAnchorSpace.replyRoom(in: 660) == 220 && TimelineAnchorSpace.replyRoom(in: 420) == 200,
               "A follow-up stays in place only with a third of the view, and never too little, left for its reply")
+        // A 595-point phone viewport with a 44.3-point prompt.
+        check(!TimelineAnchorSpace.hasReplyRoom(below: 504.7 + 16 + 44.3, in: 595),
+              "A follow-up with no room for a reply should go to the top immediately")
+        check(TimelineAnchorSpace.hasReplyRoom(below: 286 + 16 + 44.3, in: 595),
+              "A short follow-up should stay in place when there is room")
+        check(!TimelineAnchorSpace.hasReplyRoom(below: 286 + 16 + 200.3, in: 595),
+              "A longer transcript may still need to move when the words arrive")
         let tallEditor = TimelineAnchorSpace.flightHeightLimit(editorHeight: 320, bubbleBottom: 240, cornerRadius: 20)
         check(tallEditor >= 320, "The copy must cover the text already visible in the editor")
 
         let space = TimelineAnchorSpace()
         space.anchorID = "first"
         space.notePromptOffset(180)
+        check(space.promptOffset(for: "second") == 0 && space.promptOffset(for: "first") == 180,
+              "The first layout of a new turn must not use the old prompt’s hidden lines")
         space.anchorID = "first"
         check(space.promptOffset == 180, "Confirming a prompt must keep its scroll position")
         space.anchorID = "second"
@@ -213,9 +222,9 @@ struct PromptRowTests {
 
         let cancelled = Chat()
         cancelled.show([])
-        let recording = cancelled.prepare(.transcribing)
+        let upload = cancelled.prepare(.uploading)
         let after = cancelled.send()
-        cancelled.store.cancelPreparing(recording.id, in: "chat")
+        cancelled.store.cancelPreparing(upload.id, in: "chat")
         check(cancelled.pending == [after], "A prompt that couldn't be prepared leaves")
         check(cancelled.store.startReady(in: "chat", status: .idle).count == 1, "Those after it go on")
     }
@@ -232,8 +241,8 @@ struct PromptRowTests {
         func shown(_ listed: QueuedPrompt?) -> WaitingPrompt? { store.waitingPrompt(in: "chat", listed: listed) }
 
         check(shown(nil) == nil, "Nothing waits")
-        let first = add("", .transcribing)
-        check(shown(nil)?.preparation == .transcribing && shown(nil)?.id == first, "Dictation being queued says so")
+        let first = add("", .uploading)
+        check(shown(nil)?.preparation == .uploading && shown(nil)?.id == first, "A queued upload shows its status")
         store.updateQueueing(first, in: "chat") { $0.text = "A"; $0.state = .sending }
         var listed = QueuedPrompt(id: first, text: "A")
         store.noteQueued(in: "chat")

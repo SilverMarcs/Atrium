@@ -64,6 +64,11 @@ struct ComposerBar<Accessory: View>: View {
         isEditing
         #endif
     }
+    private var placeholder: String {
+        if composer.isSubmittingDictation { return "Transcribing…" }
+        return composer.messageEdit == nil ? prompt : "Edit message…"
+    }
+
     /// What the prompt carries starts where the bar below it does.
     private var margin: CGFloat { ComposerMetrics.margin(isExpanded: isExpanded) }
     private var expandedEditorHeight: CGFloat {
@@ -132,7 +137,7 @@ struct ComposerBar<Accessory: View>: View {
         // The editor's metrics come from UIFont, which SwiftUI doesn't track.
         let _ = dynamicTypeSize
         let state = composer.sendState(for: item)
-        let isActionEnabled = state == .stop || (item != nil && composer.canSend)
+        let isActionEnabled = state != .send || (item != nil && composer.canSend)
 
         VStack(spacing: 0) {
             accessory
@@ -239,7 +244,7 @@ struct ComposerBar<Accessory: View>: View {
                         text: $composer.draft,
                         isFocused: $composer.isFocused,
                         isEditing: $isEditing,
-                        placeholder: composer.messageEdit == nil ? prompt : "Edit message…",
+                        placeholder: placeholder,
                         isExpanded: isExpanded,
                         pasteDelegate: composer.pasteDelegate,
                         skillNames: skillNames,
@@ -324,6 +329,7 @@ struct ComposerBar<Accessory: View>: View {
                 .hiddenWhileComposerCollapsed()
             }
         }
+        .allowsHitTesting(!composer.isSubmittingDictation)
         #if os(iOS)
         // The skill suggestions rest just above the composer, over the
         // timeline, without changing the composer's height. Their bottom is
@@ -422,19 +428,19 @@ struct ComposerBar<Accessory: View>: View {
         }
     }
 
-    /// Sends the draft and, once it's gone, collapses the composer and
-    /// closes its keyboard. A draft that couldn't be sent stays open.
+    /// Close the keyboard immediately while dictation finishes. A typed
+    /// message can start moving before the keyboard closes.
     private func send() {
         guard let item else { return }
         guard composer.submit(to: item, animator: flights, mode: sendMode) else { return }
         #if os(iOS)
-        guard isExpanded else {
+        keyboardCloseTask?.cancel()
+        guard isExpanded, !composer.isSubmittingDictation else {
             composer.isFocused = false
             return
         }
         // Let the prompt begin its flight before closing the keyboard. The
         // same action button then travels with the collapsing composer.
-        keyboardCloseTask?.cancel()
         // One staying below the turn may land where the keyboard is.
         if case .space = flights.placement {
             composer.isFocused = false

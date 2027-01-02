@@ -56,6 +56,8 @@ struct ComposerTextView: NSViewRepresentable {
 
     func updateNSView(_ scrollView: NSScrollView, context: Context) {
         guard let editor = scrollView.documentView as? ComposerEditor else { return }
+        let editable = !composer.isSubmittingDictation
+        if editor.isEditable != editable { editor.isEditable = editable }
         composer.textEditor = editor
         context.coordinator.text = $text
         context.coordinator.isFocused = $isFocused

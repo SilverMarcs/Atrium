@@ -55,6 +55,7 @@ struct TaskChatView: View {
                   !pendingPrompts.contains(where: { $0.timelineID == id }) else { return id }
             return messages?.last { $0.role == .user && !$0.isSteer && !anchorSpace.followUps.contains($0.id) }?.id
         }
+        let promptOffset = anchorSpace.promptOffset(for: anchorID)
         let turns = ConversationTurns(provider: task.provider, messages: messages ?? [], pendingPrompts: pendingPrompts, status: task.status)
         let footer = turns.footer(status: footerStatus, anchorID: anchorID)
         let sections = TimelineSections(messages: turns.messages, pendingPrompts: pendingPrompts, anchorID: anchorID)
@@ -89,6 +90,7 @@ struct TaskChatView: View {
                     ? PromptAction(isEnabled: { forkEnabled }, perform: { hosts.fork(item, into: task.provider, before: message) }) : nil,
                 forkReply: replyForks[message.id].map { point in { hosts.fork(item, into: task.provider, after: point) } }
             )
+            .measureTimelineRow(message.id, in: history)
         }
         // The last visible row for timeline diagnostics.
         let endRowID: String? = if footer != nil {
@@ -115,7 +117,8 @@ struct TaskChatView: View {
                         ForEach(sections.historyMessages.enumerated(), id: \.element.id) { index, message in
                             let live = turns.liveIDs.contains(message.id)
                             HistoryRow(keepMounted: live || index == sections.historyMessages.count - 1,
-                                       pin: pin, taskID: item.id, log: log) {
+                                       pin: pin, taskID: item.id, log: log,
+                                       reservedHeight: history.height(of: message.id, width: flights.rowWidth)) {
                                 messageRow(message)
                                     .timelineRow(message.id, log: log)
                             }
@@ -155,7 +158,7 @@ struct TaskChatView: View {
                     // in this layout update, before the old offset is drawn.
                     .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { height in
                         log.note("history height=\(height) held=\(sections.hasTurn)")
-                        guard sections.hasTurn, anchorID == anchorSpace.anchorID,
+                        guard sections.hasTurn, anchorID == anchorSpace.anchorID, !flights.hasPendingScroll,
                               !pin.isReading, composer.messageEdit == nil else { return }
                         scrollToPin("history", with: proxy, animated: false)
                     }
@@ -163,7 +166,7 @@ struct TaskChatView: View {
                     if sections.hasTurn {
                         // Keep the gap outside the scroll target.
                         Color.clear
-                            .frame(height: anchorSpace.promptOffset + ChatMessageSpacing.before(
+                            .frame(height: promptOffset + ChatMessageSpacing.before(
                                 sections.turnMessages.first?.role ?? .user,
                                 after: sections.historyPendingPrompts.isEmpty ? sections.historyMessages.last?.role : .user
                             ))
@@ -200,7 +203,7 @@ struct TaskChatView: View {
                         }
                         // The scroll target starts at the held lines. Keep the rest of
                         // the prompt in the scrollable area above it.
-                        .padding(.top, -anchorSpace.promptOffset)
+                        .padding(.top, -promptOffset)
                         .onGeometryChange(for: CGFloat.self) { geometry in
                             geometry.size.height
                         } action: { height in
@@ -209,8 +212,8 @@ struct TaskChatView: View {
                         .frame(minHeight: anchorSpace.turnMinimumHeight, alignment: .top)
                         .historyAnchor(TimelineAnchorSpace.turnID, in: history, enabled: loadingEarlier || (hasEarlier && sections.historyMessages.isEmpty))
                         .id(TimelineAnchorSpace.turnID)
-                        .onChange(of: anchorSpace.promptOffset) {
-                            guard !pin.isReading, pin.turnAnchor != nil,
+                        .onChange(of: promptOffset) {
+                            guard !pin.isReading, pin.turnAnchor != nil, !flights.hasPendingScroll,
                                   composer.messageEdit == nil else { return }
                             scrollToPin("prompt offset", with: proxy, animated: false)
                         }
@@ -296,12 +299,9 @@ struct TaskChatView: View {
                 holdLatestPrompt(with: proxy)
             }
             .modifier(FollowUpPlacement(
-                anchorSpace: anchorSpace, isReading: { pin.isReading }, endGap: endGap, footer: footer,
+                anchorSpace: anchorSpace, endGap: endGap, footer: footer,
                 firstPromptID: firstPromptID
-            ) { _ in
-                scrollPolicy.noteSend()
-                holdLatestPrompt(with: proxy)
-            })
+            ))
             .onChange(of: reduceMotion, initial: true) { flights.reduceMotion = reduceMotion }
             .environment(\.promptPreviewLines, promptPreviewLines)
             .onChange(of: promptPreviewLines, initial: true) { flights.promptPreviewLines = promptPreviewLines }
@@ -356,13 +356,7 @@ struct TaskChatView: View {
                 let isNewPrompt = newTracker.lastID == newestPromptID
                 if isNewPrompt, let newestPromptID, anchorSpace.followUps.contains(newestPromptID) {
                     scrollPolicy.noteSend()
-                    switch flights.placement {
-                    case .space(_, anchors: true): pin.follow(turnAt: .top)
-                    case .end:
-                        pin.follow()
-                        flights.makeRoom { scrollToPin("follow-up", with: proxy, animated: false) }
-                    default: break
-                    }
+                    if case .space(_, anchors: true) = flights.placement { pin.follow(turnAt: .top) }
                     return
                 }
                 let sentFromHere = newTracker.lastID?.hasPrefix("pending-") == true
@@ -385,11 +379,7 @@ struct TaskChatView: View {
                 guard !pin.isReading else { return }
                 scrollToLatest("message", with: proxy)
             }
-            // Let the flying prompt follow its row once the scroll settles.
-            .onScrollGeometryChange(for: CGFloat.self, of: \.contentOffset.y) { old, new in
-                guard !pin.isReaderScrolling else { return }
-                flights.noteScroll(by: new - old)
-            }
+            .modifier(PromptFlightTracking(pin: pin, log: log))
             // Move the pinned end in both directions. The keyboard follower
             // draws the motion, but the scroll view needs the new resting
             // offset even when dismissal makes more room for the timeline.
@@ -410,10 +400,6 @@ struct TaskChatView: View {
                 geometry.distanceToEnd < geometry.containerSize.height
             } action: { _, isNearEnd in
                 pin.isNearEnd = isNearEnd
-            }
-            .onScrollPhaseChange { _, phase, context in
-                pin.notePhase(phase, atBottom: context.geometry.isAtBottom)
-                log.phase(phase, geometry: context.geometry, pin: pin)
             }
             .onScrollGeometryChange(for: FittingValue.self) { geometry in
                 FittingValue(geometry.contentSize.height, in: geometry)
@@ -477,6 +463,7 @@ struct TaskChatView: View {
     /// from here jumps there, and its copy and the content slide on the
     /// render server instead.
     private func holdLatestPrompt(with proxy: ScrollViewProxy) {
+        guard flights.scrollView?.isDragging != true else { return }
         // History can resize before makeRoom runs. Choose the prompt now
         // so that layout never scrolls to the blank space below it.
         pin.follow(turnAt: .top)
@@ -515,6 +502,34 @@ struct TaskChatView: View {
                 proxy.scrollTo(Self.bottomID, anchor: .bottom)
             }
         }
+    }
+}
+
+/// A drag takes priority over a pending send. Once a programmatic scroll
+/// lands, the flying prompt can follow its live row.
+private struct PromptFlightTracking: ViewModifier {
+    @Environment(PromptFlights.self) private var flights
+    let pin: TimelinePin
+    let log: TimelineLog
+
+    func body(content: Content) -> some View {
+        content
+            .onChange(of: ObjectIdentifier(pin), initial: true) { flights.pin = pin }
+            .onScrollGeometryChange(for: CGFloat.self, of: \.contentOffset.y) { old, new in
+                guard !pin.isReaderScrolling else { return }
+                flights.noteScroll(by: new - old)
+            }
+            .onScrollPhaseChange { _, phase, context in
+                if phase == .interacting { flights.cancelRoomScroll() }
+                pin.notePhase(phase, atBottom: context.geometry.isAtBottom)
+                log.phase(phase, geometry: context.geometry, pin: pin)
+            }
+    }
+}
+
+private extension View {
+    func measureTimelineRow(_ id: String, in history: TimelineHistory) -> some View {
+        onGeometryChange(for: CGSize.self, of: \.size) { history.measured(id, size: $0) }
     }
 }
 

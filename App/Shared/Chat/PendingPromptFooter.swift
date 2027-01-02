@@ -65,12 +65,8 @@ extension PendingPrompt.Preparation {
     /// What a prompt says under its bubble meanwhile, if it takes a while.
     var caption: LocalizedStringKey? {
         switch self {
-        case .transcribing: "Transcribing…"
         case .uploading: "Uploading files…"
         case .rewinding, .takingFromQueue, .waiting: nil
         }
     }
-
-    /// What the bubble shows while it has no text yet.
-    var placeholder: String? { self == .transcribing ? PromptBubble.dictationPlaceholder : nil }
 }

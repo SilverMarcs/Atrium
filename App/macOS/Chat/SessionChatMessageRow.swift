@@ -41,8 +41,7 @@ struct SessionChatMessageRow: View, Equatable {
           isFromAgent: message.relay != nil || waitingPrompt?.prompt.isFromAgent == true,
           edit: isRewindable ? PromptAction(isEnabled: { [message] in actions.isEditEnabled(message.id) }, perform: { [message] in actions.edit(message) }) : nil,
           fork: isRewindable ? PromptAction(isEnabled: actions.isForkEnabled, perform: { [message] in actions.fork(message) }) : nil,
-          flightRowID: message.id.hasPrefix("pending-") ? message.id : nil,
-          placeholder: (pendingPrompt?.preparation ?? waitingPrompt?.preparation)?.placeholder)
+          flightRowID: message.id.hasPrefix("pending-") ? message.id : nil)
         if let pendingPrompt, PendingPromptFooter.hasContent(pendingPrompt) {
           PendingPromptFooter(
             prompt: pendingPrompt,

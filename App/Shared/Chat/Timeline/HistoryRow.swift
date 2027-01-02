@@ -9,6 +9,9 @@ struct HistoryRow<Content: View>: View {
     let taskID: TaskRef
     let log: TimelineLog
     @Environment(PromptFlights.self) private var flights
+    // A row leaving the latest turn can already have an exact measurement.
+    @State var reservedHeight: CGFloat? = nil
+
     @ViewBuilder let content: () -> Content
 
     #if os(macOS)
@@ -16,8 +19,6 @@ struct HistoryRow<Content: View>: View {
     @State private var promptExpanded = false
     #endif
     @State private var nearby = false
-    // Only used until this row is measured for the first time.
-    @State private var reservedHeight: CGFloat = 160
 
     var body: some View {
         let mounted = keepMounted || nearby
@@ -28,7 +29,7 @@ struct HistoryRow<Content: View>: View {
                     .environment(\.promptExpansion, $promptExpanded)
                     #endif
             } else {
-                Color.clear.frame(height: reservedHeight)
+                Color.clear.frame(height: reservedHeight ?? 160)
                     .accessibilityHidden(true)
             }
         }

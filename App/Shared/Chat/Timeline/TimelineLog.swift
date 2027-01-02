@@ -34,7 +34,7 @@ final class TimelineLog {
     }
 
     private static let opening = 64
-    private static let capacity = 512
+    private static let capacity = 2048
     private let start = ProcessInfo.processInfo.systemUptime
     private var entries: [Entry] = []
     private var count = 0
@@ -45,11 +45,21 @@ final class TimelineLog {
 
     func opened(_ flights: PromptFlights, provider: AgentProvider) {
         self.flights = flights
+        flights.timelineLog = self
         note("open provider=\(provider.rawValue)")
     }
 
     func note(_ text: String) {
         append(.note(text))
+    }
+
+    func flight(_ event: String, _ flight: PromptFlight) {
+        let layer = flight.layer
+        let row = flight.rowFrame.map { "\($0.minY.pt)...\($0.maxY.pt)" } ?? "-"
+        let drawn = layer.presentation().map { copy in
+            (copy.position.y + (copy.sublayers?.first?.frame.minY ?? 0)).pt
+        } ?? "-"
+        note("flight \(TimelineLog.tag(flight.rowID)) \(event) target=\(layer.position.y.pt) drawn=\(drawn) row=\(row) waiting=\(flight.awaitsRoom)")
     }
 
     func phase(_ phase: ScrollPhase, geometry: ScrollGeometry, pin: TimelinePin) {

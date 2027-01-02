@@ -151,13 +151,12 @@ extension PromptFlights {
           let scrollView, let document = scrollView.documentView else { return nil }
     let y = overlay.convert(marker.bounds, from: marker).minY
     let height = anchorSpace.restingViewportHeight
-    let below = document.frame.height + scrollView.contentInsets.bottom - scrollView.contentView.bounds.maxY
     return TimelineEnd(
-      top: timelineTop, y: y - timelineTop, yAtBottom: y - timelineTop - max(0, below), height: height, overscroll: 0, fits: document.frame.height <= height + 1)
+      top: timelineTop, y: y - timelineTop, height: height, fits: document.frame.height <= height + 1)
   }
 
   /// The timeline's visible content as it is, before a send changes it.
-  func snapshotTimeline(upTo _: CGFloat? = nil) -> TimelineSnapshot? {
+  func snapshotTimeline() -> TimelineSnapshot? {
     guard let scrollView, let window = scrollView.window else { return nil }
     let clip = scrollView.contentView
     guard let rep = clip.bitmapImageRepForCachingDisplay(in: clip.bounds) else { return nil }
@@ -169,7 +168,6 @@ extension PromptFlights {
   func cancelAll() {
     // Called as the timeline goes away, mid-update: nothing to swap in place.
     snapshot = nil
-    held.removeAll()
     room = nil
     roomDeadline?.cancel()
     roomDeadline = nil

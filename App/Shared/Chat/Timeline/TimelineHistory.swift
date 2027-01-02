@@ -37,6 +37,19 @@ struct EarlierMessagesButton: View {
 @MainActor
 final class TimelineHistory {
     var viewport: CGFloat = 0
+    // A send or reopen can put measured rows in a new stack. Seed their
+    // placeholders with the last measurement at the same width.
+    private var sizes: [String: CGSize] = [:]
+
+    func height(of id: String, width: CGFloat) -> CGFloat? {
+        guard let size = sizes[id], size.width == width else { return nil }
+        return size.height
+    }
+
+    func measured(_ id: String, size: CGSize) {
+        sizes[id] = size
+    }
+
     fileprivate var frames: [String: CGRect] = [:]
 
     func restore(with proxy: ScrollViewProxy, log: TimelineLog) {

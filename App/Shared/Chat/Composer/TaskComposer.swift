@@ -43,18 +43,18 @@ final class TaskComposer {
             ?? (draft as NSString).replacingCharacters(in: query.range, with: replacement)
     }
 
-    /// A sent prompt waits for the recording to be transcribed. The draft
-    /// is free for the next prompt meanwhile, but dictation isn't.
+    /// Send owns this recording until it finishes. Keep the draft in place
+    /// and let only this submission consume the transcript.
     private(set) var isSubmittingDictation = false
-    /// The transcript of the recording a sent prompt waits for, which goes
-    /// to it rather than the draft.
     @ObservationIgnored private var sentTranscript: String?
+    /// Recordings, including ones awaiting Retry, belong to the current draft.
+    private var hasDictation: Bool { isSubmittingDictation || dictation.hasSession }
     /// Sent prompts this composer still prepares, such as uploading their
     /// files. It stays until they're sent, to take back any that fail.
-    @ObservationIgnored private var preparations = 0
+    private var preparations = 0
     /// The newest prompt being queued, which any queued after it wait for.
     @ObservationIgnored private var queueing: Task<Void, Never>?
-    var isPreparing: Bool { preparations > 0 }
+    var isPreparing: Bool { isSubmittingDictation || preparations > 0 }
     private(set) var feedback: ComposerFeedback?
     /// Changes when a transcript lands in the draft, so the field can take focus.
     private(set) var focusRequestID: UUID?
@@ -139,7 +139,7 @@ final class TaskComposer {
     /// Protect an unsent recording, and avoid reopening the same message
     /// over its own draft.
     func canBeginEditing(_ messageID: String) -> Bool {
-        !dictation.hasSession && messageEdit?.messageID != messageID
+        !hasDictation && messageEdit?.messageID != messageID
     }
 
     func beginEditing(_ message: TranscriptMessage, in item: HostTask) {
@@ -185,24 +185,25 @@ final class TaskComposer {
     }
 
     /// Send, or Stop while the agent works and there's nothing new to send.
-    /// Sending never waits here: the prompt shows in the timeline at once,
-    /// with any work it needs first.
     func sendState(for item: HostTask?) -> ComposerSendState {
-        guard let item, !isRecording else { return .send }
+        if isSubmittingDictation { return .transcribing }
+        guard let item, !dictation.isActive else { return .send }
         let actions = item.task.actions
         if actions.contains(.interrupt) {
             return actions.contains(.prompt) && hasContent ? .send : .stop
         }
+        // Keep the ring moving until Stop is available. A new draft can
+        // take over immediately, even during uploads or host startup.
+        if !hasContent, isPreparing || item.host.conversations.tasksAwaitingAgent.hasContent(for: item.task.id) {
+            return .sending
+        }
         return .send
     }
 
-    /// Dictating into the draft, rather than for a prompt already sent.
-    private var isRecording: Bool { dictation.isActive && !isSubmittingDictation }
-
-    /// Whether there's something to send, or a recording to transcribe and
-    /// send. An agent that can't take a prompt says why when it's sent.
     var canSend: Bool {
-        messageEdit?.canSubmit != false && (hasContent || isRecording)
+        guard !isSubmittingDictation else { return false }
+        if let messageEdit { return dictation.isActive ? messageEdit.canReplace : messageEdit.canSubmit }
+        return hasContent || dictation.isActive
     }
 
     /// Throws when the draft already has as many images as it can take.
@@ -286,25 +287,26 @@ final class TaskComposer {
         images.removeAll { $0.id == image.id }
     }
 
-    /// Sends the draft and its images to the task's agent, or explains why it
-    /// can't take a prompt right now. The draft is kept when nothing is sent.
-    /// The prompt shows in the timeline at once, and the composer is free
-    /// for the next. Work it needs first, such as finishing dictation or
-    /// uploading files, happens there; one that fails comes back here.
-    /// A recording already waiting for Retry stays with the composer when
-    /// the rest of the draft is sent.
-    /// - Parameters:
-    ///   - animator: Flies the sent prompt's bubble in from the composer.
-    /// - Returns: Whether the prompt was sent.
+    /// An active recording finishes here before the timeline sees a prompt.
+    /// Audio waiting for an explicit Retry stays behind when sending text.
     @discardableResult
     func submit(
         to item: HostTask,
         animator: PromptFlights,
         mode: SendMode = .steer
     ) -> Bool {
-        if let edit = messageEdit { return submit(edit, to: item, animator: animator) }
-        let transcribes = isRecording
-        guard hasContent || transcribes else { return false }
+        guard canSend, canSubmit(to: item) else { return false }
+        provideFeedback(.send)
+        if dictation.isActive {
+            finishDictation(to: item, animator: animator, mode: mode)
+        } else {
+            submitDraft(to: item, animator: animator, mode: mode)
+        }
+        return true
+    }
+
+    private func canSubmit(to item: HostTask) -> Bool {
+        if let messageEdit { return messageEdit.canReplace }
         let task = item.task
         guard task.actions.contains(.prompt) else {
             let provider = item.host.info(of: task.provider).name
@@ -313,129 +315,115 @@ final class TaskComposer {
                 : "\(provider) can’t take a prompt right now."
             return false
         }
-        let outgoing = takeDraft()
-        let preparation: PendingPrompt.Preparation? = transcribes ? .transcribing : outgoing.needsUpload ? .uploading : nil
-        if mode == .queue, task.status.isWorking {
-            provideFeedback(.send)
-            queue(outgoing, preparing: preparation, to: item)
-            return true
+        return true
+    }
+
+    private func finishDictation(to item: HostTask, animator: PromptFlights, mode: SendMode) {
+        let session = dictation.sessionID
+        let edit = messageEdit
+        let original = draft
+        let caret = selection
+        let attachments = attachmentIDs
+        // A new chat can change project, checkout or agent under the same ID.
+        let destination = item.host.unsentDraft(item.task.id)
+        let log = animator.timelineLog
+        log?.note("dictation waiting")
+        isSubmittingDictation = true
+        Task {
+            defer {
+                sentTranscript = nil
+                isSubmittingDictation = false
+            }
+            guard await dictation.finish(session: session), let sentTranscript, messageEdit === edit else {
+                log?.note("dictation stopped retry=\(dictation.canRetry)")
+                return
+            }
+            // A failed upload or a restored draft can change the composer
+            // while we wait. Keep the transcript but never send those changes.
+            let unchanged = original == draft && attachments == attachmentIDs
+            draft = DictationInsertion.insert(sentTranscript, into: draft, at: unchanged ? caret : nil)
+            guard unchanged, destination == item.host.unsentDraft(item.task.id),
+                  let task = item.host.displayedTask(item.task.id) else {
+                log?.note("dictation kept in draft")
+                return
+            }
+            let current = HostTask(host: item.host, task: task)
+            guard canSubmit(to: current) else {
+                log?.note("dictation unavailable")
+                return
+            }
+            log?.note("dictation ready")
+            submitDraft(to: current, animator: animator, mode: mode)
         }
-        let id = send(outgoing.displayText, images: outgoing.imageData, to: item, animator: animator, preparing: preparation)
-        guard preparation != nil else { return true }
+    }
+
+    private var attachmentIDs: [UUID] {
+        images.map(\.id) + files.map(\.id) + textAttachments.map(\.id)
+    }
+
+    private func submitDraft(to item: HostTask, animator: PromptFlights, mode: SendMode) {
+        if let edit = messageEdit { return submit(edit, to: item, animator: animator) }
+        let task = item.task
+        let outgoing = takeDraft()
+        if mode == .queue, task.status.isWorking {
+            queue(outgoing, to: item)
+            return
+        }
+        let id = send(outgoing.displayText, images: outgoing.imageData, to: item, animator: animator,
+                      preparing: outgoing.needsUpload ? .uploading : nil)
+        guard outgoing.needsUpload else { return }
         let host = item.host
         let taskID = task.id
-        let session = transcribes ? takeDictation() : nil
         preparations += 1
         Task { [outgoing] in
             defer { preparations -= 1 }
             var outgoing = outgoing
             do {
-                try await prepare(&outgoing, recording: session, on: host) { text in
-                    host.conversations.update(id, in: host.resolvedTaskID(taskID)) {
-                        $0.text = text
-                        $0.state = .preparing(.uploading)
-                    }
-                    animator.reveal(text, of: id)
-                }
+                try await outgoing.upload(to: host)
                 host.finishPreparing(id, text: outgoing.prompt, images: outgoing.imageData, in: taskID)
-                animator.reveal(outgoing.prompt, of: id)
             } catch {
-                animator.release(id)
                 host.cancelPreparing(id, in: taskID)
                 putBack(outgoing)
                 if !(error is CancellationError) { host.actionError = error.localizedDescription }
             }
         }
-        return true
     }
 
     /// Sends an edited message in place of the original and what followed,
     /// which leave the timeline at once. An edit the host can't make comes
     /// back to the composer, saying why.
-    private func submit(_ edit: ConversationMessageEdit, to item: HostTask, animator: PromptFlights) -> Bool {
-        let transcribes = isRecording
-        guard transcribes ? edit.canReplace : edit.canSubmit else { return false }
+    private func submit(_ edit: ConversationMessageEdit, to item: HostTask, animator: PromptFlights) {
         let added = edit.addedImages.map(\.data)
-        let selection = selection
-        let session = transcribes ? takeDictation() : nil
         messageEdit = nil
         let id = send(edit.replacementText, images: edit.images + added, to: item, animator: animator,
-                      preparing: transcribes ? .transcribing : .rewinding, replacing: edit.messageID)
+                      preparing: .rewinding, replacing: edit.messageID)
         editedPromptID = id
         let host = item.host
         preparations += 1
         Task {
             defer { preparations -= 1 }
             do {
-                // Dictation into the edit goes where the caret was.
-                if let session {
-                    let transcript = try await transcribe(session)
-                    edit.text = DictationInsertion(transcript: transcript, draft: edit.text, selection: selection)
-                        .applying(to: edit.text)
-                    host.conversations.update(id, in: edit.taskID) {
-                        $0.text = edit.replacementText
-                        $0.state = .preparing(.rewinding)
-                    }
-                    animator.reveal(edit.replacementText, of: id)
-                }
                 let text = edit.replacementText
                 let originals = try await edit.rewind()
                 host.finishPreparing(id, text: text, images: originals + added, in: edit.taskID)
             } catch {
-                animator.release(id)
                 host.cancelPreparing(id, in: edit.taskID)
-                if messageEdit == nil {
+                if messageEdit == nil, !hasDictation {
                     messageEdit = edit
                 } else {
-                    // Another message is being edited by now.
+                    // Another edit or a recording owns the composer now.
                     takeBack(edit.replacementText, images: added)
                     if !(error is CancellationError) { host.actionError = error.localizedDescription }
                 }
             }
         }
-        return true
     }
 
-    /// Has the recording's transcript go to the prompt being sent, rather
-    /// than the draft, from now on.
-    /// - Returns: The recording's session, for `transcribe`.
-    private func takeDictation() -> UUID {
-        isSubmittingDictation = true
-        sentTranscript = nil
-        return dictation.sessionID
-    }
-
-    /// Waits for the recording a sent prompt took to be transcribed. A
-    /// failed one stays with the composer to try again.
-    private func transcribe(_ session: UUID) async throws -> String {
-        defer {
-            sentTranscript = nil
-            isSubmittingDictation = false
-        }
-        guard await dictation.finish(session: session), let sentTranscript else { throw CancellationError() }
-        return sentTranscript
-    }
-
-    /// Gets a sent prompt ready for the host: its recording becomes text,
-    /// then its files are uploaded.
-    /// - Parameter showUploading: Shows its text while its files go.
-    private func prepare(
-        _ outgoing: inout OutgoingPrompt, recording session: UUID?, on host: HostClient, showUploading: (String) -> Void
-    ) async throws {
-        if let session { outgoing.insert(try await transcribe(session)) }
-        guard outgoing.needsUpload else { return }
-        showUploading(outgoing.displayText)
-        try await outgoing.upload(to: host)
-    }
-
-    /// Has the prompt wait for the agent's turn to end. It shows waiting at
-    /// once, while any dictation or files it carries are made ready. One the
-    /// host turns down comes back to the composer.
-    private func queue(_ outgoing: OutgoingPrompt, preparing preparation: PendingPrompt.Preparation?, to item: HostTask) {
+    private func queue(_ outgoing: OutgoingPrompt, to item: HostTask) {
         let host = item.host
         let taskID = item.task.id
-        let id = host.showQueueing(outgoing.displayText, images: outgoing.imageData, to: taskID, preparing: preparation ?? .waiting)
-        let session = preparation == .transcribing ? takeDictation() : nil
+        let id = host.showQueueing(outgoing.displayText, images: outgoing.imageData, to: taskID,
+                                   preparing: outgoing.needsUpload ? .uploading : .waiting)
         // The host adds prompts queued one after another in the order sent.
         let earlier = queueing
         preparations += 1
@@ -443,12 +431,7 @@ final class TaskComposer {
             defer { preparations -= 1 }
             var outgoing = outgoing
             do {
-                try await prepare(&outgoing, recording: session, on: host) { text in
-                    host.conversations.updateQueueing(id, in: taskID) {
-                        $0.text = text
-                        $0.state = .preparing(.uploading)
-                    }
-                }
+                if outgoing.needsUpload { try await outgoing.upload(to: host) }
                 await earlier?.value
                 try await host.queuePrompt(id, text: outgoing.prompt, images: outgoing.imageData, to: taskID)
             } catch {
@@ -492,7 +475,7 @@ final class TaskComposer {
     }
 
     /// Whether there's a draft to put aside in the scratchpad.
-    var hasScratchpadContent: Bool { messageEdit == nil && hasContent }
+    var hasScratchpadContent: Bool { !isSubmittingDictation && messageEdit == nil && hasContent }
 
     /// Moves the draft, its text attachments and its images into the project's
     /// scratchpad. One the host turns down comes back to the composer. Files
@@ -521,7 +504,7 @@ final class TaskComposer {
     private func takeDraft() -> OutgoingPrompt {
         defer { (ordinaryDraft, ordinaryImages, ordinaryFiles, ordinaryTextAttachments) = ("", [], [], []) }
         return OutgoingPrompt(
-            draft: ordinaryDraft, selection: selection, images: ordinaryImages,
+            draft: ordinaryDraft, images: ordinaryImages,
             files: ordinaryFiles, attachments: ordinaryTextAttachments)
     }
 
@@ -554,6 +537,7 @@ final class TaskComposer {
     /// ⌘S: puts the draft aside, or on an empty composer brings back the
     /// newest draft in the scratchpad.
     func addToScratchpadOrRestoreNewest(of item: HostTask) {
+        guard !isSubmittingDictation else { return }
         if hasScratchpadContent {
             addToScratchpad(of: item)
         } else if messageEdit == nil, let newest = item.scratchpad.first {
@@ -587,8 +571,9 @@ final class TaskComposer {
     /// Puts a prompt taken back from the queue or the scratchpad in the
     /// ordinary draft, ahead of anything already there.
     func restore(_ prompt: (text: String, images: [Data])) {
-        messageEdit = nil
         takeBack(prompt.text, images: prompt.images)
+        guard !hasDictation else { return }
+        messageEdit = nil
         focusRequestID = UUID()
     }
 
@@ -605,9 +590,8 @@ final class TaskComposer {
         _ text: String, images: [Data], to item: HostTask, animator: PromptFlights,
         preparing: PendingPrompt.Preparation? = nil, replacing replacedMessageID: String? = nil
     ) -> UUID {
-        provideFeedback(.send)
         // A delayed submission still goes to its original chat if the user left.
-        let flight = animator.visibleTask == item.id ? animator : nil
+        let flight = animator.canPresentSend(in: item.id) ? animator : nil
         let promptID = UUID()
         // An edited prompt keeps its files, which show beside its bubble rather than in it.
         let (files, shownText) = PromptReference.files(in: text)
@@ -615,9 +599,7 @@ final class TaskComposer {
                          preparing: preparing, replacesMessage: replacedMessageID != nil)
         _ = item.host.sendPrompt(
             text, images: images, to: item.task.id, id: promptID, preparing: preparing, replacing: replacedMessageID)
-        flight?.begin(promptID, text: shownText, images: images,
-                      placeholder: preparing == .transcribing ? PromptBubble.dictationPlaceholder : nil)
-        if preparing == .transcribing { flight?.hold(promptID, text: shownText) }
+        flight?.begin(promptID, text: shownText, images: images)
         return promptID
     }
 }
@@ -625,9 +607,7 @@ final class TaskComposer {
 /// A draft on its way, with what it carries, kept as it was so it can be
 /// put back if it can't be sent.
 struct OutgoingPrompt {
-    private(set) var draft: String
-    /// Where dictation still being transcribed goes in the draft.
-    let selection: NSRange?
+    let draft: String
     let images: [ComposerImage]
     private(set) var files: [ComposerFile]
     let attachments: [ComposerTextAttachment]
@@ -650,11 +630,6 @@ struct OutgoingPrompt {
     }
 
     private var text: String { ComposerTextAttachment.prompt(attachments: attachments, draft: draft) }
-
-    /// Puts dictation's transcript where the caret was when it was sent.
-    mutating func insert(_ transcript: String) {
-        draft = DictationInsertion(transcript: transcript, draft: draft, selection: selection).applying(to: draft)
-    }
 
     /// Has the host save the files it doesn't have yet. They stay as saved,
     /// so a prompt put back and sent again doesn't upload them again.

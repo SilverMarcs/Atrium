@@ -77,12 +77,13 @@ struct ComposerInlineSendButton: View {
     let send: () -> Void
 
     var body: some View {
+        let state: ComposerSendState = isSending ? .sending : .send
         ComposerBarActionButton(
-            state: .send, isExpanded: isExpanded, isEditing: false, followUp: nil,
-            isEnabled: isEnabled, isBusy: isSending, perform: send
+            state: state, isExpanded: isExpanded, isEditing: false, followUp: nil,
+            isEnabled: isEnabled, perform: send
         )
         .background {
-            ComposerBarActionGlass(state: .send, isExpanded: isExpanded, isCollapsed: false, isEnabled: isEnabled || isSending)
+            ComposerBarActionGlass(state: state, isExpanded: isExpanded, isCollapsed: false, isEnabled: isEnabled || isSending)
         }
     }
 }

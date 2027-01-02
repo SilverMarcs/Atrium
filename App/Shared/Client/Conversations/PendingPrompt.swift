@@ -18,8 +18,6 @@ nonisolated struct PendingPrompt: Identifiable, Equatable, Sendable {
 
     /// What this device does before the host can take a prompt.
     enum Preparation: Equatable, Sendable {
-        /// Dictation recorded with it becomes text.
-        case transcribing
         /// Files attached to it go to the host.
         case uploading
         /// The conversation is taken back to the message it replaces.

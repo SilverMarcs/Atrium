@@ -23,7 +23,7 @@ extension HostClient {
     }
 
     /// Sends a prompt to a task's agent, showing it in the timeline at once.
-    /// One that needs work first, such as transcribing or uploading, shows
+    /// One that needs work first, such as a file upload, shows
     /// as it's prepared and goes with `finishPreparing`. Prompts reach the
     /// agent in the order they were sent. One the host doesn't take stays
     /// there, saying why, to be sent again.

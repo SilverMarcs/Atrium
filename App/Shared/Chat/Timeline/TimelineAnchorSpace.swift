@@ -56,8 +56,18 @@ final class TimelineAnchorSpace {
     /// for its reply.
     static func replyRoom(in viewport: CGFloat) -> CGFloat { max(200, viewport / 3) }
 
+    /// Whether the full prompt fits here with room to begin a reply.
+    static func hasReplyRoom(below bottom: CGFloat, in viewport: CGFloat) -> Bool {
+        viewport - bottom >= replyRoom(in: viewport)
+    }
+
     /// The part of the prompt above the held lines still scrolls with the history.
     private(set) var promptOffset: CGFloat = 0
+
+    /// The tracker adopts a new prompt after its first layout.
+    func promptOffset(for id: String?) -> CGFloat {
+        id == anchorID ? promptOffset : 0
+    }
 
     func notePromptOffset(_ offset: CGFloat) {
         promptOffset = holdsInPlace ? 0 : offset

@@ -73,6 +73,7 @@ struct TaskDetailScreen: View {
                     .overlay(alignment: .bottom) {
                         if isPhone, let draft = item.host.newChatDraft(item.task.id) {
                             NewChatPicker(hosts: hosts, host: item.host, draft: draft)
+                                .disabled(composer.isSubmittingDictation)
                                 .clipped()
                         }
                     }

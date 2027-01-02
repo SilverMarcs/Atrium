@@ -16,12 +16,13 @@ extension PromptFlights {
         // offset corrections. The old messages and the prompt instead start
         // together and meet at the same gap they will have in the live rows.
         if let snapshot = snapshot.take() {
-            let distance = snapshot.promptTop - flight.layer.position.y
+            let distance = min(overlay.bounds.height, snapshot.promptTop - flight.layer.position.y)
+            timelineLog?.note("slide distance=\(distance)")
             overlay.slide(snapshot, by: distance, animation: slide(from: distance))
         }
+        timelineLog?.flight("show", flight)
         overlay.layer.addSublayer(flight.layer)
         if room == nil {
-            awaitsRoomScroll = true
             settleRoom(after: .milliseconds(250))
         }
     }
@@ -34,21 +35,39 @@ extension PromptFlights {
     /// update, the timeline above it is still being measured, and a scroll
     /// to hold a prompt sent while the agent works fell short of the top.
     func makeRoom(by scroll: @escaping () -> Void) {
-        awaitsRoomScroll = true
-        settleRoom(after: .milliseconds(250))
-        Task {
+        cancelRoomScroll()
+        room?.cancel()
+        room = nil
+        pendingScroll = Task { [weak self] in
             await Task.yield()
-            scroll()
-            awaitsRoomScroll = false
-            // The timeline may already be where the scroll takes it.
+            guard let self, !Task.isCancelled else { return }
+            pendingScroll = nil
+            if let scrollView, scrollView.isDecelerating {
+                timelineLog?.note("scroll stop deceleration")
+                scrollView.stopScrollingAndZooming()
+            }
+            // Start listening before the request. A synchronous layout can
+            // report the final offset inside scrollTo.
             settleRoom(after: .milliseconds(100))
+            scroll()
         }
     }
 
+    // While an explicit send is pending it will use the final history
+    // height and prompt offset. Intermediate measurements need no scroll.
+    var hasPendingScroll: Bool { pendingScroll != nil }
+
+    func cancelRoomScroll() {
+        guard let pendingScroll else { return }
+        pendingScroll.cancel()
+        self.pendingScroll = nil
+        timelineLog?.note("send scroll cancelled")
+        settleRoom(after: nil)
+    }
+
     func noteScroll(by delta: CGFloat) {
-        guard room != nil, abs(delta) > 0.5 else { return }
-        // Landed once the update that moved it has laid out the rows there.
-        if !awaitsRoomScroll { settleRoom(after: nil) }
+        guard room != nil, !hasPendingScroll, abs(delta) > 0.5 else { return }
+        settleRoom(after: nil)
     }
 
     /// Lands the room after `delay`, or once the current update is done.
@@ -58,7 +77,6 @@ extension PromptFlights {
             if let delay { try? await Task.sleep(for: delay) } else { await Task.yield() }
             guard !Task.isCancelled, let self else { return }
             room = nil
-            awaitsRoomScroll = false
             for flight in flights where flight.awaitsRoom { followRow(flight) }
         }
     }
@@ -76,14 +94,12 @@ extension PromptFlights {
         let maxOffset = max(0, scrollView.contentSize.height - height)
         let overscroll = max(0, offset - maxOffset)
         return TimelineEnd(
-            top: held.y, y: end - offset + overscroll, yAtBottom: end - maxOffset,
-            height: height, overscroll: overscroll, fits: scrollView.contentSize.height <= height + 1)
+            top: held.y, y: end - offset + overscroll,
+            height: height, fits: scrollView.contentSize.height <= height + 1)
     }
 
     /// Capture just the rows. The toolbar and scroll edge stay live.
-    /// - Parameter limit: Leaves out what's below, in the window, such as a
-    ///   prompt whose copy moves by itself.
-    func snapshotTimeline(upTo limit: CGFloat? = nil) -> TimelineSnapshot? {
+    func snapshotTimeline() -> TimelineSnapshot? {
         guard let scrollView, let window = scrollView.window,
               let content = contentView(of: scrollView) else { return nil }
         let visible = scrollView.bounds
@@ -93,11 +109,11 @@ extension PromptFlights {
         // The end marker can be many screens below the reader. Slide
         // just far enough for all the visible rows to leave the screen.
         let viewport = scrollView.convert(visible, to: window)
-        var promptTop = viewport.maxY + scrollView.adjustedContentInset.top
+        var promptTop = viewport.maxY + viewport.height
         if let timelineEnd, timelineEnd.isDescendant(of: content) {
             promptTop = min(promptTop, timelineEnd.convert(timelineEnd.bounds, to: window).minY)
         }
-        return TimelineSnapshot(view: view, promptTop: limit ?? promptTop, endsAtPrompt: limit != nil)
+        return TimelineSnapshot(view: view, promptTop: promptTop, endsAtPrompt: false)
     }
 
     /// The top trailing corner of a prompt held below the bars.
@@ -115,10 +131,9 @@ extension PromptFlights {
 
     func cancelAll() {
         snapshot = nil
-        held.removeAll()
+        cancelRoomScroll()
         room?.cancel()
         room = nil
-        awaitsRoomScroll = false
         overlay?.releaseViewport()
         for flight in flights { land(flight, drawingNow: false) }
     }
@@ -196,7 +211,7 @@ final class FlightOverlayView: UIView {
     func slide(_ snapshot: TimelineSnapshot, by distance: CGFloat, animation: CAAnimation) {
         releaseViewport()
         let cover = UIView(frame: bounds)
-        cover.backgroundColor = superview?.backgroundColor ?? .systemBackground
+        cover.backgroundColor = .systemBackground
         cover.clipsToBounds = true
         snapshot.view.frame = cover.bounds.offsetBy(dx: 0, dy: -distance)
         cover.addSubview(snapshot.view)

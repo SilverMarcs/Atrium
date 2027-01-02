@@ -9,8 +9,6 @@ struct ComposerBarActionButton: View {
     let isEditing: Bool
     let followUp: SendMode?
     let isEnabled: Bool
-    /// Shows a spinner in place of the symbol while what it sent is on its way.
-    var isBusy = false
     let perform: () -> Void
 
     #if os(macOS)
@@ -23,7 +21,7 @@ struct ComposerBarActionButton: View {
 
     var body: some View {
         Button(role: state == .stop ? .destructive : nil) {
-            guard isEnabled, !isBusy else { return }
+            guard isEnabled, !state.isBusy else { return }
             perform()
         } label: {
             Circle()
@@ -38,10 +36,7 @@ struct ComposerBarActionButton: View {
                         diameter: diameter
                     )
                     .foregroundStyle(state == .stop && !isExpanded ? .red : .white)
-                    .opacity(isBusy ? 0 : isDimmed ? 0.45 : 1)
-                }
-                .overlay {
-                    if isBusy { ProgressView().tint(.white) }
+                    .opacity(isDimmed ? 0.45 : 1)
                 }
                 .font(symbolFont)
                 .contentShape(.circle)
@@ -49,12 +44,12 @@ struct ComposerBarActionButton: View {
         }
         .buttonStyle(.plain)
         #if os(macOS)
-        .disabled(!isEnabled)
+        .disabled(!isEnabled || state.isBusy)
         #else
-        .allowsHitTesting(isEnabled && !isBusy)
+        .allowsHitTesting(isEnabled && !state.isBusy)
         #endif
         .accessibilityLabel(title)
-        .accessibilityValue(isBusy ? "Sending" : isEnabled ? "" : "Unavailable")
+        .accessibilityValue(isDimmed ? "Unavailable" : "")
         .help(title)
         #if os(macOS)
         .keyboardShortcut(state == .stop ? nil : KeyboardShortcut(.return, modifiers: .command))
@@ -62,11 +57,13 @@ struct ComposerBarActionButton: View {
     }
 
     private var title: String {
+        if state == .transcribing { return "Transcribing" }
+        if state == .sending { return "Sending" }
         if state == .stop { return "Stop" }
         return isEditing ? "Save and Continue" : followUp?.title ?? "Send"
     }
 
-    private var isDimmed: Bool { !isEnabled && !isBusy }
+    private var isDimmed: Bool { !isEnabled && !state.isBusy }
     private var cell: CGFloat { isExpanded ? ComposerMetrics.rowHeight : ComposerMetrics.restingButtonSize }
 
     private var symbolFont: Font {
@@ -83,7 +80,7 @@ struct ComposerBarActionButton: View {
     }
 }
 
-/// The symbol, or the Stop square it closes into.
+/// The arrow contracts to its tip, drawing a ring that fills in to become Stop.
 private struct ComposerActionGlyph: View {
     let state: ComposerSendState
     let isEditing: Bool
@@ -92,6 +89,7 @@ private struct ComposerActionGlyph: View {
     private var pointsRight: Bool { !isEditing && followUp == .steer }
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var spin: (start: Date, origin: Double, end: Date?)?
 
     @ViewBuilder private var symbol: some View {
         if !isEditing, let followUp {
@@ -109,17 +107,48 @@ private struct ComposerActionGlyph: View {
         let side = diameter * 0.48
         let stopSize = diameter * 0.4
         let isStop = state == .stop
-        symbol
-            .bold()
-            .frame(width: side, height: side)
-            .scaleEffect(isStop ? 0 : 1, anchor: pointsRight ? .trailing : .top)
-            .overlay {
-                RoundedRectangle(cornerRadius: stopSize / 4)
-                    .frame(width: stopSize, height: stopSize)
-                    .scaleEffect(isStop ? 1 : 0.4)
-                    .opacity(isStop ? 1 : 0)
+        let showsSymbol = state == .send
+        // A small overlap keeps the center solid through pixel rounding.
+        let lineWidth = isStop ? stopSize / 2 + 0.25 : side * 0.11
+        let ringSide = (isStop ? stopSize : side) - lineWidth
+        let origin = pointsRight ? 0.0 : -90.0
+        TimelineView(.animation(paused: !state.isBusy || reduceMotion)) { context in
+            let elapsed = spin.map { ($0.end ?? context.date).timeIntervalSince($0.start) } ?? 0
+            let turns = reduceMotion ? 0 : max(0, elapsed) / 0.86
+            let angle = (spin?.origin ?? origin) + turns * 360
+            // Carry the current momentum to the next upright square. On
+            // failure, unwind only the shortest distance back to the tip.
+            let rotation: Double = switch state {
+            case .transcribing, .sending: angle
+            case .stop: ceil(angle / 90) * 90
+            case .send: origin + ((angle - origin) / 360).rounded() * 360
             }
-            .animation(reduceMotion ? nil : .easeInOut(duration: 0.24), value: state)
+            let arc = 0.71 - 0.09 * cos(turns * .pi)
+            symbol
+                .bold()
+                .frame(width: side, height: side)
+                .scaleEffect(showsSymbol ? 1 : 0, anchor: pointsRight ? .trailing : .top)
+                // Keep the shrinking arrowhead attached to the moving stroke.
+                .rotationEffect(.degrees(state.isBusy ? turns.remainder(dividingBy: 1) * 360 : 0))
+                .overlay {
+                    // Closing the gap and thickening this same stroke fills
+                    // the square without crossfading two different symbols.
+                    RoundedRectangle(cornerRadius: isStop ? 0 : ringSide / 2, style: .circular)
+                        .trim(from: 0, to: showsSymbol ? 0 : isStop ? 1 : arc)
+                        .stroke(style: StrokeStyle(lineWidth: lineWidth, lineCap: .round, lineJoin: .round))
+                        .frame(width: ringSide, height: ringSide)
+                        .rotationEffect(.degrees(rotation))
+                        .opacity(showsSymbol ? 0 : 1)
+                }
+                .animation(reduceMotion ? nil : .smooth(duration: 0.25), value: showsSymbol)
+                .animation(reduceMotion ? nil : .spring(duration: 0.28, bounce: 0.1), value: isStop)
+        }
+        // Transcription and delivery share one clock, even if the keyboard
+        // closes or the follow-up symbol changes while the ring is spinning.
+        .onChange(of: state.isBusy, initial: true) {
+            if state.isBusy { spin = (.now, origin, nil) }
+            else { spin?.end = .now }
+        }
     }
 }
 
