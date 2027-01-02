@@ -34,9 +34,26 @@ final class TimelineAnchorSpace {
     /// timeline ID, or a transcript message's ID.
     var anchorID: String? {
         didSet {
-            if anchorID != oldValue { (promptOffset, holdsInPlace) = (0, false) }
+            if anchorID != oldValue {
+                (promptOffset, holdsInPlace) = (0, false)
+                #if os(iOS)
+                followUpInset = 0
+                #endif
+            }
         }
     }
+    #if os(iOS)
+    /// Keep a working turn's follow-up where it cleared the open keyboard.
+    private(set) var followUpInset: CGFloat = 0
+
+    func holdFollowUp(_ id: String, inset: CGFloat) {
+        anchorID = id
+        followUpInset = inset
+        holdsInPlace = true
+        promptOffset = 0
+    }
+    #endif
+
     /// Prompts sent into the space left below the held turn, by row. They
     /// leave the timeline where it is rather than being held at the top.
     var followUps: Set<String> = []

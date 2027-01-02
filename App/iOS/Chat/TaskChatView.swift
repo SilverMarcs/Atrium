@@ -51,14 +51,17 @@ struct TaskChatView: View {
         // the held prompt a new ID, as Claude does once it saves the turn; the
         // prompt that starts the latest turn then stays held in its place.
         let anchorID = inFlight.last { !anchorSpace.followUps.contains($0.timelineID) }?.timelineID ?? anchorSpace.anchorID.flatMap { id in
+            if id == waitingPrompt?.timelineID { return id }
             guard messages?.contains(where: { $0.id == id }) == false,
                   !pendingPrompts.contains(where: { $0.timelineID == id }) else { return id }
             return messages?.last { $0.role == .user && !$0.isSteer && !anchorSpace.followUps.contains($0.id) }?.id
         }
         let promptOffset = anchorSpace.promptOffset(for: anchorID)
         let turns = ConversationTurns(provider: task.provider, messages: messages ?? [], pendingPrompts: pendingPrompts, status: task.status)
-        let footer = turns.footer(status: footerStatus, anchorID: anchorID)
-        let sections = TimelineSections(messages: turns.messages, pendingPrompts: pendingPrompts, anchorID: anchorID)
+        let inset = anchorID == anchorSpace.anchorID ? anchorSpace.followUpInset : 0
+        let footer = turns.footer(status: footerStatus, anchorID: inset > 0 ? nil : anchorID)
+        let footerPromptID = waitingPrompt?.timelineID ?? newestPromptID
+        let sections = TimelineSections(messages: turns.messages, pendingPrompts: pendingPrompts, anchorID: anchorID, waitingID: waitingPrompt?.timelineID)
         // A turn stays in the layout after Jump to Latest has pinned its
         // end. Check the current pin when the keyboard moves, keeping a
         // new prompt out of this path until it has its own anchor.
@@ -101,7 +104,7 @@ struct TaskChatView: View {
         }
 
         ScrollViewReader { proxy in
-            ScrollView {
+            let timeline = ScrollView {
                 VStack(spacing: 0) {
                     // Keep row positions independent of LazyVStack's running
                     // estimate. Only HistoryRow decides when to release content.
@@ -144,7 +147,7 @@ struct TaskChatView: View {
                                         .user, after: sections.historyPendingPrompts.isEmpty ? sections.historyMessages.last?.role : .user))
                             }
                             if let footer {
-                                TaskChatStatusFooter(footer: footer, promptID: newestPromptID)
+                                TaskChatStatusFooter(footer: footer, promptID: footerPromptID)
                                     .padding(.top, ChatMessageSpacing.standard)
                                     .transition(ReplyActivityTransition(flights: flights))
                                     .id(Self.footerID)
@@ -162,6 +165,9 @@ struct TaskChatView: View {
                               !pin.isReading, composer.messageEdit == nil else { return }
                         scrollToPin("history", with: proxy, animated: false)
                     }
+                    // Start the turn's scroll target above the follow-up. Put the
+                    // overlap on history so scrollTo measures the entire target.
+                    .padding(.bottom, -inset)
                     // The latest turn has its own minimum height and scroll target.
                     if sections.hasTurn {
                         // Keep the gap outside the scroll target.
@@ -196,14 +202,14 @@ struct TaskChatView: View {
                                         .user, after: sections.turnPendingPrompts.isEmpty ? sections.turnMessages.last?.role : .user))
                             }
                             if let footer {
-                                TaskChatStatusFooter(footer: footer, promptID: newestPromptID)
+                                TaskChatStatusFooter(footer: footer, promptID: footerPromptID)
                                     .padding(.top, ChatMessageSpacing.standard)
                                     .transition(ReplyActivityTransition(flights: flights))
                             }
                         }
                         // The scroll target starts at the held lines. Keep the rest of
                         // the prompt in the scrollable area above it.
-                        .padding(.top, -promptOffset)
+                        .padding(.top, inset - promptOffset)
                         .onGeometryChange(for: CGFloat.self) { geometry in
                             geometry.size.height
                         } action: { height in
@@ -237,7 +243,8 @@ struct TaskChatView: View {
                     UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
                 }
             }
-            .modifier(TimelineDiagnostics(log: log, item: item, flights: flights, pin: pin, anchor: anchorSpace,
+
+            timeline.modifier(TimelineDiagnostics(log: log, item: item, flights: flights, pin: pin, anchor: anchorSpace,
                                           rows: turns.messages.count + pendingPrompts.count, lastRow: endRowID, stack: timelineID))
             // The container is what shows between the bars and keyboard. The
             // latest turn is sized for it with the keyboard hidden, so its
@@ -378,6 +385,12 @@ struct TaskChatView: View {
                 // where they are, as they do while a reply streams.
                 guard !pin.isReading else { return }
                 scrollToLatest("message", with: proxy)
+            }
+            .onChange(of: waitingPrompt) { old, waiting in
+                guard let waiting, waiting.timelineID == anchorSpace.anchorID,
+                      waiting.prompt.text != old?.prompt.text || waiting.prompt.images.count != old?.prompt.images.count else { return }
+                scrollPolicy.noteSend()
+                holdLatestPrompt(with: proxy)
             }
             .modifier(PromptFlightTracking(pin: pin, log: log))
             // Move the pinned end in both directions. The keyboard follower

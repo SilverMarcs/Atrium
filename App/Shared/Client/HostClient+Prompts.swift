@@ -72,11 +72,10 @@ extension HostClient {
     /// Shows a prompt waiting for the agent's turn to end at once, after any
     /// already waiting, until `queuePrompt` has the host take it.
     func showQueueing(
-        _ text: String, images: [Data], to taskID: String, preparing: PendingPrompt.Preparation = .waiting
-    ) -> PendingPrompt.ID {
-        let prompt = PendingPrompt(text: text, images: images, state: .preparing(preparing))
+        _ id: UUID, text: String, images: [Data], to taskID: String, preparing: PendingPrompt.Preparation = .waiting
+    ) {
+        let prompt = PendingPrompt(id: id, text: text, images: images, state: .preparing(preparing))
         conversations.queueing[taskID, default: []].append(prompt)
-        return prompt.id
     }
 
     /// Has the host queue a prompt shown with `showQueueing`. It joins any

@@ -8,11 +8,13 @@ struct TimelineSections {
     /// Whether a prompt starts a turn, rather than everything being history.
     var hasTurn = false
 
-    init(messages: [TranscriptMessage], pendingPrompts: [PendingPrompt], anchorID: String?) {
+    init(messages: [TranscriptMessage], pendingPrompts: [PendingPrompt], anchorID: String?, waitingID: String? = nil) {
         historyMessages = messages
         historyPendingPrompts = pendingPrompts
         guard let anchorID else { return }
-        if let index = pendingPrompts.firstIndex(where: { $0.timelineID == anchorID }) {
+        if anchorID == waitingID {
+            hasTurn = true
+        } else if let index = pendingPrompts.firstIndex(where: { $0.timelineID == anchorID }) {
             historyPendingPrompts = Array(pendingPrompts[..<index])
             turnPendingPrompts = Array(pendingPrompts[index...])
             hasTurn = true

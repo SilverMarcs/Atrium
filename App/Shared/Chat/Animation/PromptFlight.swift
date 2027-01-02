@@ -74,6 +74,10 @@ final class PromptFlights {
     enum Placement {
         /// Held at the top of the timeline, with the whole view for its reply.
         case top
+        #if os(iOS)
+        /// The same flight as a new turn, with earlier rows still above it.
+        case followUp(y: CGFloat)
+        #endif
         /// Right below what's there, which doesn't move. `y` is in the window.
         /// `anchors` when that first needed a prompt to hold the timeline by.
         case space(y: CGFloat, anchors: Bool)
@@ -107,7 +111,7 @@ final class PromptFlights {
     ///   - replacesMessage: An edit, whose turn starts over.
     func willSend(
         _ promptID: PendingPrompt.ID, text: String, images: Int, files: [String],
-        preparing: PendingPrompt.Preparation?, replacesMessage: Bool
+        preparing: PendingPrompt.Preparation?, replacesMessage: Bool, followUp: SendMode? = nil
     ) {
         sentAt = reduceMotion ? 0 : CACurrentMediaTime()
         #if os(iOS)
@@ -127,7 +131,23 @@ final class PromptFlights {
         let gaps = attachments.count - (bubble > 0 ? 0 : 1)
         rowHeight = (attachments.reduce(0, +) + CGFloat(max(0, gaps)) * UserMessageView.imageGap, bubble,
                      preparing?.caption.map { height(of: Text($0).font(.caption)) + PendingPromptFooter.gap } ?? 0)
-        placement = replacesMessage ? .top : place(PendingPrompt.timelineID(promptID))
+        let rowID = PendingPrompt.timelineID(promptID)
+        #if os(iOS)
+        if let followUp, !replacesMessage, let anchorSpace, let end = timelineEndAtRest() {
+            if followUp == .queue {
+                rowHeight.caption = PendingPromptFooter.gap + height(of: Image(systemName: "clock").font(.caption))
+            }
+            let activity = footer == nil ? 0 : ChatMessageSpacing.standard + (statusMarker?.bounds.height ?? 0)
+            let available = end.height - anchorSpace.coveredHeight - activity - TimelineAnchorSpace.bottomTargetHeight
+            let inset = max(0, min(end.y, available - rowHeight.attachments - rowHeight.bubble - rowHeight.caption))
+            anchorSpace.holdFollowUp(rowID, inset: inset)
+            placement = .followUp(y: end.top + inset)
+        } else {
+            placement = replacesMessage ? .top : place(rowID)
+        }
+        #else
+        placement = replacesMessage ? .top : place(rowID)
+        #endif
         if case .space = placement { snapshot = nil } else { status = snapshotStatus() }
         timelineLog?.note("send \(TimelineLog.tag(PendingPrompt.timelineID(promptID)))"
             + " placement=\(placement) snapshot=\(snapshot != nil) status=\(status != nil)")
@@ -243,6 +263,9 @@ final class PromptFlights {
               var destination = heldDestination() else { return }
         switch placement {
         case .top: break
+        #if os(iOS)
+        case .followUp(let y): destination.y = y
+        #endif
         case .space(let y, _): destination.y = y
         }
         // Even hardware-keyboard repeats keep only a few copies.
@@ -343,7 +366,7 @@ final class PromptFlights {
         // layout pass. Aim at the pin while the scroll view compensates.
         if let anchorSpace, anchorSpace.anchorID == flight.rowID, pin?.turnAnchor == .top, pin?.isReading == false,
            let held = heldDestination() {
-            y = held.y - anchorSpace.promptOffset
+            y = held.y + anchorSpace.followUpInset - anchorSpace.promptOffset
         }
         #endif
         if let height = flight.copyHeight { y += frame.height - height }

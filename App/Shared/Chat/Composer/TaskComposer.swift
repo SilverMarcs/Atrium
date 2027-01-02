@@ -366,7 +366,7 @@ final class TaskComposer {
         let task = item.task
         let outgoing = takeDraft()
         if mode == .queue, task.status.isWorking {
-            queue(outgoing, to: item)
+            queue(outgoing, to: item, animator: animator)
             return
         }
         let id = send(outgoing.displayText, images: outgoing.imageData, to: item, animator: animator,
@@ -419,11 +419,25 @@ final class TaskComposer {
         }
     }
 
-    private func queue(_ outgoing: OutgoingPrompt, to item: HostTask) {
+    private func queue(_ outgoing: OutgoingPrompt, to item: HostTask, animator: PromptFlights) {
         let host = item.host
         let taskID = item.task.id
-        let id = host.showQueueing(outgoing.displayText, images: outgoing.imageData, to: taskID,
-                                   preparing: outgoing.needsUpload ? .uploading : .waiting)
+        let id = UUID()
+        let preparation: PendingPrompt.Preparation = outgoing.needsUpload ? .uploading : .waiting
+        #if os(iOS)
+        let flight = animator.canPresentSend(in: item.id) ? animator : nil
+        let waiting = host.waitingPrompt(of: item.task)?.prompt
+        let rowID = waiting?.id ?? id
+        let text = QueuedPrompt.joined(outgoing.displayText, to: waiting?.text ?? "")
+        let images = (waiting?.images ?? []) + outgoing.imageData
+        let (files, shownText) = PromptReference.files(in: text)
+        flight?.willSend(rowID, text: shownText, images: images.count, files: files,
+                         preparing: preparation, replacesMessage: false, followUp: .queue)
+        #endif
+        host.showQueueing(id, text: outgoing.displayText, images: outgoing.imageData, to: taskID, preparing: preparation)
+        #if os(iOS)
+        flight?.begin(rowID, text: shownText, images: images)
+        #endif
         // The host adds prompts queued one after another in the order sent.
         let earlier = queueing
         preparations += 1
@@ -596,7 +610,8 @@ final class TaskComposer {
         // An edited prompt keeps its files, which show beside its bubble rather than in it.
         let (files, shownText) = PromptReference.files(in: text)
         flight?.willSend(promptID, text: shownText, images: images.count, files: files,
-                         preparing: preparing, replacesMessage: replacedMessageID != nil)
+                         preparing: preparing, replacesMessage: replacedMessageID != nil,
+                         followUp: item.task.status.isWorking ? .steer : nil)
         _ = item.host.sendPrompt(
             text, images: images, to: item.task.id, id: promptID, preparing: preparing, replacing: replacedMessageID)
         flight?.begin(promptID, text: shownText, images: images)

@@ -6,13 +6,18 @@ struct QueuedPromptView: View {
     let item: HostTask
     @Environment(TaskComposer.self) private var composer
 
+    @Environment(PromptFlights.self) private var flights
+
     var body: some View {
+        let flying = flights.flight(for: waiting.timelineID) != nil
         VStack(alignment: .trailing, spacing: PendingPromptFooter.gap) {
-            UserMessageView(text: waiting.prompt.text, images: waiting.prompt.images, isFromAgent: waiting.prompt.isFromAgent)
+            UserMessageView(text: waiting.prompt.text, images: waiting.prompt.images,
+                            isFromAgent: waiting.prompt.isFromAgent, flightRowID: waiting.timelineID)
             QueuedPromptFooter(
                 waiting: waiting,
                 edit: { composer.editQueuedPrompt(of: item) },
                 sendNow: { composer.sendQueuedPromptNow(of: item) })
+                .animation(flying ? nil : .easeOut(duration: 0.15)) { $0.opacity(flying ? 0 : 1) }
         }
     }
 }
