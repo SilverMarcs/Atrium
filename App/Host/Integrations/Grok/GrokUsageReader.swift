@@ -19,7 +19,8 @@ enum GrokUsageReader {
         var snapshot = AgentUsageSnapshot(status: "Signed in", plan: usage["plan"] as? String, usageMessage: nil)
         if let used = usage["usedPercent"] as? Double {
             let resets = (usage["resetsAt"] as? String).flatMap { try? Date($0, strategy: .iso8601) }
-            snapshot.windows = [AgentUsageWindow(id: "plan", limit: .other("Plan usage"), usedPercent: used, resetsAt: resets)]
+            let limit: AgentUsageWindow.Limit = usage["period"] as? String == "weekly" ? .weekly : .other("Plan usage")
+            snapshot.windows = [AgentUsageWindow(id: "plan", limit: limit, usedPercent: used, resetsAt: resets)]
         }
         return snapshot
     }
