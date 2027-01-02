@@ -17,7 +17,7 @@ struct TaskRow: View {
             hostName: showsHost ? item.host.name : nil,
             hostSymbol: item.host.icon.symbolName,
             hostLabel: hostLabel,
-            provider: task.provider,
+            provider: item.host.info(of: task.provider),
             status: item.listedStatus,
             waitingOn: item.pendingRequests.first,
             hasUnreadResult: task.hasUnreadResult,

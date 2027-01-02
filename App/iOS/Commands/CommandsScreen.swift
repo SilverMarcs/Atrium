@@ -23,7 +23,7 @@ struct CommandsScreen: View {
                 Section("Background") {
                     ForEach(backgroundSessions) { session in
                         NavigationLink(value: Route.backgroundSession(workspaceRef, taskID: taskID, sessionID: session.id)) {
-                            BackgroundSessionRow(session: session) { host.stop(session) }
+                            BackgroundSessionRow(session: session, provider: host.info(of: session.provider)) { host.stop(session) }
                         }
                     }
                 }
@@ -51,6 +51,7 @@ struct CommandsScreen: View {
 
 private struct BackgroundSessionRow: View {
     let session: WireBackgroundSession
+    let provider: AgentProviderInfo
     let stop: () -> Void
 
     var body: some View {
@@ -69,7 +70,7 @@ private struct BackgroundSessionRow: View {
                     ProgressView()
                 }
             } icon: {
-                ProviderIcon(provider: session.provider)
+                ProviderIcon(provider: provider)
             }
         }
     }

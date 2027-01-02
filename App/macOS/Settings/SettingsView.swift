@@ -115,7 +115,9 @@ struct SettingsView: View {
         .navigationSplitViewStyle(.balanced)
         .background(SettingsWindowConfigurator())
         .sheet(item: $globalAgents.pendingConflict) { link in
-            ProviderLinkConflictSheet(store: globalAgents, link: link)
+            ProviderLinkConflictSheet(
+                store: globalAgents, link: link,
+                provider: app.localHost?.info(of: link.target.provider) ?? .known(link.target.provider))
         }
         .alert("Skills & Rules", isPresented: Binding(
             get: { globalAgents.actionError != nil },

@@ -303,6 +303,7 @@ private struct SettingsDocumentEditor: NSViewRepresentable {
 struct ProviderLinkConflictSheet: View {
     let store: GlobalAgentsStore
     let link: AgentFiles.Link
+    let provider: AgentProviderInfo
     @Environment(\.dismiss) private var dismiss
 
     var body: some View {
@@ -316,7 +317,7 @@ struct ProviderLinkConflictSheet: View {
                 VStack(alignment: .leading, spacing: 4) {
                     Text("\(link.displayProviderPath) already exists")
                         .font(.headline)
-                    Text("\(link.target.provider.name) currently has its own \(link.target.kind == .instructions ? "instructions file" : "skills folder"). Choose how to link it to \(link.displaySourcePath).")
+                    Text("\(provider.name) currently has its own \(link.target.kind == .instructions ? "instructions file" : "skills folder"). Choose how to link it to \(link.displaySourcePath).")
                         .font(.subheadline)
                         .foregroundStyle(.secondary)
                         .fixedSize(horizontal: false, vertical: true)

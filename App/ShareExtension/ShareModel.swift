@@ -191,9 +191,10 @@ final class ShareModel {
 
     private func send(to task: WireTask, on host: HostClient) async throws {
         guard task.actions.contains(.prompt) else {
+            let provider = host.info(of: task.provider).name
             throw HostClientError.rejected(task.status == .waiting
-                ? "\(task.provider.name) is waiting for an answer. Reply in Diffs."
-                : "\(task.provider.name) can’t take a prompt right now.")
+                ? "\(provider) is waiting for an answer. Reply in Diffs."
+                : "\(provider) can’t take a prompt right now.")
         }
         try await waitUntilConnected(host)
         let prompt = try await prompt(uploadingFilesTo: host)

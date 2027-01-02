@@ -10,7 +10,7 @@ nonisolated enum TaskMenuAction: Hashable, Sendable {
     /// Forks the chat with its own provider.
     case fork
     /// Forks the chat into another provider, which takes over its conversation.
-    case forkInto(AgentProvider)
+    case forkInto(AgentProviderInfo)
     case rename
     case markRead
     case markUnread

@@ -4,7 +4,7 @@ import Foundation
 enum DemoContent {
     static let providers = [
         WireProvider(
-            provider: .claude, isAvailable: true,
+            info: .known(.claude), isAvailable: true,
             models: [
                 model("claude-opus-5-5", "Opus 5.5", "Most capable for complex work"),
                 model("claude-sonnet-5-5", "Sonnet 5.5", "Best for everyday tasks"),
@@ -13,7 +13,7 @@ enum DemoContent {
             defaultSettings: TaskStartSettings(model: "claude-opus-5-5", reasoningEffort: "high", permissionMode: .acceptEdits),
             deletionMessage: "This removes the sample chat from the demo."),
         WireProvider(
-            provider: .codex, isAvailable: true,
+            info: .known(.codex), isAvailable: true,
             models: [
                 model("gpt-6.3-astra", "GPT-6.3-Astra", "Frontier model for complex work"),
                 model("gpt-6-luna", "GPT-6-Luna", "Fast and affordable"),
@@ -21,7 +21,7 @@ enum DemoContent {
             defaultSettings: TaskStartSettings(model: "gpt-6.3-astra", reasoningEffort: "medium", permissionMode: .auto),
             deletionMessage: "This removes the sample chat from the demo."),
         WireProvider(
-            provider: .antigravity, isAvailable: true,
+            info: .known(.antigravity), isAvailable: true,
             models: [
                 model("gemini-4-neon", "Gemini 4 Neon", "Most capable for complex work"),
                 model("gemini-3.8-flash", "Gemini 3.8 Flash", "Fast for everyday tasks"),

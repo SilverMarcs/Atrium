@@ -16,7 +16,7 @@ final class AntigravityAgentAdapter: AgentProviderAdapter {
     private(set) var defaultSettings: TaskStartSettings?
 
     private let connection = AntigravityConnection()
-    var serverPID: pid_t? { connection.serverPID }
+    var agentPIDs: [pid_t] { connection.serverPID.map { [$0] } ?? [] }
     private let instructions: AgentInstructions
     private let bridge: AgentBridgeServer
     private let fullAccess = AntigravityFullAccess()
@@ -741,7 +741,7 @@ final class AntigravityAgentAdapter: AgentProviderAdapter {
 
     // MARK: - Models and settings
 
-    func usageSnapshot() async throws -> AgentUsageSnapshot {
+    func accountUsage() async throws -> AgentUsageSnapshot {
         try await start()
         return try await AntigravityUsageReader.read(connection: connection)
     }

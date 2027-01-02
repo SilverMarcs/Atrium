@@ -221,7 +221,7 @@
 				Hosts/NewChatDefaults.swift,
 				Settings/TaskRowHostLabel.swift,
 				"TaskDetail/PullRequest+Presentation.swift",
-				"Tasks/AgentProvider+Presentation.swift",
+				"Tasks/AgentProviderInfo+Presentation.swift",
 				"Tasks/HostTask+Status.swift",
 				Tasks/ProjectIconImage.swift,
 				Tasks/ProviderIcon.swift,

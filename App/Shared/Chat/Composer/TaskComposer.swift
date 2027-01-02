@@ -307,9 +307,10 @@ final class TaskComposer {
         guard hasContent || transcribes else { return false }
         let task = item.task
         guard task.actions.contains(.prompt) else {
+            let provider = item.host.info(of: task.provider).name
             item.host.actionError = task.status == .waiting
-                ? "\(task.provider.name) is waiting for an answer. Reply on your host."
-                : "\(task.provider.name) can’t take a prompt right now."
+                ? "\(provider) is waiting for an answer. Reply on your host."
+                : "\(provider) can’t take a prompt right now."
             return false
         }
         let outgoing = takeDraft()

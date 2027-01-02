@@ -47,9 +47,9 @@ struct AgentsSettingsView: View {
         NavigationStack {
             overviewForm
                 .navigationDestination(for: AgentProvider.self) { provider in
-                    let isAvailable = providers.first(where: { $0.provider == provider })?.isAvailable ?? false
+                    let isAvailable = providers.first { $0.provider == provider }?.isAvailable ?? false
                     AgentProviderDetailView(
-                        provider: provider,
+                        provider: providers.info(of: provider),
                         isAvailable: isAvailable,
                         usage: models.usage(for: provider),
                         updates: models.updates(for: provider, on: app.mac),
@@ -108,6 +108,7 @@ struct AgentsSettingsView: View {
                             provider: provider,
                             usage: models.usage(for: provider.provider),
                             updates: models.updates(for: provider.provider, on: app.mac),
+                            canLink: !globalAgents.links(of: provider.provider).isEmpty,
                             unlinkedCount: globalAgents.unlinkedCount(for: provider.provider)
                         )
                     }
@@ -155,14 +156,14 @@ private struct TextGenerationMenu: View {
         let provider = providers.first { $0.provider == selection.provider }
         let model = provider?.models?.model(running: selection.model)
         let name = model?.name ?? (selection == .luna ? "GPT-6 Luna" : selection.model)
-        return "\(selection.provider.name) · \(name)"
+        return "\(providers.info(of: selection.provider).name) · \(name)"
     }
 
     var body: some View {
         LabeledContent("Text generation model") {
             Menu(selectedName) {
                 ForEach(providers) { provider in
-                    Menu(provider.provider.name) {
+                    Menu(provider.info.name) {
                         ForEach(provider.models ?? []) { model in
                             let choice = TextGenerationModel(provider: provider.provider, model: model.id)
                             Button {
@@ -191,15 +192,17 @@ private struct AgentProviderSummaryRow: View {
     let provider: WireProvider
     let usage: AgentUsageModel
     let updates: AgentCLIUpdateModel
+    /// Whether it has anything to link to `~/.agents`.
+    let canLink: Bool
     let unlinkedCount: Int
 
     var body: some View {
         HStack(alignment: .center, spacing: 10) {
-            ProviderIcon(provider: provider.provider, isLive: provider.isAvailable)
+            ProviderIcon(provider: provider.info, isLive: provider.isAvailable)
                 .frame(width: 18)
 
             VStack(alignment: .leading, spacing: 2) {
-                Text(provider.provider.name)
+                Text(provider.info.name)
                 Text(subtitle)
                     .font(.subheadline)
                     .foregroundStyle(.secondary)
@@ -207,7 +210,7 @@ private struct AgentProviderSummaryRow: View {
 
             Spacer()
 
-            if provider.isAvailable {
+            if provider.isAvailable, canLink {
                 if unlinkedCount > 0 {
                     Text("\(unlinkedCount) unlinked")
                         .foregroundStyle(.orange)

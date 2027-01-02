@@ -1,16 +1,5 @@
 import Foundation
 
-extension AgentProvider {
-    /// The command that runs the provider's CLI.
-    var command: String {
-        switch self {
-        case .codex, .claude: rawValue
-        case .antigravity: "agy"
-        case .grok: "grok"
-        }
-    }
-}
-
 /// Resolves the CLI Diffs actually launches and keeps updates with its existing installer.
 @MainActor
 struct AgentCLIInstallation {
@@ -68,6 +57,8 @@ struct AgentCLIInstallation {
             // The feed the installer and `grok update` read.
             address = "https://x.ai/cli/unified/latest"
             keys = []
+        default:
+            throw IntegrationError(message: "Diffs can’t update \(provider.name).")
         }
         if let index = components.firstIndex(where: { $0 == "Caskroom" || $0 == "Cellar" }), components.indices.contains(index + 1) {
             let token = components[index + 1]

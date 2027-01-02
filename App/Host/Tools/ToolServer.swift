@@ -174,7 +174,7 @@ final class ToolServer {
         (try? JSONSerialization.data(withJSONObject: object, options: [.sortedKeys, .withoutEscapingSlashes])) ?? Data()
     }
 
-    private static let instructions = "Diffs runs Claude, Codex, Antigravity and Grok Build sessions on the user's Mac."
+    private static let instructions = "Diffs runs \(AgentProviderDefinition.all.map(\.info.name).formatted(.list(type: .and).locale(Locale(identifier: "en_US")))) sessions on the user's Mac."
 }
 
 extension ToolServer.Tool {

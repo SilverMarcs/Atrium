@@ -656,8 +656,13 @@ final class HostClient: Identifiable {
         tasks?.providers.first { $0.provider == provider }?.models ?? []
     }
 
-    var availableProviders: [AgentProvider] {
-        tasks?.providers.filter(\.isAvailable).map(\.provider) ?? []
+    /// What a provider is called and looks like, as the host describes it.
+    func info(of provider: AgentProvider) -> AgentProviderInfo {
+        (tasks?.providers ?? []).info(of: provider)
+    }
+
+    var availableProviders: [AgentProviderInfo] {
+        tasks?.providers.filter(\.isAvailable).map(\.info) ?? []
     }
 
     /// A custom project icon, fetched once and cached for the session.

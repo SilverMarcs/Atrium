@@ -52,7 +52,7 @@ struct CommandsInspectorView: View {
                     .accessibilityAddTraits(.isHeader)
                     .listRowSeparator(.hidden)
                 ForEach(item.task.backgroundSessions) { session in
-                    BackgroundSessionRow(session: session) { item.host.stop(session) }
+                    BackgroundSessionRow(session: session, provider: item.host.info(of: session.provider)) { item.host.stop(session) }
                         .tag(Project.CommandSelection.background(session.id))
                         .listRowSeparator(.hidden)
                 }

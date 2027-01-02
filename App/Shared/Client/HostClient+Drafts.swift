@@ -67,7 +67,7 @@ extension HostClient {
         let permissionMode = (draft.settings?.permissionMode ?? defaults?.permissionMode)
             .map { PermissionMode.resolved($0, allowed: permissionModes) }
         var actions: TaskActions = [.prompt, .attachImages]
-        if !draft.isCreating, draft.taskID == nil, availableProviders.contains(draft.provider), !models(for: draft.provider).isEmpty {
+        if !draft.isCreating, draft.taskID == nil, availableProviders.contains(where: { $0.id == draft.provider }), !models(for: draft.provider).isEmpty {
             actions.insert(.selectModel)
         }
         return WireTask(

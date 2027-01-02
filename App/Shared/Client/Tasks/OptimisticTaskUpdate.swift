@@ -54,7 +54,7 @@ struct OptimisticTaskUpdate: Identifiable {
         case .setFastMode(let isOn):
             snapshot.tasks[index].isFastMode = isOn
         case .setPermissionMode(let mode):
-            if snapshot.tasks[index].provider != .claude {
+            if !snapshot.providers.info(of: snapshot.tasks[index].provider).confirmsPermissionMode {
                 snapshot.tasks[index].permissionMode = mode
             }
         case .delete:

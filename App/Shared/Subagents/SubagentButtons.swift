@@ -33,7 +33,7 @@ extension HostTask {
 
     /// Who ran a subagent: its provider and model.
     var subagentDetail: String {
-        [task.provider.name, task.modelSelection.modelName(using: host.models(for: task.provider))]
+        [host.info(of: task.provider).name, task.modelSelection.modelName(using: host.models(for: task.provider))]
             .compactMap(\.self).joined(separator: " · ")
     }
 

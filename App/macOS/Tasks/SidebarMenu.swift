@@ -33,7 +33,7 @@ private struct SidebarMenuControl: View {
                         Section {
                             ForEach(group.chats) { chat in
                                 Button { app.selection = chat.id } label: {
-                                    MenuItemLabel(text: chat.title, detail: chat.detail, icon: Image(chat.provider.symbolName))
+                                    MenuItemLabel(text: chat.title, detail: chat.detail, icon: chat.provider.image)
                                 }
                             }
                         } header: {
@@ -82,7 +82,7 @@ private struct RecentChats: Hashable, Identifiable {
     struct Chat: Hashable, Identifiable {
         let id: TaskRef
         let title: String
-        let provider: AgentProvider
+        let provider: AgentProviderInfo
         /// Its project's name, then what it's waiting on.
         let detail: String?
     }
@@ -106,7 +106,7 @@ private struct RecentChats: Hashable, Identifiable {
                     : nil
                 let parts = [item.task.projectName, waiting].compactMap(\.self).filter { !$0.isEmpty }
                 let detail = parts.isEmpty ? nil : parts.joined(separator: " · ")
-                return Chat(id: item.id, title: item.task.title, provider: item.task.provider, detail: detail)
+                return Chat(id: item.id, title: item.task.title, provider: host.info(of: item.task.provider), detail: detail)
             }
             return RecentChats(id: host.id, hostName: host.name, chats: chats)
         }

@@ -228,7 +228,7 @@ final class HostDirectory {
             fork(item, into: item.task.provider)
             return
         case .forkInto(let provider):
-            fork(item, into: provider)
+            fork(item, into: provider.id)
             return
         case .rename, .delete:
             return

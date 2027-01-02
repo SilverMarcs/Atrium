@@ -40,7 +40,7 @@ private struct UsageColumns: View {
 
 private struct AgentUsageRow: View {
     let host: HostClient
-    let provider: AgentProvider
+    let provider: AgentProviderInfo
     @State private var usage = AgentUsageModel()
 
     var body: some View {
@@ -48,7 +48,7 @@ private struct AgentUsageRow: View {
         let weekly = percent(.weekly)
         NavigationLink {
             AgentUsageDetail(host: host, provider: provider, usage: usage)
-                .refreshable { await usage.refresh(provider, read: host.usage(of:)) }
+                .refreshable { await usage.refresh(provider.id, read: host.usage(of:)) }
         } label: {
             HStack {
                 Label { Text(provider.name) } icon: { ProviderIcon(provider: provider) }
@@ -64,7 +64,7 @@ private struct AgentUsageRow: View {
         .accessibilityValue(usage.hasLoaded ? "5 hours, \(fiveHour ?? "unavailable"). Weekly, \(weekly ?? "unavailable")." : "Loading")
         .disabled(!usage.hasLoaded)
         .task {
-            if !usage.hasLoaded { await usage.refresh(provider, read: host.usage(of:)) }
+            if !usage.hasLoaded { await usage.refresh(provider.id, read: host.usage(of:)) }
         }
     }
 
@@ -76,7 +76,7 @@ private struct AgentUsageRow: View {
 private struct AgentUsageDetail: View {
     @Environment(HostDirectory.self) private var hosts
     let host: HostClient
-    let provider: AgentProvider
+    let provider: AgentProviderInfo
     let usage: AgentUsageModel
 
     var body: some View {

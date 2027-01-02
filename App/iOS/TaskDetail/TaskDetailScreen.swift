@@ -45,7 +45,7 @@ struct TaskDetailScreen: View {
         let hasConversation = item.host.conversations.transcripts.hasContent(for: task.id)
             || item.host.conversations.pendingPrompts[task.id]?.isEmpty == false
             || task.queuedPrompt != nil
-        return hasConversation ? "Ask \(task.provider.name)" : "Ask anything…"
+        return hasConversation ? "Ask \(item.host.info(of: task.provider).name)" : "Ask anything…"
     }
 
     private var isPhone: Bool { UIDevice.current.userInterfaceIdiom == .phone }

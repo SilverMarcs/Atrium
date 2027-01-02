@@ -100,8 +100,8 @@ enum BackgroundHostClient {
             print(try await link.request(.command(workspaceID: project, commandID: id, action: .run(directory: arguments[2], script: arguments[3]))))
         case "chat":
             // `chat <provider> <project> <prompt>` starts one.
-            guard let provider = AgentProvider(rawValue: arguments[1]), let project = UUID(uuidString: arguments[2]) else { fail("chat <provider> <project> <prompt>") }
-            let composed = try await link.request(.compose(provider: provider, workspaceID: project))
+            guard arguments.count > 3, let project = UUID(uuidString: arguments[2]) else { fail("chat <provider> <project> <prompt>") }
+            let composed = try await link.request(.compose(provider: AgentProvider(rawValue: arguments[1]), workspaceID: project))
             guard case .task(let id) = composed else { fail("\(composed)") }
             print(id, try await link.request(.prompt(taskID: id, text: arguments[3], images: [])))
         default: fail("Unknown request")

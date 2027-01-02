@@ -57,7 +57,7 @@ struct NewChatDefaults {
            providers.contains(where: { $0.isAvailable && $0.provider == current.provider }) { return current }
 
         let saved = defaults.dictionary(forKey: projectKey(workspace))
-        let preferred = (saved?[providerKey] as? String).flatMap(AgentProvider.init(rawValue:))
+        let preferred = (saved?[providerKey] as? String).map(AgentProvider.init(rawValue:))
         let available = providers.filter(\.isAvailable)
         guard let agent = available.first(where: { $0.provider == preferred })
                 ?? available.first(where: { $0.provider == task?.provider })

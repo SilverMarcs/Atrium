@@ -87,11 +87,13 @@ struct AgentFilesTests {
         await fails("Couldn’t create") { try await store.perform(.createInstructions) }
         check(try Data(contentsOf: url("dotfiles/AGENTS.md")).count == 3 && text(".gemini/GEMINI.md") == "more", "keeps both files")
 
-        // Over the link, from a host that knows a provider this app doesn't.
+        // Over the link, from a host with a provider this app has never heard of.
         let encoder = PropertyListEncoder(), decoder = PropertyListDecoder()
         check(try decoder.decode(AgentFiles.self, from: encoder.encode(files)) == files, "survives the link")
         let newer = String(decoding: try JSONEncoder().encode(files), as: UTF8.self).replacingOccurrences(of: "\"provider\":\"claude\"", with: "\"provider\":\"new\"")
-        check(try JSONDecoder().decode(AgentFiles.self, from: Data(newer.utf8)).links.count == files.links.count - 2, "leaves out a provider it doesn't know")
+        check(try JSONDecoder().decode(AgentFiles.self, from: Data(newer.utf8)).links.count { $0.target.provider.rawValue == "new" } == 2, "keeps the links of a provider it doesn't know")
+        check(!files.links.contains { $0.target.provider.rawValue == "new" }, "lists only its own providers' links")
+        await fails("can’t be linked") { try await store.perform(.replace(target(AgentProvider(rawValue: "new"), .skills), .backupAndLink)) }
         print("Agent files tests passed")
     }
 

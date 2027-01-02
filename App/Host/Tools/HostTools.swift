@@ -78,7 +78,7 @@ struct HostTools {
                 properties: [
                     "project": project,
                     "prompt": ToolSchema.string(),
-                    "provider": ToolSchema.choice(AgentProvider.allCases.map(\.rawValue), "Defaults to yours, else the first available."),
+                    "provider": ToolSchema.choice(AgentProviderDefinition.all.map(\.info.id.rawValue), "Defaults to yours, else the first available."),
                     "model": ToolSchema.string(),
                     "effort": ToolSchema.string(),
                     "standalone": ToolSchema.boolean("A top-level session reporting to no one, never nested or your subagent. Only when the user asks for an independent or standalone agent."),
@@ -146,7 +146,7 @@ struct HostTools {
                 properties: [
                     "session": session,
                     "provider": ToolSchema.choice(
-                        AgentProvider.allCases.map(\.rawValue), "Another provider takes over the conversation so far. Defaults to the session's."),
+                        AgentProviderDefinition.all.map(\.info.id.rawValue), "Another provider takes over the conversation so far. Defaults to the session's."),
                     "before": ToolSchema.string("A prompt's message ID: copy only the conversation before it."),
                     "side_chat": ToolSchema.boolean(),
                 ],
@@ -319,12 +319,13 @@ struct HostTools {
         let model = call.string("model"), effort = call.string("effort")
         // A named provider wins. Otherwise the caller's own (its ID starts with it),
         // unless only another offers the named model; failing both, the first available.
-        let own = call.caller.flatMap { id in AgentProvider(rawValue: String(id.prefix { $0 != ":" })) }
+        let own = call.caller.map { id in AgentProvider(rawValue: String(id.prefix { $0 != ":" })) }
         let candidates = snapshot.providers.filter { $0.isAvailable && $0.provider == own }
             + snapshot.providers.filter { $0.isAvailable && $0.provider != own }
         let offering = candidates.first { $0.models?.model(running: model) != nil }
         let provider = try call.string("provider").map { name in
-            guard let provider = AgentProvider(rawValue: name) else { throw Failure("Unknown provider “\(name)”.") }
+            let provider = AgentProvider(rawValue: name)
+            guard provider.definition != nil else { throw Failure("Unknown provider “\(name)”.") }
             return provider
         } ?? (offering ?? candidates.first)?.provider
         guard let provider else { throw Failure("No agent is turned on on this Mac.") }
@@ -462,7 +463,8 @@ struct HostTools {
         }
         guard task.actions.contains(.fork) else { throw Failure("This session can't be forked right now.") }
         let provider = try call.string("provider").map { name in
-            guard let provider = AgentProvider(rawValue: name) else { throw Failure("Unknown provider “\(name)”.") }
+            let provider = AgentProvider(rawValue: name)
+            guard provider.definition != nil else { throw Failure("Unknown provider “\(name)”.") }
             return provider
         } ?? task.provider
         // Forks start before a prompt's edit target, which isn't always its message ID.

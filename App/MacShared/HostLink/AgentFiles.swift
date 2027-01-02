@@ -108,7 +108,7 @@ extension AgentFiles {
         folderURL = try container.decode(URL.self, forKey: .folderURL)
         instructions = try container.decodeIfPresent(Instructions.self, forKey: .instructions)
         skills = try container.decode([Skill].self, forKey: .skills)
-        // A newer host may know providers this app doesn't.
+        // A newer host may have links of a kind this app doesn't know.
         links = try container.decode(LossyRows<Link>.self, forKey: .links).values
     }
 }

@@ -49,6 +49,8 @@ enum HostTasksTests {
         let applied = store.task("chat")?.permissionSelection(using: [claude])
         precondition(applied?.mode == .fullAccess && applied?.pendingMode == nil)
 
+        testNewProviders()
+
         let presence = observe { _ = store.contains("chat") }
         let chat = observe { _ = store.task("chat") }
         let tree = observe { _ = store.descendants(of: "chat") }
@@ -150,5 +152,46 @@ enum HostTasksTests {
         let changed = Mutex(false)
         withObservationTracking(read) { changed.withLock { $0 = true } }
         return { changed.withLock { $0 } }
+    }
+
+    /// A host describes its providers, so this build shows one it has never heard of.
+    private static func testNewProviders() {
+        func roundTrip<Value: Codable>(_ value: Value) -> Value {
+            try! JSONDecoder().decode(Value.self, from: JSONEncoder().encode(value))
+        }
+        func decode<Value: Decodable>(_ type: Value.Type, _ json: String) -> Value {
+            try! JSONDecoder().decode(type, from: Data(json.utf8))
+        }
+        let nova = AgentProvider(rawValue: "nova")
+        // IDs stay the plain strings every released build reads and writes.
+        precondition(String(decoding: try! JSONEncoder().encode([AgentProvider.codex, nova]), as: UTF8.self) == #"["codex","nova"]"#)
+
+        let info = AgentProviderInfo(id: nova, name: "Nova Code", tint: .init(red: 1, green: 0, blue: 0.5), icon: Data([1, 2]),
+                                     installationGuide: URL(string: "https://example.com"), confirmsPermissionMode: true)
+        let task = WireTask(id: "nova:1", title: "", provider: nova, status: .idle, projectName: "", path: "/", directory: "/",
+                            updatedAt: .distantPast, hasUnreadResult: false, isSettled: false, supportsDeletion: false, actions: [.prompt])
+        let before = WireTasksSnapshot(tasks: [], workspaces: [], providers: [WireProvider(info: .known(.codex), isAvailable: true, deletionMessage: "")])
+        var after = before
+        after.tasks = [task]
+        after.providers.append(WireProvider(info: info, isAvailable: true, deletionMessage: "Gone"))
+        precondition(roundTrip(after) == after)
+        // And as a change to a host already shown, such as when its CLI gets installed.
+        var applied = before
+        applied.apply(roundTrip(WireTasksDelta(from: before, to: after)))
+        precondition(applied == after && applied.providers[1].info == info)
+
+        // Hosts from before descriptions only send IDs.
+        let old = decode([WireProvider].self, #"[{"provider":"grok","isAvailable":true},{"provider":"nova-code","isAvailable":true}]"#)
+        precondition(old.map(\.info.name) == ["Grok Build", "Nova Code"])
+        precondition(AgentProviderInfo.known(.claude).confirmsPermissionMode && !AgentProviderInfo.known(nova).confirmsPermissionMode)
+        // A detail this build can't read costs only itself.
+        let odd = decode(WireProvider.self, #"{"provider":"nova","info":{"id":"nova","name":"Nova","tint":"red","icon":7},"isAvailable":true}"#)
+        precondition(odd.info.name == "Nova" && odd.info.tint == nil && odd.info.icon == nil)
+
+        // What the host has: IDs are unique, and can start a task ID.
+        let ids = AgentProviderDefinition.all.map(\.info.id.rawValue)
+        precondition(Array(ids.prefix(4)) == ["codex", "claude", "antigravity", "grok"])
+        precondition(Set(ids).count == ids.count && ids.allSatisfy { !$0.isEmpty && !$0.contains(":") })
+        precondition(nova.definition == nil && nova.name == "Nova")
     }
 }

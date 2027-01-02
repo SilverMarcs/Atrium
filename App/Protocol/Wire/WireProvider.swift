@@ -1,7 +1,8 @@
 import Foundation
 
 nonisolated struct WireProvider: Codable, Sendable, Hashable, Identifiable {
-    var provider: AgentProvider
+    /// What it's called and looks like.
+    var info: AgentProviderInfo
     /// Its command-line client is installed on the host, which is all it takes to use it.
     var isAvailable: Bool
     /// Set while the provider couldn't load its tasks.
@@ -15,14 +16,14 @@ nonisolated struct WireProvider: Codable, Sendable, Hashable, Identifiable {
     var deletionMessage: String
 
     init(
-        provider: AgentProvider,
+        info: AgentProviderInfo,
         isAvailable: Bool,
         error: String? = nil,
         models: [AgentModel]? = nil,
         defaultSettings: TaskStartSettings? = nil,
         deletionMessage: String
     ) {
-        self.provider = provider
+        self.info = info
         self.isAvailable = isAvailable
         self.error = error
         self.models = models
@@ -31,12 +32,14 @@ nonisolated struct WireProvider: Codable, Sendable, Hashable, Identifiable {
     }
 
     private enum CodingKeys: String, CodingKey {
-        case provider, isAvailable, error, models, defaultSettings, deletionMessage
+        case provider, info, isAvailable, error, models, defaultSettings, deletionMessage
     }
 
     init(from decoder: any Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
-        provider = try container.decode(AgentProvider.self, forKey: .provider)
+        let provider = try container.decode(AgentProvider.self, forKey: .provider)
+        // A host from before providers were described leaves it out.
+        info = container.lenient(.info, or: .known(provider))
         isAvailable = container.lenient(.isAvailable, or: false)
         error = container.lenient(.error, or: nil)
         models = container.lenient(.models, or: nil)
@@ -45,12 +48,13 @@ nonisolated struct WireProvider: Codable, Sendable, Hashable, Identifiable {
     }
 
     private enum EncodingKeys: String, CodingKey {
-        case provider, isAvailable, isEnabled, error, models, defaultSettings, deletionMessage
+        case provider, info, isAvailable, isEnabled, error, models, defaultSettings, deletionMessage
     }
 
     func encode(to encoder: any Encoder) throws {
         var container = encoder.container(keyedBy: EncodingKeys.self)
         try container.encode(provider, forKey: .provider)
+        try container.encode(info, forKey: .info)
         try container.encode(isAvailable, forKey: .isAvailable)
         // Older clients require isEnabled; clients already on the newer release require isAvailable.
         try container.encode(isAvailable, forKey: .isEnabled)
@@ -60,5 +64,13 @@ nonisolated struct WireProvider: Codable, Sendable, Hashable, Identifiable {
         try container.encode(deletionMessage, forKey: .deletionMessage)
     }
 
-    var id: AgentProvider { provider }
+    var provider: AgentProvider { info.id }
+    var id: AgentProvider { info.id }
+}
+
+nonisolated extension [WireProvider] {
+    /// What a provider is called and looks like, as the host describes it.
+    func info(of provider: AgentProvider) -> AgentProviderInfo {
+        first { $0.provider == provider }?.info ?? .known(provider)
+    }
 }

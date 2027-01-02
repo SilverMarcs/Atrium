@@ -59,13 +59,13 @@ final class AgentCLIUpdateModel {
         }
     }
 
-    func performAction(_ provider: AgentProvider) async {
-        if checkFailed { return await refresh(provider) }
+    func performAction(_ provider: AgentProviderInfo) async {
+        if checkFailed { return await refresh(provider.id) }
         guard updateAvailable, !isUpdating, let latestVersion else { return }
         isUpdating = true
         defer { isUpdating = false }
         do {
-            let updated = try await ask(.updateCLI(provider))
+            let updated = try await ask(.updateCLI(provider.id))
             version = updated
             if updated.compare(latestVersion, options: .numeric) == .orderedAscending {
                 errorMessage = "The updater finished, but \(provider.name) is still reporting version \(updated)."

@@ -35,7 +35,7 @@ struct ComposerModelMenu: View {
                     #endif
             }
             TaskModelMenu(
-                provider: item.task.provider, selection: item.task.modelSelection, models: models,
+                provider: item.host.info(of: item.task.provider), selection: item.task.modelSelection, models: models,
                 perform: { item.host.send(.task(id: item.task.id, action: $0)) }, isComposerRow: true,
                 isCompact: isCompact
             )
@@ -61,7 +61,7 @@ struct ComposerPermissionMenu: View {
         let perform = { (action: TaskAction) in item.host.send(.task(id: item.task.id, action: action)) }
         TaskPermissionMenu(selection: selection, restartMode: $restartMode, perform: perform, isComposerRow: true)
             .composerRowMenuStyle()
-            .permissionRestartAlert($restartMode, provider: item.task.provider, perform: perform)
+            .permissionRestartAlert($restartMode, provider: item.host.info(of: item.task.provider), perform: perform)
     }
 }
 

@@ -18,7 +18,7 @@ final class GrokAgentAdapter: AgentProviderAdapter {
     private let connection = ACPConnection(
         agent: AgentProvider.grok.name, command: AgentProvider.grok.command,
         folder: HostStorage.directory.appending(path: "Grok", directoryHint: .isDirectory))
-    var serverPID: pid_t? { connection.serverPID }
+    var agentPIDs: [pid_t] { connection.serverPID.map { [$0] } ?? [] }
     private let instructions: AgentInstructions
     private let bridge: AgentBridgeServer
     private let permissionModes = GrokPermissionModes()
@@ -515,7 +515,7 @@ final class GrokAgentAdapter: AgentProviderAdapter {
 
     // MARK: - Models and settings
 
-    func usageSnapshot() async throws -> AgentUsageSnapshot {
+    func accountUsage() async throws -> AgentUsageSnapshot {
         try await GrokUsageReader.read()
     }
 

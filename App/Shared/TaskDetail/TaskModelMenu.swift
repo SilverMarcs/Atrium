@@ -3,7 +3,7 @@ import SwiftUI
 /// The task's model picker, named for the model and effort it runs with: a
 /// menu in the expanded composer or a task toolbar.
 struct TaskModelMenu: View {
-  let provider: AgentProvider
+  let provider: AgentProviderInfo
   let selection: TaskModelSelection
   let models: [AgentModel]
   let perform: (TaskAction) -> Void
@@ -62,7 +62,7 @@ struct TaskModelMenu: View {
         Label {
           Text([name, detail].filter { !$0.isEmpty }.joined(separator: " · "))
         } icon: {
-          Image(provider.symbolName)
+          provider.image
         }
       }
     }

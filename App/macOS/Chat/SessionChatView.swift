@@ -382,8 +382,9 @@ struct SessionChatView: View {
   }
 
   private func composerPrompt(status: AgentThreadStatus) -> String {
-    guard composerOnly, status.isWorking else { return "Message \(task.provider.name)…" }
-    return status == .waiting ? "Needs input…" : "\(task.provider.name) is working…"
+    let provider = host.info(of: task.provider).name
+    guard composerOnly, status.isWorking else { return "Message \(provider)…" }
+    return status == .waiting ? "Needs input…" : "\(provider) is working…"
   }
 
   /// Reads the task's state when a bubble's menu asks, rather than handing

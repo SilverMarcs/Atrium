@@ -121,8 +121,6 @@ final class HostServer {
     /// What Settings → Integrations turns on, which stays with this Mac's host.
     @ObservationIgnored let integrationSettings = IntegrationSettings()
     let agentLoad = AgentLoad()
-    @ObservationIgnored private let antigravity: AntigravityAgentAdapter
-    @ObservationIgnored private let grok: GrokAgentAdapter
     @ObservationIgnored private let tasksFeed: TasksFeed
     @ObservationIgnored private var feeds: [HostTopic: any TopicFeed] = [:]
     @ObservationIgnored private var connections: [UUID: ServerConnection] = [:]
@@ -148,8 +146,6 @@ final class HostServer {
     private static let hostIconKey = "host.icon"
     /// Unauthenticated connections are dropped after this long.
     private static let authenticationTimeout: Duration = .seconds(30)
-    /// The agents whose servers run as the host's children, so stopping it ends their turns.
-    private static let childServers: Set<AgentProvider> = [.antigravity, .grok]
 
     static let defaultHostName: String = {
         guard let name = SCDynamicStoreCopyComputerName(nil, nil) as String?, !name.isEmpty else { return "Mac" }
@@ -165,15 +161,13 @@ final class HostServer {
         let bridge = AgentBridgeServer()
         let instructions = AgentInstructions(projectFolders: { directory in store.folders(forDirectory: directory) })
         let antigravity = AntigravityAgentAdapter(bridge: bridge, instructions: instructions)
-        self.antigravity = antigravity
         let grok = GrokAgentAdapter(bridge: bridge, instructions: instructions)
-        self.grok = grok
         let codex = CodexAgentAdapter(bridge: bridge, instructions: instructions)
         let claude = ClaudeAgentAdapter(bridge: bridge, instructions: instructions)
-        integrations = AgentIntegrationStore(adapters: [codex, claude, antigravity, grok], settings: integrationSettings)
-        agentLoad.start {
-            claude.workerPIDs + [codex.serverPID, antigravity.serverPID, grok.serverPID].compactMap { $0 }
-        }
+        let adapters: [any AgentProviderAdapter] = [codex, claude, antigravity, grok]
+        assert(adapters.map(\.provider) == AgentProviderDefinition.all.map(\.info.id), "Every provider needs a definition and an adapter")
+        integrations = AgentIntegrationStore(adapters: adapters, settings: integrationSettings)
+        agentLoad.start { [integrations] in integrations.agentPIDs }
         sessions = TaskSessionController(integrations: integrations)
         orchestrator = Orchestrator(integrations: integrations, directory: bridge.storage)
         queue = PromptQueue(integrations: integrations, file: bridge.storage.appending(path: "queued-prompts.json"))
@@ -279,25 +273,6 @@ final class HostServer {
             }
         }
         if isRemoteAccessEnabled { startRemoteAccess() }
-    }
-
-    /// The account and usage a provider reports, for Settings → Agents.
-    func usage(of provider: AgentProvider) async throws -> AgentUsageSnapshot {
-        switch provider {
-        case .codex:
-            // A separate, short-lived connection keeps Settings independent of
-            // enabled integrations and can't interrupt an active conversation.
-            let reader = CodexAgentAdapter(bridge: AgentBridgeServer(), instructions: AgentInstructions())
-            defer { reader.setEnabled(false) }
-            return try await reader.usageSnapshot()
-        case .claude:
-            return try await ClaudeUsageReader.read()
-        case .antigravity:
-            // Through the adapter's live server.
-            return try await antigravity.usageSnapshot()
-        case .grok:
-            return try await grok.usageSnapshot()
-        }
     }
 
     // MARK: - Connections
@@ -524,7 +499,7 @@ final class HostServer {
                 return .failed(message: "This agent is no longer available on this host.")
             }
             do {
-                return .agentUsage(try await usage(of: provider))
+                return .agentUsage(try await integrations.usage(of: provider))
             } catch {
                 return .failed(message: "Couldn’t load usage for \(provider.name).")
             }
@@ -817,11 +792,11 @@ final class HostServer {
                     work.resumable.append("a side chat")
                 }
             } else if thread.status.isWorking {
-                if Self.childServers.contains(thread.provider) { work.interruptible.append(name(thread)) } else { work.resumable.append(name(thread)) }
+                if thread.provider.definition?.endsWithHost == true { work.interruptible.append(name(thread)) } else { work.resumable.append(name(thread)) }
             }
         }
         for session in integrations.backgroundSessions {
-            if Self.childServers.contains(session.provider) { work.interruptible.append(session.title) } else { work.resumable.append(session.title) }
+            if session.provider.definition?.endsWithHost == true { work.interruptible.append(session.title) } else { work.resumable.append(session.title) }
         }
         // Codex asks once, of this host; what Claude asks waits in its hook.
         for interaction in integrations.interactions where SecretRequests.isRequest(interaction.id) || interaction.taskID.hasPrefix(AgentProvider.codex.rawValue + ":") {

@@ -3,11 +3,12 @@ import SwiftUI
 /// One running agent background shell session in the Commands inspector list.
 struct BackgroundSessionRow: View {
     let session: WireBackgroundSession
+    let provider: AgentProviderInfo
     let stop: () -> Void
 
     var body: some View {
         HStack(spacing: 6) {
-            ProviderIcon(provider: session.provider)
+            ProviderIcon(provider: provider)
                 .font(.callout)
                 .frame(width: 18)
             Text(session.title)

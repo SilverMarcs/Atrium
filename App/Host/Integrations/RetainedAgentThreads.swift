@@ -8,7 +8,7 @@ struct RetainedAgentThreads: Decodable {
         var container = try decoder.unkeyedContainer()
         var restored: [AgentThread] = []
         while !container.isAtEnd {
-            // Advance before decoding so an unsupported provider skips only its own row.
+            // Advance before decoding so an unreadable thread skips only its own row.
             let entry = try container.superDecoder()
             if let thread = try? AgentThread(from: entry) { restored.append(thread) }
         }

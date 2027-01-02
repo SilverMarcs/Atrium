@@ -124,7 +124,7 @@ final class AgentIntegrationStore {
         self.adapters = Dictionary(uniqueKeysWithValues: adapters.map { ($0.provider, $0) })
         providers = adapters.map(\.provider)
         // The last launch's findings, until this one's detection finishes.
-        available = Set((defaults.stringArray(forKey: Self.availableKey) ?? []).compactMap(AgentProvider.init(rawValue:)))
+        available = Set((defaults.stringArray(forKey: Self.availableKey) ?? []).map(AgentProvider.init(rawValue:)))
             .intersection(providers)
         settledThreadIDs = Set(defaults.stringArray(forKey: "integration.settledThreadIDs") ?? [])
         snoozedUntil = defaults.dictionary(forKey: "integration.snoozedThreads") as? [String: Date] ?? [:]
@@ -1013,7 +1013,9 @@ final class AgentIntegrationStore {
     func lookUpThread(_ id: String) async -> AgentThread? {
         if let thread = threads.first(where: { $0.id == id }) { return thread }
         let parts = id.split(separator: ":", maxSplits: 1).map(String.init)
-        guard parts.count == 2, let provider = AgentProvider(rawValue: parts[0]), available.contains(provider) else { return nil }
+        guard parts.count == 2 else { return nil }
+        let provider = AgentProvider(rawValue: parts[0])
+        guard available.contains(provider) else { return nil }
         return try? await adapters[provider]?.readThread(parts[1])
     }
 
@@ -1224,6 +1226,14 @@ final class AgentIntegrationStore {
         try await availableAdapter(for: thread.provider).skills(in: thread.directory)
     }
 
+    /// The account and usage a provider reports, for Settings → Agents.
+    func usage(of provider: AgentProvider) async throws -> AgentUsageSnapshot {
+        try await availableAdapter(for: provider).accountUsage()
+    }
+
+    /// The processes that run agents' turns.
+    var agentPIDs: [pid_t] { adapters.values.flatMap(\.agentPIDs) }
+
     func skills(provider: AgentProvider, directory: String) async throws -> [AgentSkill] {
         try await availableAdapter(for: provider).skills(in: directory)
     }
@@ -1315,8 +1325,8 @@ final class AgentIntegrationStore {
 
     func changeSettings(_ change: AgentSettingsChange, of thread: AgentThread) async throws {
         try await availableAdapter(for: thread.provider).changeSettings(change, of: thread)
-        // Claude may have queued the change until its turn finishes.
-        if thread.provider == .claude, case .permissionMode = change {
+        // It may have queued the change until its turn finishes.
+        if thread.provider.info.confirmsPermissionMode, case .permissionMode = change {
             await refreshMetadata(thread.id)
         } else {
             record(change, for: thread.id)

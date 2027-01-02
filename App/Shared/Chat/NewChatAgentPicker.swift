@@ -5,6 +5,7 @@ struct NewChatAgentPicker: View {
     let draft: TaskDraft
 
     var body: some View {
+        let selected = host.info(of: draft.provider)
         if !host.availableProviders.isEmpty {
             Menu {
                 Picker("Agent", selection: Binding(
@@ -15,24 +16,24 @@ struct NewChatAgentPicker: View {
                         Label {
                             Text(provider.name)
                         } icon: {
-                            Image(provider.symbolName)
+                            provider.image
                         }
-                        .tag(provider)
+                        .tag(provider.id)
                     }
                 }
                 .pickerStyle(.inline)
                 .labelsHidden()
             } label: {
-                NewChatPickerLabel(title: draft.provider.name) {
-                    Image(draft.provider.symbolName)
+                NewChatPickerLabel(title: selected.name) {
+                    selected.image
                         .resizable()
                         .scaledToFit()
-                        .foregroundStyle(draft.provider.iconColor)
+                        .foregroundStyle(selected.iconColor)
                 }
             }
             .disabled(host.availableProviders.count < 2)
             .accessibilityLabel("Agent")
-            .accessibilityValue(draft.provider.name)
+            .accessibilityValue(selected.name)
         }
     }
 }

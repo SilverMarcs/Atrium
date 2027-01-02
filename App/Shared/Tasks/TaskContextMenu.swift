@@ -30,7 +30,7 @@ struct TaskContextMenu: View {
                     Button {
                         perform(.forkInto(provider))
                     } label: {
-                        Label(provider.name, image: provider.symbolName)
+                        Label { Text(provider.name) } icon: { provider.image }
                     }
                 }
             }

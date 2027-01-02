@@ -131,7 +131,7 @@ final class TasksFeed: TopicFeed {
             workspaces: workspaces.workspaces.map(wireWorkspace),
             providers: integrations.providers.map { provider in
                 WireProvider(
-                    provider: provider,
+                    info: provider.info,
                     isAvailable: integrations.availableProviders.contains(provider),
                     error: integrations.errors[provider],
                     models: integrations.models[provider],

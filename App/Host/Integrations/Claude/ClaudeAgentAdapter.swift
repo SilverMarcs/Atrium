@@ -13,7 +13,7 @@ final class ClaudeAgentAdapter: AgentProviderAdapter {
     private let globalConfigFile: URL
     private var backgroundIDs: [String: String] = [:]
     private var backgroundSessions: [String: ClaudeBackgroundSession] = [:]
-    var workerPIDs: [pid_t] {
+    var agentPIDs: [pid_t] {
         guard isEnabled else { return [] }
         return backgroundSessions.values.compactMap { $0.isRunning ? $0.pid : nil }
     }
@@ -771,6 +771,8 @@ final class ClaudeAgentAdapter: AgentProviderAdapter {
         liveStatuses[sessionID] = nil
         try await refreshBackgroundSessions()
     }
+
+    func accountUsage() async throws -> AgentUsageSnapshot { try await ClaudeUsageReader.read() }
 
     func setEnabled(_ isEnabled: Bool) {
         self.isEnabled = isEnabled

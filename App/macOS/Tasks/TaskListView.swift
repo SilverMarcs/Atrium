@@ -29,7 +29,7 @@ struct TaskListView: View {
     private var unavailable: [String] {
         hosts.visibleHosts.flatMap { host in
             (host.tasks?.providers ?? []).filter { $0.isAvailable && $0.error != nil }.map { provider in
-                hosts.showsHostNames ? "\(provider.provider.name) on \(host.name)" : provider.provider.name
+                hosts.showsHostNames ? "\(provider.info.name) on \(host.name)" : provider.info.name
             }
         }
     }

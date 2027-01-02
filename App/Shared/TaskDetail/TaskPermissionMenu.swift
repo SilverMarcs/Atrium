@@ -69,7 +69,7 @@ struct TaskPermissionMenu: View {
 
 extension View {
     /// Asks whether to restart a chat for a mode it can't switch to otherwise.
-    func permissionRestartAlert(_ mode: Binding<PermissionMode?>, provider: AgentProvider, perform: @escaping (TaskAction) -> Void) -> some View {
+    func permissionRestartAlert(_ mode: Binding<PermissionMode?>, provider: AgentProviderInfo, perform: @escaping (TaskAction) -> Void) -> some View {
         alert(
             "Restart Chat?",
             isPresented: Binding(get: { mode.wrappedValue != nil }, set: { if !$0 { mode.wrappedValue = nil } }),

@@ -2,7 +2,7 @@ import SwiftUI
 
 /// Dedicated detail view for one agent provider, pushed from `AgentsSettingsView`.
 struct AgentProviderDetailView: View {
-    let provider: AgentProvider
+    let provider: AgentProviderInfo
     let isAvailable: Bool
     let usage: AgentUsageModel
     @Bindable var updates: AgentCLIUpdateModel
@@ -74,7 +74,9 @@ struct AgentProviderDetailView: View {
                 HStack {
                     Text("Diffs finds \(provider.name) on its own once it’s installed.")
                     Spacer()
-                    Link("Installation Guide", destination: provider.installationGuide)
+                    if let guide = provider.installationGuide {
+                        Link("Installation Guide", destination: guide)
+                    }
                 }
             }
         }
@@ -82,7 +84,7 @@ struct AgentProviderDetailView: View {
 
     @ViewBuilder
     private var sharedLinksSection: some View {
-        let links = globalAgents.installedProviders.contains(provider) ? globalAgents.links(of: provider) : []
+        let links = globalAgents.installedProviders.contains(provider.id) ? globalAgents.links(of: provider.id) : []
         if !links.isEmpty {
             Section {
                 ForEach(links) { ProviderLinkRow(store: globalAgents, link: $0) }
@@ -97,16 +99,5 @@ struct AgentProviderDetailView: View {
 
     private func update() {
         Task { await updates.performAction(provider) }
-    }
-}
-
-private extension AgentProvider {
-    var installationGuide: URL {
-        switch self {
-        case .codex: URL(string: "https://developers.openai.com/codex/cli")!
-        case .claude: URL(string: "https://docs.claude.com/en/docs/claude-code/setup")!
-        case .antigravity: URL(string: "https://antigravity.google/product/antigravity-cli")!
-        case .grok: URL(string: "https://docs.grok.com/build/overview")!
-        }
     }
 }

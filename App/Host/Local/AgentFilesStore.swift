@@ -60,9 +60,9 @@ actor AgentFilesStore {
                 try FileManager.default.trashItem(at: try folder(ofSkill: skill), resultingItemURL: nil)
             }
         case .link(let targets): try link(targets)
-        case .replace(let target, let strategy): try replace(link(of: target), strategy: strategy)
+        case .replace(let target, let strategy): try replace(requireLink(of: target), strategy: strategy)
         case .unlink(let target):
-            let link = link(of: target)
+            let link = try requireLink(of: target)
             try doing("unlink \(link.displayProviderPath)") { try removeSymlinkIfPresent(at: link.providerURL) }
         }
         return read()
@@ -79,8 +79,8 @@ actor AgentFilesStore {
                 modifiedAt: (try? instructionsURL.resourceValues(forKeys: [.contentModificationDateKey]))?.contentModificationDate
             )
         }
-        let links = AgentProvider.allCases.flatMap { provider in
-            AgentFiles.LinkKind.allCases.map { link(of: .init(provider: provider, kind: $0)) }
+        let links = AgentProviderDefinition.all.flatMap { provider in
+            AgentFiles.LinkKind.allCases.compactMap { link(of: .init(provider: provider.info.id, kind: $0)) }
         }
         return AgentFiles(folderURL: agentsDirectory, instructions: instructions, skills: loadSkills(), links: links)
     }
@@ -137,7 +137,7 @@ actor AgentFilesStore {
 
     private func link(_ targets: [AgentFiles.LinkTarget]) throws {
         var failure: (any Error)?
-        for link in targets.map(link(of:)) where link.status.isSafeToLink {
+        for link in targets.compactMap(link(of:)) where link.status.isSafeToLink {
             do {
                 try doing("link \(link.displayProviderPath)") {
                     // Only a broken one can be there.
@@ -200,27 +200,28 @@ actor AgentFilesStore {
         }
     }
 
-    private func link(of target: AgentFiles.LinkTarget) -> AgentFiles.Link {
+    /// Nil for what Diffs can't link, such as a target of a provider only the app knows.
+    private func link(of target: AgentFiles.LinkTarget) -> AgentFiles.Link? {
+        guard let definition = target.provider.definition,
+              let path = target.kind == .instructions ? definition.instructionsPath : definition.skillsPath else { return nil }
         // Not as folders: a path ending in a slash is what a link leads to, not the link.
-        let url = switch (target.provider, target.kind) {
-        case (.codex, .instructions): homeDirectory.appending(path: ".codex/AGENTS.md")
-        case (.codex, .skills): skillsDirectory
-        case (.claude, .instructions): claudeDirectory.appending(path: "CLAUDE.md")
-        case (.claude, .skills): claudeDirectory.appending(path: "skills")
-        case (.antigravity, .instructions): homeDirectory.appending(path: ".gemini/GEMINI.md")
-        case (.antigravity, .skills): homeDirectory.appending(path: ".gemini/config/skills")
-        // Grok loads every Markdown file in its rules folder, in every project.
-        case (.grok, .instructions): homeDirectory.appending(path: ".grok/rules/AGENTS.md")
-        case (.grok, .skills): homeDirectory.appending(path: ".grok/skills")
-        }
+        // Claude's folder can be elsewhere.
+        let url = path.hasPrefix(".claude/")
+            ? claudeDirectory.appending(path: path.dropFirst(".claude/".count))
+            : homeDirectory.appending(path: path)
         let source = source(of: target.kind)
         return AgentFiles.Link(
             target: target,
             providerURL: url,
             displayProviderPath: abbreviate(url),
             displaySourcePath: abbreviate(source),
-            status: url == source ? .native : inspectLink(at: url, expectedTarget: source)
+            status: url.filePath == source.filePath ? .native : inspectLink(at: url, expectedTarget: source)
         )
+    }
+
+    private func requireLink(of target: AgentFiles.LinkTarget) throws -> AgentFiles.Link {
+        guard let link = link(of: target) else { throw Failure("\(target.provider.name) can’t be linked to ~/.agents.") }
+        return link
     }
 
     private func inspectLink(at url: URL, expectedTarget: URL) -> AgentFiles.LinkStatus {

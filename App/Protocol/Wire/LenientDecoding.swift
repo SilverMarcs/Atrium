@@ -10,7 +10,7 @@ extension KeyedDecodingContainer {
 }
 
 /// A list that leaves out the rows it can't read, rather than failing whole,
-/// such as a task of a provider this build doesn't know.
+/// such as one without its ID.
 nonisolated struct LossyRows<Element: Decodable>: Decodable {
     let values: [Element]
 

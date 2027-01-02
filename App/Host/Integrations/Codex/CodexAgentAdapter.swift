@@ -10,7 +10,8 @@ final class CodexAgentAdapter: AgentProviderAdapter {
     private let instructions: AgentInstructions
     private let bridge: AgentBridgeServer
     private var connected = false
-    private(set) var serverPID: pid_t?
+    private var serverPID: pid_t?
+    var agentPIDs: [pid_t] { serverPID.map { [$0] } ?? [] }
     private var connectionTask: Task<Void, Error>?
     private var nextID = 0
     private var pending: [Int: CodexSocket.PendingRequest] = [:]
@@ -409,7 +410,14 @@ final class CodexAgentAdapter: AgentProviderAdapter {
     }
 
     /// A one-time account snapshot; rate-limit notifications don't update Settings.
-    func usageSnapshot() async throws -> AgentUsageSnapshot {
+    /// A separate, short-lived connection, so reading it can't interrupt an active conversation.
+    func accountUsage() async throws -> AgentUsageSnapshot {
+        let reader = CodexAgentAdapter(bridge: AgentBridgeServer(), instructions: AgentInstructions())
+        defer { reader.setEnabled(false) }
+        return try await reader.usageSnapshot()
+    }
+
+    private func usageSnapshot() async throws -> AgentUsageSnapshot {
         try await connect()
         let accountData = try await request("account/read", params: ["refreshToken": false], disconnectOnTimeout: false)
         let response = try JSONSerialization.jsonObject(with: accountData) as? [String: Any]

@@ -12,7 +12,7 @@ func testNewChatDefaults() {
     let model = AgentModel(id: "model", resolvedID: "model", name: "Model", summary: "",
                            reasoningEfforts: ["high"], supportsFastMode: true)
     let providers = [AgentProvider.codex, .claude].map {
-        WireProvider(provider: $0, isAvailable: true, models: [model], deletionMessage: "")
+        WireProvider(info: .known($0), isAvailable: true, models: [model], deletionMessage: "")
     }
 
     // Only the last project can inherit the old global choices.

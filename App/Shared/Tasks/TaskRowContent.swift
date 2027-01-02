@@ -14,7 +14,7 @@ struct TaskRowContent<ProjectIcon: View>: View {
     /// The symbol of the host it's on, shown with or instead of its name.
     let hostSymbol: String
     let hostLabel: TaskRowHostLabel
-    let provider: AgentProvider
+    let provider: AgentProviderInfo
     let status: AgentThreadStatus
     /// The request it's waiting on, which picks its status symbol.
     var waitingOn: AgentInteraction? = nil

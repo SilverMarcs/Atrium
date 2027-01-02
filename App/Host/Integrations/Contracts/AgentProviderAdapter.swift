@@ -63,6 +63,10 @@ protocol AgentProviderAdapter: AnyObject {
     func models() async throws -> [AgentModel]
     /// Applies the change from the thread's next turn.
     func changeSettings(_ change: AgentSettingsChange, of thread: AgentThread) async throws
+    /// The account it's signed in to and what it has used. Must not disturb its conversations.
+    func accountUsage() async throws -> AgentUsageSnapshot
+    /// The processes that run its turns, as far as the host knows them.
+    var agentPIDs: [pid_t] { get }
     /// Suspends background work while the provider is turned off.
     func setEnabled(_ isEnabled: Bool)
     /// Live output for a provider-buffered background session, or nil when unavailable.
