@@ -6,7 +6,7 @@ import os
 /// this Mac, which they stream from the host, or a web URL, so moving them to
 /// a file host such as R2 changes only this.
 protocol MediaHosting: Sendable {
-    /// Takes a copy of an audio or video file and returns the source a
+    /// Takes a copy of a PDF, audio or video file and returns the source a
     /// Markdown image names it by.
     func publish(_ file: URL) async throws -> String
 }

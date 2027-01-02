@@ -8,7 +8,7 @@ struct ReplyMediaActions: ViewModifier {
     func body(content: Content) -> some View {
         content.markdownActions { target in
             guard let media, case .image(let image) = target,
-                  let source = MediaSource(image.source), source.playback != .audio else { return [] }
+                  let source = MediaSource(image.source), source.playback != .audio, !source.isPDF else { return [] }
             let ref = TaskRef(hostID: media.host.id, taskID: media.taskID)
             guard !MediaSaves.shared.saving(source, in: ref) else { return [] }
             return [MarkdownAction(source.playback == .video ? "Save Video" : "Save Image",

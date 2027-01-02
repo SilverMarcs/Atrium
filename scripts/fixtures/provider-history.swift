@@ -345,7 +345,12 @@ enum ProviderHistoryTests {
 
     static func media() async throws {
         let thread = AgentThread(sessionID: "a", provider: .codex, title: "", directory: "/tmp", updatedAt: .now, status: .done)
-        let row = TranscriptMessage(id: "r", role: .assistant, blocks: [.text("![clip](/tmp/clip.mp4)", id: "t")])
+        let markup = """
+        | Recording | Notes |
+        | --- | --- |
+        | ![clip](/tmp/clip.mp4) | ![Notes](<layout notes.pdf> "pdf:4:820000") |
+        """
+        let row = TranscriptMessage(id: "r", role: .assistant, blocks: [.text(markup, id: "t")])
         _ = await TranscriptMedia().prepare([row], of: thread)
         let recent = RecentTranscripts()
         recent.put(HistoryPage(messages: [row]), for: thread)
@@ -358,6 +363,8 @@ enum ProviderHistoryTests {
         let restored = TranscriptMedia()
         restored.restore(thread)
         precondition(restored.shows(image: "/tmp/clip.mp4", in: thread.id))
+        precondition(restored.shows(image: "/tmp/layout notes.pdf", in: thread.id))
+        precondition(!restored.shows(image: "/tmp/layout notes.pdf", in: "other"))
         precondition(!restored.shows(image: "/tmp/clip.mp4", in: "other"))
         restored.forget(thread.id)
         restored.restore(thread)

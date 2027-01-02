@@ -36,6 +36,17 @@ nonisolated enum MediaSource: Hashable, Sendable {
         }
     }
 
+    var isPDF: Bool {
+        switch self {
+        case .web(let url): url.pathExtension.lowercased() == "pdf" && url.scheme != "data"
+        case .host(let path): Self.isPDF(path)
+        }
+    }
+
+    static func isPDF(_ path: String) -> Bool {
+        URL(filePath: path).pathExtension.lowercased() == "pdf"
+    }
+
     /// Whether this plays rather than shows, as audio or video, by its file extension.
     var playback: MediaPlayback? {
         switch self {
@@ -46,7 +57,7 @@ nonisolated enum MediaSource: Hashable, Sendable {
 
     /// The image sources in Markdown, such as `![chart](</tmp/a b.png>)`, in order.
     /// A path with spaces may also go without angle brackets when its image
-    /// ends the line or comes before another, as SwiftMarkdownView shows it.
+    /// ends the line or cell, or comes before another image.
     static func markdownImages(in markdown: String) -> [(source: String, size: CGSize?)] {
         markdown.matches(of: markdownImage).compactMap { match in
             guard let destination = (match.output.1 ?? match.output.3).map(String.init) else { return nil }
@@ -108,11 +119,12 @@ nonisolated enum MediaSource: Hashable, Sendable {
     }
 
     /// Writes a host path as a Markdown image destination, safe for spaces and brackets.
-    /// The media's `size` in pixels goes in the title, as `MediaPlayback.size(fromTitle:)` reads it.
-    static func markdownImage(path: String, alt: String = "", size: CGSize? = nil) -> String {
+    /// The optional title carries pixel dimensions or PDF metadata.
+    static func markdownImage(path: String, alt: String = "", size: CGSize? = nil, pdf: PDFMetadata? = nil) -> String {
         let alt = alt.replacing("[", with: "\\[").replacing("]", with: "\\]").replacing("\n", with: " ")
         let destination = path.replacing("<", with: "\\<").replacing(">", with: "\\>").replacing("\n", with: "")
-        let title = size.map { " \"\(MediaPlayback.title(for: $0))\"" } ?? ""
+        let metadata = pdf?.title ?? size.map(MediaPlayback.title(for:))
+        let title = metadata.map { " \"\($0)\"" } ?? ""
         return "![\(alt)](<\(destination)>\(title))"
     }
 
@@ -125,19 +137,35 @@ nonisolated enum MediaSource: Hashable, Sendable {
     // `![alt](destination "title")` as SwiftMarkdownView reads it, which draws
     // the images clients fetch: a destination in angle brackets, or one without
     // spaces whose parentheses balance, with an optional title; or else a path
-    // with spaces that ends its line or comes before another image.
+    // with spaces that ends its line or cell, or comes before another image.
     nonisolated(unsafe) private static let markdownImage = #/
         (?m)
         !\[ (?: [^\]\\] | \\. )* \] \(
         (?:
             \s* ( < (?: [^>\\\n] | \\. )* > | (?: [^\s()\\] | \\. | \( [^\s()]* \) )+ )
             (?: \s+ ( "[^"]*" | '[^']*' ) )? \s* \)
-          | \h* ( [^<\s] .*? ) \h* \) (?= \h* (?: $ | !\[ ) )
+          | \h* ( [^<\s|] [^|\r\n]*? ) \h* \) (?= \h* (?: $ | !\[ | \| ) )
         )
         /#
     nonisolated(unsafe) private static let htmlAttribute = #/(?i)\s(src|srcset|poster)\s*=\s*(?:"([^"]*)"|'([^']*)')/#
     // `url(` that isn't part of a longer name, so script calls like `toDataURL(…)` don't count.
     nonisolated(unsafe) private static let cssURL = #/(?:^|[^\w.$])url\(\s*["']?([^"')]+)["']?\s*\)/#
+}
+
+/// The tool includes this in the Markdown title so rendering a document card
+/// doesn't require a separate request for its page count or file size.
+nonisolated struct PDFMetadata: Sendable, Equatable {
+    let pages: Int
+    let bytes: Int64
+
+    var title: String { "pdf:\(pages):\(bytes)" }
+
+    static func parse(_ title: String?) -> Self? {
+        guard let parts = title?.split(separator: ":", omittingEmptySubsequences: false),
+              parts.count == 3, parts[0] == "pdf",
+              let pages = Int(parts[1]), pages > 0, let bytes = Int64(parts[2]), bytes > 0 else { return nil }
+        return Self(pages: pages, bytes: bytes)
+    }
 }
 
 /// Audio and video an agent shows the way it shows an image, which clients

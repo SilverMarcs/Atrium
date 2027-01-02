@@ -64,7 +64,7 @@ final class TranscriptMedia {
                         guard case .host(let path)? = MediaSource(source) else { continue }
                         let file = Self.resolve(path, in: thread.directory)
                         scope.images.insert(file)
-                        if message.role == .assistant, size == nil, MediaPlayback(path: file) != .audio {
+                        if message.role == .assistant, size == nil, !MediaSource.isPDF(file), MediaPlayback(path: file) != .audio {
                             references[index, default: [:]][path] = file
                         }
                     }

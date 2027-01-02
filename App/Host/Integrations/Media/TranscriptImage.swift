@@ -138,3 +138,35 @@ extension TranscriptImage {
         return CGSize(width: abs(upright.width).rounded(), height: abs(upright.height).rounded())
     }
 }
+
+extension TranscriptImage {
+    @concurrent
+    static func pdfMetadata(at url: URL) async -> PDFMetadata? {
+        guard let values = try? url.resourceValues(forKeys: [.isRegularFileKey, .fileSizeKey]),
+              values.isRegularFile == true, let bytes = values.fileSize,
+              let pdf = CGPDFDocument(url as CFURL), pdf.isUnlocked, pdf.numberOfPages > 0 else { return nil }
+        return PDFMetadata(pages: pdf.numberOfPages, bytes: Int64(bytes))
+    }
+
+    /// Render just page one, bounded independently of the document's page size.
+    @concurrent
+    static func cover(ofPDFAt url: URL, maxPixelSize: Int) async -> Data? {
+        guard let pdf = CGPDFDocument(url as CFURL), pdf.isUnlocked, let page = pdf.page(at: 1) else { return nil }
+        let box = page.getBoxRect(.cropBox)
+        guard box.width > 0, box.height > 0, box.width.isFinite, box.height.isFinite else { return nil }
+        let rotated = page.rotationAngle % 180 != 0
+        let scale = CGFloat(min(max(1, maxPixelSize), 512)) / max(box.width, box.height)
+        let width = max(1, Int(((rotated ? box.height : box.width) * scale).rounded()))
+        let height = max(1, Int(((rotated ? box.width : box.height) * scale).rounded()))
+        guard let context = CGContext(data: nil, width: width, height: height, bitsPerComponent: 8, bytesPerRow: 0,
+                                      space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue)
+        else { return nil }
+        let rect = CGRect(x: 0, y: 0, width: width, height: height)
+        context.setFillColor(gray: 1, alpha: 1)
+        context.fill(rect)
+        context.concatenate(page.getDrawingTransform(.cropBox, rect: rect, rotate: 0, preserveAspectRatio: true))
+        context.drawPDFPage(page)
+        guard let image = context.makeImage() else { return nil }
+        return encode(image, as: .jpeg, quality: 0.85)
+    }
+}

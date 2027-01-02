@@ -41,10 +41,17 @@ extension MediaSource {
         }
     }
 
-    /// What a reply shows for the image an agent wrote: a photo, or a video or
-    /// recording that plays. Nil for one that can't load.
-    @MainActor func media(titled title: String, size: CGSize?, in media: ChatMedia?) -> SMVMedia? {
+    /// Resolve a Markdown embed to a photo, video, recording or PDF.
+    /// A host file needs the connection for the task that showed it.
+    @MainActor func media(titled title: String, size: CGSize?, pdf: PDFMetadata? = nil, in media: ChatMedia?) -> SMVMedia? {
         guard let url = url(in: media) else { return nil }
+        if isPDF {
+            var document = SMVMedia(url, kind: .pdf, title: title)
+            if case .host = self { document.posterURL = url }
+            document.pageCount = pdf?.pages
+            document.byteCount = pdf?.bytes
+            return document
+        }
         let kind: SMVMedia.Kind = switch playback {
         case .video: .video
         case .audio: .audio

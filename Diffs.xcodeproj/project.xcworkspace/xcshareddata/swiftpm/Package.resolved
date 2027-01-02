@@ -34,7 +34,7 @@
       "location" : "https://github.com/SilverMarcs/SwiftMarkdownView",
       "state" : {
         "branch" : "main",
-        "revision" : "44b4d48c8a2b0050dba1d4b01b35014cc487eadf"
+        "revision" : "8429f23c290f97e67a7ee93b2d7532c6a2bc2586"
       }
     },
     {
@@ -43,7 +43,7 @@
       "location" : "https://github.com/SilverMarcs/SwiftMediaViewer",
       "state" : {
         "branch" : "main",
-        "revision" : "4f99a38a2b7e1a72a422b7b83c17df1aa5b7de45"
+        "revision" : "da55787ba85d7ad5b98a36f995505555765a85f4"
       }
     }
   ],

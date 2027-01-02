@@ -236,8 +236,8 @@ struct HostTools {
             Tool(
                 name: "show_media",
                 description: """
-                    Shows an audio or video file, such as a screen recording, in your reply on every device: put the \
-                    Markdown it returns in your reply. Diffs plays its own copy, deleted after a week. It streams to \
+                    Shows a PDF, audio or video file, such as a screen recording, in your reply on every device: put the \
+                    Markdown it returns in your reply. Diffs keeps its own copy, deleted after a week. It streams to \
                     phones, so keep videos small: 720p H.264 or HEVC MP4, short.
                     """,
                 properties: [
@@ -579,16 +579,24 @@ struct HostTools {
         let path = try call.required("file")
         guard path.hasPrefix("/") else { throw Failure("Give the file's absolute path.") }
         guard FileManager.default.fileExists(atPath: path) else { throw Failure("There's no file at \(path).") }
-        guard MediaPlayback(path: path) != nil else {
+        let url = URL(filePath: path)
+        let playback = MediaPlayback(path: path)
+        var pdf: PDFMetadata?
+        if MediaSource.isPDF(path) {
+            guard let metadata = await TranscriptImage.pdfMetadata(at: url) else {
+                throw Failure("Choose a readable PDF without a password.")
+            }
+            pdf = metadata
+        } else if playback == nil {
             let formats = (MediaPlayback.videoExtensions.sorted() + MediaPlayback.audioExtensions.sorted()).joined(separator: ", ")
-            throw Failure("Diffs plays only \(formats) files; convert it to one first.")
+            throw Failure("Diffs can show PDFs and these audio and video formats: \(formats).")
         }
         let source: String
-        do { source = try await mediaHosting.publish(URL(filePath: path)) }
+        do { source = try await mediaHosting.publish(url) }
         catch { throw Failure("Diffs couldn't keep a copy of it: \(error.localizedDescription)") }
         // A video's size lets the chat leave it room before its poster loads.
-        let size = MediaPlayback(path: path) == .video ? await TranscriptImage.size(ofVideoAt: URL(filePath: path)) : nil
-        return MediaSource.markdownImage(path: source, alt: call.string("caption") ?? "", size: size)
+        let size = playback == .video ? await TranscriptImage.size(ofVideoAt: url) : nil
+        return MediaSource.markdownImage(path: source, alt: call.string("caption") ?? "", size: size, pdf: pdf)
     }
 
     // MARK: - Helpers

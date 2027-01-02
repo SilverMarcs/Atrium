@@ -27,7 +27,8 @@ struct MarkdownText: View {
                 guard let source = MediaSource(image.source) else { return nil }
                 // A recording is titled by its file, as its caption often isn't a name.
                 return source.media(titled: source.playback == .audio ? source.fileName : image.label,
-                                    size: MediaPlayback.size(fromTitle: image.title), in: media)
+                                    size: MediaPlayback.size(fromTitle: image.title),
+                                    pdf: PDFMetadata.parse(image.title), in: media)
             }
             .transaction { $0.animation = nil }
     }

@@ -5,6 +5,7 @@ import UniformTypeIdentifiers
 @MainActor
 final class MediaService {
     private let integrations: AgentIntegrationStore
+    private let documents = PDFValidation()
     private let previews = HostMediaCache(budget: 32 * 1024 * 1024)
 
     init(integrations: AgentIntegrationStore) {
@@ -37,14 +38,17 @@ final class MediaService {
         guard allowed else {
             return .failed(message: "That image isn’t part of this chat.")
         }
-        // A video shows as a frame of it until it plays.
+        // Serve posters and PDF covers through the same thumbnail cache.
         let isVideo = MediaPlayback(path: file) == .video
         let url = URL(filePath: file)
         guard let stamp = try? url.resourceValues(forKeys: [.contentModificationDateKey, .fileSizeKey]),
               let date = stamp.contentModificationDate else { return .failed(message: "That file is no longer available.") }
         let key = "\(maxPixelSize)/\(date.timeIntervalSinceReferenceDate)/\(stamp.fileSize ?? 0)/\(file)"
         let display = await previews.value(for: key) {
-            isVideo
+            if MediaSource.isPDF(file) {
+                return await TranscriptImage.cover(ofPDFAt: url, maxPixelSize: maxPixelSize)
+            }
+            return isVideo
                 ? await TranscriptImage.poster(ofVideoAt: url, maxPixelSize: maxPixelSize)
                 : await TranscriptImage.display(at: url, maxPixelSize: maxPixelSize)
         }
@@ -63,7 +67,11 @@ final class MediaService {
             return .failed(message: "That file isn’t part of this chat.")
         }
         let url = URL(filePath: file)
-        if MediaPlayback(path: file) == nil {
+        if MediaSource.isPDF(file) {
+            guard await documents.accepts(url) else {
+                return .failed(message: "That PDF is no longer available.")
+            }
+        } else if MediaPlayback(path: file) == nil {
             guard await TranscriptImage.isImage(at: url) else {
                 return .failed(message: "That image is no longer available.")
             }
@@ -92,5 +100,22 @@ final class MediaService {
             return .failed(message: "That image is no longer available.")
         }
         return .image(data: data)
+    }
+}
+
+/// A large PDF arrives in many ranges. Recheck the file on each request but
+/// only parse its page tree again when the file changes. The task scope is
+/// checked by MediaService before consulting this cache.
+private actor PDFValidation {
+    private var last: (url: URL, modified: Date, bytes: Int, identifier: AnyHashable)?
+
+    func accepts(_ url: URL) async -> Bool {
+        guard let info = try? url.resourceValues(forKeys: [.isRegularFileKey, .contentModificationDateKey, .fileSizeKey, .fileResourceIdentifierKey]),
+              info.isRegularFile == true, let date = info.contentModificationDate, let bytes = info.fileSize else { return false }
+        let identifier = info.fileResourceIdentifier as? AnyHashable
+        if let last, last.url == url, last.modified == date, last.bytes == bytes, last.identifier == identifier { return true }
+        guard await TranscriptImage.pdfMetadata(at: url) != nil else { return false }
+        if let identifier { last = (url, date, bytes, identifier) }
+        return true
     }
 }
