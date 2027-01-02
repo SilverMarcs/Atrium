@@ -7,7 +7,7 @@ import Observation
 final class AgentLoad {
     /// How many processes run at lower priority.
     private(set) var count = 0
-    /// Only warn clients about sustained saturation. Short bursts still
+    /// Only warn clients about sustained severe pressure. Short bursts still
     /// lower command priority to keep the host responsive.
     private(set) var isOverloaded = false
     @ObservationIgnored private var consecutiveSamples = 0
@@ -25,7 +25,7 @@ final class AgentLoad {
                 defer { previous = cpu }
                 let pressure = cpu?.pressure(since: previous) ?? .normal
                 updateWarning(pressure)
-                guard pressure == .saturated || (pressure == .busy && sample != nil) else {
+                guard pressure.isSaturated || (pressure == .busy && sample != nil) else {
                     sample = nil
                     restore()
                     continue
@@ -50,13 +50,14 @@ final class AgentLoad {
         restore()
     }
 
-    /// At three seconds per sample, warn after 15 seconds of saturation
-    /// and clear after six calm seconds, allowing a dip between build steps.
+    /// At three seconds per sample, warn after 30 seconds of severe pressure.
+    /// Six seconds below that level clears the warning, even if commands
+    /// still run at lower priority while the CPU is busy.
     func updateWarning(_ pressure: CPU.Pressure) {
-        let shouldChange = isOverloaded ? pressure == .normal : pressure == .saturated
-        consecutiveSamples = shouldChange ? consecutiveSamples + 1 : 0
-        if consecutiveSamples >= (isOverloaded ? 2 : 5) {
-            isOverloaded.toggle()
+        let severe = pressure == .severe
+        consecutiveSamples = severe == isOverloaded ? 0 : consecutiveSamples + 1
+        if consecutiveSamples >= (severe ? 10 : 2) {
+            isOverloaded = severe
             consecutiveSamples = 0
         }
     }
@@ -107,7 +108,12 @@ final class AgentLoad {
                        loadPerCore: load / Double(ProcessInfo.processInfo.activeProcessorCount))
         }
 
-        enum Pressure { case normal, busy, saturated }
+        enum Pressure {
+            case normal, busy, elevated, severe
+
+            /// Lower command priority before contention warrants a warning.
+            var isSaturated: Bool { self == .elevated || self == .severe }
+        }
 
         // A high load average can linger after a build. Require low idle time too.
         func pressure(since previous: CPU?) -> Pressure {
@@ -115,7 +121,9 @@ final class AgentLoad {
             let elapsed = total &- previous.total
             guard elapsed > 0 else { return .normal }
             let free = Double(idle &- previous.idle) / Double(elapsed)
-            if free < 0.10 && loadPerCore >= 1.5 { return .saturated }
+            if free < 0.10 && loadPerCore >= 1.5 {
+                return loadPerCore >= 3 ? .severe : .elevated
+            }
             if free < 0.20 && loadPerCore >= 1 { return .busy }
             return .normal
         }

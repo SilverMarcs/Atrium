@@ -117,29 +117,55 @@ enum HostTasksTests {
     private static func testLoadWarning() {
         let load = AgentLoad()
         let previous = AgentLoad.CPU(idle: 0, total: 0, loadPerCore: 0)
-        func sample(idle: UInt32, loadPerCore: Double = 2) {
-            let cpu = AgentLoad.CPU(idle: idle, total: 100, loadPerCore: loadPerCore)
-            load.updateWarning(cpu.pressure(since: previous))
+        func pressure(idle: UInt32, loadPerCore: Double) -> AgentLoad.CPU.Pressure {
+            AgentLoad.CPU(idle: idle, total: 100, loadPerCore: loadPerCore).pressure(since: previous)
+        }
+        func sample(idle: UInt32, loadPerCore: Double = 3) {
+            load.updateWarning(pressure(idle: idle, loadPerCore: loadPerCore))
         }
 
-        // Short spikes and a lingering load average should not add up.
+        // Lower priority at 1.5, keep it low while busy, and restore at 20% idle.
+        precondition(!pressure(idle: 5, loadPerCore: 1.49).isSaturated)
+        precondition(pressure(idle: 5, loadPerCore: 1.5).isSaturated)
+        precondition(pressure(idle: 9, loadPerCore: 3).isSaturated)
+        precondition(pressure(idle: 10, loadPerCore: 3) == .busy)
+        precondition(pressure(idle: 19, loadPerCore: 3) == .busy)
+        precondition(pressure(idle: 20, loadPerCore: 3) == .normal)
+
+        // Sustained elevated pressure alone should never warn.
+        for _ in 0..<10 { sample(idle: 5, loadPerCore: 2.99) }
+        precondition(!load.isOverloaded)
+
+        // Even back-to-back 27-second bursts separated by one busy
+        // sample should leave the warning off.
         for _ in 0..<2 {
-            for _ in 0..<4 { sample(idle: 5) }
-            precondition(!load.isOverloaded)
+            for _ in 0..<9 {
+                sample(idle: 5)
+                precondition(!load.isOverloaded)
+            }
             sample(idle: 10)
             precondition(!load.isOverloaded)
         }
-        for _ in 0..<5 { sample(idle: 5, loadPerCore: 1.4) }
-        precondition(!load.isOverloaded)
-        for _ in 0..<5 { sample(idle: 50) }
+        // A lingering load average is not enough on its own.
+        for _ in 0..<10 { sample(idle: 50) }
         precondition(!load.isOverloaded)
 
-        for _ in 0..<4 { sample(idle: 9, loadPerCore: 1.5) }
+        for _ in 0..<9 { sample(idle: 9) }
         precondition(!load.isOverloaded)
-        sample(idle: 9, loadPerCore: 1.5)
+        sample(idle: 9)
         precondition(load.isOverloaded)
+
+        // Clear after two elevated readings, even while priority stays low.
         sample(idle: 30)
-        sample(idle: 15)
+        precondition(load.isOverloaded)
+        sample(idle: 5)
+        sample(idle: 5, loadPerCore: 2.99)
+        precondition(load.isOverloaded)
+        sample(idle: 5, loadPerCore: 2.99)
+        precondition(!load.isOverloaded)
+
+        for _ in 0..<10 { sample(idle: 5) }
+        precondition(load.isOverloaded)
         sample(idle: 20)
         precondition(load.isOverloaded)
         sample(idle: 20)
