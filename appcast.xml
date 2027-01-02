@@ -6,6 +6,34 @@
         <description>Diffs updates</description>
         <language>en</language>
         <item>
+            <title>Version 2.0.5</title>
+            <pubDate>Sat, 02 Jan 2027 09:50:46 +0000</pubDate>
+            <sparkle:version>2009</sparkle:version>
+            <sparkle:shortVersionString>2.0.5</sparkle:shortVersionString>
+            <sparkle:minimumSystemVersion>26.0</sparkle:minimumSystemVersion>
+            <description><![CDATA[<ul>
+<li>Update SwiftDictation to preserve external audio output on iOS</li>
+<li>Show table media and PDF previews in Diffs</li>
+<li>Animate queued prompts and steers above the dismissing keyboard on iOS</li>
+<li>Warn only after 30 seconds of severe CPU load</li>
+<li>Finish dictation in the composer and animate each prompt once</li>
+<li>Let the host describe its agent providers</li>
+<li>Report weekly Grok plan usage in the host’s weekly limit</li>
+<li>List every Grok model the account can run</li>
+<li>Send follow-ups into the space below the chat</li>
+<li>Revert &quot;Avoid preferring the iPhone speaker during headphone dictation&quot;</li>
+<li>Avoid preferring the iPhone speaker during headphone dictation</li>
+<li>Make the share sheet look and work like the app</li>
+<li>Soften live Grok icons to 80% opacity</li>
+<li>Open a dictated message&#x27;s bubble in place around its transcript</li>
+</ul>]]></description>
+            <enclosure
+                url="https://github.com/SilverMarcs/Diffs/releases/download/v2.0.5/Diffs.dmg"
+                length="20257647"
+                type="application/x-apple-diskimage"
+                sparkle:edSignature="Mq2ZjylR5j5yi4+XyBkoKj7SyX8JI7a9CEWs3a2uZyNMlc19Y8MefxniThLnHOJc0ali3vLVitaMde8FORAPDw==" />
+        </item>
+        <item>
             <title>Version 2.0.4</title>
             <pubDate>Fri, 01 Jan 2027 15:24:47 +0000</pubDate>
             <sparkle:version>2008</sparkle:version>
@@ -2234,6 +2262,6 @@
     </channel>
 </rss>
 <!-- sparkle-signatures:
-edSignature: i9GOZx+S7P6tdcDijcUsYYI48uR3fU3xjnm+IxWT4ZAKDgbSaVXOFfQiRQQPIaDTpsiqTOAYFziVdRnOFBo5Dw==
-length: 127917
+edSignature: LKLCap0d+tnn2X/4abh4N01OgIQqF31gsZJn+pwZ843KaKBeswID8ScglCZzLg9wRL4IBN6/+BIPbbKWlqZeCQ==
+length: 129553
 -->

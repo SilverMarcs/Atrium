@@ -6,6 +6,34 @@
         <description>Diffs Host updates</description>
         <language>en</language>
         <item>
+            <title>Version 2.0.5</title>
+            <pubDate>Sat, 02 Jan 2027 09:56:42 +0000</pubDate>
+            <sparkle:version>2009</sparkle:version>
+            <sparkle:shortVersionString>2.0.5</sparkle:shortVersionString>
+            <sparkle:minimumSystemVersion>26.0</sparkle:minimumSystemVersion>
+            <description><![CDATA[<ul>
+<li>Update SwiftDictation to preserve external audio output on iOS</li>
+<li>Show table media and PDF previews in Diffs</li>
+<li>Animate queued prompts and steers above the dismissing keyboard on iOS</li>
+<li>Warn only after 30 seconds of severe CPU load</li>
+<li>Finish dictation in the composer and animate each prompt once</li>
+<li>Let the host describe its agent providers</li>
+<li>Report weekly Grok plan usage in the host’s weekly limit</li>
+<li>List every Grok model the account can run</li>
+<li>Send follow-ups into the space below the chat</li>
+<li>Revert &quot;Avoid preferring the iPhone speaker during headphone dictation&quot;</li>
+<li>Avoid preferring the iPhone speaker during headphone dictation</li>
+<li>Make the share sheet look and work like the app</li>
+<li>Soften live Grok icons to 80% opacity</li>
+<li>Open a dictated message&#x27;s bubble in place around its transcript</li>
+</ul>]]></description>
+            <enclosure
+                url="https://github.com/SilverMarcs/Diffs/releases/download/v2.0.5/DiffsHost.dmg"
+                length="9876891"
+                type="application/x-apple-diskimage"
+                sparkle:edSignature="330MUN8IvKmKG2OIU4wh59sQ9MIBFyAFmZ5zwU/euhk6EpXnSWwIiSSt84VjfEfBruPNfCYAV/QA2QrcDdhYDQ==" />
+        </item>
+        <item>
             <title>Version 2.0.4</title>
             <pubDate>Fri, 01 Jan 2027 15:31:38 +0000</pubDate>
             <sparkle:version>2008</sparkle:version>
@@ -211,6 +239,6 @@
     </channel>
 </rss>
 <!-- sparkle-signatures:
-edSignature: 1oKPdvH1eMxlNKAaNrV2EWSI6LJKoDYld8www6MSJOgMPE0f2A5ggg9koxB9+0FZBqfBZkTrGSklPRYr8F2CCg==
-length: 12184
+edSignature: 9QzE5xolXIT3ffCWhI1R459CCKJN0xSHFXwYJTrxcVE4/N6dIDPIdbbdpX+zqy8JplMcHQtoT4h+7JA/A17uBw==
+length: 13823
 -->
